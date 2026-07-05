@@ -1,0 +1,26 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using PayGuard.Dispute.Application;
+using PayGuard.Dispute.Domain;
+using PayGuard.Dispute.Infrastructure;
+
+namespace PayGuard.Dispute;
+
+public static class DependencyInjection
+{
+    public static IServiceCollection AddDisputeModule(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        services.AddDbContext<DisputeDbContext>(options =>
+            options.UseNpgsql(configuration.GetConnectionString("Default")));
+
+        services.AddScoped<IDisputeRepository, DisputeRepository>();
+        services.AddScoped<IDisputeService, DisputeService>();
+
+        services.AddHostedService<DisputeAutoEscalationService>();
+
+        return services;
+    }
+}

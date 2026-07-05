@@ -1,0 +1,464 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using PayGuard.Payments.Application;
+using PayGuard.Payments.Domain;
+using PayGuard.Shared.Abstractions;
+using PayGuard.Shared.Extensions;
+using StackExchange.Redis;
+
+namespace PayGuard.Payments.Infrastructure;
+
+public class PaymentService : IPaymentService
+{
+    private readonly IPaymentRepository _repository;
+    private readonly IPaystackClient _paystackClient;
+    private readonly IDistributedLockService _lockService;
+    private readonly IConnectionMultiplexer _redis;
+    private readonly IConfiguration _configuration;
+    private readonly ILogger<PaymentService> _logger;
+
+    public PaymentService(
+        IPaymentRepository repository,
+        IPaystackClient paystackClient,
+        IDistributedLockService lockService,
+        IConnectionMultiplexer redis,
+        IConfiguration configuration,
+        ILogger<PaymentService> logger)
+    {
+        _repository = repository;
+        _paystackClient = paystackClient;
+        _lockService = lockService;
+        _redis = redis;
+        _configuration = configuration;
+        _logger = logger;
+    }
+
+    private static string LockKeyForTransaction(Guid transactionId) => $"payment:txn:{transactionId:N}";
+    // Longer timeout because VerifyPayment includes an external HTTP call to Paystack
+    private static readonly TimeSpan LockTimeout = TimeSpan.FromSeconds(30);
+
+    public async Task<Result<PaymentResult>> InitializePaymentAsync(InitializePaymentCommand command)
+    {
+        await using var handle = await _lockService.AcquireLockAsync(LockKeyForTransaction(command.TransactionId), LockTimeout);
+        if (!handle.Acquired)
+            return Result.Failure<PaymentResult>("Unable to initialize payment right now due to high concurrency. Please try again.");
+
+        var existing = await _repository.GetByTransactionAsync(command.TransactionId);
+        if (existing is not null && existing.Status == PaymentStatus.Success)
+            return Result.Failure<PaymentResult>("Transaction is already paid");
+
+        var payment = new Payment(
+            command.TransactionId, command.UserId, command.Amount, command.Currency, command.Email);
+
+        await _repository.AddAsync(payment);
+
+        var paystackRef = $"PG-{payment.Id:N}"[..20];
+        var response = await _paystackClient.InitializeAsync(new PaystackInitializeRequest(
+            command.Amount, command.Email, paystackRef, command.CallbackUrl));
+
+        if (response is null || !response.Status)
+        {
+            payment.MarkFailed(response?.Message ?? "Paystack initialization failed");
+            await _repository.UpdateAsync(payment);
+            return Result.Failure<PaymentResult>(response?.Message ?? "Payment gateway unavailable");
+        }
+
+        payment.Initialize(
+            response.Data!.Reference,
+            response.Data.AccessCode,
+            response.Data.AuthorizationUrl);
+
+        await _repository.UpdateAsync(payment);
+
+        return Result.Success(Map(payment));
+    }
+
+    public async Task<Result<PaymentResult>> VerifyPaymentAsync(VerifyPaymentCommand command)
+    {
+        // We need the transaction ID to lock; look up payment first by reference
+        var payment = await _repository.GetByReferenceAsync(command.Reference);
+        if (payment is null)
+            return Result.Failure<PaymentResult>("Payment not found");
+
+        await using var handle = await _lockService.AcquireLockAsync(LockKeyForTransaction(payment.TransactionId), LockTimeout);
+        if (!handle.Acquired)
+            return Result.Failure<PaymentResult>("Unable to verify payment right now due to high concurrency. Please try again.");
+
+        // Re-fetch under lock to get the latest state
+        payment = await _repository.GetByReferenceAsync(command.Reference);
+        if (payment is null)
+            return Result.Failure<PaymentResult>("Payment not found");
+
+        if (payment.UserId != command.UserId)
+            return Result.Failure<PaymentResult>("Payment does not belong to this user");
+
+        if (payment.Status == PaymentStatus.Success)
+            return Result.Success(Map(payment));
+
+        var response = await _paystackClient.VerifyAsync(command.Reference);
+        if (response is null || !response.Status)
+        {
+            payment.MarkFailed(response?.Message ?? "Verification failed");
+            await _repository.UpdateAsync(payment);
+            return Result.Failure<PaymentResult>(response?.Message ?? "Payment verification failed");
+        }
+
+        if (response.Data!.Status == "success")
+        {
+            payment.MarkSuccess();
+            await _repository.UpdateAsync(payment);
+            return Result.Success(Map(payment));
+        }
+
+        payment.MarkFailed($"Paystack status: {response.Data.Status}");
+        await _repository.UpdateAsync(payment);
+
+        return Result.Failure<PaymentResult>($"Payment {response.Data.Status}");
+    }
+
+    public async Task<Result<IReadOnlyList<PaymentResult>>> GetPaymentsAsync(
+        int page = 1, int pageSize = 50, PaymentStatus? status = null, string? search = null)
+    {
+        var safePageSize = Math.Clamp(pageSize, 1, 200);
+        var skip = (Math.Max(page, 1) - 1) * safePageSize;
+        var payments = await _repository.GetAllAsync(skip, safePageSize, status, search);
+
+        return Result.Success<IReadOnlyList<PaymentResult>>(payments.Select(Map).ToList());
+    }
+
+    public async Task<Result<PaymentResult>> GetPaymentAsync(Guid id)
+    {
+        var payment = await _repository.GetByIdAsync(id);
+        if (payment is null)
+            return Result.Failure<PaymentResult>("Payment not found");
+
+        return Result.Success(Map(payment));
+    }
+
+    public async Task<Result<PaymentResult>> GetPaymentByTransactionAsync(Guid transactionId)
+    {
+        var payment = await _repository.GetByTransactionAsync(transactionId);
+        if (payment is null)
+            return Result.Failure<PaymentResult>("No payment found for this transaction");
+
+        return Result.Success(Map(payment));
+    }
+
+    // ── Webhook Handler ────────────────────────────────────────────────────
+
+    private static readonly TimeSpan WebhookIdempotencyTtl = TimeSpan.FromHours(24);
+
+    /// <summary>
+    /// Paystack webhook event payload for charge.success.
+    /// </summary>
+    private sealed record PaystackWebhookEvent(
+        string Event,
+        PaystackWebhookData? Data);
+
+    private sealed record PaystackWebhookData(
+        string Id,
+        string Reference,
+        string Status,
+        decimal Amount,
+        string Currency,
+        string? PaidAt,
+        string? Channel,
+        PaystackWebhookCustomer? Customer,
+        PaystackWebhookAuthorization? Authorization);
+
+    private sealed record PaystackWebhookCustomer(string Email);
+
+    private sealed record PaystackWebhookAuthorization(
+        string AuthorizationCode,
+        string CardType,
+        string? Last4,
+        string? ExpMonth,
+        string? ExpYear,
+        string? Bank,
+        string? Channel);
+
+    public async Task<Result<WebhookResult>> HandleWebhookAsync(string rawBody, string paystackSignature)
+    {
+        // 1. Validate HMAC-SHA256 signature
+        var secretKey = _configuration["Paystack:SecretKey"];
+        if (string.IsNullOrEmpty(secretKey))
+        {
+            _logger.LogError("Paystack webhook received but SecretKey is not configured");
+            return Result.Failure<WebhookResult>("Paystack secret key not configured");
+        }
+
+        if (!ValidateSignature(rawBody, paystackSignature, secretKey))
+        {
+            _logger.LogWarning("Paystack webhook received with invalid signature");
+            return Result.Failure<WebhookResult>("Invalid webhook signature");
+        }
+
+        // 2. Deserialize the event
+        PaystackWebhookEvent? webhookEvent;
+        try
+        {
+            webhookEvent = JsonSerializer.Deserialize<PaystackWebhookEvent>(rawBody, new JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true
+            });
+        }
+        catch (JsonException ex)
+        {
+            _logger.LogError(ex, "Failed to deserialize Paystack webhook payload");
+            return Result.Failure<WebhookResult>("Invalid webhook payload");
+        }
+
+        if (webhookEvent is null || webhookEvent.Data is null)
+        {
+            _logger.LogWarning("Paystack webhook received with null event or data");
+            return Result.Failure<WebhookResult>("Missing event data");
+        }
+
+        var data = webhookEvent.Data;
+        var eventId = data.Id;
+
+        // 3. Idempotency check — skip if already processed
+        var db = _redis.GetDatabase();
+        var idempotencyKey = $"webhook:{eventId}";
+        var alreadyProcessed = await db.StringGetAsync(idempotencyKey);
+        if (!alreadyProcessed.IsNullOrEmpty)
+        {
+            _logger.LogInformation(
+                "Paystack webhook {EventId} ({EventType}) already processed, skipping",
+                eventId, webhookEvent.Event);
+            return Result.Success(new WebhookResult(webhookEvent.Event, data.Reference, false,
+                "Duplicate webhook — already processed", null, null, null, null, null));
+        }
+
+        _logger.LogInformation(
+            "Processing Paystack webhook: Event={Event}, Reference={Ref}, Status={Status}, Amount={Amount}",
+            webhookEvent.Event, data.Reference, data.Status, data.Amount);
+
+        // 4. Handle only charge.success events
+        if (webhookEvent.Event != "charge.success")
+        {
+            _logger.LogDebug("Ignoring non-charge.success event: {Event}", webhookEvent.Event);
+            return Result.Success(new WebhookResult(webhookEvent.Event, data.Reference, false,
+                $"Ignored event type: {webhookEvent.Event}", null, null, null, null, null));
+        }
+
+        // 5. Look up the payment by Paystack reference
+        var payment = await _repository.GetByReferenceAsync(data.Reference);
+        if (payment is null)
+        {
+            _logger.LogWarning(
+                "Paystack webhook for unknown reference {Reference}, event {EventId}",
+                data.Reference, eventId);
+            // Mark idempotency to avoid repeated lookups for unknown references
+            await db.StringSetAsync(idempotencyKey, "processed", WebhookIdempotencyTtl);
+            return Result.Success(new WebhookResult(webhookEvent.Event, data.Reference, true,
+                "Payment not found in local database", null, null, null, null, null));
+        }
+
+        // 6. Acquire distributed lock for this transaction's payment
+        await using var handle = await _lockService.AcquireLockAsync(
+            $"payment:txn:{payment.TransactionId:N}", TimeSpan.FromSeconds(30));
+
+        if (!handle.Acquired)
+        {
+            _logger.LogWarning(
+                "Could not acquire lock for webhook processing on transaction {TransactionId}",
+                payment.TransactionId);
+            return Result.Failure<WebhookResult>(
+                "Could not acquire lock. The webhook will be retried by Paystack.");
+        }
+
+        // 7. Re-fetch payment under lock to get latest state
+        payment = await _repository.GetByReferenceAsync(data.Reference);
+        if (payment is null)
+        {
+            await db.StringSetAsync(idempotencyKey, "processed", WebhookIdempotencyTtl);
+            return Result.Success(new WebhookResult(webhookEvent.Event, data.Reference, true,
+                "Payment not found after acquiring lock", null, null, null, null, null));
+        }
+
+        // 8. Skip if already marked as success
+        if (payment.Status == PaymentStatus.Success)
+        {
+            await db.StringSetAsync(idempotencyKey, "processed", WebhookIdempotencyTtl);
+            return Result.Success(new WebhookResult(webhookEvent.Event, data.Reference, false,
+                "Payment was already processed", null, null, null, null, null));
+        }
+
+        // 9. Mark as success
+        payment.MarkSuccess();
+        await _repository.UpdateAsync(payment);
+
+        _logger.LogInformation(
+            "Payment {PaymentId} (ref: {Reference}) marked as success via webhook",
+            payment.Id, data.Reference);
+
+        // 10. Mark idempotency after successful processing
+        await db.StringSetAsync(idempotencyKey, "processed", WebhookIdempotencyTtl);
+
+        return Result.Success(new WebhookResult(
+            webhookEvent.Event, data.Reference, true,
+            "Payment processed successfully",
+            payment.Id, payment.TransactionId, payment.UserId,
+            payment.Amount, payment.Currency));
+    }
+
+    /// <summary>
+    /// Validates the Paystack webhook HMAC-SHA256 signature.
+    /// Paystack computes: <c>HMAC-SHA256(secret, rawBody)</c> and sends it as <c>x-paystack-signature</c>.
+    /// </summary>
+    private static bool ValidateSignature(string rawBody, string signature, string secretKey)
+    {
+        if (string.IsNullOrEmpty(signature))
+            return false;
+
+        var keyBytes = Encoding.UTF8.GetBytes(secretKey);
+        var bodyBytes = Encoding.UTF8.GetBytes(rawBody);
+
+        var computedHash = HMACSHA256.HashData(keyBytes, bodyBytes);
+        var computedSignature = Convert.ToHexString(computedHash).ToLowerInvariant();
+
+        var providedSignature = signature.Trim().ToLowerInvariant();
+
+        return CryptographicOperations.FixedTimeEquals(
+            Encoding.UTF8.GetBytes(computedSignature),
+            Encoding.UTF8.GetBytes(providedSignature));
+    }
+
+    // ── Virtual Accounts ────────────────────────────────────────────────
+
+    private static readonly TimeSpan VirtualAccountLockTimeout = TimeSpan.FromSeconds(15);
+
+    public async Task<Result<VirtualAccountResult>> AssignVirtualAccountAsync(AssignVirtualAccountCommand command)
+    {
+        // Check if user already has an active virtual account
+        var existing = await _repository.GetVirtualAccountByUserIdAsync(command.UserId);
+        if (existing is not null && existing.IsActive)
+        {
+            _logger.LogInformation(
+                "User {UserId} already has active virtual account {AccountNumber} at {Bank}",
+                command.UserId, existing.AccountNumber, existing.BankName);
+            return Result.Success(MapVirtualAccount(existing));
+        }
+
+        // Acquire a lock to prevent duplicate assignments
+        var lockKey = $"dva:assign:{command.UserId:N}";
+        await using var handle = await _lockService.AcquireLockAsync(lockKey, VirtualAccountLockTimeout);
+        if (!handle.Acquired)
+            return Result.Failure<VirtualAccountResult>(
+                "Unable to assign virtual account right now due to high concurrency. Please try again.");
+
+        // Re-check after acquiring lock (double-check locking pattern)
+        existing = await _repository.GetVirtualAccountByUserIdAsync(command.UserId);
+        if (existing is not null && existing.IsActive)
+            return Result.Success(MapVirtualAccount(existing));
+
+        // Call Paystack API to assign a dedicated virtual account
+        // Default to NGN country; preferred_bank can be configured or left null for Paystack to choose
+        var request = new PaystackAssignDvaRequest(
+            command.Email,
+            command.FirstName,
+            command.LastName,
+            command.Phone,
+            PreferredBank: null,   // Let Paystack choose the best bank
+            Country: "NG");
+
+        var response = await _paystackClient.AssignDedicatedAccountAsync(request);
+
+        if (response is null || !response.Status || response.Data is null)
+        {
+            _logger.LogWarning(
+                "Paystack DVA assignment failed for user {UserId}: {Message}",
+                command.UserId, response?.Message ?? "API unavailable");
+            return Result.Failure<VirtualAccountResult>(
+                response?.Message ?? "Virtual account assignment failed. Payment gateway unavailable.");
+        }
+
+        var data = response.Data;
+        var bank = data.Bank;
+        var customer = data.Customer;
+
+        if (bank is null || customer is null)
+        {
+            _logger.LogWarning(
+                "Paystack DVA response missing bank or customer data for user {UserId}",
+                command.UserId);
+            return Result.Failure<VirtualAccountResult>(
+                "Incomplete response from payment provider. Please try again.");
+        }
+
+        // Create new virtual account record (previous account was already deactivated)
+        var virtualAccount = new VirtualAccount(
+            command.UserId,
+            customer.CustomerCode,
+            data.AccountNumber,
+            data.AccountName,
+            bank.Name,
+            bank.Slug,
+            data.Id);
+
+        await _repository.AddVirtualAccountAsync(virtualAccount);
+
+        _logger.LogInformation(
+            "Dedicated virtual account assigned for user {UserId}: {Bank} - {AccountNumber} ({AccountName})",
+            command.UserId, bank.Name, data.AccountNumber, data.AccountName);
+
+        return Result.Success(MapVirtualAccount(virtualAccount));
+    }
+
+    public async Task<Result<VirtualAccountResult>> GetVirtualAccountAsync(Guid userId)
+    {
+        var account = await _repository.GetVirtualAccountByUserIdAsync(userId);
+        if (account is null)
+            return Result.Failure<VirtualAccountResult>("No virtual account assigned. Please request one via POST /api/payments/virtual-account/assign.");
+
+        if (!account.IsActive)
+            return Result.Failure<VirtualAccountResult>("Your virtual account has been deactivated. Please request a new assignment.");
+
+        return Result.Success(MapVirtualAccount(account));
+    }
+
+    public async Task<Result> DeactivateVirtualAccountAsync(Guid userId)
+    {
+        var account = await _repository.GetVirtualAccountByUserIdAsync(userId);
+        if (account is null)
+            return Result.Failure("No virtual account found for this user.");
+
+        if (!account.IsActive)
+            return Result.Failure("Virtual account is already deactivated.");
+
+        // Notify Paystack to deactivate the dedicated account on their end
+        try
+        {
+            await _paystackClient.DeactivateDedicatedAccountAsync(account.PaystackDedicatedAccountId);
+        }
+        catch (Exception ex)
+        {
+            // Log but don't fail — deactivate locally regardless
+            _logger.LogWarning(ex,
+                "Failed to deactivate Paystack DVA ID {Id} for user {UserId}, deactivating locally",
+                account.PaystackDedicatedAccountId, userId);
+        }
+
+        account.Deactivate();
+        await _repository.UpdateVirtualAccountAsync(account);
+
+        _logger.LogInformation(
+            "Virtual account deactivated for user {UserId}: {Bank} - {AccountNumber}",
+            userId, account.BankName, account.AccountNumber);
+
+        return Result.Success();
+    }
+
+    private static VirtualAccountResult MapVirtualAccount(VirtualAccount a) => new(
+        a.Id, a.UserId, a.CustomerCode, a.AccountNumber, a.AccountName,
+        a.BankName, a.BankSlug, a.IsActive, a.AssignedAt, a.DeactivatedAt);
+
+    private static PaymentResult Map(Payment p) => new(
+        p.Id, p.TransactionId, p.UserId, p.Amount, p.Currency, p.Status.ToString(),
+        p.PaystackReference, p.PaystackAuthorizationUrl, p.PaystackAccessCode,
+        p.PaidAt, p.FailureReason);
+}

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="Serilog.AspNetCore" />
+    <PackageReference Include="StackExchange.Redis" />
+    <PackageReference Include="Swashbuckle.AspNetCore" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PayGuard.Shared\PayGuard.Shared.csproj" />
+    <ProjectReference Include="..\PayGuard.Identity\PayGuard.Identity.csproj" />
+    <ProjectReference Include="..\PayGuard.Escrow\PayGuard.Escrow.csproj" />
+    <ProjectReference Include="..\PayGuard.Wallet\PayGuard.Wallet.csproj" />
+    <ProjectReference Include="..\PayGuard.KYC\PayGuard.KYC.csproj" />
+    <ProjectReference Include="..\PayGuard.Dispute\PayGuard.Dispute.csproj" />
+    <ProjectReference Include="..\PayGuard.Admin\PayGuard.Admin.csproj" />
+    <ProjectReference Include="..\PayGuard.Payments\PayGuard.Payments.csproj" />
+    <ProjectReference Include="..\PayGuard.Notifications\PayGuard.Notifications.csproj" />
+  </ItemGroup>
+
+</Project>

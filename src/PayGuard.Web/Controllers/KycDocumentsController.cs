@@ -1,0 +1,81 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using PayGuard.KYC.Application;
+using PayGuard.Shared.Abstractions;
+using PayGuard.Web.DTOs;
+
+namespace PayGuard.Web.Controllers;
+
+/// <summary>
+/// Handles KYC document file uploads to MinIO object storage and then
+/// submits the resulting file URL to the KYC service for verification.
+/// </summary>
+[ApiController]
+[Route("api/kyc/documents")]
+[Authorize]
+[EnableRateLimiting("Global")]
+public class KycDocumentsController : BaseController
+{
+    private readonly IKYCService _kycService;
+    private readonly IObjectStorageService _storageService;
+    private readonly IConfiguration _configuration;
+    private static readonly string[] AllowedContentTypes = [ "image/jpeg", "image/png", "image/webp", "application/pdf" ];
+    private const long MaxFileSize = 10 * 1024 * 1024; // 10 MB
+
+    public KycDocumentsController(
+        IKYCService kycService,
+        IObjectStorageService storageService,
+        IConfiguration configuration)
+    {
+        _kycService = kycService;
+        _storageService = storageService;
+        _configuration = configuration;
+    }
+
+    /// <summary>
+    /// Upload a KYC document. Accepts multipart form data with the file and document type.
+    /// The file is stored in MinIO's KYC bucket, then a KYC document record is created.
+    /// </summary>
+    [HttpPost("upload")]
+    [Consumes("multipart/form-data")]
+    [ProducesResponseType(typeof(KycDocumentResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> UploadDocument(
+        [FromForm] UploadKycDocumentRequest request)
+    {
+        if (request.File is null || request.File.Length == 0)
+            return BadRequest(new ErrorResponse("File is required", 400));
+
+        if (request.File.Length > MaxFileSize)
+            return BadRequest(new ErrorResponse($"File size must be less than {MaxFileSize / (1024 * 1024)} MB", 400));
+
+        if (!AllowedContentTypes.Contains(request.File.ContentType))
+            return BadRequest(new ErrorResponse(
+                $"Invalid file type. Allowed: {string.Join(", ", AllowedContentTypes)}", 400));
+
+        var userId = GetUserId();
+
+        try
+        {
+            // Upload to MinIO
+            var bucket = _configuration["MinIO:Buckets:KycDocuments"] ?? "payguard-kyc-dev";
+            var objectName = $"users/{userId:N}/{Guid.NewGuid():N}_{request.File.FileName}";
+
+            await using var stream = request.File.OpenReadStream();
+            var fileUrl = await _storageService.UploadAsync(bucket, objectName, stream, request.File.ContentType);
+
+            // Submit to KYC service
+            var command = new SubmitDocumentCommand(userId, request.DocumentType, fileUrl);
+            var result = await _kycService.SubmitDocumentAsync(command);
+
+            if (result.IsFailure)
+                return BadRequest(new ErrorResponse(result.Error!, 400));
+
+            return Ok(result.Value);
+        }
+        catch (Exception ex)
+        {
+            return StatusCode(500, new ErrorResponse($"Upload failed: {ex.Message}", 500));
+        }
+    }
+}

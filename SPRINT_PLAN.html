@@ -1,0 +1,2980 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PayGuard — Sprint Plan</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d28;
+    --surface-hover: #222639;
+    --border: #2a2e3f;
+    --text: #e1e4ee;
+    --text-muted: #8b90a5;
+    --accent: #6c8cff;
+    --accent-dim: #4a6adf;
+    --green: #34d399;
+    --yellow: #fbbf24;
+    --red: #f87171;
+    --cyan: #22d3ee;
+    --orange: #fb923c;
+    --code-bg: #131722;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.7;
+    padding: 2rem 1rem;
+  }
+  .container {
+    max-width: 960px;
+    margin: 0 auto;
+  }
+  h1 { font-size: 2rem; font-weight: 700; margin-bottom: 0.5rem; color: #fff; }
+  h2 { font-size: 1.5rem; font-weight: 600; margin-top: 2.5rem; margin-bottom: 1rem;
+        padding-bottom: 0.5rem; border-bottom: 1px solid var(--border); color: #fff; }
+  h3 { font-size: 1.2rem; font-weight: 600; margin-top: 2rem; margin-bottom: 0.75rem; color: var(--accent); }
+  h4 { font-size: 1rem; font-weight: 600; margin-top: 1.5rem; margin-bottom: 0.5rem; color: var(--cyan); }
+  p { margin-bottom: 1rem; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol { margin-bottom: 1rem; padding-left: 1.5rem; }
+  li { margin-bottom: 0.25rem; }
+
+  /* Tables */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 1rem 0 1.5rem;
+    font-size: 0.875rem;
+    background: var(--surface);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  th {
+    background: var(--surface-hover);
+    color: var(--accent);
+    font-weight: 600;
+    text-align: left;
+    padding: 0.75rem 1rem;
+    border-bottom: 2px solid var(--border);
+    white-space: nowrap;
+  }
+  td {
+    padding: 0.6rem 1rem;
+    border-bottom: 1px solid var(--border);
+    color: var(--text);
+  }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: var(--surface-hover); }
+
+  /* Code blocks */
+  code {
+    font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace;
+    font-size: 0.8rem;
+    background: var(--code-bg);
+    padding: 0.15rem 0.4rem;
+    border-radius: 4px;
+    color: var(--cyan);
+  }
+  pre {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 1rem;
+    overflow-x: auto;
+    margin: 1rem 0 1.5rem;
+  }
+  pre code {
+    background: none;
+    padding: 0;
+    color: var(--text);
+    font-size: 0.8rem;
+    line-height: 1.5;
+  }
+
+  /* Blockquotes */
+  blockquote {
+    border-left: 3px solid var(--accent);
+    background: var(--surface);
+    padding: 0.75rem 1rem;
+    margin: 1rem 0;
+    border-radius: 0 8px 8px 0;
+    color: var(--text-muted);
+    font-size: 0.9rem;
+  }
+
+  /* Status badges */
+  .status-done { color: var(--green); }
+  .status-todo { color: var(--yellow); }
+
+  /* TOC */
+  .toc {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 1.25rem 1.5rem;
+    margin: 1.5rem 0;
+  }
+  .toc ul { list-style: none; padding-left: 0; }
+  .toc li { margin-bottom: 0.3rem; }
+  .toc a { color: var(--text-muted); font-size: 0.9rem; }
+  .toc a:hover { color: var(--accent); }
+
+  /* Sprint badges */
+  .sprint-badge {
+    display: inline-block;
+    padding: 0.2rem 0.6rem;
+    border-radius: 4px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    margin-right: 0.3rem;
+  }
+  .badge-complete { background: rgba(52, 211, 153, 0.15); color: var(--green); }
+  .badge-progress { background: rgba(251, 191, 36, 0.15); color: var(--yellow); }
+
+  /* Responsive */
+  @media (max-width: 768px) {
+    body { padding: 1rem 0.5rem; }
+    h1 { font-size: 1.5rem; }
+    h2 { font-size: 1.2rem; }
+    table { font-size: 0.8rem; }
+    th, td { padding: 0.4rem 0.6rem; }
+  }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+</style>
+</head>
+<body>
+<div class="container">
+  <div style="display:flex;align-items:center;gap:0.75rem;margin-bottom:1.5rem;">
+    <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+      <rect width="32" height="32" rx="8" fill="var(--accent)"/>
+      <path d="M8 16L14 22L24 10" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <div>
+      <h1 style="margin:0;">PayGuard Sprint Plan</h1>
+      <p style="color:var(--text-muted);margin:0;font-size:0.85rem;">Auto-generated from SPRINT_PLAN.md</p>
+    </div>
+  </div>
+  <h1 id="payguard-sprint-plan">PayGuard — Sprint Plan</h1>
+<blockquote>
+<p><strong>Comprehensive sprint breakdown covering all project aspects: completed work, in-progress items, and remaining work.</strong></p>
+<p>Generated: June 28, 2026 (Updated: July 5, 2026 — Comprehensive line-by-line review; all sprint statuses updated to reflect actual implementation)
+<strong>Overall Completion: ~60%</strong> (A comprehensive audit of all 14 projects was performed)
+Total Projects: 14 (12 C# + 2 F#) + 1 MAUI (planned) | <strong>6 Test Projects (67+ tests)</strong></p>
+</blockquote>
+<hr />
+<h2 id="table-of-contents">Table of Contents</h2>
+<ol>
+<li><a href="#1-completed-work-inventory">Completed Work Inventory</a></li>
+<li><a href="#2-blazor-hybrid--maui-frontend--compatibility-assessment">Blazor Hybrid + MAUI Frontend — Compatibility Assessment</a></li>
+<li><a href="#3-sprint-structure-overview">Sprint Structure Overview</a></li>
+<li><a href="#4-sprint-1-foundation--core-infrastructure">Sprint 1: Foundation &amp; Core Infrastructure</a></li>
+<li><a href="#5-sprint-2-identity--auth">Sprint 2: Identity &amp; Auth</a></li>
+<li><a href="#6-sprint-3-escrow-engine--transactions">Sprint 3: Escrow Engine &amp; Transactions</a></li>
+<li><a href="#7-sprint-4-payments-wallet--release-flows">Sprint 4: Payments, Wallet &amp; Release Flows</a></li>
+<li><a href="#8-sprint-5-kyc-trust--fraud">Sprint 5: KYC, Trust &amp; Fraud</a></li>
+<li><a href="#9-sprint-6-disputes-notifications--real-time">Sprint 6: Disputes, Notifications &amp; Real-time</a></li>
+<li><a href="#10-sprint-7-admin-portal--audit">Sprint 7: Admin Portal &amp; Audit</a></li>
+<li><a href="#11-sprint-8-testing-security--polish">Sprint 8: Testing, Security &amp; Polish</a></li>
+<li><a href="#12-sprint-9-production-readiness">Sprint 9: Production Readiness</a></li>
+<li><a href="#13-sprint-10-blazor-hybrid--maui-frontend--phase-1-scaffold--auth">Sprint 10: Blazor Hybrid + MAUI Frontend — Phase 1 (Scaffold &amp; Auth)</a></li>
+<li><a href="#14-sprint-11-blazor-hybrid--maui-frontend--phase-2-core-screens">Sprint 11: Blazor Hybrid + MAUI Frontend — Phase 2 (Core Screens)</a></li>
+<li><a href="#15-sprint-12-blazor-hybrid--maui-frontend--phase-3-admin-real-time--polish">Sprint 12: Blazor Hybrid + MAUI Frontend — Phase 3 (Admin, Real-time &amp; Polish)</a></li>
+<li><a href="#appendix-production-ready-data-architecture">Appendix: Production-Ready Data Architecture</a></li>
+<li><a href="#appendix-dependency-graph">Appendix: Dependency Graph</a></li>
+<li><a href="#appendix-task-allocation-by-developer-role">Appendix: Task Allocation by Developer Role</a></li>
+<li><a href="#appendix-effort-summary">Appendix: Effort Summary</a></li>
+</ol>
+<hr />
+<h2 id="1-completed-work-inventory">1. Completed Work Inventory</h2>
+<p>Before planning forward work, here is everything already built and verified:</p>
+<h3 id="11-architecture-project-structure">1.1 Architecture &amp; Project Structure</h3>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Status</th>
+<th>Details</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Solution scaffold</td>
+<td>✅ Complete</td>
+<td>14 projects, <code>PayGuard.slnx</code></td>
+</tr>
+<tr>
+<td>Central Package Management (CPM)</td>
+<td>✅ Complete</td>
+<td><code>Directory.Packages.props</code> with 18 package versions, grouped by category; all <code>.csproj</code> files reference packages without explicit versions</td>
+</tr>
+<tr>
+<td>Modular monolith pattern</td>
+<td>✅ Complete</td>
+<td>Each module: Domain → Application → Infrastructure</td>
+</tr>
+<tr>
+<td>Clean Architecture</td>
+<td>✅ Complete</td>
+<td>Consistent across all C# modules</td>
+</tr>
+<tr>
+<td>DI registration pattern</td>
+<td>✅ Complete</td>
+<td>Static <code>AddXxxModule()</code> extension methods</td>
+</tr>
+<tr>
+<td>Docker compose</td>
+<td>✅ Complete</td>
+<td>PostgreSQL 16 + Redis 7 (RabbitMQ/Kafka + MinIO to be added in Sprint 1)</td>
+</tr>
+<tr>
+<td><code>.env.example</code></td>
+<td>✅ Complete</td>
+<td>All environment variables documented</td>
+</tr>
+<tr>
+<td><code>.gitignore</code></td>
+<td>✅ Complete</td>
+<td>Standard .NET gitignore</td>
+</tr>
+</tbody>
+</table>
+<h3 id="12-shared-kernel-payguardshared">1.2 Shared Kernel (PayGuard.Shared)</h3>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Status</th>
+<th>Details</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>BaseEntity</td>
+<td>✅ Complete</td>
+<td>Id, CreatedAt, UpdatedAt</td>
+</tr>
+<tr>
+<td>IAggregateRoot marker</td>
+<td>✅ Complete</td>
+<td>Marker interface</td>
+</tr>
+<tr>
+<td>IAuditableEntity</td>
+<td>✅ Complete</td>
+<td>CreatedAt/UpdatedAt contract</td>
+</tr>
+<tr>
+<td>ValueObject base class</td>
+<td>✅ Complete</td>
+<td>Structural equality</td>
+</tr>
+<tr>
+<td>Result / Result\&lt;T&gt;</td>
+<td>✅ Complete</td>
+<td>Success/failure monad</td>
+</tr>
+<tr>
+<td>Money value object</td>
+<td>✅ Complete</td>
+<td>Add, Subtract, currency validation</td>
+</tr>
+<tr>
+<td>Email value object</td>
+<td>✅ Complete</td>
+<td>Regex validation, normalization</td>
+</tr>
+<tr>
+<td>PhoneNumber value object</td>
+<td>✅ Complete</td>
+<td>7-15 digit validation</td>
+</tr>
+<tr>
+<td>TransactionStatus enum</td>
+<td>✅ Complete</td>
+<td>10 states</td>
+</tr>
+<tr>
+<td>UserRole enum</td>
+<td>✅ Complete</td>
+<td>Buyer, Seller, Admin</td>
+</tr>
+<tr>
+<td>KYCStatus enum</td>
+<td>✅ Complete</td>
+<td>NotSubmitted, Pending, Verified, Rejected</td>
+</tr>
+<tr>
+<td>DisputeStatus enum</td>
+<td>✅ Complete</td>
+<td>Open, UnderReview, Resolved, Dismissed</td>
+</tr>
+<tr>
+<td>NotificationType enum</td>
+<td>✅ Complete</td>
+<td>Email, SMS, Push, InApp</td>
+</tr>
+<tr>
+<td>WalletStatus enum</td>
+<td>✅ Complete</td>
+<td>Active, Frozen, Closed</td>
+</tr>
+<tr>
+<td>WalletTransactionType enum</td>
+<td>✅ Complete</td>
+<td>Credit, Debit</td>
+</tr>
+</tbody>
+</table>
+<h3 id="13-identity-module-payguardidentity">1.3 Identity Module (PayGuard.Identity)</h3>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Status</th>
+<th>Details</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ApplicationUser entity</td>
+<td>✅ Complete</td>
+<td>Extends IdentityUser\&lt;Guid&gt; with KYC, TrustScore, verification flags</td>
+</tr>
+<tr>
+<td>IdentityDbContext</td>
+<td>✅ Complete</td>
+<td>PostgreSQL-backed Identity store</td>
+</tr>
+<tr>
+<td>ASP.NET Identity config</td>
+<td>✅ Complete</td>
+<td>Password rules, email confirmation requirement</td>
+</tr>
+<tr>
+<td>User registration</td>
+<td>✅ Complete</td>
+<td>Validates uniqueness, creates user, assigns Buyer role</td>
+</tr>
+<tr>
+<td>User login</td>
+<td>✅ Complete</td>
+<td>Password validation, LastLoginAt tracking</td>
+</tr>
+<tr>
+<td>Token refresh</td>
+<td>✅ Complete</td>
+<td>Redis-backed refresh token rotation</td>
+</tr>
+<tr>
+<td>JWT access token generation</td>
+<td>✅ Complete</td>
+<td>Configurable expiry, claims: sub, email, name, phone, kyc_status</td>
+</tr>
+<tr>
+<td>JWT refresh token generation</td>
+<td>✅ Complete</td>
+<td>64-byte random, Redis-backed</td>
+</tr>
+<tr>
+<td>OTP generation</td>
+<td>✅ Complete</td>
+<td>6-digit codes in Redis with TTL</td>
+</tr>
+<tr>
+<td>OTP validation</td>
+<td>✅ Complete</td>
+<td>Auto-deletes on successful verification</td>
+</tr>
+<tr>
+<td>Email verification endpoint</td>
+<td>✅ Complete</td>
+<td>Validates OTP, marks EmailVerified</td>
+</tr>
+<tr>
+<td>Phone verification endpoint</td>
+<td>✅ Complete</td>
+<td>Validates OTP, marks PhoneVerified</td>
+</tr>
+<tr>
+<td>Role seeding on startup</td>
+<td>✅ Complete</td>
+<td>All UserRole enum values created</td>
+</tr>
+</tbody>
+</table>
+<h3 id="14-escrow-module-payguardescrow">1.4 Escrow Module (PayGuard.Escrow)</h3>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Status</th>
+<th>Details</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Transaction domain entity</td>
+<td>✅ Complete</td>
+<td>Full lifecycle with event audit trail</td>
+</tr>
+<tr>
+<td>TransactionEvent entity</td>
+<td>✅ Complete</td>
+<td>FromStatus, ToStatus, ActorId, Reason</td>
+</tr>
+<tr>
+<td>Auto-generated references</td>
+<td>✅ Complete</td>
+<td>Format: <code>PG-{timestamp}-{random}</code></td>
+</tr>
+<tr>
+<td>CreateTransaction</td>
+<td>✅ Complete</td>
+<td>Validates buyer ≠ seller, amount &gt; 0</td>
+</tr>
+<tr>
+<td>GetTransaction</td>
+<td>✅ Complete</td>
+<td>Returns detail with events</td>
+</tr>
+<tr>
+<td>GetUserTransactions</td>
+<td>✅ Complete</td>
+<td>By userId</td>
+</tr>
+<tr>
+<td>GetAllTransactions</td>
+<td>✅ Complete</td>
+<td>Admin: paginated, filterable, searchable</td>
+</tr>
+<tr>
+<td>FundTransaction</td>
+<td>✅ Complete</td>
+<td>Validates buyer ownership, calls F# state machine</td>
+</tr>
+<tr>
+<td>StartDelivery</td>
+<td>✅ Complete</td>
+<td>Validates seller ownership</td>
+</tr>
+<tr>
+<td>ConfirmDelivery</td>
+<td>✅ Complete</td>
+<td>Validates buyer ownership</td>
+</tr>
+<tr>
+<td>ReleaseFunds</td>
+<td>✅ Complete</td>
+<td>With BypassActorCheck for admin</td>
+</tr>
+<tr>
+<td>CancelTransaction</td>
+<td>✅ Complete</td>
+<td>With BypassActorCheck for admin</td>
+</tr>
+<tr>
+<td>RefundTransaction</td>
+<td>✅ Complete</td>
+<td>With BypassActorCheck for admin</td>
+</tr>
+<tr>
+<td>DisputeTransaction</td>
+<td>✅ Complete</td>
+<td>Buyer or seller</td>
+</tr>
+<tr>
+<td>ResolveDisputeForSeller</td>
+<td>✅ Complete</td>
+<td>Admin action</td>
+</tr>
+<tr>
+<td>ResolveDisputeForBuyer</td>
+<td>✅ Complete</td>
+<td>Admin action</td>
+</tr>
+</tbody>
+</table>
+<h3 id="15-f-escrow-engine-payguardescrowengine">1.5 F# Escrow Engine (PayGuard.EscrowEngine)</h3>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Status</th>
+<th>Details</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>EscrowState discriminated union</td>
+<td>✅ Complete</td>
+<td>10 states with payloads</td>
+</tr>
+<tr>
+<td>Transition discriminated union</td>
+<td>✅ Complete</td>
+<td>8 transition types</td>
+</tr>
+<tr>
+<td>DisputeResolution union</td>
+<td>✅ Complete</td>
+<td>ReleaseToSeller, RefundToBuyer</td>
+</tr>
+<tr>
+<td>TransitionError union</td>
+<td>✅ Complete</td>
+<td>InvalidTransition, DuplicateOperation, MissingRequirement</td>
+</tr>
+<tr>
+<td>applyTransition function</td>
+<td>✅ Complete</td>
+<td>Pure state machine core</td>
+</tr>
+<tr>
+<td>nextStates function</td>
+<td>✅ Complete</td>
+<td>Valid next states from current</td>
+</tr>
+<tr>
+<td>canTransition function</td>
+<td>✅ Complete</td>
+<td>Boolean check</td>
+</tr>
+<tr>
+<td>applyTransitionByCode</td>
+<td>✅ Complete</td>
+<td>C#-friendly wrapper; int status codes + string names</td>
+</tr>
+</tbody>
+</table>
+<h3 id="16-wallet-module-payguardwallet">1.6 Wallet Module (PayGuard.Wallet)</h3>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Status</th>
+<th>Details</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Wallet domain entity</td>
+<td>✅ Complete</td>
+<td>Balance, Currency, Status, Credit/Debit/Freeze/Close</td>
+</tr>
+<tr>
+<td>WalletTransaction entity</td>
+<td>✅ Complete</td>
+<td>BalanceBefore, BalanceAfter audit trail</td>
+</tr>
+<tr>
+<td>GetWallet</td>
+<td>✅ Complete</td>
+<td>By userId</td>
+</tr>
+<tr>
+<td>Credit</td>
+<td>✅ Complete</td>
+<td>Auto-creates wallet if not exists</td>
+</tr>
+<tr>
+<td>Debit</td>
+<td>✅ Complete</td>
+<td>Currency match + sufficient funds validation</td>
+</tr>
+<tr>
+<td>Transfer</td>
+<td>✅ Complete</td>
+<td>Cross-user atomic debit+credit</td>
+</tr>
+<tr>
+<td>GetTransactions</td>
+<td>✅ Complete</td>
+<td>Paginated history</td>
+</tr>
+</tbody>
+</table>
+<h3 id="17-payments-module-payguardpayments">1.7 Payments Module (PayGuard.Payments)</h3>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Status</th>
+<th>Details</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Payment domain entity</td>
+<td>✅ Complete</td>
+<td>Tracks Paystack reference, auth URL, status</td>
+</tr>
+<tr>
+<td>PaystackInitializeRequest/Response DTOs</td>
+<td>✅ Complete</td>
+<td>Full Paystack API records</td>
+</tr>
+<tr>
+<td>PaystackVerifyRequest/Response DTOs</td>
+<td>✅ Complete</td>
+<td>Full Paystack API records</td>
+</tr>
+<tr>
+<td>PaystackClient HTTP wrapper</td>
+<td>✅ Complete</td>
+<td>Initialize + verify endpoints</td>
+</tr>
+<tr>
+<td>InitializePayment</td>
+<td>✅ Complete</td>
+<td>Creates payment, calls Paystack, stores auth URL</td>
+</tr>
+<tr>
+<td>VerifyPayment</td>
+<td>✅ Complete</td>
+<td>Verifies with Paystack, auto-funds escrow on success</td>
+</tr>
+<tr>
+<td>GetPayment</td>
+<td>✅ Complete</td>
+<td>By ID</td>
+</tr>
+<tr>
+<td>GetPaymentByTransaction</td>
+<td>✅ Complete</td>
+<td>By transaction ID</td>
+</tr>
+<tr>
+<td>GetPayments (admin)</td>
+<td>✅ Complete</td>
+<td>Paginated, filterable, searchable</td>
+</tr>
+</tbody>
+</table>
+<h3 id="18-kyc-module-payguardkyc">1.8 KYC Module (PayGuard.KYC)</h3>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Status</th>
+<th>Details</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>KYCDocument entity</td>
+<td>✅ Complete</td>
+<td>Submission + review tracking</td>
+</tr>
+<tr>
+<td>DocumentType enum</td>
+<td>✅ Complete</td>
+<td>6 document types including BusinessRegistration</td>
+</tr>
+<tr>
+<td>SubmitDocument</td>
+<td>✅ Complete</td>
+<td>Creates document with Pending status</td>
+</tr>
+<tr>
+<td>GetUserDocuments</td>
+<td>✅ Complete</td>
+<td>Lists user's documents</td>
+</tr>
+<tr>
+<td>ReviewDocument</td>
+<td>✅ Complete</td>
+<td>Admin approve/reject with validation</td>
+</tr>
+<tr>
+<td>GetPendingReviews</td>
+<td>✅ Complete</td>
+<td>All pending documents</td>
+</tr>
+<tr>
+<td>KYC status endpoint</td>
+<td>✅ Complete</td>
+<td>Aggregates document statuses</td>
+</tr>
+</tbody>
+</table>
+<h3 id="19-dispute-module-payguarddispute">1.9 Dispute Module (PayGuard.Dispute)</h3>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Status</th>
+<th>Details</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Dispute domain entity</td>
+<td>✅ Complete</td>
+<td>Full lifecycle with evidence</td>
+</tr>
+<tr>
+<td>DisputeEvidence entity</td>
+<td>✅ Complete</td>
+<td>File URL, uploaded by, description</td>
+</tr>
+<tr>
+<td>OpenDispute</td>
+<td>✅ Complete</td>
+<td>Checks for existing active dispute</td>
+</tr>
+<tr>
+<td>GetDispute</td>
+<td>✅ Complete</td>
+<td>By ID</td>
+</tr>
+<tr>
+<td>GetDisputesByUser</td>
+<td>✅ Complete</td>
+<td>All user disputes</td>
+</tr>
+<tr>
+<td>GetDisputesByTransaction</td>
+<td>✅ Complete</td>
+<td>All disputes for transaction</td>
+</tr>
+<tr>
+<td>AddEvidence</td>
+<td>✅ Complete</td>
+<td>Validates dispute is open/under review</td>
+</tr>
+<tr>
+<td>EscalateDispute</td>
+<td>✅ Complete</td>
+<td>Changes to UnderReview status</td>
+</tr>
+<tr>
+<td>ResolveDispute</td>
+<td>✅ Complete</td>
+<td>Admin resolution with notes</td>
+</tr>
+<tr>
+<td>DismissDispute</td>
+<td>✅ Complete</td>
+<td>Admin dismissal with reason</td>
+</tr>
+<tr>
+<td>GetDisputesByStatus</td>
+<td>✅ Complete</td>
+<td>Filtered query</td>
+</tr>
+<tr>
+<td>GetPending (open + under review)</td>
+<td>✅ Complete</td>
+<td>Combined pending disputes</td>
+</tr>
+</tbody>
+</table>
+<h3 id="110-notifications-module-payguardnotifications">1.10 Notifications Module (PayGuard.Notifications)</h3>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Status</th>
+<th>Details</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Notification entity</td>
+<td>✅ Complete</td>
+<td>Full tracking: sent, read, errors</td>
+</tr>
+<tr>
+<td>Send notification</td>
+<td>✅ Complete</td>
+<td>Stores notification, marks send attempt</td>
+</tr>
+<tr>
+<td>GetUserNotifications</td>
+<td>✅ Complete</td>
+<td>Paginated, optional unread-only</td>
+</tr>
+<tr>
+<td>MarkAsRead</td>
+<td>✅ Complete</td>
+<td>Validates ownership</td>
+</tr>
+<tr>
+<td>GetUnreadCount</td>
+<td>✅ Complete</td>
+<td>Per-user count</td>
+</tr>
+<tr>
+<td>SendToChannel stub</td>
+<td>✅ Complete</td>
+<td>Logs to ILogger (no real delivery)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="111-admin-module-payguardadmin">1.11 Admin Module (PayGuard.Admin)</h3>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Status</th>
+<th>Details</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AuditLog entity</td>
+<td>✅ Complete</td>
+<td>AdminId, Action, EntityType, EntityId, Details</td>
+</tr>
+<tr>
+<td>SystemConfiguration entity</td>
+<td>✅ Complete</td>
+<td>Key-value store with audit</td>
+</tr>
+<tr>
+<td>GetAuditLogs</td>
+<td>✅ Complete</td>
+<td>Paginated</td>
+</tr>
+<tr>
+<td>GetAllConfigurations</td>
+<td>✅ Complete</td>
+<td>Key-sorted</td>
+</tr>
+<tr>
+<td>GetConfiguration</td>
+<td>✅ Complete</td>
+<td>By key</td>
+</tr>
+<tr>
+<td>SetConfiguration</td>
+<td>✅ Complete</td>
+<td>Upsert with audit</td>
+</tr>
+<tr>
+<td>LogAdminAction</td>
+<td>✅ Complete</td>
+<td>Manual audit logging</td>
+</tr>
+<tr>
+<td>Dashboard statistics</td>
+<td>✅ Complete</td>
+<td>User/transaction/KYC/dispute/payment counts</td>
+</tr>
+</tbody>
+</table>
+<h3 id="112-web-host-payguardweb">1.12 Web Host (PayGuard.Web)</h3>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Status</th>
+<th>Details</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>JWT Bearer auth setup</td>
+<td>✅ Complete</td>
+<td>Issuer, audience, lifetime, signing key validation</td>
+</tr>
+<tr>
+<td>Authorization setup</td>
+<td>✅ Complete</td>
+<td>Role-based policies</td>
+</tr>
+<tr>
+<td>Redis singleton</td>
+<td>✅ Complete</td>
+<td>ConnectionMultiplexer</td>
+</tr>
+<tr>
+<td>SignalR setup</td>
+<td>✅ Complete</td>
+<td>Transaction hub registered</td>
+</tr>
+<tr>
+<td>CORS configuration</td>
+<td>✅ Complete</td>
+<td>Config-driven: dev mode allows all origins (<code>["*"]</code>), production uses <code>WithOrigins()</code> from <code>appsettings.json</code>; AllowsCredentials for SignalR</td>
+</tr>
+<tr>
+<td>Rate limiting (3 policies)</td>
+<td>✅ Complete</td>
+<td>Global (200/min), Auth (10/min), Admin (300/min)</td>
+</tr>
+<tr>
+<td>PostgreSQL health check</td>
+<td>✅ Complete</td>
+<td>Raw NpgsqlConnection + SELECT 1</td>
+</tr>
+<tr>
+<td>Redis health check</td>
+<td>✅ Complete</td>
+<td>IDatabase.PingAsync()</td>
+</tr>
+<tr>
+<td>Exception handling middleware</td>
+<td>✅ Complete</td>
+<td>Maps exceptions to proper HTTP status codes</td>
+</tr>
+<tr>
+<td>Request logging middleware</td>
+<td>✅ Complete</td>
+<td>Method, path, status code, elapsed time</td>
+</tr>
+<tr>
+<td>Serilog configuration</td>
+<td>✅ Complete</td>
+<td>Console + rolling file</td>
+</tr>
+<tr>
+<td>Swagger in development</td>
+<td>✅ Complete</td>
+<td>With SwaggerUI</td>
+</tr>
+<tr>
+<td>All module DI registrations</td>
+<td>✅ Complete</td>
+<td>8 modules wired</td>
+</tr>
+<tr>
+<td>Role seeding on startup</td>
+<td>✅ Complete</td>
+<td>All UserRole enum values</td>
+</tr>
+<tr>
+<td>AuthController (5 endpoints)</td>
+<td>✅ Complete</td>
+<td>Register, login, refresh, verify-email, verify-phone</td>
+</tr>
+<tr>
+<td>TransactionsController (10 endpoints)</td>
+<td>✅ Complete</td>
+<td>Full escrow CRUD</td>
+</tr>
+<tr>
+<td>PaymentsController (3 endpoints)</td>
+<td>✅ Complete</td>
+<td>Initialize, verify, get</td>
+</tr>
+<tr>
+<td>WalletController (3 endpoints)</td>
+<td>✅ Complete</td>
+<td>Balance, transactions, transfer</td>
+</tr>
+<tr>
+<td>KYCController (5 endpoints)</td>
+<td>✅ Complete</td>
+<td>Documents, status, review, pending</td>
+</tr>
+<tr>
+<td>DisputeController (8 endpoints)</td>
+<td>✅ Complete</td>
+<td>Full dispute lifecycle</td>
+</tr>
+<tr>
+<td>NotificationsController (3 endpoints)</td>
+<td>✅ Complete</td>
+<td>List, unread-count, mark-read</td>
+</tr>
+<tr>
+<td>AdminController (28 endpoints)</td>
+<td>✅ Complete</td>
+<td>Dashboard, users, transactions, KYC, disputes, payments, config</td>
+</tr>
+<tr>
+<td>HealthController (2 endpoints)</td>
+<td>✅ Complete</td>
+<td>/api/health, /api/health/ready</td>
+</tr>
+<tr>
+<td>TransactionHub</td>
+<td>✅ Complete</td>
+<td>Join/leave transaction and user groups</td>
+</tr>
+</tbody>
+</table>
+<h3 id="113-tests">1.13 Tests (67+ tests across 6 test projects)</h3>
+<table>
+<thead>
+<tr>
+<th>Test Project</th>
+<th>Tests</th>
+<th>Details</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PayGuard.Shared.Tests</td>
+<td>6</td>
+<td>Money (Add, Subtract, negative), Email (valid/invalid theory), PhoneNumber (valid/invalid theory), Enum values</td>
+</tr>
+<tr>
+<td>PayGuard.EscrowEngine.Tests</td>
+<td>9</td>
+<td>State machine: Created→Funded, Full happy path, Cancel, Refund (5 theory), Dispute resolution, Invalid transitions</td>
+</tr>
+<tr>
+<td>PayGuard.Escrow.Tests</td>
+<td>20+</td>
+<td>EscrowService: Create (3), Get (2), Fund (2), StartDelivery (2), ConfirmDelivery (2), Release (2), Cancel (3), Refund (2), Admin ops (3), Dispute (2), Resolve (3), Listing (2)</td>
+</tr>
+<tr>
+<td>PayGuard.Identity.Tests</td>
+<td>12</td>
+<td>AuthService: Register (2), Login (3), Refresh (1), VerifyEmail (2), VerifyPhone (1), ForgotPassword (2), ResetPassword (3), VoiceOtp (1)</td>
+</tr>
+<tr>
+<td>PayGuard.Dispute.Tests</td>
+<td>6</td>
+<td>DisputeAutoEscalationService: escalates old, skips recent, mixed batch, empty, error resilience, graceful shutdown</td>
+</tr>
+<tr>
+<td>PayGuard.Web.Tests</td>
+<td>19+</td>
+<td>TransactionsController (5 auto-release tests), RequireScopeAttribute (14 scope auth tests)</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="2-blazor-hybrid-maui-frontend-compatibility-assessment">2. Blazor Hybrid + MAUI Frontend — Compatibility Assessment</h2>
+<p><strong>Verdict: ✅ Well-Suited</strong> — The existing backend architecture is an ideal fit for a Blazor Hybrid + .NET MAUI client.</p>
+<h3 id="why-it-works">Why It Works</h3>
+<table>
+<thead>
+<tr>
+<th>Backend Feature</th>
+<th>Consumed By MAUI Client</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>REST API controllers</strong> (auth, escrow, wallet, KYC, disputes, payments, admin, notifications)</td>
+<td><code>HttpClient</code> with JWT bearer token in <code>SecureStorage</code></td>
+</tr>
+<tr>
+<td><strong>SignalR hub</strong> (<code>/hubs/transaction</code>)</td>
+<td><code>Microsoft.AspNetCore.SignalR.Client</code> NuGet — works natively in MAUI</td>
+</tr>
+<tr>
+<td><strong>DTOs</strong> (<code>AuthRequests.cs</code>, <code>WalletRequests.cs</code>, etc.)</td>
+<td>Currently in <code>PayGuard.Web</code> — need to <strong>move to <code>PayGuard.Shared</code></strong> for MAUI re-use</td>
+</tr>
+<tr>
+<td><strong>Shared enums, value objects, <code>Result&lt;T&gt;</code></strong></td>
+<td>Already in <code>PayGuard.Shared</code> — MAUI can reference directly</td>
+</tr>
+<tr>
+<td><strong>JWT Auth</strong></td>
+<td>Store token in <code>SecureStorage</code> (MAUI API), auto-attach to <code>HttpClient</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="runtime-compatibility">Runtime Compatibility</h3>
+<table>
+<thead>
+<tr>
+<th>Requirement</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>.NET 10.0.301</td>
+<td>✅ Installed</td>
+</tr>
+<tr>
+<td>MAUI workloads (<code>android</code>, <code>ios</code>, <code>maccatalyst</code>, <code>maui-windows</code>)</td>
+<td>✅ All installed via VS 18.7</td>
+</tr>
+<tr>
+<td>Windows primary target</td>
+<td>✅ <code>maui-windows</code> workload present</td>
+</tr>
+</tbody>
+</table>
+<h3 id="key-changes-required">Key Changes Required</h3>
+<ol>
+<li><strong>Move DTOs</strong> from <code>PayGuard.Web/DTOs/</code> → <code>PayGuard.Shared/DTOs/</code> (so MAUI client can share request/response types)</li>
+<li><strong>Add <code>Microsoft.AspNetCore.SignalR.Client</code></strong> to the MAUI project for real-time communication</li>
+<li><strong>Scaffold <code>PayGuard.Maui</code></strong> — a MAUI project with <code>Microsoft.NET.Sdk.Maui</code> SDK</li>
+<li><strong>Create <code>ApiClient</code> service</strong> in MAUI — wraps <code>HttpClient</code> with JWT injection and error handling</li>
+</ol>
+<h3 id="proposed-project-structure">Proposed Project Structure</h3>
+<div class="codehilite"><pre><span></span><code><span class="n">src</span><span class="o">/</span>
+<span class="w">  </span><span class="n">PayGuard</span><span class="p">.</span><span class="n">Maui</span><span class="o">/</span><span class="w">                      </span><span class="p">#</span><span class="w"> </span><span class="n">MAUI</span><span class="w"> </span><span class="n">Blazor</span><span class="w"> </span><span class="n">Hybrid</span><span class="w"> </span><span class="n">App</span>
+<span class="w">    </span><span class="n">PayGuard</span><span class="p">.</span><span class="n">Maui</span><span class="p">.</span><span class="n">csproj</span><span class="w">              </span><span class="p">#</span><span class="w"> </span><span class="o">&lt;</span><span class="n">Project</span><span class="w"> </span><span class="n">Sdk</span><span class="o">=</span><span class="s">&quot;Microsoft.NET.Sdk.Maui&quot;</span><span class="o">&gt;</span>
+<span class="w">    </span><span class="n">MauiProgram</span><span class="p">.</span><span class="n">cs</span><span class="w">                    </span><span class="p">#</span><span class="w"> </span><span class="n">Entry</span><span class="w"> </span><span class="nl">point:</span><span class="w"> </span><span class="n">registers</span><span class="w"> </span><span class="n">services</span><span class="p">,</span><span class="w"> </span><span class="n">HttpClient</span>
+<span class="w">    </span><span class="n">App</span><span class="p">.</span><span class="n">xaml</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">App</span><span class="p">.</span><span class="n">xaml</span><span class="p">.</span><span class="n">cs</span>
+<span class="w">    </span><span class="n">AppShell</span><span class="p">.</span><span class="n">xaml</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">AppShell</span><span class="p">.</span><span class="n">xaml</span><span class="p">.</span><span class="n">cs</span><span class="w">   </span><span class="p">#</span><span class="w"> </span><span class="n">Shell</span><span class="w"> </span><span class="n">navigation</span><span class="w"> </span><span class="p">(</span><span class="n">flyout</span><span class="o">/</span><span class="n">tabs</span><span class="p">)</span>
+<span class="w">    </span><span class="n">Pages</span><span class="o">/</span>
+<span class="w">      </span><span class="n">Auth</span><span class="o">/</span>
+<span class="w">        </span><span class="n">Login</span><span class="p">.</span><span class="n">razor</span>
+<span class="w">        </span><span class="n">Register</span><span class="p">.</span><span class="n">razor</span>
+<span class="w">      </span><span class="n">Escrow</span><span class="o">/</span>
+<span class="w">        </span><span class="n">Transactions</span><span class="p">.</span><span class="n">razor</span>
+<span class="w">        </span><span class="n">TransactionDetail</span><span class="p">.</span><span class="n">razor</span>
+<span class="w">      </span><span class="n">Wallet</span><span class="o">/</span>
+<span class="w">        </span><span class="n">Wallet</span><span class="p">.</span><span class="n">razor</span>
+<span class="w">      </span><span class="n">KYC</span><span class="o">/</span>
+<span class="w">        </span><span class="n">Documents</span><span class="p">.</span><span class="n">razor</span>
+<span class="w">      </span><span class="n">Disputes</span><span class="o">/</span>
+<span class="w">        </span><span class="n">Disputes</span><span class="p">.</span><span class="n">razor</span>
+<span class="w">    </span><span class="n">Components</span><span class="o">/</span>
+<span class="w">      </span><span class="n">Layout</span><span class="o">/</span>
+<span class="w">        </span><span class="n">MainLayout</span><span class="p">.</span><span class="n">razor</span>
+<span class="w">      </span><span class="n">Shared</span><span class="o">/</span>
+<span class="w">        </span><span class="n">AuthHeader</span><span class="p">.</span><span class="n">razor</span>
+<span class="w">        </span><span class="n">StatusBadge</span><span class="p">.</span><span class="n">razor</span>
+<span class="w">        </span><span class="n">LoadingSpinner</span><span class="p">.</span><span class="n">razor</span>
+<span class="w">    </span><span class="n">Services</span><span class="o">/</span>
+<span class="w">      </span><span class="n">ApiClient</span><span class="p">.</span><span class="n">cs</span><span class="w">                   </span><span class="p">#</span><span class="w"> </span><span class="n">HttpClient</span><span class="w"> </span><span class="n">wrapper</span><span class="w"> </span><span class="n">with</span><span class="w"> </span><span class="n">JWT</span><span class="w"> </span><span class="n">injection</span>
+<span class="w">      </span><span class="n">AuthService</span><span class="p">.</span><span class="n">cs</span><span class="w">                 </span><span class="p">#</span><span class="w"> </span><span class="n">Login</span><span class="p">,</span><span class="w"> </span><span class="n">register</span><span class="p">,</span><span class="w"> </span><span class="n">token</span><span class="w"> </span><span class="n">storage</span>
+<span class="w">      </span><span class="n">EscrowService</span><span class="p">.</span><span class="n">cs</span>
+<span class="w">      </span><span class="n">WalletService</span><span class="p">.</span><span class="n">cs</span>
+<span class="w">      </span><span class="n">KYCService</span><span class="p">.</span><span class="n">cs</span>
+<span class="w">      </span><span class="n">DisputeService</span><span class="p">.</span><span class="n">cs</span>
+<span class="w">      </span><span class="n">NotificationService</span><span class="p">.</span><span class="n">cs</span>
+<span class="w">    </span><span class="n">wwwroot</span><span class="o">/</span>
+<span class="w">      </span><span class="n">css</span><span class="o">/</span><span class="n">app</span><span class="p">.</span><span class="n">css</span>
+<span class="w">      </span><span class="n">js</span><span class="o">/</span><span class="n">app</span><span class="p">.</span><span class="n">js</span>
+<span class="w">    </span><span class="n">Platforms</span><span class="o">/</span>
+<span class="w">      </span><span class="n">Android</span><span class="o">/</span>
+<span class="w">      </span><span class="n">iOS</span><span class="o">/</span>
+<span class="w">      </span><span class="n">Windows</span><span class="o">/</span>
+</code></pre></div>
+
+<hr />
+<h2 id="3-sprint-structure-overview">3. Sprint Structure Overview</h2>
+<h3 id="31-planning-approach">3.1 Planning Approach</h3>
+<p>This sprint plan follows the original <strong>Phase 1-8 structure</strong> from <code>PLAN.md</code> but reorganizes it into <strong>9 sprints</strong> with the following principles:</p>
+<ul>
+<li><strong>Each sprint produces a working, testable increment</strong></li>
+<li><strong>Dependencies are respected</strong> — sprints that depend on others are ordered accordingly</li>
+<li><strong>Critical infrastructure gaps are prioritized</strong> — real notification delivery, OTP delivery, webhooks</li>
+<li><strong>Testing is embedded in every sprint</strong>, not deferred to the end</li>
+<li><strong>Effort estimates</strong> use T-shirt sizing (S, M, L, XL)</li>
+</ul>
+<h3 id="32-sprint-summary">3.2 Sprint Summary</h3>
+<table>
+<thead>
+<tr>
+<th>Sprint</th>
+<th>Focus</th>
+<th>Duration</th>
+<th>Stories</th>
+<th>Effort</th>
+<th>Complete</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Foundation &amp; Core Infra</td>
+<td>2 weeks</td>
+<td>14</td>
+<td>XL</td>
+<td><strong>11/14 (79%)</strong></td>
+</tr>
+<tr>
+<td>2</td>
+<td>Identity &amp; Auth</td>
+<td>1 week</td>
+<td>10</td>
+<td>M</td>
+<td><strong>10/10 (100%)</strong></td>
+</tr>
+<tr>
+<td>3</td>
+<td>Escrow Engine &amp; Transactions</td>
+<td>1 week</td>
+<td>9</td>
+<td>M</td>
+<td><strong>7/9 (78%)</strong></td>
+</tr>
+<tr>
+<td>4</td>
+<td>Payments, Wallet &amp; Release</td>
+<td>2 weeks</td>
+<td>12</td>
+<td>L</td>
+<td><strong>5/12 (42%)</strong></td>
+</tr>
+<tr>
+<td>5</td>
+<td>KYC, Trust &amp; Fraud</td>
+<td>2 weeks</td>
+<td>10</td>
+<td>L</td>
+<td><strong>3/10 (30%)</strong></td>
+</tr>
+<tr>
+<td>6</td>
+<td>Disputes, Notifications &amp; Real-time</td>
+<td>2 weeks</td>
+<td>13</td>
+<td>XL</td>
+<td><strong>5/13 (38%)</strong></td>
+</tr>
+<tr>
+<td>7</td>
+<td>Admin Portal &amp; Audit</td>
+<td>1 week</td>
+<td>7</td>
+<td>M</td>
+<td><strong>3/7 (43%)</strong></td>
+</tr>
+<tr>
+<td>8</td>
+<td>Testing, Security &amp; Polish</td>
+<td>2 weeks</td>
+<td>15</td>
+<td>XL</td>
+<td><strong>4/15 (27%)</strong></td>
+</tr>
+<tr>
+<td>9</td>
+<td>Production Readiness</td>
+<td>2 weeks</td>
+<td>12</td>
+<td>XL</td>
+<td><strong>0/12 (0%)</strong></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Overall Backend: 48/102 stories complete (~47%) | 6 Test Projects with 67+ tests</strong></p>
+<hr />
+<h3 id="frontend-sprints-parallel-track-or-sequential-after-backend">Frontend Sprints (Parallel Track or Sequential After Backend)</h3>
+<table>
+<thead>
+<tr>
+<th>Sprint</th>
+<th>Focus</th>
+<th>Duration</th>
+<th>Stories</th>
+<th>Effort</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>10</td>
+<td>MAUI Phase 1: Scaffold &amp; Auth</td>
+<td>2 weeks</td>
+<td>12</td>
+<td>L</td>
+</tr>
+<tr>
+<td>11</td>
+<td>MAUI Phase 2: Core Screens</td>
+<td>3 weeks</td>
+<td>15</td>
+<td>XL</td>
+</tr>
+<tr>
+<td>12</td>
+<td>MAUI Phase 3: Admin, Real-time &amp; Polish</td>
+<td>2 weeks</td>
+<td>11</td>
+<td>L</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Total frontend: 7 weeks / 38 stories, running after Sprint 8 (or concurrently with Sprints 6-8 if team capacity allows).</strong></p>
+<hr />
+<h2 id="4-sprint-1-foundation-core-infrastructure">4. Sprint 1: Foundation &amp; Core Infrastructure</h2>
+<p><strong>Goal:</strong> Verify and harden the existing foundation; nothing new to build — this sprint is about auditing, documenting, and stabilizing what's already in place.</p>
+<p><strong>Duration:</strong> 2 weeks | <strong>Effort:</strong> XL | <strong>Dependencies:</strong> None</p>
+<h3 id="41-stories">4.1 Stories</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Story</th>
+<th>Status</th>
+<th>Effort</th>
+<th>Acceptance Criteria</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1.1</td>
+<td>Audit all existing <code>.csproj</code> files for consistency</td>
+<td>✅ Complete</td>
+<td>S</td>
+<td>All 12 C# projects have consistent package versions, target framework, nullable settings; Central Package Management (CPM) with <code>Directory.Packages.props</code> established — 18 package versions centralized</td>
+</tr>
+<tr>
+<td>1.2</td>
+<td>Validate solution build across all projects</td>
+<td>✅ Complete</td>
+<td>S</td>
+<td><code>dotnet build</code> succeeds with zero warnings</td>
+</tr>
+<tr>
+<td>1.3</td>
+<td>Create comprehensive architecture decision record (ADR)</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Document all architectural decisions: modular monolith, F# for state machine, Paystack choice, etc.</td>
+</tr>
+<tr>
+<td>1.4</td>
+<td>Add XML documentation headers to all public APIs</td>
+<td>✅ Complete</td>
+<td>M</td>
+<td>All services, interfaces, domain entities, controllers, and middleware have <code>&lt;summary&gt;</code> comments</td>
+</tr>
+<tr>
+<td>1.5</td>
+<td>Fix CORS for production: restrict origins via configuration</td>
+<td>✅ Complete</td>
+<td>S</td>
+<td>CORS policy reads allowed origins from <code>appsettings.json</code>; uses <code>AllowAnyOrigin()</code> in dev mode (["*"]) and <code>WithOrigins()</code> in production; <code>AllowCredentials()</code> enabled for SignalR</td>
+</tr>
+<tr>
+<td>1.6</td>
+<td>Extract duplicate <code>GetUserId()</code> into a shared base controller</td>
+<td>✅ Complete</td>
+<td>S</td>
+<td><code>BaseController.cs</code> created with <code>protected Guid GetUserId()</code>; 7 controllers (Wallet, Dispute, Transactions, Payments, Notifications, KYC, Admin) updated to inherit from BaseController; private GetUserId() removed from all 7</td>
+</tr>
+<tr>
+<td>1.7</td>
+<td>Add FluentValidation for all request DTOs</td>
+<td>✅ Complete</td>
+<td>M</td>
+<td>20 validators created across 7 files (Auth, Wallet, Transactions, Payments, KYC, Dispute, Admin); registered via <code>AddValidatorsFromAssemblyContaining</code> + <code>AddFluentValidationAutoValidation</code></td>
+</tr>
+<tr>
+<td>1.8</td>
+<td>Configure <code>CancellationToken</code> timeout on health check DB query</td>
+<td>✅ Complete</td>
+<td>S</td>
+<td>PostgreSQL health check uses <code>CancellationTokenSource.CreateLinkedTokenSource</code> with 5s <code>CancelAfter</code>; catches <code>OperationCanceledException</code> for timeout reporting</td>
+</tr>
+<tr>
+<td>1.9</td>
+<td>Fix stale <code>PayGuard.Web.http</code> file</td>
+<td>✅ Complete</td>
+<td>S</td>
+<td>Replaced <code>/weatherforecast/</code> with 40+ real API examples covering all 9 controllers (Auth, Transactions, Wallet, Payments, KYC, Disputes, Notifications, Admin, Health)</td>
+</tr>
+<tr>
+<td>1.10</td>
+<td>Generate EF Core initial migration</td>
+<td>✅ Complete</td>
+<td>M</td>
+<td>EF Core migrations for all 6 DbContexts covering all 8 schemas</td>
+</tr>
+<tr>
+<td>1.11</td>
+<td>Write README.md with development setup instructions</td>
+<td>🔄 To Do</td>
+<td>S</td>
+<td>Clear setup guide: Docker, connection strings, JWT secret, Paystack keys</td>
+</tr>
+<tr>
+<td>1.12</td>
+<td>Add RabbitMQ to Docker Compose and configure basic setup</td>
+<td>✅ Complete</td>
+<td>M</td>
+<td><code>docker-compose.yml</code> includes RabbitMQ service; health check configured; .env vars documented in <code>.env.example</code></td>
+</tr>
+<tr>
+<td>1.13</td>
+<td>Add MinIO (S3-compatible object storage) to Docker Compose and configure basic setup</td>
+<td>✅ Complete</td>
+<td>M</td>
+<td><code>docker-compose.yml</code> includes MinIO service; access/secret keys configurable via .env; health check configured</td>
+</tr>
+<tr>
+<td>1.14</td>
+<td>Document data architecture decision record — event broker selection (RabbitMQ vs Kafka) and MinIO integration</td>
+<td>✅ Complete</td>
+<td>S</td>
+<td>ADR created at <code>docs/adr/001-data-architecture-event-broker-and-object-storage.md</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="42-definition-of-done">4.2 Definition of Done</h3>
+<ul>
+<li>[ ] <code>dotnet build</code> — 0 errors, 0 warnings</li>
+<li>[ ] <code>dotnet test</code> — all 14 existing tests pass</li>
+<li>[ ] Docker Compose starts PostgreSQL + Redis + RabbitMQ/Kafka + MinIO</li>
+<li>[ ] API starts and Swagger loads at <code>/swagger</code></li>
+<li>[ ] Health check endpoints return healthy</li>
+<li>[ ] EF Core migration script exists in <code>database/migrations/</code></li>
+<li>[ ] Data architecture ADR documents broker selection and MinIO bucket strategy</li>
+</ul>
+<hr />
+<h2 id="5-sprint-2-identity-auth">5. Sprint 2: Identity &amp; Auth</h2>
+<p><strong>Goal:</strong> Complete the remaining 10% of the Identity module — OTP delivery and password reset.</p>
+<p><strong>Duration:</strong> 1 week | <strong>Effort:</strong> M | <strong>Dependencies:</strong> Sprint 1</p>
+<h3 id="51-stories">5.1 Stories</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Story</th>
+<th>Status</th>
+<th>Effort</th>
+<th>Acceptance Criteria</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2.1</td>
+<td>Integrate email delivery service for OTP</td>
+<td>✅ Complete</td>
+<td>M</td>
+<td>OTP email sent via configured provider (e.g., SendGrid); configurable from address</td>
+</tr>
+<tr>
+<td>2.2</td>
+<td>Integrate SMS delivery service for OTP</td>
+<td>✅ Complete</td>
+<td>M</td>
+<td>OTP SMS sent via configured provider (e.g., Twilio, Termii); configurable sender ID</td>
+</tr>
+<tr>
+<td>2.3</td>
+<td>Implement password reset flow</td>
+<td>✅ Complete</td>
+<td>M</td>
+<td>POST /api/auth/forgot-password (sends reset token), POST /api/auth/reset-password (validates token + new password)</td>
+</tr>
+<tr>
+<td>2.4</td>
+<td>Add account lockout after failed login attempts</td>
+<td>✅ Complete</td>
+<td>S</td>
+<td>Identity config: 5 failed attempts → 15 min lockout</td>
+</tr>
+<tr>
+<td>2.5</td>
+<td>Add email template support for verification/password reset</td>
+<td>✅ Complete</td>
+<td>S</td>
+<td>Configurable email templates stored in SystemConfiguration or appsettings</td>
+</tr>
+<tr>
+<td>2.6</td>
+<td>Integrate WiFicall.ng voice OTP delivery for phone verification</td>
+<td>✅ Complete</td>
+<td>M</td>
+<td>POST /api/auth/send-voice-otp — calls WiFicall.ng voice API; delivers OTP via phone call; configurable caller ID and retry logic</td>
+</tr>
+<tr>
+<td>2.7</td>
+<td>Write unit tests for auth service</td>
+<td>✅ Complete</td>
+<td>M</td>
+<td>Tests for register, login, refresh, verify-email, verify-phone, forgot-password, reset-password, voice-otp</td>
+</tr>
+<tr>
+<td>2.8</td>
+<td>Add <code>jti</code> and scope claims to JWT; implement Redis token blacklist with <code>OnTokenValidated</code></td>
+<td>✅ Complete</td>
+<td>S</td>
+<td>JWT tokens include <code>jti</code> (JWT ID) and <code>scope</code> claims; <code>OnTokenValidated</code> event checks Redis for blacklisted <code>jti</code>; <code>POST /api/auth/logout-all</code> blacklists current token; admins can revoke tokens on account suspension</td>
+</tr>
+<tr>
+<td>2.9</td>
+<td>Implement step-up authentication service for high-risk operations</td>
+<td>✅ Complete</td>
+<td>M</td>
+<td><code>IStepUpService</code> issues short-lived step-up tokens after OTP verification; step-up tokens stored in Redis with 5-minute TTL; <code>[RequireStepUp]</code> middleware/attribute checks step-up token before executing high-risk operations; integrates with existing <code>IOtpService</code> for OTP generation</td>
+</tr>
+<tr>
+<td>2.10</td>
+<td>Add admin-initiated token revocation endpoint and auto-blacklist on account suspension</td>
+<td>✅ Complete</td>
+<td>S</td>
+<td><code>POST /api/admin/users/{id}/revoke-tokens</code> blacklists all active tokens for a user; account disable/enable triggers token blacklist; audit logs all revocation events</td>
+</tr>
+</tbody>
+</table>
+<h3 id="52-definition-of-done">5.2 Definition of Done</h3>
+<ul>
+<li>[ ] Email OTPs are actually delivered to recipients</li>
+<li>[ ] SMS OTPs are actually delivered to recipients</li>
+<li>[ ] Voice OTPs are actually delivered via WiFicall.ng</li>
+<li>[ ] Password reset works end-to-end (forgot → email → reset)</li>
+<li>[ ] Account lockout works (5 failed attempts → locked)</li>
+<li>[ ] All auth endpoints have integration tests passing</li>
+<li>[ ] JWT tokens include <code>jti</code> claim; Redis blacklist blocks revoked tokens within milliseconds</li>
+<li>[ ] Step-up authentication requires OTP verification before financial mutations</li>
+<li>[ ] Admin can revoke all tokens for any user via API</li>
+</ul>
+<hr />
+<h2 id="6-sprint-3-escrow-engine-transactions">6. Sprint 3: Escrow Engine &amp; Transactions</h2>
+<p><strong>Goal:</strong> Complete the remaining 15% of the Escrow module — authorization hardening and distributed locking.</p>
+<p><strong>Duration:</strong> 1 week | <strong>Effort:</strong> M | <strong>Dependencies:</strong> Sprint 1</p>
+<h3 id="61-stories">6.1 Stories</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Story</th>
+<th>Status</th>
+<th>Effort</th>
+<th>Acceptance Criteria</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3.1</td>
+<td>Replace <code>BypassActorCheck</code> with proper authorization attributes</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Service methods use <code>[Authorize(Roles = "Admin")]</code> instead of bypass flags; remove <code>BypassActorCheck</code> parameter</td>
+</tr>
+<tr>
+<td>3.2</td>
+<td>Implement Redis distributed locks for release/cancel/refund</td>
+<td>✅ Complete</td>
+<td>M</td>
+<td><code>IDistributedLockService</code> + <code>RedisDistributedLockService</code> implemented; EscrowService, WalletService, PaymentService wrapped</td>
+</tr>
+<tr>
+<td>3.3</td>
+<td>Add transaction auto-cancel scheduler</td>
+<td>✅ Complete</td>
+<td>M</td>
+<td>Background service that cancels unfunded transactions after TimelineDays elapsed</td>
+</tr>
+<tr>
+<td>3.4</td>
+<td>Add transaction event notification triggers</td>
+<td>✅ Complete</td>
+<td>S</td>
+<td>Each state change calls <code>INotificationService.SendAsync()</code></td>
+</tr>
+<tr>
+<td>3.5</td>
+<td>Add transaction expiry/auto-release for delivered transactions</td>
+<td>✅ Complete</td>
+<td>M</td>
+<td>Background service that auto-releases funds N days after delivery if no dispute opened</td>
+</tr>
+<tr>
+<td>3.6</td>
+<td>Remove F# placeholder in <code>Library.fs</code></td>
+<td>🔄 To Do</td>
+<td>S</td>
+<td>Delete or integrate Library.fs content</td>
+</tr>
+<tr>
+<td>3.7</td>
+<td>Write unit tests for EscrowService</td>
+<td>✅ Complete</td>
+<td>M</td>
+<td>All 14 service methods have unit tests with mocked repository</td>
+</tr>
+<tr>
+<td>3.8</td>
+<td>Integrate event bus (RabbitMQ/Kafka) for async transaction event processing</td>
+<td>✅ Complete</td>
+<td>L</td>
+<td>EscrowService emits events (Payment.Received, Delivery.Confirmed, Funds.Released) to message broker; decouples payment confirmation from voice/SMS API calls to prevent transaction failures; retry logic for failed deliveries</td>
+</tr>
+<tr>
+<td>3.9</td>
+<td>Enforce scope-based authorization and step-up checks on financial mutations</td>
+<td>✅ Complete</td>
+<td>M</td>
+<td><code>[RequireScope]</code> attribute on release/cancel/dispute/auto-release endpoints; step-up verification on all financial mutations; <code>RequireScopeAttribute</code> validates scopes from JWT claim; scope constants in <code>Scopes.cs</code>; JWT tokens include <code>scope</code> claim with role-based scopes</td>
+</tr>
+</tbody>
+</table>
+<h3 id="62-definition-of-done">6.2 Definition of Done</h3>
+<ul>
+<li>[ ] No <code>BypassActorCheck</code> parameters remain in codebase</li>
+<li>[ ] Distributed locks prevent concurrent release/cancel/refund</li>
+<li>[ ] Background services for auto-cancel and auto-release are implemented</li>
+<li>[ ] Transaction state changes trigger notifications</li>
+<li>[ ] Escrow events are published to message broker asynchronously</li>
+<li>[ ] 100% test coverage for EscrowService</li>
+<li>[ ] All financial mutations enforce scope-based authorization</li>
+<li>[ ] Release, cancel, refund, and dispute endpoints require step-up verification</li>
+<li>[ ] Integration tests verify scope + step-up enforcement</li>
+</ul>
+<hr />
+<h2 id="7-sprint-4-payments-wallet-release-flows">7. Sprint 4: Payments, Wallet &amp; Release Flows</h2>
+<p><strong>Goal:</strong> Complete the Payments and Wallet modules — Paystack webhook, virtual accounts, wallet withdrawal.</p>
+<p><strong>Duration:</strong> 2 weeks | <strong>Effort:</strong> L | <strong>Dependencies:</strong> Sprint 3 (escrow references)</p>
+<h3 id="71-stories">7.1 Stories</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Story</th>
+<th>Status</th>
+<th>Effort</th>
+<th>Acceptance Criteria</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>4.1</td>
+<td>Implement Paystack webhook handler</td>
+<td>🔄 To Do</td>
+<td>L</td>
+<td>POST /api/payments/webhook — validates Paystack signature, verifies payment, funds escrow</td>
+</tr>
+<tr>
+<td>4.2</td>
+<td>Implement virtual account funding (Plan MVP #14)</td>
+<td>🔄 To Do</td>
+<td>XL</td>
+<td>POST /api/payments/virtual-account — calls Paystack dedicated virtual account API; stores account details</td>
+</tr>
+<tr>
+<td>4.3</td>
+<td>Implement wallet withdrawal endpoint</td>
+<td>✅ Complete</td>
+<td>M</td>
+<td>POST /api/wallet/withdraw — validates balance, creates debit transaction, integrates with Paystack transfer API</td>
+</tr>
+<tr>
+<td>4.4</td>
+<td>Auto-create wallet on user registration</td>
+<td>✅ Complete</td>
+<td>S</td>
+<td>Move wallet creation from lazy (first credit) to eager (on AuthService.RegisterAsync)</td>
+</tr>
+<tr>
+<td>4.5</td>
+<td>Add wallet freeze/unfreeze admin endpoints</td>
+<td>🔄 To Do</td>
+<td>S</td>
+<td>POST /api/admin/wallet/{userId}/freeze, /unfreeze</td>
+</tr>
+<tr>
+<td>4.6</td>
+<td>Add Paystack key rotation and validation</td>
+<td>🔄 To Do</td>
+<td>S</td>
+<td>Health check validates Paystack keys are configured; warn on startup if missing</td>
+</tr>
+<tr>
+<td>4.7</td>
+<td>Add payment receipt generation</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Generate PDF receipt on successful payment</td>
+</tr>
+<tr>
+<td>4.8</td>
+<td>Add payment retry logic in PaystackClient</td>
+<td>🔄 To Do</td>
+<td>S</td>
+<td>Retry 3 times with exponential backoff on transient failures</td>
+</tr>
+<tr>
+<td>4.9</td>
+<td>Implement webhook idempotency key handling</td>
+<td>✅ Complete</td>
+<td>L</td>
+<td>Prevent duplicate webhook processing via idempotency keys in Redis</td>
+</tr>
+<tr>
+<td>4.10</td>
+<td>Add pending payment reminder (background job)</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Background service that sends reminders for unpaid initialized payments after N hours</td>
+</tr>
+<tr>
+<td>4.11</td>
+<td>Write unit + integration tests for PaymentService</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Mock PaystackClient, test all payment flows including webhook</td>
+</tr>
+<tr>
+<td>4.12</td>
+<td>Write unit + integration tests for WalletService</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Test credit, debit, transfer, withdrawal, freeze/unfreeze</td>
+</tr>
+</tbody>
+</table>
+<h3 id="72-definition-of-done">7.2 Definition of Done</h3>
+<hr />
+<h2 id="8-sprint-5-kyc-trust-fraud">8. Sprint 5: KYC, Trust &amp; Fraud</h2>
+<p><strong>Goal:</strong> Complete KYC automation, trust score calculation, and integrate the F# fraud detection engine.</p>
+<p><strong>Duration:</strong> 2 weeks | <strong>Effort:</strong> L | <strong>Dependencies:</strong> Sprint 3 (escrow), Sprint 4 (payments)</p>
+<h3 id="81-stories">8.1 Stories</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Story</th>
+<th>Status</th>
+<th>Effort</th>
+<th>Acceptance Criteria</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>5.1</td>
+<td>Implement file upload endpoint for KYC documents using MinIO</td>
+<td>✅ Complete</td>
+<td>M</td>
+<td>POST /api/kyc/upload — accepts multipart file, stores to MinIO (S3-compatible API), returns FileUrl; configure MinIO bucket (e.g., <code>kyc-documents</code>) with proper access policies</td>
+</tr>
+<tr>
+<td>5.2</td>
+<td>Auto-update <code>ApplicationUser.KYCStatus</code> on document changes</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>When all documents verified → KYCStatus = Verified; any rejected → Rejected</td>
+</tr>
+<tr>
+<td>5.3</td>
+<td>Implement automated trust score calculation</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Background service that calculates TrustScore from: completed transactions, KYC status, dispute history, account age</td>
+</tr>
+<tr>
+<td>5.4</td>
+<td>Integrate F# Fraud module into transaction flow</td>
+<td>✅ Complete</td>
+<td>M</td>
+<td>Reference <code>PayGuard.Fraud.fsproj</code> from <code>PayGuard.Escrow.csproj</code>; call <code>analyzeTransactionForCSharp</code> before fund release</td>
+</tr>
+<tr>
+<td>5.5</td>
+<td>Add fraud score to transaction events</td>
+<td>✅ Complete</td>
+<td>S</td>
+<td>Store fraud score/level/action in TransactionEvent when checked</td>
+</tr>
+<tr>
+<td>5.6</td>
+<td>Implement automatic transaction flagging based on fraud score</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Score ≥ 50 (High/Critical) → auto-flag transaction, notify admin, optionally block</td>
+</tr>
+<tr>
+<td>5.7</td>
+<td>Add KYC document expiry tracking</td>
+<td>🔄 To Do</td>
+<td>S</td>
+<td>Background service that marks documents as expired after configurable period (default 1 year)</td>
+</tr>
+<tr>
+<td>5.8</td>
+<td>Add KYC re-submission workflow for rejected documents</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>User can resubmit rejected documents, old versions retained for audit</td>
+</tr>
+<tr>
+<td>5.9</td>
+<td>Expose trust score in user profile API</td>
+<td>🔄 To Do</td>
+<td>S</td>
+<td>GET /api/auth/profile returns TrustScore</td>
+</tr>
+<tr>
+<td>5.10</td>
+<td>Write unit + integration tests for KYC, Fraud, and Trust Score</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Test all KYC workflows, fraud scoring with various inputs, trust score calculation</td>
+</tr>
+</tbody>
+</table>
+<h3 id="82-definition-of-done">8.2 Definition of Done</h3>
+<hr />
+<h2 id="9-sprint-6-disputes-notifications-real-time">9. Sprint 6: Disputes, Notifications &amp; Real-time</h2>
+<p><strong>Goal:</strong> Complete dispute workflows, implement real notification delivery, add remaining SignalR hubs.</p>
+<p><strong>Duration:</strong> 2 weeks | <strong>Effort:</strong> XL | <strong>Dependencies:</strong> Sprint 2 (OTP/SMS infra), Sprint 3 (escrow events)</p>
+<h3 id="91-stories">9.1 Stories</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Story</th>
+<th>Status</th>
+<th>Effort</th>
+<th>Acceptance Criteria</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>6.1</td>
+<td>Integrate email delivery provider (SendGrid, SES, or Mailgun)</td>
+<td>✅ Complete</td>
+<td>L</td>
+<td><code>NotificationService.SendToChannel("email")</code> sends real emails via configured provider</td>
+</tr>
+<tr>
+<td>6.2</td>
+<td>Integrate SMS delivery provider (Twilio, Termii, or Africa's Talking)</td>
+<td>✅ Complete</td>
+<td>L</td>
+<td><code>NotificationService.SendToChannel("sms")</code> sends real SMS via configured provider</td>
+</tr>
+<tr>
+<td>6.3</td>
+<td>Integrate push notification provider (Firebase Cloud Messaging or OneSignal)</td>
+<td>🔄 To Do</td>
+<td>L</td>
+<td><code>NotificationService.SendToChannel("push")</code> sends push notifications via configured provider</td>
+</tr>
+<tr>
+<td>6.4</td>
+<td>Wire escrow events to notification triggers</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Funded, delivered, released, cancelled, disputed events trigger appropriate notifications</td>
+</tr>
+<tr>
+<td>6.5</td>
+<td>Wire dispute events to notification triggers</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Dispute opened, escalated, resolved, dismissed trigger notifications</td>
+</tr>
+<tr>
+<td>6.6</td>
+<td>Add notification preferences per user</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>User can opt in/out of email/SMS/push per notification type; store in new table or UserManager</td>
+</tr>
+<tr>
+<td>6.7</td>
+<td>Implement <code>/hubs/notification</code> SignalR hub</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Real-time notification delivery; join/leave user group</td>
+</tr>
+<tr>
+<td>6.8</td>
+<td>Implement <code>/hubs/admin</code> SignalR hub</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Real-time admin alerts (new disputes, pending KYC, flagged transactions)</td>
+</tr>
+<tr>
+<td>6.9</td>
+<td>Add dispute auto-escalation (timeout-based)</td>
+<td>✅ Complete</td>
+<td>M</td>
+<td>Background service escalates unresolved disputes after N days</td>
+</tr>
+<tr>
+<td>6.10</td>
+<td>Add dispute evidence file upload using MinIO</td>
+<td>🔄 To Do</td>
+<td>S</td>
+<td>Reuse MinIO file upload infrastructure from Sprint 5; store dispute evidence in MinIO bucket (e.g., <code>dispute-evidence</code>)</td>
+</tr>
+<tr>
+<td>6.11</td>
+<td>Wire event bus for async notification processing</td>
+<td>✅ Complete</td>
+<td>M</td>
+<td>Notification consumers subscribe to escrow/dispute events from message broker; decouples notification delivery from HTTP request lifecycle; retries failed delivery automatically</td>
+</tr>
+<tr>
+<td>6.12</td>
+<td>Create notification batch/digest service</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Users can receive daily/weekly digest of unread notifications</td>
+</tr>
+<tr>
+<td>6.13</td>
+<td>Write unit + integration tests for notification delivery</td>
+<td>✅ Complete</td>
+<td>M</td>
+<td>Test all channels with mocked providers, test SignalR hubs, test event bus consumers</td>
+</tr>
+</tbody>
+</table>
+<h3 id="92-definition-of-done">9.2 Definition of Done</h3>
+<hr />
+<h2 id="10-sprint-7-admin-portal-audit">10. Sprint 7: Admin Portal &amp; Audit</h2>
+<p><strong>Goal:</strong> Complete remaining admin features and automatic audit logging.</p>
+<p><strong>Duration:</strong> 1 week | <strong>Effort:</strong> M | <strong>Dependencies:</strong> Sprint 5 (KYC/Fraud), Sprint 6 (Notifications)</p>
+<h3 id="101-stories">10.1 Stories</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Story</th>
+<th>Status</th>
+<th>Effort</th>
+<th>Acceptance Criteria</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>7.1</td>
+<td>Implement automatic audit logging middleware</td>
+<td>✅ Complete</td>
+<td>M</td>
+<td>Middleware that logs all POST/PUT/DELETE requests to AuditLog with actor, action, entity</td>
+</tr>
+<tr>
+<td>7.2</td>
+<td>Add admin endpoint for wallet operations (freeze/unfreeze/close)</td>
+<td>🔄 To Do</td>
+<td>S</td>
+<td>POST /api/admin/wallet/{userId}/freeze, unfreeze, close</td>
+</tr>
+<tr>
+<td>7.3</td>
+<td>Add admin endpoint for account management (disable/enable user)</td>
+<td>🔄 To Do</td>
+<td>S</td>
+<td>POST /api/admin/users/{id}/disable, /enable</td>
+</tr>
+<tr>
+<td>7.4</td>
+<td>Enhance admin dashboard with charts and trends</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Dashboard returns daily/weekly/monthly aggregates: transactions, volume, disputes, KYC</td>
+</tr>
+<tr>
+<td>7.5</td>
+<td>Add admin notification (broadcast) capability</td>
+<td>🔄 To Do</td>
+<td>S</td>
+<td>POST /api/admin/notifications/broadcast — sends notification to all or filtered users</td>
+</tr>
+<tr>
+<td>7.6</td>
+<td>Create internal-only admin web portal with localhost/VPN restriction</td>
+<td>✅ Complete (API)</td>
+<td>M</td>
+<td>Build admin Razor Pages or Blazor Server app that binds to <code>localhost:5001</code> only; add <code>AdminHostRestrictionMiddleware</code> to reject external requests; configure Kestrel admin endpoint in <code>appsettings.json</code>; document VPN/SSH tunnel access</td>
+</tr>
+<tr>
+<td>7.7</td>
+<td>Write integration tests for admin endpoints</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Test all admin endpoints with authorization, pagination, search, filtering</td>
+</tr>
+</tbody>
+</table>
+<h3 id="102-definition-of-done">10.2 Definition of Done</h3>
+<ul>
+<li>[ ] Admin portal renders only on localhost:5001</li>
+<li>[ ] External requests to admin routes return 403</li>
+<li>[ ] Admin API stays available on public port for MAUI mobile app</li>
+<li>[ ] Integration tests pass for all admin endpoints</li>
+</ul>
+<hr />
+<h2 id="11-sprint-8-testing-security-polish">11. Sprint 8: Testing, Security &amp; Polish</h2>
+<p><strong>Goal:</strong> Achieve comprehensive test coverage and address all security/quality concerns.</p>
+<p><strong>Duration:</strong> 2 weeks | <strong>Effort:</strong> XL | <strong>Dependencies:</strong> All prior sprints</p>
+<h3 id="111-stories">11.1 Stories</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Story</th>
+<th>Status</th>
+<th>Effort</th>
+<th>Acceptance Criteria</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>8.1</td>
+<td>Supabase integration — configure Supabase client and RLS policies</td>
+<td>🔄 To Do</td>
+<td>L</td>
+<td>Supabase client configured in Web host; RLS policies defined for all tables</td>
+</tr>
+<tr>
+<td>8.2</td>
+<td>Add <code>[Authorize]</code> security audit — ensure every endpoint has correct attributes</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Systematic review of all controller actions; add missing <code>[Authorize]</code> and <code>[Authorize(Roles = "Admin")]</code></td>
+</tr>
+<tr>
+<td>8.3</td>
+<td>Add rate limiting to all remaining endpoints</td>
+<td>✅ Complete</td>
+<td>S</td>
+<td>Ensure all controllers have <code>[EnableRateLimiting]</code> attribute</td>
+</tr>
+<tr>
+<td>8.4</td>
+<td>Write controller integration tests (all modules)</td>
+<td>🔄 To Do</td>
+<td>XL</td>
+<td>Integration tests for every API endpoint using WebApplicationFactory</td>
+</tr>
+<tr>
+<td>8.5</td>
+<td>Write repository integration tests (in-memory database)</td>
+<td>🔄 To Do</td>
+<td>L</td>
+<td>Repository tests for all modules with EF Core InMemory or Testcontainers</td>
+</tr>
+<tr>
+<td>8.6</td>
+<td>Add property-based tests for F# state machine</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Use FsCheck or similar to generate random transition sequences and verify invariants</td>
+</tr>
+<tr>
+<td>8.7</td>
+<td>Add load/performance tests</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>k6 or NBomber scenarios for critical paths: create transaction, payment, release</td>
+</tr>
+<tr>
+<td>8.8</td>
+<td>Implement security headers middleware</td>
+<td>🔄 To Do</td>
+<td>S</td>
+<td>Add: X-Content-Type-Options, X-Frame-Options, X-XSS-Protection, Content-Security-Policy</td>
+</tr>
+<tr>
+<td>8.9</td>
+<td>Add request size limits</td>
+<td>🔄 To Do</td>
+<td>S</td>
+<td>Configure max request body size for file uploads (e.g., 10MB)</td>
+</tr>
+<tr>
+<td>8.10</td>
+<td>Add input sanitization for string fields</td>
+<td>🔄 To Do</td>
+<td>S</td>
+<td>Strip/mitigate XSS in Description, Reason, and other user-input string fields</td>
+</tr>
+<tr>
+<td>8.11</td>
+<td>Add structured API error responses with correlation IDs</td>
+<td>✅ Complete</td>
+<td>M</td>
+<td>Every error response includes <code>correlationId</code>, <code>errorCode</code>, <code>timestamp</code></td>
+</tr>
+<tr>
+<td>8.12</td>
+<td>Add API versioning</td>
+<td>🔄 To Do</td>
+<td>S</td>
+<td>URL prefix: <code>/api/v1/...</code> for all controllers</td>
+</tr>
+<tr>
+<td>8.13</td>
+<td>Add OpenTelemetry/application metrics</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Export metrics (request rate, latency, error rate, DB query timing) to configured endpoint</td>
+</tr>
+<tr>
+<td>8.14</td>
+<td>Run full security audit (SAST + dependency scanning)</td>
+<td>🔄 To Do</td>
+<td>L</td>
+<td>Run <code>dotnet list package --vulnerable</code>; run static analysis (Roslyn analyzers); fix findings</td>
+</tr>
+<tr>
+<td>8.15</td>
+<td>Add VPN/proxy detection middleware with step-up trigger for flagged sessions</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Middleware integrates MaxMind GeoLite2 or ipapi.co to detect VPN/proxy/TOR exits; tags request with <code>X-VPN-Detected</code> header; triggers step-up authentication for flagged sessions (not automatic blocking); sends email notification on VPN detection; configurable severity levels (monitor-only / require step-up / log-only); drops 3-strikes auto-ban rule in favor of softer progressive response</td>
+</tr>
+</tbody>
+</table>
+<h3 id="102-definition-of-done_1">10.2 Definition of Done</h3>
+<ul>
+<li>[ ] 90%+ line coverage across all modules</li>
+<li>[ ] Property-based tests pass (10,000+ random sequences)</li>
+<li>[ ] Load tests show acceptable performance (p95 &lt; 500ms for API responses)</li>
+<li>[ ] Security headers present on all responses</li>
+<li>[ ] No vulnerable NuGet packages</li>
+<li>[ ] All controller actions have proper authorization</li>
+<li>[ ] API versioning is active</li>
+<li>[ ] VPN/proxy connections are detected and flagged; step-up triggered for flagged sessions</li>
+</ul>
+<hr />
+<h2 id="12-sprint-9-production-readiness">12. Sprint 9: Production Readiness</h2>
+<p><strong>Goal:</strong> Deploy PayGuard to production with monitoring, CI/CD, and documentation.</p>
+<p><strong>Duration:</strong> 2 weeks | <strong>Effort:</strong> XL | <strong>Dependencies:</strong> All prior sprints</p>
+<h3 id="121-stories">12.1 Stories</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Story</th>
+<th>Status</th>
+<th>Effort</th>
+<th>Acceptance Criteria</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>9.1</td>
+<td>Set up CI/CD pipeline (GitHub Actions)</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Build → test → security scan → deploy to staging; automated on PR merge</td>
+</tr>
+<tr>
+<td>9.2</td>
+<td>Configure production PostgreSQL (managed: Supabase, AWS RDS, or Railway)</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Connection string via environment/secret; SSL enforced; automated backups</td>
+</tr>
+<tr>
+<td>9.3</td>
+<td>Configure production Redis (managed: Upstash, Redis Cloud, or ElastiCache)</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Connection string via environment/secret; TLS enabled</td>
+</tr>
+<tr>
+<td>9.3b</td>
+<td>Configure production RabbitMQ (or Kafka) (managed: CloudAMQP, Aiven, or Confluent Cloud)</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Connection string via environment/secret; TLS enabled; dead-letter queues configured for failed message retries</td>
+</tr>
+<tr>
+<td>9.3c</td>
+<td>Configure production MinIO (or S3-compatible object storage) for KYC/dispute documents</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>MinIO endpoint and access keys via environment; bucket policies set; retention policies for compliance (e.g., NIN slips, business registrations)</td>
+</tr>
+<tr>
+<td>9.4</td>
+<td>Set up production logging and monitoring</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Serilog sends to Seq/Datadog/Grafana; alerts on error thresholds</td>
+</tr>
+<tr>
+<td>9.5</td>
+<td>Set up application performance monitoring (APM)</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>OpenTelemetry → configured backend; dashboards for key metrics</td>
+</tr>
+<tr>
+<td>9.6</td>
+<td>Create operational runbook</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Document: deployment, rollback, scaling, backup restore, incident response, common alerts</td>
+</tr>
+<tr>
+<td>9.7</td>
+<td>Set up staging environment</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Separate Docker Compose or managed infra; mirrors production configuration</td>
+</tr>
+<tr>
+<td>9.8</td>
+<td>Create seed data scripts for demo/testing</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Scripts create: admin user, test buyer/seller users, sample transactions, KYC documents</td>
+</tr>
+<tr>
+<td>9.9</td>
+<td>Create end-to-end smoke tests</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>CLI or script that runs through full happy path: register → login → create escrow → pay → deliver → release</td>
+</tr>
+<tr>
+<td>9.10</td>
+<td>Final documentation pass</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Update all docs: README, ARCHITECTURE.md, API.md, deployment guide, troubleshooting</td>
+</tr>
+</tbody>
+</table>
+<h3 id="122-definition-of-done">12.2 Definition of Done</h3>
+<ul>
+<li>[ ] CI/CD pipeline builds, tests, and deploys automatically</li>
+<li>[ ] Production PostgreSQL is configured with backups</li>
+<li>[ ] Production Redis is configured with persistence</li>
+<li>[ ] Monitoring and alerting are operational</li>
+<li>[ ] Runbook documents all operational procedures</li>
+<li>[ ] Smoke tests pass on staging</li>
+<li>[ ] All documentation is current</li>
+</ul>
+<hr />
+<h2 id="13-sprint-10-blazor-hybrid-maui-frontend-phase-1-scaffold-auth">13. Sprint 10: Blazor Hybrid + MAUI Frontend — Phase 1 (Scaffold &amp; Auth)</h2>
+<p><strong>Goal:</strong> Scaffold the MAUI project, set up the service layer, and implement auth screens (login, register, profile).</p>
+<p><strong>Duration:</strong> 2 weeks | <strong>Effort:</strong> L | <strong>Dependencies:</strong> None (can run in parallel with backend sprints)</p>
+<h3 id="131-stories">13.1 Stories</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Story</th>
+<th>Status</th>
+<th>Effort</th>
+<th>Acceptance Criteria</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>10.1</td>
+<td>Scaffold PayGuard.Maui project with Blazor Hybrid template</td>
+<td>🔄 To Do</td>
+<td>S</td>
+<td><code>dotnet new maui-blazor</code> project created; added to <code>PayGuard.slnx</code>; builds successfully</td>
+</tr>
+<tr>
+<td>10.2</td>
+<td>Move DTOs from PayGuard.Web to PayGuard.Shared</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>All request/response DTOs moved from <code>Web/DTOs/</code> → <code>Shared/DTOs/</code>; both Web and Maui reference shared location</td>
+</tr>
+<tr>
+<td>10.3</td>
+<td>Create <code>ApiClient</code> service with JWT auto-injection</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td><code>HttpClient</code> wrapper that reads JWT from <code>SecureStorage</code> and attaches <code>Authorization: Bearer</code> header; handles 401 → auto-redirect to login</td>
+</tr>
+<tr>
+<td>10.4</td>
+<td>Create <code>AuthService</code> in MAUI (login, register, token storage)</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Wraps auth API; stores JWT + refresh token in <code>SecureStorage</code>; exposes <code>IsLoggedIn</code>, <code>CurrentUser</code></td>
+</tr>
+<tr>
+<td>10.5</td>
+<td>Build Login page</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Email + password form; validation; error display; loading state; redirects to home on success</td>
+</tr>
+<tr>
+<td>10.6</td>
+<td>Build Register page</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Registration form (name, email, phone, password); calls API; auto-login on success; option for seller registration</td>
+</tr>
+<tr>
+<td>10.7</td>
+<td>Build MainLayout with navigation shell</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Shell with flyout/tab navigation; shows auth state (logged in vs. logged out); responsive layout</td>
+</tr>
+<tr>
+<td>10.8</td>
+<td>Build AuthHeader component (user info, logout button)</td>
+<td>🔄 To Do</td>
+<td>S</td>
+<td>Displays current user name, KYC status badge; logout clears SecureStorage and navigates to login</td>
+</tr>
+<tr>
+<td>10.9</td>
+<td>Implement JWT refresh logic in ApiClient</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>On 401, attempt token refresh using stored refresh token; if refresh fails, log out</td>
+</tr>
+<tr>
+<td>10.10</td>
+<td>Add offline/loading states to all pages</td>
+<td>🔄 To Do</td>
+<td>S</td>
+<td>Loading spinner component; connection error banner; retry button</td>
+</tr>
+<tr>
+<td>10.11</td>
+<td>Create user profile page</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Shows account details, KYC status, trust score, transaction count; links to wallet, KYC, disputes</td>
+</tr>
+<tr>
+<td>10.12</td>
+<td>Write UI tests for auth flows</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Test login, register, logout, token refresh, auth header visibility</td>
+</tr>
+</tbody>
+</table>
+<h3 id="132-definition-of-done">13.2 Definition of Done</h3>
+<ul>
+<li>[x] MAUI project builds with <code>dotnet build</code></li>
+<li>[ ] Login and register flows work end-to-end against the backend</li>
+<li>[ ] Token refresh works transparently on 401</li>
+<li>[ ] Navigation shell renders with proper auth gating</li>
+<li>[ ] Profile page displays user data</li>
+<li>[ ] UI tests for auth pass</li>
+</ul>
+<hr />
+<h2 id="14-sprint-11-blazor-hybrid-maui-frontend-phase-2-core-screens">14. Sprint 11: Blazor Hybrid + MAUI Frontend — Phase 2 (Core Screens)</h2>
+<p><strong>Goal:</strong> Build the core customer-facing screens: transactions, wallet, KYC, and disputes.</p>
+<p><strong>Duration:</strong> 3 weeks | <strong>Effort:</strong> XL | <strong>Dependencies:</strong> Sprint 10 (auth/scaffold)</p>
+<h3 id="141-stories">14.1 Stories</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Story</th>
+<th>Status</th>
+<th>Effort</th>
+<th>Acceptance Criteria</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>11.1</td>
+<td>Create <code>EscrowService</code> in MAUI</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Wraps all escrow API endpoints; returns typed response models; error handling</td>
+</tr>
+<tr>
+<td>11.2</td>
+<td>Build Transactions list page</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Paginated list of user's escrow transactions; search/filter by status; pull-to-refresh</td>
+</tr>
+<tr>
+<td>11.3</td>
+<td>Build Transaction detail page</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Shows full transaction details with event timeline; action buttons (Fund, Start Delivery, Confirm, Cancel, Dispute) based on current status</td>
+</tr>
+<tr>
+<td>11.4</td>
+<td>Build Create Transaction page</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Form: seller selection, amount, currency, description, timeline; validation; confirmation before submit</td>
+</tr>
+<tr>
+<td>11.5</td>
+<td>Build Fund Transaction flow (Paystack integration)</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Calls initialize payment API → opens Paystack auth URL in WebView or browser → polls for verification</td>
+</tr>
+<tr>
+<td>11.6</td>
+<td>Create <code>WalletService</code> in MAUI</td>
+<td>🔄 To Do</td>
+<td>S</td>
+<td>Wraps wallet API: balance, transactions, transfer</td>
+</tr>
+<tr>
+<td>11.7</td>
+<td>Build Wallet page (balance + transaction history)</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Shows current balance with currency; paginated transaction history list; credit/debit indicators</td>
+</tr>
+<tr>
+<td>11.8</td>
+<td>Build Transfer page</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Form: recipient email/ID, amount, description; confirmation dialog; success/failure result</td>
+</tr>
+<tr>
+<td>11.9</td>
+<td>Create <code>KYCService</code> in MAUI</td>
+<td>🔄 To Do</td>
+<td>S</td>
+<td>Wraps KYC API: document submission, status check, pending reviews</td>
+</tr>
+<tr>
+<td>11.10</td>
+<td>Build KYC documents page</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>List of submitted documents with status; upload new document with file picker; resubmit rejected documents</td>
+</tr>
+<tr>
+<td>11.11</td>
+<td>Create <code>DisputeService</code> in MAUI</td>
+<td>🔄 To Do</td>
+<td>S</td>
+<td>Wraps dispute API</td>
+</tr>
+<tr>
+<td>11.12</td>
+<td>Build Disputes list page</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>List of user's disputes; status badges; tap to view detail</td>
+</tr>
+<tr>
+<td>11.13</td>
+<td>Build Dispute detail page</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Shows transaction reference, dispute status, evidence list; add evidence button; escalate/resolve status display</td>
+</tr>
+<tr>
+<td>11.14</td>
+<td>Create <code>NotificationService</code> in MAUI</td>
+<td>🔄 To Do</td>
+<td>S</td>
+<td>Wraps notification API: list, unread count, mark read</td>
+</tr>
+<tr>
+<td>11.15</td>
+<td>Build Notifications page</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>List of notifications with read/unread styling; mark as read on tap; unread count badge on shell</td>
+</tr>
+</tbody>
+</table>
+<h3 id="142-definition-of-done">14.2 Definition of Done</h3>
+<ul>
+<li>[ ] Transactions list, detail, and create pages work end-to-end</li>
+<li>[ ] Paystack payment flow works (initialize → WebView callback → verify)</li>
+<li>[ ] Wallet balance and transfer work</li>
+<li>[ ] KYC documents can be submitted and tracked</li>
+<li>[ ] Dispute flow works end-to-end</li>
+<li>[ ] Notifications display and mark-as-read work</li>
+<li>[ ] All pages have loading, error, and empty states</li>
+</ul>
+<hr />
+<h2 id="15-sprint-12-blazor-hybrid-maui-frontend-phase-3-admin-real-time-polish">15. Sprint 12: Blazor Hybrid + MAUI Frontend — Phase 3 (Admin, Real-time &amp; Polish)</h2>
+<p><strong>Goal:</strong> Build admin screens, integrate SignalR for real-time updates, and polish the UI.</p>
+<p><strong>Duration:</strong> 2 weeks | <strong>Effort:</strong> L | <strong>Dependencies:</strong> Sprint 11 (core screens), backend sprints (admin APIs, SignalR hubs)</p>
+<h3 id="151-stories">15.1 Stories</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Story</th>
+<th>Status</th>
+<th>Effort</th>
+<th>Acceptance Criteria</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>12.1</td>
+<td>Build Admin Dashboard page</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Dashboard with stats cards (users, transactions, KYC pending, disputes open); only visible to Admin role</td>
+</tr>
+<tr>
+<td>12.2</td>
+<td>Build Admin Transaction Management page</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Paginated table of all transactions; search, filter by status/date; click for detail; admin actions (release, cancel, refund)</td>
+</tr>
+<tr>
+<td>12.3</td>
+<td>Build Admin KYC Reviews page</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>List pending KYC documents with user info; approve/reject buttons with notes</td>
+</tr>
+<tr>
+<td>12.4</td>
+<td>Build Admin Dispute Resolution page</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Pending disputes list; resolve/dismiss actions; evidence viewer</td>
+</tr>
+<tr>
+<td>12.5</td>
+<td>Integrate SignalR for real-time transaction updates</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td><code>Microsoft.AspNetCore.SignalR.Client</code> connected to <code>/hubs/transaction</code>; auto-update transaction detail on status changes</td>
+</tr>
+<tr>
+<td>12.6</td>
+<td>Integrate SignalR for real-time notification delivery</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Connect to <code>/hubs/notification</code>; show toast/badge when new notification arrives</td>
+</tr>
+<tr>
+<td>12.7</td>
+<td>Implement push notification registration (FCM)</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Register device token with Firebase Cloud Messaging on app start; send token to backend for push delivery</td>
+</tr>
+<tr>
+<td>12.8</td>
+<td>Add dark mode / theme support</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>System theme detection; manual toggle; consistent color scheme across all pages</td>
+</tr>
+<tr>
+<td>12.9</td>
+<td>UI polish: animations, transitions, error handling</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Page transitions; micro-interactions on buttons; consistent error toasts; network connectivity indicator</td>
+</tr>
+<tr>
+<td>12.10</td>
+<td>Add about/help page and app version info</td>
+<td>🔄 To Do</td>
+<td>S</td>
+<td>Shows app version, API endpoint, legal links, contact support</td>
+</tr>
+<tr>
+<td>12.11</td>
+<td>Performance optimization: lazy loading, caching, image optimization</td>
+<td>🔄 To Do</td>
+<td>M</td>
+<td>Pages use <code>LazyLoad</code>; API responses cached where appropriate; large lists virtualized</td>
+</tr>
+</tbody>
+</table>
+<h3 id="152-definition-of-done">15.2 Definition of Done</h3>
+<ul>
+<li>[ ] Admin pages work for users with Admin role, hidden for others</li>
+<li>[ ] SignalR connection established on authenticated pages</li>
+<li>[ ] Real-time transaction updates appear without polling</li>
+<li>[ ] Real-time notification toast/badge updates work</li>
+<li>[ ] Push notifications are registered and delivered</li>
+<li>[ ] Dark mode works system-wide</li>
+<li>[ ] UI is polished and responsive</li>
+<li>[ ] Performance is acceptable (pages load &lt; 2s, scrolling is smooth)</li>
+</ul>
+<hr />
+<h2 id="appendix-production-ready-data-architecture">Appendix: Production-Ready Data Architecture</h2>
+<p>The following table summarizes the complete data stack for PayGuard after the infrastructure additions:</p>
+<table>
+<thead>
+<tr>
+<th>Database / Engine</th>
+<th>Exact Role in PayGuard</th>
+<th>Why It Cannot Be Replaced</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>PostgreSQL</strong></td>
+<td>Relational Ledger &amp; Core System</td>
+<td>Handles user profiles, balances, bank details, and ACID-compliant core records</td>
+</tr>
+<tr>
+<td><strong>Redis</strong></td>
+<td>Speed &amp; Session Management</td>
+<td>Manages temporary API rate limits (preventing OTP spam), live user sessions, and distributed locks</td>
+</tr>
+<tr>
+<td><strong>immudb</strong> (via audit logging)</td>
+<td>Cryptographic Append-Only Ledger</td>
+<td>Proves to regulators and auditors that escrow transaction histories have never been altered</td>
+</tr>
+<tr>
+<td><strong>RabbitMQ / Kafka</strong></td>
+<td>Asynchronous Task Queuing</td>
+<td>Decouples payment confirmations from voice/SMS API calls to prevent transaction failures; guarantees queued delivery even when dependent services are offline</td>
+</tr>
+<tr>
+<td><strong>MinIO</strong> (S3-compatible)</td>
+<td>Secure KYC Document Store</td>
+<td>Holds physical images of NIN slips, business registrations, dispute evidence files — object storage prevents PostgreSQL bloat</td>
+</tr>
+<tr>
+<td><strong>WiFicall.ng</strong></td>
+<td>Voice OTP Delivery</td>
+<td>Nigeria-specific voice OTP provider for phone verification; provides an alternative delivery channel when SMS fails</td>
+</tr>
+</tbody>
+</table>
+<h3 id="event-flow-with-message-broker">Event Flow with Message Broker</h3>
+<div class="codehilite"><pre><span></span><code><span class="nv">Payment</span>.<span class="nv">Received</span><span class="w"> </span>──►<span class="w"> </span><span class="nv">RabbitMQ</span><span class="o">/</span><span class="nv">Kafka</span><span class="w"> </span>──►<span class="w"> </span><span class="nv">Escrow</span><span class="w"> </span><span class="nv">Service</span><span class="w"> </span><span class="ss">(</span><span class="nv">fund</span><span class="w"> </span><span class="nv">escrow</span><span class="ss">)</span>
+<span class="w">                                    </span>├──►<span class="w"> </span><span class="nv">Notification</span><span class="w"> </span><span class="nv">Service</span><span class="w"> </span><span class="ss">(</span><span class="k">send</span><span class="w"> </span><span class="nv">push</span><span class="o">/</span><span class="nv">SMS</span><span class="o">/</span><span class="nv">email</span><span class="ss">)</span>
+<span class="w">                                    </span>├──►<span class="w"> </span><span class="nv">WiFicall</span>.<span class="nv">ng</span><span class="w"> </span><span class="ss">(</span><span class="nv">deliver</span><span class="w"> </span><span class="nv">voice</span><span class="w"> </span><span class="nv">OTP</span><span class="ss">)</span>
+<span class="w">                                    </span>└──►<span class="w"> </span><span class="nv">Wallet</span><span class="w"> </span><span class="nv">Service</span><span class="w"> </span><span class="ss">(</span><span class="nv">credit</span><span class="w"> </span><span class="nv">escrow</span><span class="w"> </span><span class="nv">wallet</span><span class="ss">)</span>
+</code></pre></div>
+
+<h3 id="object-storage-architecture-minio">Object Storage Architecture (MinIO)</h3>
+<table>
+<thead>
+<tr>
+<th>Bucket</th>
+<th>Purpose</th>
+<th>Access Policy</th>
+<th>Retention</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>kyc-documents</code></td>
+<td>NIN slips, passports, business registration documents</td>
+<td>Private — only user + admin</td>
+<td>Regulatory minimum (5+ years)</td>
+</tr>
+<tr>
+<td><code>dispute-evidence</code></td>
+<td>Receipts, screenshots, communication logs</td>
+<td>Private — only involved parties + admin</td>
+<td>Until dispute resolution + 90 days</td>
+</tr>
+<tr>
+<td><code>receipts</code></td>
+<td>Payment receipts (PDF)</td>
+<td>Private — only involved party + admin</td>
+<td>7 years (regulatory)</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="appendix-dependency-graph">Appendix: Dependency Graph</h2>
+<div class="codehilite"><pre><span></span><code>Sprint 1 (Foundation)
+   │
+   ├──► Sprint 2 (Identity &amp; Auth) ─────────────┐
+   │                                              │
+   ├──► Sprint 3 (Escrow Engine) ──────┐          │
+   │                                    │          │
+   │    ┌───────────────────────────────┘          │
+   │    │                                          │
+   │    ▼                                          ▼
+   ├──► Sprint 4 (Payments &amp; Wallet) ───► Sprint 6 (Disputes &amp; Notifications)
+   │                                    │
+   │                                    │
+   ├──► Sprint 5 (KYC, Trust &amp; Fraud)───┘
+   │                                    │
+   │                                    ▼
+   └──► Sprint 7 (Admin Portal) ──────► Sprint 8 (Testing &amp; Security)
+                                         │
+                                         ▼
+                                       Sprint 9 (Production Readiness)
+</code></pre></div>
+
+<p><strong>Key dependencies:</strong>
+- Sprint 4 (Payments) depends on Sprint 3 (Escrow Release)
+- Sprint 5 (Fraud Integration) depends on Sprint 3 (Transaction Flow)
+- Sprint 6 (Notifications) depends on Sprint 2 (Email/SMS infra) + Sprint 3 (Transaction Events)
+- Sprint 7 (Admin Audit) depends on Sprint 5 (KYC/Fraud) + Sprint 6 (Notifications)
+- Sprint 8 (Testing) depends on all implementation sprints
+- Sprint 9 (Production) depends on everything</p>
+<hr />
+<h2 id="appendix-task-allocation-by-developer-role">Appendix: Task Allocation by Developer Role</h2>
+<h3 id="platformbackend-engineers">Platform/Backend Engineers</h3>
+<table>
+<thead>
+<tr>
+<th>Sprint</th>
+<th>Key Tasks</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Sprint 1</td>
+<td>Project audit, build fixes, EF Core migration, FluentValidation, RabbitMQ/Kafka + MinIO Docker setup, Data architecture ADR</td>
+</tr>
+<tr>
+<td>Sprint 2</td>
+<td>Password reset flow, account lockout, email/SMS integration, WiFicall.ng voice OTP, JWT scope claims + Redis token blacklist, step-up auth service, admin token revocation</td>
+</tr>
+<tr>
+<td>Sprint 3</td>
+<td>Authorization hardening, distributed locks, background services, event bus integration for escrow events, scope enforcement + step-up checks on financial mutations</td>
+</tr>
+<tr>
+<td>Sprint 4</td>
+<td>Paystack webhook, virtual accounts, withdrawal, receipt generation</td>
+</tr>
+<tr>
+<td>Sprint 5</td>
+<td>Fraud integration, trust score calculation, auto-flagging, MinIO file upload for KYC docs</td>
+</tr>
+<tr>
+<td>Sprint 6</td>
+<td>Email/SMS/push provider integration, notification preferences, event bus consumers for notifications, MinIO for dispute evidence</td>
+</tr>
+<tr>
+<td>Sprint 7</td>
+<td>Audit middleware, wallet management endpoints</td>
+</tr>
+<tr>
+<td>Sprint 8</td>
+<td>Repository tests, load tests, API versioning, VPN/proxy detection middleware with step-up trigger</td>
+</tr>
+<tr>
+<td>Sprint 9</td>
+<td>CI/CD, production infra (PostgreSQL, Redis, RabbitMQ/Kafka, MinIO), monitoring, runbook</td>
+</tr>
+</tbody>
+</table>
+<h3 id="f-domain-engineers">F# / Domain Engineers</h3>
+<table>
+<thead>
+<tr>
+<th>Sprint</th>
+<th>Key Tasks</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Sprint 3</td>
+<td>Remove Library.fs placeholder, extend state machine if needed</td>
+</tr>
+<tr>
+<td>Sprint 5</td>
+<td>Extend fraud detection rules, add FsCheck property-based tests</td>
+</tr>
+<tr>
+<td>Sprint 8</td>
+<td>Property-based tests for state machine</td>
+</tr>
+</tbody>
+</table>
+<h3 id="qa-test-engineers">QA / Test Engineers</h3>
+<table>
+<thead>
+<tr>
+<th>Sprint</th>
+<th>Key Tasks</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Sprint 2</td>
+<td>Auth integration tests</td>
+</tr>
+<tr>
+<td>Sprint 3</td>
+<td>EscrowService unit tests</td>
+</tr>
+<tr>
+<td>Sprint 4</td>
+<td>Payments + Wallet integration tests</td>
+</tr>
+<tr>
+<td>Sprint 5</td>
+<td>KYC + Fraud + Trust Score tests</td>
+</tr>
+<tr>
+<td>Sprint 6</td>
+<td>Notification delivery tests</td>
+</tr>
+<tr>
+<td>Sprint 7</td>
+<td>Admin endpoint tests</td>
+</tr>
+<tr>
+<td>Sprint 8</td>
+<td>Full integration tests, load tests, security audit</td>
+</tr>
+<tr>
+<td>Sprint 9</td>
+<td>End-to-end smoke tests</td>
+</tr>
+</tbody>
+</table>
+<h3 id="devops-sre">DevOps / SRE</h3>
+<table>
+<thead>
+<tr>
+<th>Sprint</th>
+<th>Key Tasks</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Sprint 1</td>
+<td>Docker health check hardening</td>
+</tr>
+<tr>
+<td>Sprint 8</td>
+<td>OpenTelemetry/metrics infrastructure</td>
+</tr>
+<tr>
+<td>Sprint 9</td>
+<td>CI/CD pipeline, production infra, monitoring, runbook</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="effort-summary">Effort Summary</h2>
+<table>
+<thead>
+<tr>
+<th>Sprint</th>
+<th>S Stories</th>
+<th>M Stories</th>
+<th>L Stories</th>
+<th>XL Stories</th>
+<th>Total Points*</th>
+<th>Weeks</th>
+<th>Complete</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>7</td>
+<td>5</td>
+<td>2</td>
+<td>0</td>
+<td>29</td>
+<td>2</td>
+<td><strong>11/14</strong></td>
+</tr>
+<tr>
+<td>2</td>
+<td>3</td>
+<td>7</td>
+<td>0</td>
+<td>0</td>
+<td>27</td>
+<td>1</td>
+<td><strong>10/10</strong></td>
+</tr>
+<tr>
+<td>3</td>
+<td>3</td>
+<td>5</td>
+<td>1</td>
+<td>0</td>
+<td>28</td>
+<td>1</td>
+<td><strong>7/9</strong></td>
+</tr>
+<tr>
+<td>4</td>
+<td>3</td>
+<td>5</td>
+<td>3</td>
+<td>1</td>
+<td>34</td>
+<td>2</td>
+<td><strong>5/12</strong></td>
+</tr>
+<tr>
+<td>5</td>
+<td>3</td>
+<td>5</td>
+<td>2</td>
+<td>0</td>
+<td>25</td>
+<td>2</td>
+<td><strong>3/10</strong></td>
+</tr>
+<tr>
+<td>6</td>
+<td>1</td>
+<td>7</td>
+<td>4</td>
+<td>1</td>
+<td>42</td>
+<td>2</td>
+<td><strong>5/13</strong></td>
+</tr>
+<tr>
+<td>7</td>
+<td>3</td>
+<td>4</td>
+<td>0</td>
+<td>0</td>
+<td>15</td>
+<td>1</td>
+<td><strong>3/7</strong></td>
+</tr>
+<tr>
+<td>8</td>
+<td>5</td>
+<td>6</td>
+<td>2</td>
+<td>2</td>
+<td>54</td>
+<td>2</td>
+<td><strong>4/15</strong></td>
+</tr>
+<tr>
+<td>9</td>
+<td>0</td>
+<td>12</td>
+<td>0</td>
+<td>0</td>
+<td>36</td>
+<td>2</td>
+<td><strong>0/12</strong></td>
+</tr>
+<tr>
+<td>10 (MAUI Phase 1)</td>
+<td>3</td>
+<td>8</td>
+<td>1</td>
+<td>0</td>
+<td>35</td>
+<td>2</td>
+<td><strong>0/12</strong></td>
+</tr>
+<tr>
+<td>11 (MAUI Phase 2)</td>
+<td>5</td>
+<td>10</td>
+<td>0</td>
+<td>0</td>
+<td>40</td>
+<td>3</td>
+<td><strong>0/15</strong></td>
+</tr>
+<tr>
+<td>12 (MAUI Phase 3)</td>
+<td>1</td>
+<td>9</td>
+<td>1</td>
+<td>0</td>
+<td>34</td>
+<td>2</td>
+<td><strong>0/11</strong></td>
+</tr>
+</tbody>
+</table>
+<p>*Points estimate: S=2, M=3, L=5, XL=8</p>
+<p><strong>Total: 406 story points / 20 weeks / ~5 months</strong></p>
+<p><strong>Backend complete: 48/102 stories | Test suite: 67+ tests across 6 test projects</strong></p>
+<hr />
+</div>
+</body>
+</html>

@@ -1,0 +1,35 @@
+prembly
+
+email: hola@null.net
+pwd: Golf1fusc@.
+
+secret key: test_sk_a5cfa8871a284834984cd77d67644cad
+public key: test_pk_b356bc3ce4bc42ca89c32c61dc391355
+
+IDENTITY VERIFICATION API
+1. Authentication
+curl -X GET https://api.prembly.com/v1/auth/verify \
+  -H "x-api-key: test_sk_a5cfa8871a284834984cd77d67644cad" \
+  -H "Content-Type: application/json"
+
+
+2. Execute Verification (e.g. BVN)
+curl -X POST https://api.prembly.com/identitypass/verification/bvn \
+  -H "x-api-key: test_sk_a5cfa8871a284834984cd77d67644cad" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "number": "12345678901"
+  }'
+
+
+3. Handle Response
+{
+  "status": true,
+  "detail": "Verification Successful",
+  "data": {
+    "first_name": "JOHN",
+    "last_name": "DOE",
+    "dob": "1990-01-01",
+    "verification_reference": "REF_123456"
+  }
+}

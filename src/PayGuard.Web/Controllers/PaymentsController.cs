@@ -1,0 +1,155 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using PayGuard.Escrow.Application;
+using PayGuard.Payments.Application;
+using PayGuard.Shared.Extensions;
+using PayGuard.Wallet.Application;
+using PayGuard.Web.DTOs;
+using PayGuard.Web.Middleware;
+
+namespace PayGuard.Web.Controllers;
+
+/// <summary>
+/// Handles payment processing via the Paystack gateway: initialize payments,
+/// verify transactions, and retrieve payment records.
+/// </summary>
+[ApiController]
+[Route("api/[controller]")]
+[Authorize]
+[EnableRateLimiting("Global")]
+public class PaymentsController : BaseController
+{
+    private readonly IPaymentService _paymentService;
+    private readonly IEscrowService _escrowService;
+    private readonly IWalletService _walletService;
+
+    public PaymentsController(
+        IPaymentService paymentService,
+        IEscrowService escrowService,
+        IWalletService walletService)
+    {
+        _paymentService = paymentService;
+        _escrowService = escrowService;
+        _walletService = walletService;
+    }
+
+    [HttpPost("initialize")]
+    public async Task<IActionResult> Initialize([FromBody] InitializePaymentRequest request)
+    {
+        var userId = GetUserId();
+        var transaction = await _escrowService.GetTransactionAsync(request.TransactionId);
+        if (transaction.IsFailure)
+            return NotFound(new ErrorResponse(transaction.Error!, 404));
+
+        if (transaction.Value!.BuyerId != userId)
+            return Forbid();
+
+        if (transaction.Value.Amount != request.Amount || !string.Equals(transaction.Value.Currency, request.Currency, StringComparison.OrdinalIgnoreCase))
+            return BadRequest(new ErrorResponse("Payment amount or currency does not match transaction", 400));
+
+        var command = new InitializePaymentCommand(
+            request.TransactionId, userId, request.Amount, request.Currency, request.Email, request.CallbackUrl);
+
+        var result = await _paymentService.InitializePaymentAsync(command);
+
+        if (result.IsFailure)
+            return BadRequest(new ErrorResponse(result.Error!, 400));
+
+        return Ok(result.Value);
+    }
+
+    [HttpPost("verify")]
+    public async Task<IActionResult> Verify([FromBody] VerifyPaymentRequest request)
+    {
+        var userId = GetUserId();
+        var result = await _paymentService.VerifyPaymentAsync(new VerifyPaymentCommand(request.Reference, userId));
+
+        if (result.IsFailure)
+            return BadRequest(new ErrorResponse(result.Error!, 400));
+
+        var payment = result.Value!;
+
+        if (payment.Status == "Success")
+        {
+            var fundCmd = new FundTransactionCommand(payment.TransactionId, payment.UserId);
+            var fundResult = await _escrowService.FundTransactionAsync(fundCmd);
+
+            if (fundResult.IsFailure)
+                return Ok(new { payment, warning = $"Escrow funding failed: {fundResult.Error}" });
+        }
+
+        return Ok(payment);
+    }
+
+    [HttpGet("{transactionId:guid}")]
+    public async Task<IActionResult> GetByTransaction(Guid transactionId)
+    {
+        var userId = GetUserId();
+        var result = await _paymentService.GetPaymentByTransactionAsync(transactionId);
+
+        if (result.IsFailure)
+            return NotFound(new ErrorResponse(result.Error!, 404));
+
+        if (result.Value!.UserId != userId)
+            return Forbid();
+
+        return Ok(result.Value);
+    }
+
+    // ── Virtual Accounts ────────────────────────────────────────────────
+
+    /// <summary>
+    /// Assigns a Paystack dedicated virtual account to the authenticated user
+    /// so they can receive direct bank transfers to fund escrow transactions.
+    /// If the user already has an active virtual account, returns the existing one.
+    /// </summary>
+    [HttpPost("virtual-account/assign")]
+    public async Task<IActionResult> AssignVirtualAccount([FromBody] AssignVirtualAccountRequest request)
+    {
+        var userId = GetUserId();
+        var command = new AssignVirtualAccountCommand(
+            userId, request.Email, request.FirstName, request.LastName, request.Phone);
+
+        var result = await _paymentService.AssignVirtualAccountAsync(command);
+
+        if (result.IsFailure)
+            return BadRequest(new ErrorResponse(result.Error!, 400));
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>
+    /// Returns the authenticated user's currently active virtual account details,
+    /// including bank name, account number, and account name.
+    /// </summary>
+    [HttpGet("virtual-account")]
+    public async Task<IActionResult> GetVirtualAccount()
+    {
+        var userId = GetUserId();
+        var result = await _paymentService.GetVirtualAccountAsync(userId);
+
+        if (result.IsFailure)
+            return NotFound(new ErrorResponse(result.Error!, 404));
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>
+    /// Deactivates the authenticated user's current virtual account.
+    /// The user can request a new assignment if needed.
+    /// This is a high-risk operation and requires step-up verification.
+    /// </summary>
+    [HttpPost("virtual-account/deactivate")]
+    [RequireStepUp]
+    public async Task<IActionResult> DeactivateVirtualAccount()
+    {
+        var userId = GetUserId();
+        var result = await _paymentService.DeactivateVirtualAccountAsync(userId);
+
+        if (result.IsFailure)
+            return BadRequest(new ErrorResponse(result.Error!, 400));
+
+        return Ok(new { message = "Virtual account deactivated successfully" });
+    }
+}
+

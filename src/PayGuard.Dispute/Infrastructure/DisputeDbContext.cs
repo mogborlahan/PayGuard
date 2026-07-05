@@ -1,0 +1,49 @@
+using Microsoft.EntityFrameworkCore;
+using PayGuard.Dispute.Domain;
+using PayGuard.Shared.Enums;
+
+namespace PayGuard.Dispute.Infrastructure;
+
+using Dispute = PayGuard.Dispute.Domain.Dispute;
+
+public class DisputeDbContext : DbContext
+{
+    public DbSet<Dispute> Disputes => Set<Dispute>();
+    public DbSet<DisputeEvidence> DisputeEvidence => Set<DisputeEvidence>();
+
+    public DisputeDbContext(DbContextOptions<DisputeDbContext> options) : base(options) { }
+
+    protected override void OnModelCreating(ModelBuilder builder)
+    {
+        builder.HasDefaultSchema("dispute");
+
+        builder.Entity<Dispute>(entity =>
+        {
+            entity.ToTable("disputes");
+
+            entity.HasKey(d => d.Id);
+            entity.Property(d => d.Reason).HasMaxLength(1000).IsRequired();
+            entity.Property(d => d.Status).HasConversion<int>().IsRequired();
+            entity.Property(d => d.Resolution).HasMaxLength(200);
+            entity.Property(d => d.AdminNotes).HasMaxLength(2000);
+            entity.HasIndex(d => d.TransactionId);
+            entity.HasIndex(d => d.OpenedBy);
+            entity.HasIndex(d => d.Status);
+
+            entity.HasMany(d => d.Evidence)
+                  .WithOne()
+                  .HasForeignKey(e => e.DisputeId)
+                  .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<DisputeEvidence>(entity =>
+        {
+            entity.ToTable("dispute_evidence");
+
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.FileUrl).HasMaxLength(2048).IsRequired();
+            entity.Property(e => e.Description).HasMaxLength(500);
+            entity.HasIndex(e => e.DisputeId);
+        });
+    }
+}

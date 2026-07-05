@@ -1,0 +1,269 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Text;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.IdentityModel.Tokens;
+using Npgsql;
+using PayGuard.Admin;
+using PayGuard.Dispute;
+using PayGuard.Escrow;
+using PayGuard.Identity;
+using PayGuard.Identity.Domain;
+using PayGuard.KYC;
+using PayGuard.Notifications;
+using PayGuard.Payments;
+using PayGuard.Shared.Enums;
+using PayGuard.Wallet;
+using PayGuard.Shared.Abstractions;
+using PayGuard.Web.Hubs;
+using PayGuard.Web.Infrastructure;
+using PayGuard.Web.Middleware;
+using Serilog;
+using StackExchange.Redis;
+
+var builder = WebApplication.CreateBuilder(args);
+
+Log.Logger = new LoggerConfiguration()
+    .ReadFrom.Configuration(builder.Configuration)
+    .Enrich.FromLogContext()
+    .CreateLogger();
+
+builder.Host.UseSerilog();
+
+// Built-in [ApiController] model validation handles DataAnnotations attributes automatically.
+
+builder.Services.AddControllers();
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen();
+
+var jwtSecret = builder.Configuration["Jwt:Secret"]!;
+if (string.IsNullOrEmpty(jwtSecret) || jwtSecret.Length < 32)
+{
+    Log.Warning("JWT Secret is missing or too short. Authentication will fail. Set Jwt:Secret in configuration.");
+}
+
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidateAudience = true,
+            ValidateLifetime = true,
+            ValidateIssuerSigningKey = true,
+            ValidIssuer = builder.Configuration["Jwt:Issuer"],
+            ValidAudience = builder.Configuration["Jwt:Audience"],
+            IssuerSigningKey = new SymmetricSecurityKey(
+                Encoding.UTF8.GetBytes(jwtSecret))
+        };
+
+        // Check JWT blacklist on every authenticated request
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = async context =>
+            {
+                var jti = context.Principal?.FindFirst(JwtRegisteredClaimNames.Jti)?.Value;
+                if (string.IsNullOrEmpty(jti))
+                {
+                    context.Fail("Token missing required jti claim");
+                    return;
+                }
+
+                var blacklistService = context.HttpContext.RequestServices
+                    .GetRequiredService<ITokenBlacklistService>();
+
+                // Check individual JWT blacklist (logged out via logout-all)
+                if (await blacklistService.IsJwtBlacklistedAsync(jti))
+                {
+                    context.Fail("Token has been revoked");
+                    return;
+                }
+
+                // Check user-level blacklist (admin-revoked or account suspended)
+                var subClaim = context.Principal?.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+                if (!string.IsNullOrEmpty(subClaim) && Guid.TryParse(subClaim, out var userId))
+                {
+                    if (await blacklistService.IsUserBlacklistedAsync(userId))
+                    {
+                        context.Fail("User tokens have been revoked. Please log in again.");
+                    }
+                }
+            }
+        };
+    });
+
+builder.Services.AddAuthorization();
+
+builder.Services.AddSingleton<IConnectionMultiplexer>(sp =>
+{
+    var config = builder.Configuration.GetConnectionString("Redis");
+    return ConnectionMultiplexer.Connect(config!);
+});
+
+builder.Services.AddScoped<IDistributedLockService, RedisDistributedLockService>();
+builder.Services.AddScoped<ITokenBlacklistService, RedisTokenBlacklistService>();
+builder.Services.AddScoped<IStepUpService, RedisStepUpService>();
+
+builder.Services.AddSignalR();
+
+// Read allowed CORS origins from config. Default to ["*"] (allow all) for development.
+// Override in production with specific origins (e.g., ["https://app.payguard.com"]).
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
+    ?? ["*"];
+
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("PayGuardCors", policy =>
+    {
+        if (allowedOrigins.Length == 1 && allowedOrigins[0] == "*")
+        {
+            // Development mode: allow any origin
+            policy.AllowAnyOrigin()
+                  .AllowAnyMethod()
+                  .AllowAnyHeader();
+        }
+        else
+        {
+            // Production mode: restrict to configured origins
+            policy.WithOrigins(allowedOrigins)
+                  .AllowAnyMethod()
+                  .AllowAnyHeader()
+                  .AllowCredentials();
+        }
+    });
+});
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = 429;
+
+    options.AddFixedWindowLimiter("Global", opt =>
+    {
+        opt.PermitLimit = 200;
+        opt.Window = TimeSpan.FromMinutes(1);
+        opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+        opt.QueueLimit = 0;
+    });
+
+    options.AddFixedWindowLimiter("Auth", opt =>
+    {
+        opt.PermitLimit = 10;
+        opt.Window = TimeSpan.FromMinutes(1);
+        opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+        opt.QueueLimit = 0;
+    });
+
+    options.AddFixedWindowLimiter("Admin", opt =>
+    {
+        opt.PermitLimit = 300;
+        opt.Window = TimeSpan.FromMinutes(1);
+        opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+        opt.QueueLimit = 0;
+    });
+});
+
+var connectionString = builder.Configuration.GetConnectionString("Default")!;
+builder.Services.AddHealthChecks()
+    .AddAsyncCheck("postgres", async ct =>
+    {
+        // Use a 5-second timeout to prevent hung health checks
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(TimeSpan.FromSeconds(5));
+        var timeoutToken = timeoutCts.Token;
+
+        try
+        {
+            await using var conn = new NpgsqlConnection(connectionString);
+            await conn.OpenAsync(timeoutToken);
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT 1";
+            await cmd.ExecuteScalarAsync(timeoutToken);
+            return Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckResult.Healthy("PostgreSQL is reachable");
+        }
+        catch (OperationCanceledException)
+        {
+            return Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckResult.Unhealthy("PostgreSQL health check timed out after 5 seconds");
+        }
+        catch (Exception ex)
+        {
+            return Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckResult.Unhealthy($"PostgreSQL: {ex.Message}");
+        }
+    })
+    .AddCheck<PayGuard.Web.HealthChecks.RedisHealthCheck>("redis");
+
+builder.Services.AddEscrowModule(builder.Configuration);
+builder.Services.AddIdentityModule(builder.Configuration);
+builder.Services.AddWalletModule(builder.Configuration);
+builder.Services.AddKYCModule(builder.Configuration);
+builder.Services.AddDisputeModule(builder.Configuration);
+builder.Services.AddAdminModule(builder.Configuration);
+builder.Services.AddPaymentsModule(builder.Configuration);
+builder.Services.AddNotificationsModule(builder.Configuration);
+
+var app = builder.Build();
+
+using (var scope = app.Services.CreateScope())
+{
+    var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
+    await SeedRolesAsync(roleManager);
+}
+
+app.UseMiddleware<ExceptionHandlingMiddleware>();
+app.UseMiddleware<RequestLoggingMiddleware>();
+// Blocks admin routes from non-local/VPN IPs (defense-in-depth)
+app.UseMiddleware<AdminHostRestrictionMiddleware>();
+
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
+
+app.UseRateLimiter();
+app.UseCors("PayGuardCors");
+app.UseAuthentication();
+app.UseAuthorization();
+
+// Auto-audit logging: placed after auth/authorization so actor identity is available,
+// and before MapControllers() so response status code is finalized.
+app.UseMiddleware<AuditLoggingMiddleware>();
+
+app.MapControllers();
+app.MapHub<TransactionHub>("/hubs/transaction");
+app.MapHub<NotificationHub>("/hubs/notification");
+app.MapHub<AdminHub>("/hubs/admin");
+app.MapHealthChecks("/api/health/ready");
+
+static async Task SeedRolesAsync(RoleManager<IdentityRole<Guid>> roleManager)
+{
+    foreach (var role in Enum.GetNames<UserRole>())
+    {
+        if (!await roleManager.RoleExistsAsync(role))
+        {
+            await roleManager.CreateAsync(new IdentityRole<Guid>
+            {
+                Id = Guid.NewGuid(),
+                Name = role,
+                NormalizedName = role.ToUpperInvariant(),
+                ConcurrencyStamp = Guid.NewGuid().ToString("N")
+            });
+        }
+    }
+}
+
+try
+{
+    Log.Information("PayGuard starting up");
+    app.Run();
+}
+catch (Exception ex)
+{
+    Log.Fatal(ex, "PayGuard failed to start");
+}
+finally
+{
+    Log.CloseAndFlush();
+}

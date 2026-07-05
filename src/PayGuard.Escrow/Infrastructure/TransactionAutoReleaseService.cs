@@ -1,0 +1,104 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using PayGuard.Escrow.Domain;
+using PayGuard.Notifications.Application;
+using PayGuard.Shared.Enums;
+
+namespace PayGuard.Escrow.Infrastructure;
+
+/// <summary>
+/// Background service that periodically scans for delivered transactions that have exceeded
+/// the auto-release period and releases funds to the seller. Runs every hour.
+/// </summary>
+public class TransactionAutoReleaseService : BackgroundService
+{
+    private readonly IServiceScopeFactory _scopeFactory;
+    private readonly ILogger<TransactionAutoReleaseService> _logger;
+    private static readonly TimeSpan CheckInterval = TimeSpan.FromHours(1);
+    private static readonly int AutoReleaseDays = 14; // Release 14 days after delivery if no dispute
+
+    public TransactionAutoReleaseService(
+        IServiceScopeFactory scopeFactory,
+        ILogger<TransactionAutoReleaseService> logger)
+    {
+        _scopeFactory = scopeFactory;
+        _logger = logger;
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        _logger.LogInformation("Transaction auto-release service started");
+
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await ProcessDeliveredTransactionsAsync(stoppingToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogError(ex, "Error occurred while processing delivered transactions");
+            }
+
+            await Task.Delay(CheckInterval, stoppingToken);
+        }
+    }
+
+    private async Task ProcessDeliveredTransactionsAsync(CancellationToken cancellationToken)
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var repository = scope.ServiceProvider.GetRequiredService<IEscrowRepository>();
+
+        // Fetch all Delivered transactions; filter in-memory by DeliveredAt + auto-release period.
+        // Disputed transactions have status Disputed, so they are automatically excluded.
+        var deliveredAll = await repository.GetByStatusAsync(TransactionStatus.Delivered);
+        var now = DateTime.UtcNow;
+
+        var readyToRelease = deliveredAll
+            .Where(t => t.DeliveredAt.HasValue && t.DeliveredAt.Value.AddDays(AutoReleaseDays) <= now)
+            .ToList();
+
+        if (readyToRelease.Count == 0)
+            return;
+
+        _logger.LogInformation("Auto-releasing {Count} delivered transactions", readyToRelease.Count);
+
+        foreach (var transaction in readyToRelease)
+        {
+            try
+            {
+                var settlementRef = $"AUTO-RLS-{transaction.Reference}";
+                transaction.MarkReleased(settlementRef);
+                await repository.UpdateAsync(transaction);
+
+                // Notify seller of auto-release
+                try
+                {
+                    var notifications = scope.ServiceProvider.GetRequiredService<INotificationService>();
+                    await notifications.SendAsync(new SendNotificationCommand(
+                        transaction.SellerId, "transaction.auto_released", "in-app",
+                        transaction.SellerId.ToString(),
+                        "Funds Auto-Released",
+                        $"Funds for transaction {transaction.Reference} have been auto-released to your wallet."));
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex,
+                        "Failed to send notification for auto-released transaction {Reference}",
+                        transaction.Reference);
+                }
+
+                _logger.LogInformation(
+                    "Auto-released transaction {Reference} ({Id}) — settlement {Settlement}, DeliveredAt {DeliveredAt:O}",
+                    transaction.Reference, transaction.Id, settlementRef, transaction.DeliveredAt);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex,
+                    "Failed to auto-release transaction {Reference} ({Id})",
+                    transaction.Reference, transaction.Id);
+            }
+        }
+    }
+}

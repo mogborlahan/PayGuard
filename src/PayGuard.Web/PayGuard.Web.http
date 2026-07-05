@@ -1,0 +1,277 @@
+@PayGuard_HostAddress = http://localhost:5105
+@AuthToken = <replace-with-actual-jwt-token>
+
+### ── Health ─────────────────────────────────────────────────────────────────
+GET {{PayGuard_HostAddress}}/api/health
+Accept: application/json
+
+### Readiness check (includes PostgreSQL + Redis)
+GET {{PayGuard_HostAddress}}/api/health/ready
+Accept: application/json
+
+### ── Auth (no token required) ───────────────────────────────────────────────
+
+### Register a new user
+POST {{PayGuard_HostAddress}}/api/auth/register
+Content-Type: application/json
+
+{
+  "email": "buyer@example.com",
+  "phone": "+2348012345678",
+  "password": "TestPass123",
+  "firstName": "Chidi",
+  "lastName": "Okonkwo"
+}
+
+### Login
+POST {{PayGuard_HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "buyer@example.com",
+  "password": "TestPass123"
+}
+
+### Refresh token (use the refresh token from login response)
+POST {{PayGuard_HostAddress}}/api/auth/refresh
+Content-Type: application/json
+
+{
+  "refreshToken": "replace-with-refresh-token"
+}
+
+### Verify email OTP
+POST {{PayGuard_HostAddress}}/api/auth/verify-email
+Content-Type: application/json
+
+{
+  "email": "buyer@example.com",
+  "otp": "123456"
+}
+
+### Verify phone OTP
+POST {{PayGuard_HostAddress}}/api/auth/verify-phone
+Content-Type: application/json
+
+{
+  "phone": "+2348012345678",
+  "otp": "123456"
+}
+
+### Forgot password
+POST {{PayGuard_HostAddress}}/api/auth/forgot-password
+Content-Type: application/json
+
+{
+  "email": "buyer@example.com"
+}
+
+### Reset password
+POST {{PayGuard_HostAddress}}/api/auth/reset-password
+Content-Type: application/json
+
+{
+  "email": "buyer@example.com",
+  "resetCode": "123456",
+  "newPassword": "NewTestPass456"
+}
+
+### ── Transactions (token required) ──────────────────────────────────────────
+
+### Create a new escrow transaction
+POST {{PayGuard_HostAddress}}/api/transactions
+Content-Type: application/json
+Authorization: Bearer {{AuthToken}}
+
+{
+  "sellerId": "00000000-0000-0000-0000-000000000000",
+  "amount": 50000,
+  "currency": "NGN",
+  "description": "Laptop - HP EliteBook 840 G3",
+  "timelineDays": 7
+}
+
+### List my transactions
+GET {{PayGuard_HostAddress}}/api/transactions
+Authorization: Bearer {{AuthToken}}
+
+### Get transaction by ID
+GET {{PayGuard_HostAddress}}/api/transactions/00000000-0000-0000-0000-000000000000
+Authorization: Bearer {{AuthToken}}
+
+### Fund a transaction
+POST {{PayGuard_HostAddress}}/api/transactions/00000000-0000-0000-0000-000000000000/fund
+Authorization: Bearer {{AuthToken}}
+
+### Start delivery
+POST {{PayGuard_HostAddress}}/api/transactions/00000000-0000-0000-0000-000000000000/start-delivery
+Authorization: Bearer {{AuthToken}}
+
+### Confirm delivery
+POST {{PayGuard_HostAddress}}/api/transactions/00000000-0000-0000-0000-000000000000/confirm-delivery
+Authorization: Bearer {{AuthToken}}
+
+### Release funds
+POST {{PayGuard_HostAddress}}/api/transactions/00000000-0000-0000-0000-000000000000/release
+Content-Type: application/json
+Authorization: Bearer {{AuthToken}}
+
+{
+  "settlementRef": "BANK-TRANSFER-REF-001"
+}
+
+### Cancel transaction
+POST {{PayGuard_HostAddress}}/api/transactions/00000000-0000-0000-0000-000000000000/cancel
+Content-Type: application/json
+Authorization: Bearer {{AuthToken}}
+
+{
+  "reason": "Buyer changed mind"
+}
+
+### Dispute transaction
+POST {{PayGuard_HostAddress}}/api/transactions/00000000-0000-0000-0000-000000000000/dispute
+Authorization: Bearer {{AuthToken}}
+
+### Get transaction events
+GET {{PayGuard_HostAddress}}/api/transactions/00000000-0000-0000-0000-000000000000/events
+Authorization: Bearer {{AuthToken}}
+
+### ── Wallet ─────────────────────────────────────────────────────────────────
+
+### Get wallet balance
+GET {{PayGuard_HostAddress}}/api/wallet/balance
+Authorization: Bearer {{AuthToken}}
+
+### Get wallet transactions
+GET {{PayGuard_HostAddress}}/api/wallet/transactions?page=1&pageSize=20
+Authorization: Bearer {{AuthToken}}
+
+### Transfer to another user
+POST {{PayGuard_HostAddress}}/api/wallet/transfer
+Content-Type: application/json
+Authorization: Bearer {{AuthToken}}
+
+{
+  "toUserId": "00000000-0000-0000-0000-000000000000",
+  "amount": 10000,
+  "currency": "NGN",
+  "description": "Payment for services"
+}
+
+### ── Payments ───────────────────────────────────────────────────────────────
+
+### Initialize Paystack payment
+POST {{PayGuard_HostAddress}}/api/payments/initialize
+Content-Type: application/json
+Authorization: Bearer {{AuthToken}}
+
+{
+  "transactionId": "00000000-0000-0000-0000-000000000000",
+  "amount": 50000,
+  "currency": "NGN",
+  "email": "buyer@example.com",
+  "callbackUrl": "https://payguard.com/payment/callback"
+}
+
+### Verify payment
+POST {{PayGuard_HostAddress}}/api/payments/verify
+Content-Type: application/json
+Authorization: Bearer {{AuthToken}}
+
+{
+  "reference": "paystack-reference-here"
+}
+
+### Get payment by transaction
+GET {{PayGuard_HostAddress}}/api/payments/00000000-0000-0000-0000-000000000000
+Authorization: Bearer {{AuthToken}}
+
+### ── KYC ────────────────────────────────────────────────────────────────────
+
+### Submit KYC document
+POST {{PayGuard_HostAddress}}/api/kyc/documents
+Content-Type: application/json
+Authorization: Bearer {{AuthToken}}
+
+{
+  "documentType": "NIN",
+  "fileUrl": "https://storage.payguard.com/kyc/user-id/nin-slip.pdf"
+}
+
+### List my KYC documents
+GET {{PayGuard_HostAddress}}/api/kyc/documents
+Authorization: Bearer {{AuthToken}}
+
+### Get KYC status
+GET {{PayGuard_HostAddress}}/api/kyc/status
+Authorization: Bearer {{AuthToken}}
+
+### ── Disputes ───────────────────────────────────────────────────────────────
+
+### Open a dispute
+POST {{PayGuard_HostAddress}}/api/dispute/00000000-0000-0000-0000-000000000000
+Content-Type: application/json
+Authorization: Bearer {{AuthToken}}
+
+{
+  "reason": "Item not delivered within agreed timeline"
+}
+
+### List my disputes
+GET {{PayGuard_HostAddress}}/api/dispute
+Authorization: Bearer {{AuthToken}}
+
+### Get dispute by ID
+GET {{PayGuard_HostAddress}}/api/dispute/00000000-0000-0000-0000-000000000000
+Authorization: Bearer {{AuthToken}}
+
+### Add evidence
+POST {{PayGuard_HostAddress}}/api/dispute/00000000-0000-0000-0000-000000000000/evidence
+Content-Type: application/json
+Authorization: Bearer {{AuthToken}}
+
+{
+  "fileUrl": "https://storage.payguard.com/evidence/dispute-id/screenshot.png",
+  "description": "Screenshot showing delivery failed"
+}
+
+### ── Notifications ──────────────────────────────────────────────────────────
+
+### List notifications
+GET {{PayGuard_HostAddress}}/api/notifications?page=1&pageSize=50
+Authorization: Bearer {{AuthToken}}
+
+### Get unread count
+GET {{PayGuard_HostAddress}}/api/notifications/unread-count
+Authorization: Bearer {{AuthToken}}
+
+### Mark notification as read
+POST {{PayGuard_HostAddress}}/api/notifications/00000000-0000-0000-0000-000000000000/read
+Authorization: Bearer {{AuthToken}}
+
+### ── Admin (requires Admin role + internal/VPN network) ──────────────────────
+
+### Get admin dashboard
+GET {{PayGuard_HostAddress}}/api/admin/dashboard
+Authorization: Bearer {{AuthToken}}
+
+### List users (admin)
+GET {{PayGuard_HostAddress}}/api/admin/users?page=1&pageSize=50
+Authorization: Bearer {{AuthToken}}
+
+### List all transactions (admin)
+GET {{PayGuard_HostAddress}}/api/admin/transactions?page=1&pageSize=50
+Authorization: Bearer {{AuthToken}}
+
+### Review KYC document (admin)
+POST {{PayGuard_HostAddress}}/api/admin/kyc/00000000-0000-0000-0000-000000000000/approve
+Authorization: Bearer {{AuthToken}}
+
+### Get pending disputes (admin)
+GET {{PayGuard_HostAddress}}/api/admin/disputes/pending
+Authorization: Bearer {{AuthToken}}
+
+### Get audit logs (admin)
+GET {{PayGuard_HostAddress}}/api/admin/audit-logs?page=1&pageSize=50
+Authorization: Bearer {{AuthToken}}

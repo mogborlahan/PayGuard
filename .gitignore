@@ -1,0 +1,22 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+*.sln.docstates
+*.swp
+.DS_Store
+logs/
+
+# Environment
+.env
+*.env.local
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.sublime-*
+
+# OS
+Thumbs.db
