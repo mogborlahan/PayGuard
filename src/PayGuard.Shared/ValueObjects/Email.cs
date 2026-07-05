@@ -1,13 +1,13 @@
 using System.Text.RegularExpressions;
-using PayGuard.Shared.Abstractions;
 
 /// <summary>
 /// Represents a validated email address with regex pattern matching
-/// and automatic normalization to lowercase.
+/// and automatic normalization to lowercase. Records provide structural
+/// equality out of the box.
 /// </summary>
 namespace PayGuard.Shared.ValueObjects;
 
-public sealed partial class Email : ValueObject
+public sealed partial record Email
 {
     public string Value { get; }
 
@@ -27,11 +27,6 @@ public sealed partial class Email : ValueObject
             throw new ArgumentException("Invalid email format", nameof(value));
 
         return new Email(value);
-    }
-
-    protected override IEnumerable<object> GetEqualityComponents()
-    {
-        yield return Value;
     }
 
     public override string ToString() => Value;

@@ -6,7 +6,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.IdentityModel.Tokens;
 using PayGuard.Identity.Application;
 using PayGuard.Identity.Domain;
-using PayGuard.Shared.Constants;
+
 
 namespace PayGuard.Identity.Infrastructure;
 
@@ -63,32 +63,32 @@ public class JwtService : IJwtService
     {
         "Admin" => new HashSet<string>
         {
-            Scopes.EscrowCreate,
-            Scopes.EscrowFund,
-            Scopes.EscrowStartDelivery,
-            Scopes.EscrowConfirmDelivery,
-            Scopes.EscrowRelease,
-            Scopes.EscrowCancel,
-            Scopes.EscrowDispute,
-            Scopes.EscrowRefund,
-            Scopes.EscrowAutoRelease,
-            Scopes.WalletTransfer
+            "escrow:create",
+            "escrow:fund",
+            "escrow:start-delivery",
+            "escrow:confirm-delivery",
+            "escrow:release",
+            "escrow:cancel",
+            "escrow:dispute",
+            "escrow:refund",
+            "escrow:auto-release",
+            "wallet:transfer"
         },
         "Seller" => new HashSet<string>
         {
-            Scopes.EscrowCreate,
-            Scopes.EscrowStartDelivery,
-            Scopes.EscrowRelease
+            "escrow:create",
+            "escrow:start-delivery",
+            "escrow:release"
         },
         "Buyer" => new HashSet<string>
         {
-            Scopes.EscrowCreate,
-            Scopes.EscrowFund,
-            Scopes.EscrowConfirmDelivery,
-            Scopes.EscrowCancel,
-            Scopes.EscrowDispute
+            "escrow:create",
+            "escrow:fund",
+            "escrow:confirm-delivery",
+            "escrow:cancel",
+            "escrow:dispute"
         },
-        _ => new HashSet<string> { Scopes.EscrowCreate }
+        _ => new HashSet<string> { "escrow:create" }
     };
 
     public string GenerateRefreshToken()

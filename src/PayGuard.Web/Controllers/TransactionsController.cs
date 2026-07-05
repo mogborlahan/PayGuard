@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.SignalR;
 using PayGuard.Escrow.Application;
 using PayGuard.Shared.Extensions;
 using PayGuard.Wallet.Application;
-using PayGuard.Shared.Constants;
+
 using PayGuard.Web.DTOs;
 using PayGuard.Web.Hubs;
 using PayGuard.Web.Middleware;
@@ -121,7 +121,7 @@ public class TransactionsController : BaseController
     }
 
     [HttpPost("{id:guid}/release")]
-    [RequireScope(Scopes.EscrowRelease)]
+    [RequireScope("escrow:release")]
     [RequireStepUp]
     public async Task<IActionResult> ReleaseFunds(Guid id, [FromBody] ReleaseFundsRequest request)
     {
@@ -146,7 +146,7 @@ public class TransactionsController : BaseController
     }
 
     [HttpPost("{id:guid}/cancel")]
-    [RequireScope(Scopes.EscrowCancel)]
+    [RequireScope("escrow:cancel")]
     [RequireStepUp]
     public async Task<IActionResult> Cancel(Guid id, [FromBody] CancelTransactionRequest request)
     {
@@ -171,7 +171,7 @@ public class TransactionsController : BaseController
     }
 
     [HttpPost("{id:guid}/dispute")]
-    [RequireScope(Scopes.EscrowDispute)]
+    [RequireScope("escrow:dispute")]
     [RequireStepUp]
     public async Task<IActionResult> Dispute(Guid id)
     {
@@ -188,7 +188,7 @@ public class TransactionsController : BaseController
     }
 
     [HttpPost("{id:guid}/auto-release")]
-    [RequireScope(Scopes.EscrowAutoRelease)]
+    [RequireScope("escrow:auto-release")]
     [RequireStepUp]
     public async Task<IActionResult> AutoRelease(Guid id)
     {

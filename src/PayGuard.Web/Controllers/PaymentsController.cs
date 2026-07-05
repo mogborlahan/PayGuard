@@ -2,7 +2,6 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PayGuard.Escrow.Application;
 using PayGuard.Payments.Application;
-using PayGuard.Shared.Constants;
 using PayGuard.Shared.Extensions;
 using PayGuard.Wallet.Application;
 using PayGuard.Web.DTOs;
@@ -105,7 +104,7 @@ public class PaymentsController : BaseController
     /// If the user already has an active virtual account, returns the existing one.
     /// </summary>
     [HttpPost("virtual-account/assign")]
-    [RequireScope(Scopes.VirtualAccountAssign)]
+    [RequireScope("virtual-account:assign")]
     public async Task<IActionResult> AssignVirtualAccount([FromBody] AssignVirtualAccountRequest request)
     {
         var userId = GetUserId();
@@ -142,7 +141,7 @@ public class PaymentsController : BaseController
     /// This is a high-risk operation and requires step-up verification.
     /// </summary>
     [HttpPost("virtual-account/deactivate")]
-    [RequireScope(Scopes.VirtualAccountManage)]
+    [RequireScope("virtual-account:manage")]
     [RequireStepUp]
     public async Task<IActionResult> DeactivateVirtualAccount()
     {

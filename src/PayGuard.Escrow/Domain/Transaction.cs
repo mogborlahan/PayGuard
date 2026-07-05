@@ -3,7 +3,7 @@ using PayGuard.Shared.Enums;
 
 namespace PayGuard.Escrow.Domain;
 
-public class Transaction : BaseEntity, IAggregateRoot
+public class Transaction : BaseEntity
 {
     public string Reference { get; private set; }
     public Guid BuyerId { get; private set; }

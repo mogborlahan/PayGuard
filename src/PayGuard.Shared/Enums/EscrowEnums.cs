@@ -13,3 +13,11 @@ public enum TransactionStatus
     Refunded = 8,
     Cancelled = 9
 }
+
+public enum DisputeStatus
+{
+    Open = 0,
+    UnderReview = 1,
+    Resolved = 2,
+    Dismissed = 3
+}

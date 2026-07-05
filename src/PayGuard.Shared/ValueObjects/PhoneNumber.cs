@@ -1,13 +1,13 @@
 using System.Text.RegularExpressions;
-using PayGuard.Shared.Abstractions;
 
 /// <summary>
 /// Represents a validated phone number supporting international format
-/// with 7-15 digit length validation.
+/// with 7-15 digit length validation. Records provide structural
+/// equality out of the box.
 /// </summary>
 namespace PayGuard.Shared.ValueObjects;
 
-public sealed partial class PhoneNumber : ValueObject
+public sealed partial record PhoneNumber
 {
     public string Value { get; }
 
@@ -27,11 +27,6 @@ public sealed partial class PhoneNumber : ValueObject
             throw new ArgumentException("Invalid phone number format", nameof(value));
 
         return new PhoneNumber(value);
-    }
-
-    protected override IEnumerable<object> GetEqualityComponents()
-    {
-        yield return Value;
     }
 
     public override string ToString() => Value;

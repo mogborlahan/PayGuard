@@ -3,7 +3,7 @@ using PayGuard.Shared.Enums;
 
 namespace PayGuard.Dispute.Domain;
 
-public class Dispute : BaseEntity, IAggregateRoot
+public class Dispute : BaseEntity
 {
     public Guid TransactionId { get; private set; }
     public Guid OpenedBy { get; private set; }

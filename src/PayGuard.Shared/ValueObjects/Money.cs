@@ -1,12 +1,11 @@
-using PayGuard.Shared.Abstractions;
-
 /// <summary>
 /// Represents a monetary amount in a specific currency. Provides
 /// arithmetic operations (add, subtract) with currency validation.
+/// Records provide structural equality out of the box.
 /// </summary>
 namespace PayGuard.Shared.ValueObjects;
 
-public sealed class Money : ValueObject
+public sealed record Money
 {
     public decimal Amount { get; }
     public string Currency { get; }
@@ -21,12 +20,6 @@ public sealed class Money : ValueObject
 
         Amount = amount;
         Currency = currency.ToUpperInvariant();
-    }
-
-    protected override IEnumerable<object> GetEqualityComponents()
-    {
-        yield return Amount;
-        yield return Currency;
     }
 
     public Money Add(Money other)

@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PayGuard.Shared.Extensions;
 using PayGuard.Wallet.Application;
-using PayGuard.Shared.Constants;
+
 using PayGuard.Web.DTOs;
 using PayGuard.Web.Middleware;
 
@@ -49,7 +49,7 @@ public class WalletController : BaseController
     }
 
     [HttpPost("transfer")]
-    [RequireScope(Scopes.WalletTransfer)]
+    [RequireScope("wallet:transfer")]
     [RequireStepUp]
     public async Task<IActionResult> Transfer([FromBody] TransferRequest request)
     {
@@ -64,7 +64,7 @@ public class WalletController : BaseController
     }
 
     [HttpPost("withdraw")]
-    [RequireScope(Scopes.WalletWithdraw)]
+    [RequireScope("wallet:withdraw")]
     [RequireStepUp]
     public async Task<IActionResult> Withdraw([FromBody] WithdrawRequest request)
     {

@@ -2,7 +2,7 @@ using PayGuard.Shared.Abstractions;
 
 namespace PayGuard.Payments.Domain;
 
-public class Payment : BaseEntity, IAggregateRoot
+public class Payment : BaseEntity
 {
     public Guid TransactionId { get; private set; }
     public Guid UserId { get; private set; }

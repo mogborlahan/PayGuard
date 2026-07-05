@@ -3,7 +3,7 @@ using PayGuard.Shared.Enums;
 
 namespace PayGuard.Wallet.Domain;
 
-public class Wallet : BaseEntity, IAggregateRoot
+public class Wallet : BaseEntity
 {
     public Guid UserId { get; private set; }
     public decimal Balance { get; private set; }

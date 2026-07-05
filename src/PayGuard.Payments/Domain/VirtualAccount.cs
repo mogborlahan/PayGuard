@@ -7,7 +7,7 @@ namespace PayGuard.Payments.Domain;
 /// receiving payments directly into their assigned bank account.
 /// Users can fund escrow transactions by transferring money to this account.
 /// </summary>
-public class VirtualAccount : BaseEntity, IAggregateRoot
+public class VirtualAccount : BaseEntity
 {
     /// <summary>The PayGuard user this virtual account belongs to.</summary>
     public Guid UserId { get; private set; }
