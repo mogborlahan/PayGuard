@@ -2,7 +2,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Moq;
-using PayGuard.Escrow.Abstractions;
 using PayGuard.Escrow.Infrastructure;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
@@ -12,7 +11,6 @@ namespace PayGuard.Escrow.Tests;
 public class TransactionEventConsumerTests
 {
     private readonly Mock<IConnection> _connection;
-    private readonly Mock<IChannelSetup> _channelSetup;
     private readonly Mock<IServiceScopeFactory> _scopeFactory;
     private readonly Mock<ILogger<TransactionEventConsumer>> _logger;
     private static readonly TimeSpan TestRetryDelay = TimeSpan.FromMilliseconds(10);
@@ -20,7 +18,6 @@ public class TransactionEventConsumerTests
     public TransactionEventConsumerTests()
     {
         _connection = new Mock<IConnection>();
-        _channelSetup = new Mock<IChannelSetup>();
         _scopeFactory = new Mock<IServiceScopeFactory>();
         _logger = new Mock<ILogger<TransactionEventConsumer>>();
     }
@@ -34,14 +31,8 @@ public class TransactionEventConsumerTests
             .ThrowsAsync(new InvalidOperationException("RabbitMQ not ready"))
             .ReturnsAsync(channel);
 
-        _channelSetup.Setup(s => s.SetupAsync(
-                channel,
-                It.IsAny<Func<IChannel, BasicDeliverEventArgs, Task>>(),
-                It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
-
         var consumer = new TransactionEventConsumer(
-            _connection.Object, _channelSetup.Object, _scopeFactory.Object, _logger.Object,
+            _connection.Object, _scopeFactory.Object, _logger.Object,
             minRetryDelay: TestRetryDelay);
 
         await consumer.StartAsync(CancellationToken.None);
@@ -65,14 +56,8 @@ public class TransactionEventConsumerTests
                 It.IsAny<CreateChannelOptions?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(channel.Object);
 
-        _channelSetup.Setup(s => s.SetupAsync(
-                channel.Object,
-                It.IsAny<Func<IChannel, BasicDeliverEventArgs, Task>>(),
-                It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
-
         var consumer = new TransactionEventConsumer(
-            _connection.Object, _channelSetup.Object, _scopeFactory.Object, _logger.Object,
+            _connection.Object, _scopeFactory.Object, _logger.Object,
             minRetryDelay: TestRetryDelay);
 
         await consumer.StartAsync(CancellationToken.None);
@@ -101,14 +86,8 @@ public class TransactionEventConsumerTests
                 It.IsAny<CreateChannelOptions?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(channel.Object);
 
-        _channelSetup.Setup(s => s.SetupAsync(
-                channel.Object,
-                It.IsAny<Func<IChannel, BasicDeliverEventArgs, Task>>(),
-                It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
-
         var consumer = new TransactionEventConsumer(
-            _connection.Object, _channelSetup.Object, _scopeFactory.Object, _logger.Object,
+            _connection.Object, _scopeFactory.Object, _logger.Object,
             minRetryDelay: TestRetryDelay);
 
         await consumer.StartAsync(CancellationToken.None);

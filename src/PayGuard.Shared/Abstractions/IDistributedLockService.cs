@@ -14,6 +14,6 @@ public interface IDistributedLockService
     /// <param name="resource">The resource to lock (e.g., "escrow:txn:{id}" or "wallet:user:{id}").</param>
     /// <param name="expiry">Maximum time to hold the lock. Should be short (e.g., 10 seconds).</param>
     /// <param name="cancellationToken">Optional cancellation token.</param>
-    /// <returns>A lock handle. Check <see cref="ILockHandle.Acquired"/> to see if the lock was obtained.</returns>
-    Task<ILockHandle> AcquireLockAsync(string resource, TimeSpan expiry, CancellationToken cancellationToken = default);
+    /// <returns>A disposable lock handle. Null means the lock could not be acquired.</returns>
+    Task<IAsyncDisposable?> AcquireLockAsync(string resource, TimeSpan expiry, CancellationToken cancellationToken = default);
 }

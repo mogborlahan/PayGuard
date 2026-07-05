@@ -32,7 +32,7 @@ public class WalletService : IWalletService
     public async Task<Result<WalletResult>> CreditAsync(CreditWalletCommand command)
     {
         await using var handle = await _lockService.AcquireLockAsync(LockKey(command.UserId), LockTimeout);
-        if (!handle.Acquired)
+        if (handle is null)
             return Result.Failure<WalletResult>("Unable to process wallet operation right now due to high concurrency. Please try again.");
 
         var wallet = await GetOrCreateWallet(command.UserId, command.Currency);
@@ -50,7 +50,7 @@ public class WalletService : IWalletService
     public async Task<Result<WalletResult>> DebitAsync(DebitWalletCommand command)
     {
         await using var handle = await _lockService.AcquireLockAsync(LockKey(command.UserId), LockTimeout);
-        if (!handle.Acquired)
+        if (handle is null)
             return Result.Failure<WalletResult>("Unable to process wallet operation right now due to high concurrency. Please try again.");
 
         var wallet = await _repository.GetByUserIdAsync(command.UserId);
@@ -89,14 +89,14 @@ public class WalletService : IWalletService
                 : (command.ToUserId, command.FromUserId);
 
         await using var firstHandle = await _lockService.AcquireLockAsync(LockKey(firstId), LockTimeout);
-        if (!firstHandle.Acquired)
+        if (firstHandle is null)
             return Result.Failure<WalletResult>("Unable to process transfer right now due to high concurrency. Please try again.");
 
         await using var secondHandle = secondId != Guid.Empty
             ? await _lockService.AcquireLockAsync(LockKey(secondId), LockTimeout)
             : null;
 
-        if (secondHandle is not null && !secondHandle.Acquired)
+        if (secondHandle is null && secondId != Guid.Empty)
             return Result.Failure<WalletResult>("Unable to process transfer right now due to high concurrency. Please try again.");
 
         var fromWallet = await _repository.GetByUserIdAsync(command.FromUserId);
@@ -184,7 +184,7 @@ public class WalletService : IWalletService
     public async Task<Result<WalletResult>> FreezeWalletAsync(Guid userId)
     {
         await using var handle = await _lockService.AcquireLockAsync(LockKey(userId), LockTimeout);
-        if (!handle.Acquired)
+        if (handle is null)
             return Result.Failure<WalletResult>("Unable to process wallet operation right now due to high concurrency. Please try again.");
 
         var wallet = await _repository.GetByUserIdAsync(userId);
@@ -205,7 +205,7 @@ public class WalletService : IWalletService
     public async Task<Result<WalletResult>> UnfreezeWalletAsync(Guid userId)
     {
         await using var handle = await _lockService.AcquireLockAsync(LockKey(userId), LockTimeout);
-        if (!handle.Acquired)
+        if (handle is null)
             return Result.Failure<WalletResult>("Unable to process wallet operation right now due to high concurrency. Please try again.");
 
         var wallet = await _repository.GetByUserIdAsync(userId);

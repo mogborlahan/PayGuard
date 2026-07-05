@@ -19,8 +19,6 @@ public class VirtualAccountServiceTests
     private readonly Mock<IConfiguration> _configuration;
     private readonly Mock<ILogger<PaymentService>> _logger;
     private readonly PaymentService _paymentService;
-    private readonly Mock<ILockHandle> _lockHandle;
-
     private static readonly Guid UserId = Guid.NewGuid();
     private static readonly string Email = "john@example.com";
     private static readonly string FirstName = "John";
@@ -41,12 +39,9 @@ public class VirtualAccountServiceTests
         _redis = new Mock<IConnectionMultiplexer>();
         _configuration = new Mock<IConfiguration>();
         _logger = new Mock<ILogger<PaymentService>>();
-        _lockHandle = new Mock<ILockHandle>();
-
-        _lockHandle.Setup(x => x.Acquired).Returns(true);
         _lockService.Setup(x => x.AcquireLockAsync(
                 It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(_lockHandle.Object);
+            .ReturnsAsync(Mock.Of<IAsyncDisposable>());
 
         _paymentService = new PaymentService(
             _repository.Object,
@@ -114,7 +109,9 @@ public class VirtualAccountServiceTests
         _repository.Setup(r => r.GetVirtualAccountByUserIdAsync(UserId))
             .ReturnsAsync((VirtualAccount?)null);
 
-        _lockHandle.Setup(x => x.Acquired).Returns(false);
+        _lockService.Setup(x => x.AcquireLockAsync(
+                It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IAsyncDisposable?)null);
 
         // Act
         var result = await _paymentService.AssignVirtualAccountAsync(MakeCommand());
@@ -123,6 +120,11 @@ public class VirtualAccountServiceTests
         Assert.True(result.IsFailure);
         Assert.Contains("high concurrency", result.Error);
         _paystackClient.Verify(p => p.AssignDedicatedAccountAsync(It.IsAny<PaystackAssignDvaRequest>()), Times.Never);
+
+        // Reset for other tests
+        _lockService.Setup(x => x.AcquireLockAsync(
+                It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Mock.Of<IAsyncDisposable>());
     }
 
     [Fact]
@@ -493,7 +495,9 @@ public class VirtualAccountServiceTests
         _repository.Setup(r => r.GetVirtualAccountByCustomerCodeAsync(CustomerCode))
             .ReturnsAsync(MakeActiveAccount());
 
-        _lockHandle.Setup(x => x.Acquired).Returns(false);
+        _lockService.Setup(x => x.AcquireLockAsync(
+                It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IAsyncDisposable?)null);
 
         var rawPayload = BuildVirtualAccountWebhookPayload(CustomerCode);
         var signature = ComputeHmacSha256Signature(rawPayload, WebhookSecretKey);
@@ -502,6 +506,11 @@ public class VirtualAccountServiceTests
         // Assert
         Assert.True(result.IsFailure);
         Assert.Contains("lock", result.Error!.ToLower());
+
+        // Reset for other tests
+        _lockService.Setup(x => x.AcquireLockAsync(
+                It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Mock.Of<IAsyncDisposable>());
     }
 
     [Fact]

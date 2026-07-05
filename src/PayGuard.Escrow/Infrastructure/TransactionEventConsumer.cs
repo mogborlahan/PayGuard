@@ -3,7 +3,6 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using PayGuard.Escrow.Abstractions;
 using PayGuard.Notifications.Application;
 using PayGuard.Shared.Abstractions;
 using RabbitMQ.Client;
@@ -22,9 +21,12 @@ namespace PayGuard.Escrow.Infrastructure;
 public class TransactionEventConsumer : BackgroundService
 {
     private readonly IConnection _connection;
-    private readonly IChannelSetup _channelSetup;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<TransactionEventConsumer> _logger;
+
+    private const string ExchangeName = "payguard.events";
+    private const string QueueName = "payguard.notifications";
+    private const string RoutingKey = "transaction.#";
 
     // Reconnection backoff (default 5s — overridable for testing)
     private readonly TimeSpan _minRetryDelay;
@@ -33,13 +35,11 @@ public class TransactionEventConsumer : BackgroundService
 
     public TransactionEventConsumer(
         IConnection connection,
-        IChannelSetup channelSetup,
         IServiceScopeFactory scopeFactory,
         ILogger<TransactionEventConsumer> logger,
         TimeSpan? minRetryDelay = null)
     {
         _connection = connection;
-        _channelSetup = channelSetup;
         _scopeFactory = scopeFactory;
         _logger = logger;
         _minRetryDelay = minRetryDelay ?? TimeSpan.FromSeconds(5);
@@ -97,11 +97,7 @@ public class TransactionEventConsumer : BackgroundService
         {
             channel = await _connection.CreateChannelAsync(null, stoppingToken);
 
-            // Delegate extension-method operations to IChannelSetup (mockable)
-            await _channelSetup.SetupAsync(
-                channel,
-                (ch, args) => HandleMessageAsync(ch, args, stoppingToken),
-                stoppingToken);
+            await SetupChannelAsync(channel, stoppingToken);
 
             // Monitor channel shutdown for reconnection
             var channelClosedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -135,6 +131,39 @@ public class TransactionEventConsumer : BackgroundService
             }
             channel?.Dispose();
         }
+    }
+
+    /// <summary>Declares exchange, queue, binds, and starts consuming. Previously behind IChannelSetup.</summary>
+    private async Task SetupChannelAsync(IChannel channel, CancellationToken cancellationToken)
+    {
+        await channel.ExchangeDeclareAsync(
+            exchange: ExchangeName,
+            type: ExchangeType.Topic,
+            durable: true,
+            autoDelete: false,
+            cancellationToken: cancellationToken);
+
+        var queueDeclareOk = await channel.QueueDeclareAsync(
+            queue: QueueName,
+            durable: true,
+            exclusive: false,
+            autoDelete: false,
+            cancellationToken: cancellationToken);
+
+        await channel.QueueBindAsync(
+            queue: queueDeclareOk.QueueName,
+            exchange: ExchangeName,
+            routingKey: RoutingKey,
+            cancellationToken: cancellationToken);
+
+        var consumer = new AsyncEventingBasicConsumer(channel);
+        consumer.ReceivedAsync += (sender, args) => HandleMessageAsync(channel, args, cancellationToken);
+
+        await channel.BasicConsumeAsync(
+            queue: queueDeclareOk.QueueName,
+            autoAck: false,
+            consumer: consumer,
+            cancellationToken: cancellationToken);
     }
 
     private async Task HandleMessageAsync(

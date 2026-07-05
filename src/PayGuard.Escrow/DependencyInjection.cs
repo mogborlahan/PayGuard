@@ -2,7 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using PayGuard.Escrow.Abstractions;
 using PayGuard.Escrow.Application;
 using PayGuard.Escrow.Domain;
 using PayGuard.Escrow.Infrastructure;
@@ -44,9 +43,6 @@ public static class DependencyInjection
                 .GetAwaiter().GetResult();
         });
         services.AddSingleton<IEventBus, RabbitMqEventBus>();
-
-        // Channel setup wrapper (isolates non-mockable RabbitMQ extension methods)
-        services.AddSingleton<IChannelSetup, RabbitMqChannelSetup>();
 
         // Background services for transaction lifecycle management
         services.AddHostedService<TransactionAutoCancelService>();

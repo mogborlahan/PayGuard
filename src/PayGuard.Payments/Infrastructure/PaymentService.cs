@@ -43,7 +43,7 @@ public class PaymentService : IPaymentService
     public async Task<Result<PaymentResult>> InitializePaymentAsync(InitializePaymentCommand command)
     {
         await using var handle = await _lockService.AcquireLockAsync(LockKeyForTransaction(command.TransactionId), LockTimeout);
-        if (!handle.Acquired)
+        if (handle is null)
             return Result.Failure<PaymentResult>("Unable to initialize payment right now due to high concurrency. Please try again.");
 
         var existing = await _repository.GetByTransactionAsync(command.TransactionId);
@@ -84,7 +84,7 @@ public class PaymentService : IPaymentService
             return Result.Failure<PaymentResult>("Payment not found");
 
         await using var handle = await _lockService.AcquireLockAsync(LockKeyForTransaction(payment.TransactionId), LockTimeout);
-        if (!handle.Acquired)
+        if (handle is null)
             return Result.Failure<PaymentResult>("Unable to verify payment right now due to high concurrency. Please try again.");
 
         // Re-fetch under lock to get the latest state
@@ -285,7 +285,7 @@ public class PaymentService : IPaymentService
         await using var handle = await _lockService.AcquireLockAsync(
             $"payment:txn:{payment.TransactionId:N}", TimeSpan.FromSeconds(30));
 
-        if (!handle.Acquired)
+        if (handle is null)
         {
             _logger.LogWarning(
                 "Could not acquire lock for webhook processing on transaction {TransactionId}",
@@ -367,7 +367,7 @@ public class PaymentService : IPaymentService
         // Acquire a lock on the virtual account to prevent duplicate processing
         var lockKey = $"dva:funding:{virtualAccount.Id:N}";
         await using var handle = await _lockService.AcquireLockAsync(lockKey, TimeSpan.FromSeconds(30));
-        if (!handle.Acquired)
+        if (handle is null)
         {
             _logger.LogWarning(
                 "Could not acquire lock for virtual account funding on account {AccountNumber}",
@@ -461,7 +461,7 @@ public class PaymentService : IPaymentService
         // Acquire a lock to prevent duplicate assignments
         var lockKey = $"dva:assign:{command.UserId:N}";
         await using var handle = await _lockService.AcquireLockAsync(lockKey, VirtualAccountLockTimeout);
-        if (!handle.Acquired)
+        if (handle is null)
             return Result.Failure<VirtualAccountResult>(
                 "Unable to assign virtual account right now due to high concurrency. Please try again.");
 

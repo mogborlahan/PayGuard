@@ -19,8 +19,6 @@ public class EscrowServiceTests
     private readonly Mock<IFraudDetectionService> _fraudDetection;
     private readonly Mock<ILogger<EscrowService>> _logger;
     private readonly EscrowService _escrowService;
-    private readonly Mock<ILockHandle> _lockHandle;
-
     public EscrowServiceTests()
     {
         _repository = new Mock<IEscrowRepository>();
@@ -29,12 +27,10 @@ public class EscrowServiceTests
         _eventBus = new Mock<IEventBus>();
         _fraudDetection = new Mock<IFraudDetectionService>();
         _logger = new Mock<ILogger<EscrowService>>();
-        _lockHandle = new Mock<ILockHandle>();
 
-        _lockHandle.Setup(x => x.Acquired).Returns(true);
         _lockService.Setup(x => x.AcquireLockAsync(
                 It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(_lockHandle.Object);
+            .ReturnsAsync(Mock.Of<IAsyncDisposable>());
 
         // Default fraud detection returns Low risk (non-blocking) so existing tests pass
         _fraudDetection.Setup(x => x.AnalyzeTransactionAsync(

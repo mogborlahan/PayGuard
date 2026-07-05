@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using PayGuard.Shared.Abstractions;
 using StackExchange.Redis;
 
@@ -23,7 +22,7 @@ public sealed class RedisDistributedLockService : IDistributedLockService
         _logger = logger;
     }
 
-    public async Task<ILockHandle> AcquireLockAsync(string resource, TimeSpan expiry, CancellationToken cancellationToken = default)
+    public async Task<IAsyncDisposable?> AcquireLockAsync(string resource, TimeSpan expiry, CancellationToken cancellationToken = default)
     {
         var db = _redis.GetDatabase();
         var key = $"{LockKeyPrefix}{resource}";
@@ -38,7 +37,7 @@ public sealed class RedisDistributedLockService : IDistributedLockService
             if (acquired)
             {
                 _logger.LogDebug("Acquired distributed lock for {Resource} (key: {Key})", resource, key);
-                return new RedisLockHandle(db, key, token, acquired: true, _logger);
+                return new RedisLockHandle(db, key, token, _logger);
             }
 
             if (attempt < MaxRetries - 1)
@@ -49,27 +48,24 @@ public sealed class RedisDistributedLockService : IDistributedLockService
         }
 
         _logger.LogWarning("Failed to acquire distributed lock for {Resource} after {MaxRetries} attempts", resource, MaxRetries);
-        return new RedisLockHandle(db, key, null, acquired: false, _logger);
+        return null;
     }
 }
 
-internal sealed class RedisLockHandle : ILockHandle
+internal sealed class RedisLockHandle : IAsyncDisposable
 {
     private readonly IDatabase _redis;
     private readonly string _key;
-    private readonly string? _token;
+    private readonly string _token;
     private readonly ILogger _logger;
     private bool _disposed;
 
-    public bool Acquired { get; }
-
-    internal RedisLockHandle(IDatabase redis, string key, string? token, bool acquired, ILogger logger)
+    internal RedisLockHandle(IDatabase redis, string key, string token, ILogger logger)
     {
         _redis = redis;
         _key = key;
         _token = token;
         _logger = logger;
-        Acquired = acquired;
     }
 
     public async ValueTask DisposeAsync()
@@ -79,10 +75,7 @@ internal sealed class RedisLockHandle : ILockHandle
 
         _disposed = true;
 
-        if (Acquired)
-        {
-            await _redis.LockReleaseAsync(_key, _token);
-            _logger.LogDebug("Released distributed lock for key: {Key}", _key);
-        }
+        await _redis.LockReleaseAsync(_key, _token);
+        _logger.LogDebug("Released distributed lock for key: {Key}", _key);
     }
 }

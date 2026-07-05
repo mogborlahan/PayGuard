@@ -54,7 +54,7 @@ public class EscrowService : IEscrowService
     private async Task<Result<T>> WithLock<T>(Guid transactionId, Func<Task<Result<T>>> action)
     {
         await using var handle = await _lockService.AcquireLockAsync(LockKey(transactionId), LockTimeout);
-        if (!handle.Acquired)
+        if (handle is null)
             return Result.Failure<T>("Unable to process request right now due to high concurrency. Please try again.");
 
         return await action();
