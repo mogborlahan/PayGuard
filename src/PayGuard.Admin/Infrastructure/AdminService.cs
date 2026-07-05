@@ -4,11 +4,11 @@ using PayGuard.Shared.Extensions;
 
 namespace PayGuard.Admin.Infrastructure;
 
-public class AdminService : IAdminService
+public class AdminService
 {
-    private readonly IAdminRepository _repository;
+    private readonly AdminRepository _repository;
 
-    public AdminService(IAdminRepository repository)
+    public AdminService(AdminRepository repository)
     {
         _repository = repository;
     }

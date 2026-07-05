@@ -3,27 +3,28 @@ using PayGuard.Escrow.Application;
 using PayGuard.Escrow.Domain;
 using PayGuard.EscrowEngine;
 using PayGuard.Notifications.Application;
+using PayGuard.Notifications.Infrastructure;
 using PayGuard.Shared.Abstractions;
 using PayGuard.Shared.Extensions;
 using TransactionStatus = PayGuard.Shared.Enums.TransactionStatus;
 
 namespace PayGuard.Escrow.Infrastructure;
 
-public class EscrowService : IEscrowService
+public class EscrowService
 {
-    private readonly IEscrowRepository _repository;
+    private readonly EscrowRepository _repository;
     private readonly IDistributedLockService _lockService;
-    private readonly INotificationService _notificationService;
+    private readonly NotificationService _notificationService;
     private readonly IEventBus _eventBus;
-    private readonly IFraudDetectionService _fraudDetection;
+    private readonly FraudDetectionService _fraudDetection;
     private readonly ILogger<EscrowService> _logger;
 
     public EscrowService(
-        IEscrowRepository repository,
+        EscrowRepository repository,
         IDistributedLockService lockService,
-        INotificationService notificationService,
+        NotificationService notificationService,
         IEventBus eventBus,
-        IFraudDetectionService fraudDetection,
+        FraudDetectionService fraudDetection,
         ILogger<EscrowService> logger)
     {
         _repository = repository;
@@ -122,7 +123,7 @@ public class EscrowService : IEscrowService
         return Result.Success(Map(transaction));
     }
 
-    public async Task<Result<TransactionDetailResult>> GetTransactionAsync(Guid id)
+    public virtual async Task<Result<TransactionDetailResult>> GetTransactionAsync(Guid id)
     {
         var transaction = await _repository.GetByIdAsync(id);
         if (transaction is null)
@@ -341,7 +342,7 @@ public class EscrowService : IEscrowService
         });
     }
 
-    public async Task<Result<TransactionResult>> AdminReleaseFundsAsync(Guid transactionId, string settlementRef)
+    public virtual async Task<Result<TransactionResult>> AdminReleaseFundsAsync(Guid transactionId, string settlementRef)
     {
         return await WithLock(transactionId, async () =>
         {

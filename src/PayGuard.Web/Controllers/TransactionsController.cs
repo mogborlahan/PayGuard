@@ -2,8 +2,10 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using PayGuard.Escrow.Application;
+using PayGuard.Escrow.Infrastructure;
 using PayGuard.Shared.Extensions;
 using PayGuard.Wallet.Application;
+using PayGuard.Wallet.Infrastructure;
 
 using PayGuard.Web.DTOs;
 using PayGuard.Web.Hubs;
@@ -21,13 +23,13 @@ namespace PayGuard.Web.Controllers;
 [EnableRateLimiting("Global")]
 public class TransactionsController : BaseController
 {
-    private readonly IEscrowService _escrowService;
-    private readonly IWalletService _walletService;
+    private readonly EscrowService _escrowService;
+    private readonly WalletService _walletService;
     private readonly IHubContext<TransactionHub> _hubContext;
 
     public TransactionsController(
-        IEscrowService escrowService,
-        IWalletService walletService,
+        EscrowService escrowService,
+        WalletService walletService,
         IHubContext<TransactionHub> hubContext)
     {
         _escrowService = escrowService;

@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using PayGuard.Notifications.Application;
+using PayGuard.Notifications.Infrastructure;
 using PayGuard.Shared.Abstractions;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
@@ -187,7 +188,7 @@ public class TransactionEventConsumer : BackgroundService
             }
 
             using var scope = _scopeFactory.CreateScope();
-            var notificationService = scope.ServiceProvider.GetRequiredService<INotificationService>();
+            var notificationService = scope.ServiceProvider.GetRequiredService<NotificationService>();
 
             await DispatchNotificationsAsync(notificationService, message, routingKey);
 
@@ -201,7 +202,7 @@ public class TransactionEventConsumer : BackgroundService
     }
 
     private static async Task DispatchNotificationsAsync(
-        INotificationService notificationService,
+        NotificationService notificationService,
         TransactionEventMessage message,
         string routingKey)
     {
@@ -261,7 +262,7 @@ public class TransactionEventConsumer : BackgroundService
     }
 
     private static async Task NotifyAsync(
-        INotificationService notificationService,
+        NotificationService notificationService,
         TransactionEventMessage message,
         string eventType,
         string subject,

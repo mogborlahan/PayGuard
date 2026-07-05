@@ -2,10 +2,12 @@ using System.IdentityModel.Tokens.Jwt;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PayGuard.Identity.Application;
-using PayGuard.Shared.Abstractions;
+using PayGuard.Identity.Infrastructure;
 using PayGuard.Shared.Extensions;
 using PayGuard.Wallet.Application;
+using PayGuard.Wallet.Infrastructure;
 using PayGuard.Web.DTOs;
+using PayGuard.Web.Infrastructure;
 using PayGuard.Web.Middleware;
 
 namespace PayGuard.Web.Controllers;
@@ -19,15 +21,15 @@ namespace PayGuard.Web.Controllers;
 [EnableRateLimiting("Auth")]
 public class AuthController : BaseController
 {
-    private readonly IAuthService _authService;
-    private readonly IStepUpService _stepUpService;
-    private readonly IWalletService _walletService;
+    private readonly AuthService _authService;
+    private readonly RedisStepUpService _stepUpService;
+    private readonly WalletService _walletService;
     private readonly ILogger<AuthController> _logger;
 
     public AuthController(
-        IAuthService authService,
-        IStepUpService stepUpService,
-        IWalletService walletService,
+        AuthService authService,
+        RedisStepUpService stepUpService,
+        WalletService walletService,
         ILogger<AuthController> logger)
     {
         _authService = authService;

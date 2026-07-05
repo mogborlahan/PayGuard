@@ -1,9 +1,12 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PayGuard.Escrow.Application;
+using PayGuard.Escrow.Infrastructure;
 using PayGuard.Payments.Application;
+using PayGuard.Payments.Infrastructure;
 using PayGuard.Shared.Extensions;
 using PayGuard.Wallet.Application;
+using PayGuard.Wallet.Infrastructure;
 using PayGuard.Web.DTOs;
 using PayGuard.Web.Middleware;
 
@@ -19,14 +22,14 @@ namespace PayGuard.Web.Controllers;
 [EnableRateLimiting("Global")]
 public class PaymentsController : BaseController
 {
-    private readonly IPaymentService _paymentService;
-    private readonly IEscrowService _escrowService;
-    private readonly IWalletService _walletService;
+    private readonly PaymentService _paymentService;
+    private readonly EscrowService _escrowService;
+    private readonly WalletService _walletService;
 
     public PaymentsController(
-        IPaymentService paymentService,
-        IEscrowService escrowService,
-        IWalletService walletService)
+        PaymentService paymentService,
+        EscrowService escrowService,
+        WalletService walletService)
     {
         _paymentService = paymentService;
         _escrowService = escrowService;

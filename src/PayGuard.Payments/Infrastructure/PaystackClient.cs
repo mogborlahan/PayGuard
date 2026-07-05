@@ -32,15 +32,7 @@ public record PaystackAssignedCustomer(int Id, string CustomerCode, string Email
 
 public record PaystackDeactivateDvaResponse(bool Status, string Message);
 
-public interface IPaystackClient
-{
-    Task<PaystackInitializeResponse?> InitializeAsync(PaystackInitializeRequest request);
-    Task<PaystackVerifyResponse?> VerifyAsync(string reference);
-    Task<PaystackAssignDvaResponse?> AssignDedicatedAccountAsync(PaystackAssignDvaRequest request);
-    Task<PaystackDeactivateDvaResponse?> DeactivateDedicatedAccountAsync(int dedicatedAccountId);
-}
-
-public class PaystackClient : IPaystackClient
+public class PaystackClient
 {
     private readonly HttpClient _httpClient;
     private readonly ILogger<PaystackClient> _logger;

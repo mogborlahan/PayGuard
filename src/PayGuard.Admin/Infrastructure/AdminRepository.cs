@@ -3,7 +3,7 @@ using PayGuard.Admin.Domain;
 
 namespace PayGuard.Admin.Infrastructure;
 
-public class AdminRepository : IAdminRepository
+public class AdminRepository
 {
     private readonly AdminDbContext _context;
 

@@ -46,7 +46,7 @@ public class TransactionAutoCancelService : BackgroundService
     private async Task ProcessExpiredTransactionsAsync(CancellationToken cancellationToken)
     {
         using var scope = _scopeFactory.CreateScope();
-        var repository = scope.ServiceProvider.GetRequiredService<IEscrowRepository>();
+        var repository = scope.ServiceProvider.GetRequiredService<EscrowRepository>();
 
         // Fetch all AwaitingFunding transactions; filter in-memory by per-transaction TimelineDays.
         var awaitingFunding = await repository.GetByStatusAsync(TransactionStatus.AwaitingFunding);

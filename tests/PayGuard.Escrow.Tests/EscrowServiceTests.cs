@@ -1,9 +1,11 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Moq;
 using PayGuard.Escrow.Application;
 using PayGuard.Escrow.Domain;
 using PayGuard.Escrow.Infrastructure;
 using PayGuard.Notifications.Application;
+using PayGuard.Notifications.Infrastructure;
 using PayGuard.Shared.Abstractions;
 using PayGuard.Shared.Enums;
 using PayGuard.Shared.Extensions;
@@ -12,20 +14,26 @@ namespace PayGuard.Escrow.Tests;
 
 public class EscrowServiceTests
 {
-    private readonly Mock<IEscrowRepository> _repository;
+    private readonly Mock<EscrowRepository> _repository;
     private readonly Mock<IDistributedLockService> _lockService;
-    private readonly Mock<INotificationService> _notificationService;
+    private readonly Mock<NotificationService> _notificationService;
     private readonly Mock<IEventBus> _eventBus;
-    private readonly Mock<IFraudDetectionService> _fraudDetection;
+    private readonly Mock<FraudDetectionService> _fraudDetection;
     private readonly Mock<ILogger<EscrowService>> _logger;
     private readonly EscrowService _escrowService;
     public EscrowServiceTests()
     {
-        _repository = new Mock<IEscrowRepository>();
+        var escrowOptions = new DbContextOptionsBuilder<EscrowDbContext>().Options;
+        var escrowCtx = new EscrowDbContext(escrowOptions);
+        _repository = new Mock<EscrowRepository>(escrowCtx);
         _lockService = new Mock<IDistributedLockService>();
-        _notificationService = new Mock<INotificationService>();
+
+        var notifOptions = new DbContextOptionsBuilder<NotificationDbContext>().Options;
+        var notifCtx = new NotificationDbContext(notifOptions);
+        var notifRepo = new NotificationRepository(notifCtx);
+        _notificationService = new Mock<NotificationService>(notifRepo, Mock.Of<ILogger<NotificationService>>());
         _eventBus = new Mock<IEventBus>();
-        _fraudDetection = new Mock<IFraudDetectionService>();
+        _fraudDetection = new Mock<FraudDetectionService>(Mock.Of<ILogger<FraudDetectionService>>());
         _logger = new Mock<ILogger<EscrowService>>();
 
         _lockService.Setup(x => x.AcquireLockAsync(

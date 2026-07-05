@@ -16,8 +16,8 @@ public static class DependencyInjection
         services.AddDbContext<NotificationDbContext>(options =>
             options.UseNpgsql(configuration.GetConnectionString("Default")));
 
-        services.AddScoped<INotificationRepository, NotificationRepository>();
-        services.AddScoped<INotificationService, NotificationService>();
+        services.AddScoped<NotificationRepository>();
+        services.AddScoped<NotificationService>();
 
         return services;
     }

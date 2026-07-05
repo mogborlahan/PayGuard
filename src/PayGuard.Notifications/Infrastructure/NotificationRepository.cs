@@ -3,7 +3,7 @@ using PayGuard.Notifications.Domain;
 
 namespace PayGuard.Notifications.Infrastructure;
 
-public class NotificationRepository : INotificationRepository
+public class NotificationRepository
 {
     private readonly NotificationDbContext _context;
 

@@ -1,6 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
-using PayGuard.Shared.Abstractions;
+using PayGuard.Web.Infrastructure;
 using PayGuard.Web.DTOs;
 
 namespace PayGuard.Web.Middleware;
@@ -47,7 +47,7 @@ public class RequireStepUpAttribute : Attribute, IAsyncActionFilter
 
         // Validate the step-up token
         var stepUpService = context.HttpContext.RequestServices
-            .GetRequiredService<IStepUpService>();
+            .GetRequiredService<RedisStepUpService>();
 
         var isValid = await stepUpService.ValidateStepUpTokenAsync(userId, token);
 

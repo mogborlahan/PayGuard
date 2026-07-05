@@ -6,7 +6,7 @@ namespace PayGuard.Dispute.Infrastructure;
 
 using Dispute = PayGuard.Dispute.Domain.Dispute;
 
-public class DisputeRepository : IDisputeRepository
+public class DisputeRepository
 {
     private readonly DisputeDbContext _context;
 
@@ -34,7 +34,7 @@ public class DisputeRepository : IDisputeRepository
             .OrderByDescending(d => d.CreatedAt)
             .ToListAsync();
 
-    public async Task<IReadOnlyList<Dispute>> GetByStatusAsync(DisputeStatus status) =>
+    public virtual async Task<IReadOnlyList<Dispute>> GetByStatusAsync(DisputeStatus status) =>
         await _context.Disputes
             .Include(d => d.Evidence)
             .Where(d => d.Status == status)
@@ -47,7 +47,7 @@ public class DisputeRepository : IDisputeRepository
         await _context.SaveChangesAsync();
     }
 
-    public async Task UpdateAsync(Dispute dispute)
+    public virtual async Task UpdateAsync(Dispute dispute)
     {
         _context.Disputes.Update(dispute);
         await _context.SaveChangesAsync();

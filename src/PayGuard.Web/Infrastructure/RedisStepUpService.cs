@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 using Microsoft.Extensions.Logging;
-using PayGuard.Identity.Application;
+using PayGuard.Identity.Infrastructure;
 using PayGuard.Shared.Abstractions;
 using PayGuard.Shared.Extensions;
 using StackExchange.Redis;
@@ -15,7 +15,7 @@ namespace PayGuard.Web.Infrastructure;
 /// - <c>stepup:{userId}:session</c> → OTP hash (set during initiate, deleted on verify)
 /// - <c>stepup:{userId}:token:{tokenHash}</c> → "1" (issued on successful verify, 5-min TTL)
 /// </summary>
-public sealed class RedisStepUpService : IStepUpService
+public class RedisStepUpService : IStepUpService
 {
     private const string StepUpSessionPrefix = "stepup:session:";
     private const string StepUpTokenPrefix = "stepup:token:";
@@ -23,14 +23,14 @@ public sealed class RedisStepUpService : IStepUpService
     private static readonly TimeSpan OtpTtl = TimeSpan.FromMinutes(5);
 
     private readonly IDatabase _redis;
-    private readonly IOtpService _otpService;
+    private readonly OtpService _otpService;
     private readonly IEmailService _emailService;
     private readonly ISmsService _smsService;
     private readonly ILogger<RedisStepUpService> _logger;
 
     public RedisStepUpService(
         IConnectionMultiplexer redis,
-        IOtpService otpService,
+        OtpService otpService,
         IEmailService emailService,
         ISmsService smsService,
         ILogger<RedisStepUpService> logger)

@@ -7,11 +7,11 @@ namespace PayGuard.Dispute.Infrastructure;
 
 using Dispute = PayGuard.Dispute.Domain.Dispute;
 
-public class DisputeService : IDisputeService
+public class DisputeService
 {
-    private readonly IDisputeRepository _repository;
+    private readonly DisputeRepository _repository;
 
-    public DisputeService(IDisputeRepository repository)
+    public DisputeService(DisputeRepository repository)
     {
         _repository = repository;
     }

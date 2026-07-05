@@ -9,7 +9,7 @@ namespace PayGuard.Escrow.Infrastructure;
 /// Wraps the F# fraud detection engine (<c>PayGuard.Fraud.Detection.analyzeTransactionForCSharp</c>)
 /// and parses its pipe-delimited result string into a structured <see cref="FraudCheckResult"/>.
 /// </summary>
-public partial class FraudDetectionService : IFraudDetectionService
+public partial class FraudDetectionService
 {
     private readonly ILogger<FraudDetectionService> _logger;
 
@@ -22,7 +22,7 @@ public partial class FraudDetectionService : IFraudDetectionService
         _logger = logger;
     }
 
-    public Task<FraudCheckResult> AnalyzeTransactionAsync(
+    public virtual Task<FraudCheckResult> AnalyzeTransactionAsync(
         decimal amount,
         string currency,
         int transactionCount24h,

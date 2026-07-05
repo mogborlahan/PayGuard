@@ -11,18 +11,18 @@ using StackExchange.Redis;
 
 namespace PayGuard.Payments.Infrastructure;
 
-public class PaymentService : IPaymentService
+public class PaymentService
 {
-    private readonly IPaymentRepository _repository;
-    private readonly IPaystackClient _paystackClient;
+    private readonly PaymentRepository _repository;
+    private readonly PaystackClient _paystackClient;
     private readonly IDistributedLockService _lockService;
     private readonly IConnectionMultiplexer _redis;
     private readonly IConfiguration _configuration;
     private readonly ILogger<PaymentService> _logger;
 
     public PaymentService(
-        IPaymentRepository repository,
-        IPaystackClient paystackClient,
+        PaymentRepository repository,
+        PaystackClient paystackClient,
         IDistributedLockService lockService,
         IConnectionMultiplexer redis,
         IConfiguration configuration,
@@ -410,12 +410,15 @@ public class PaymentService : IPaymentService
         // Mark idempotency
         await db.StringSetAsync(idempotencyKey, "processed", WebhookIdempotencyTtl);
 
-        return Result.Success(new WebhookResult(
+        var vaResult = new WebhookResult(
             webhookEvent.Event, data.Reference, true,
             "Virtual account funding processed successfully",
             payment.Id, null, virtualAccount.UserId,
-            payment.Amount, payment.Currency,
-            IsVirtualAccountFunding: true));
+            payment.Amount, payment.Currency)
+        {
+            IsVirtualAccountFunding = true
+        };
+        return Result.Success(vaResult);
     }
 
 

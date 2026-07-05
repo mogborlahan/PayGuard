@@ -10,7 +10,7 @@ using PayGuard.Identity.Domain;
 
 namespace PayGuard.Identity.Infrastructure;
 
-public class JwtService : IJwtService
+public class JwtService
 {
     private readonly IConfiguration _configuration;
 
@@ -19,7 +19,7 @@ public class JwtService : IJwtService
         _configuration = configuration;
     }
 
-    public Task<(string accessToken, DateTime expiresAt)> GenerateAccessTokenAsync(ApplicationUser user, string role)
+    public virtual Task<(string accessToken, DateTime expiresAt)> GenerateAccessTokenAsync(ApplicationUser user, string role)
     {
         var secret = _configuration["Jwt:Secret"]!;
         var issuer = _configuration["Jwt:Issuer"]!;
@@ -91,7 +91,7 @@ public class JwtService : IJwtService
         _ => new HashSet<string> { "escrow:create" }
     };
 
-    public string GenerateRefreshToken()
+    public virtual string GenerateRefreshToken()
     {
         var bytes = new byte[64];
         using var rng = RandomNumberGenerator.Create();

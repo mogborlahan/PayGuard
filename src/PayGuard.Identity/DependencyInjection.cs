@@ -39,8 +39,8 @@ public static class DependencyInjection
         .AddEntityFrameworkStores<IdentityDbContext>()
         .AddDefaultTokenProviders();
 
-        services.AddScoped<IJwtService, JwtService>();
-        services.AddScoped<IOtpService, OtpService>();
+        services.AddScoped<JwtService>();
+        services.AddScoped<OtpService>();
 
         // Email service: Mailgun when API key is configured, falls back to logging
         services.AddHttpClient<IEmailService, MailgunEmailService>(client =>
@@ -61,7 +61,7 @@ public static class DependencyInjection
         });
 
         services.AddScoped<EmailTemplateService>();
-        services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<AuthService>();
 
         return services;
     }

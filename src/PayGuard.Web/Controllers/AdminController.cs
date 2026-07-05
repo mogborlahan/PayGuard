@@ -3,17 +3,23 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using PayGuard.Admin.Application;
+using PayGuard.Admin.Infrastructure;
 using PayGuard.Dispute.Application;
+using PayGuard.Dispute.Infrastructure;
 using PayGuard.Escrow.Application;
+using PayGuard.Escrow.Infrastructure;
 using PayGuard.Identity.Domain;
 using PayGuard.KYC.Application;
+using PayGuard.KYC.Infrastructure;
 using PayGuard.Payments.Application;
+using PayGuard.Payments.Infrastructure;
 using PayGuard.Payments.Domain;
 using PayGuard.Shared.Enums;
-using PayGuard.Shared.Abstractions;
 using PayGuard.Shared.Extensions;
 using PayGuard.Wallet.Application;
+using PayGuard.Wallet.Infrastructure;
 using PayGuard.Web.DTOs;
+using PayGuard.Web.Infrastructure;
 
 namespace PayGuard.Web.Controllers;
 
@@ -28,24 +34,24 @@ namespace PayGuard.Web.Controllers;
 [EnableRateLimiting("Admin")]
 public class AdminController : BaseController
 {
-    private readonly IAdminService _adminService;
-    private readonly IEscrowService _escrowService;
-    private readonly IKYCService _kycService;
-    private readonly IDisputeService _disputeService;
-    private readonly IPaymentService _paymentService;
-    private readonly IWalletService _walletService;
-    private readonly ITokenBlacklistService _tokenBlacklist;
+    private readonly AdminService _adminService;
+    private readonly EscrowService _escrowService;
+    private readonly KYCService _kycService;
+    private readonly DisputeService _disputeService;
+    private readonly PaymentService _paymentService;
+    private readonly WalletService _walletService;
+    private readonly RedisTokenBlacklistService _tokenBlacklist;
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly RoleManager<IdentityRole<Guid>> _roleManager;
 
     public AdminController(
-        IAdminService adminService,
-        IEscrowService escrowService,
-        IKYCService kycService,
-        IDisputeService disputeService,
-        IPaymentService paymentService,
-        IWalletService walletService,
-        ITokenBlacklistService tokenBlacklist,
+        AdminService adminService,
+        EscrowService escrowService,
+        KYCService kycService,
+        DisputeService disputeService,
+        PaymentService paymentService,
+        WalletService walletService,
+        RedisTokenBlacklistService tokenBlacklist,
         UserManager<ApplicationUser> userManager,
         RoleManager<IdentityRole<Guid>> roleManager)
     {

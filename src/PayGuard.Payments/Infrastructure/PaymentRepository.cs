@@ -3,7 +3,7 @@ using PayGuard.Payments.Domain;
 
 namespace PayGuard.Payments.Infrastructure;
 
-public class PaymentRepository : IPaymentRepository
+public class PaymentRepository
 {
     private readonly PaymentDbContext _context;
 

@@ -52,8 +52,8 @@ public class AuthServiceTests
 {
     private readonly Mock<UserManager<ApplicationUser>> _userManager;
     private readonly Mock<SignInManager<ApplicationUser>> _signInManager;
-    private readonly Mock<IJwtService> _jwtService;
-    private readonly Mock<IOtpService> _otpService;
+    private readonly Mock<JwtService> _jwtService;
+    private readonly Mock<OtpService> _otpService;
     private readonly Mock<IEmailService> _emailService;
     private readonly Mock<ISmsService> _smsService;
     private readonly Mock<IVoiceOtpService> _voiceOtpService;
@@ -68,8 +68,8 @@ public class AuthServiceTests
     {
         _userManager = MockUserManager();
         _signInManager = MockSignInManager();
-        _jwtService = new Mock<IJwtService>();
-        _otpService = new Mock<IOtpService>();
+        _jwtService = new Mock<JwtService>(Mock.Of<Microsoft.Extensions.Configuration.IConfiguration>());
+        _otpService = new Mock<OtpService>(Mock.Of<IConnectionMultiplexer>());
         _emailService = new Mock<IEmailService>();
         _smsService = new Mock<ISmsService>();
         _voiceOtpService = new Mock<IVoiceOtpService>();

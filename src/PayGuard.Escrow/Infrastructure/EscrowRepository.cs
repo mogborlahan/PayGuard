@@ -4,7 +4,7 @@ using PayGuard.Shared.Enums;
 
 namespace PayGuard.Escrow.Infrastructure;
 
-public class EscrowRepository : IEscrowRepository
+public class EscrowRepository
 {
     private readonly EscrowDbContext _context;
 
@@ -13,7 +13,7 @@ public class EscrowRepository : IEscrowRepository
         _context = context;
     }
 
-    public async Task<Transaction?> GetByIdAsync(Guid id) =>
+    public virtual async Task<Transaction?> GetByIdAsync(Guid id) =>
         await _context.Transactions
             .Include(t => t.Events)
             .FirstOrDefaultAsync(t => t.Id == id);
@@ -23,7 +23,7 @@ public class EscrowRepository : IEscrowRepository
             .Include(t => t.Events)
             .FirstOrDefaultAsync(t => t.Reference == reference);
 
-    public async Task<IReadOnlyList<Transaction>> GetByUserAsync(Guid userId) =>
+    public virtual async Task<IReadOnlyList<Transaction>> GetByUserAsync(Guid userId) =>
         await _context.Transactions
             .Where(t => t.BuyerId == userId || t.SellerId == userId)
             .OrderByDescending(t => t.CreatedAt)
@@ -41,7 +41,7 @@ public class EscrowRepository : IEscrowRepository
             .OrderBy(t => t.CreatedAt)
             .ToListAsync();
 
-    public async Task<IReadOnlyList<Transaction>> GetAllAsync(int skip, int take, TransactionStatus? status, string? search)
+    public virtual async Task<IReadOnlyList<Transaction>> GetAllAsync(int skip, int take, TransactionStatus? status, string? search)
     {
         var query = _context.Transactions
             .Include(t => t.Events)
@@ -65,13 +65,13 @@ public class EscrowRepository : IEscrowRepository
             .ToListAsync();
     }
 
-    public async Task AddAsync(Transaction transaction)
+    public virtual async Task AddAsync(Transaction transaction)
     {
         await _context.Transactions.AddAsync(transaction);
         await _context.SaveChangesAsync();
     }
 
-    public async Task UpdateAsync(Transaction transaction)
+    public virtual async Task UpdateAsync(Transaction transaction)
     {
         _context.Transactions.Update(transaction);
         await _context.SaveChangesAsync();
@@ -83,11 +83,11 @@ public class EscrowRepository : IEscrowRepository
             .OrderBy(e => e.CreatedAt)
             .ToListAsync();
 
-    public async Task<int> GetTransactionCountSinceAsync(Guid userId, DateTime since) =>
+    public virtual async Task<int> GetTransactionCountSinceAsync(Guid userId, DateTime since) =>
         await _context.Transactions
             .CountAsync(t => (t.BuyerId == userId || t.SellerId == userId) && t.CreatedAt >= since);
 
-    public async Task<decimal> GetAverageTransactionAmountAsync(Guid userId)
+    public virtual async Task<decimal> GetAverageTransactionAmountAsync(Guid userId)
     {
         var amounts = await _context.Transactions
             .Where(t => t.BuyerId == userId || t.SellerId == userId)

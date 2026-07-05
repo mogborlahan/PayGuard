@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PayGuard.Shared.Extensions;
 using PayGuard.Wallet.Application;
+using PayGuard.Wallet.Infrastructure;
 
 using PayGuard.Web.DTOs;
 using PayGuard.Web.Middleware;
@@ -17,9 +18,9 @@ namespace PayGuard.Web.Controllers;
 [EnableRateLimiting("Global")]
 public class WalletController : BaseController
 {
-    private readonly IWalletService _walletService;
+    private readonly WalletService _walletService;
 
-    public WalletController(IWalletService walletService)
+    public WalletController(WalletService walletService)
     {
         _walletService = walletService;
     }

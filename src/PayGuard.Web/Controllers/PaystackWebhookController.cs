@@ -1,10 +1,13 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PayGuard.Escrow.Application;
+using PayGuard.Escrow.Infrastructure;
 using PayGuard.Payments.Application;
+using PayGuard.Payments.Infrastructure;
 using PayGuard.Shared.Extensions;
 using PayGuard.Web.DTOs;
 using PayGuard.Wallet.Application;
+using PayGuard.Wallet.Infrastructure;
 
 namespace PayGuard.Web.Controllers;
 
@@ -26,15 +29,15 @@ namespace PayGuard.Web.Controllers;
 [EnableRateLimiting("Global")]
 public class PaystackWebhookController : ControllerBase
 {
-    private readonly IPaymentService _paymentService;
-    private readonly IEscrowService _escrowService;
-    private readonly IWalletService _walletService;
+    private readonly PaymentService _paymentService;
+    private readonly EscrowService _escrowService;
+    private readonly WalletService _walletService;
     private readonly ILogger<PaystackWebhookController> _logger;
 
     public PaystackWebhookController(
-        IPaymentService paymentService,
-        IEscrowService escrowService,
-        IWalletService walletService,
+        PaymentService paymentService,
+        EscrowService escrowService,
+        WalletService walletService,
         ILogger<PaystackWebhookController> logger)
     {
         _paymentService = paymentService;

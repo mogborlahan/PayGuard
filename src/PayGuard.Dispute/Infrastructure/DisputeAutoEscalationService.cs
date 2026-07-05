@@ -55,7 +55,7 @@ public class DisputeAutoEscalationService : BackgroundService
     private async Task ProcessExpiredDisputesAsync(CancellationToken cancellationToken)
     {
         using var scope = _scopeFactory.CreateScope();
-        var repository = scope.ServiceProvider.GetRequiredService<IDisputeRepository>();
+        var repository = scope.ServiceProvider.GetRequiredService<DisputeRepository>();
 
         // Fetch all Open disputes
         var openDisputes = await repository.GetByStatusAsync(DisputeStatus.Open);

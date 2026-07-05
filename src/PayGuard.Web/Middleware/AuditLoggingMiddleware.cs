@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Security.Claims;
 using PayGuard.Admin.Domain;
+using PayGuard.Admin.Infrastructure;
 
 namespace PayGuard.Web.Middleware;
 
@@ -65,7 +66,7 @@ public class AuditLoggingMiddleware
         try
         {
             using var scope = scopeFactory.CreateScope();
-            var repository = scope.ServiceProvider.GetRequiredService<IAdminRepository>();
+            var repository = scope.ServiceProvider.GetRequiredService<AdminRepository>();
 
             var path = context.Request.Path.Value ?? "";
             var statusCode = context.Response.StatusCode;

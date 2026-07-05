@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PayGuard.KYC.Application;
-using PayGuard.Shared.Abstractions;
+using PayGuard.KYC.Infrastructure;
 using PayGuard.Web.DTOs;
 
 namespace PayGuard.Web.Controllers;
@@ -16,15 +16,15 @@ namespace PayGuard.Web.Controllers;
 [EnableRateLimiting("Global")]
 public class KycDocumentsController : BaseController
 {
-    private readonly IKYCService _kycService;
-    private readonly IObjectStorageService _storageService;
+    private readonly KYCService _kycService;
+    private readonly MinioObjectStorageService _storageService;
     private readonly IConfiguration _configuration;
     private static readonly string[] AllowedContentTypes = [ "image/jpeg", "image/png", "image/webp", "application/pdf" ];
     private const long MaxFileSize = 10 * 1024 * 1024; // 10 MB
 
     public KycDocumentsController(
-        IKYCService kycService,
-        IObjectStorageService storageService,
+        KYCService kycService,
+        MinioObjectStorageService storageService,
         IConfiguration configuration)
     {
         _kycService = kycService;

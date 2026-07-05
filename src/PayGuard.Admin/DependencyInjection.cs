@@ -16,8 +16,8 @@ public static class DependencyInjection
         services.AddDbContext<AdminDbContext>(options =>
             options.UseNpgsql(configuration.GetConnectionString("Default")));
 
-        services.AddScoped<IAdminRepository, AdminRepository>();
-        services.AddScoped<IAdminService, AdminService>();
+        services.AddScoped<AdminRepository>();
+        services.AddScoped<AdminService>();
 
         return services;
     }

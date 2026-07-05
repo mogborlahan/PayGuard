@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -12,17 +13,19 @@ namespace PayGuard.Dispute.Tests;
 
 public class DisputeAutoEscalationServiceTests
 {
-    private readonly Mock<IDisputeRepository> _repository;
+    private readonly Mock<DisputeRepository> _repository;
     private readonly Mock<ILogger<DisputeAutoEscalationService>> _logger;
     private readonly DisputeAutoEscalationService _service;
 
     public DisputeAutoEscalationServiceTests()
     {
-        _repository = new Mock<IDisputeRepository>();
+        var disputeOptions = new DbContextOptionsBuilder<DisputeDbContext>().Options;
+        var disputeCtx = new DisputeDbContext(disputeOptions);
+        _repository = new Mock<DisputeRepository>(disputeCtx);
         _logger = new Mock<ILogger<DisputeAutoEscalationService>>();
 
         var serviceProvider = new Mock<IServiceProvider>();
-        serviceProvider.Setup(sp => sp.GetService(typeof(IDisputeRepository)))
+        serviceProvider.Setup(sp => sp.GetService(typeof(DisputeRepository)))
             .Returns(_repository.Object);
 
         var scope = new Mock<IServiceScope>();

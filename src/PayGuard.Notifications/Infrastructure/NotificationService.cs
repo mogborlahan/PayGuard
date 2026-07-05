@@ -6,18 +6,18 @@ using PayGuard.Shared.Extensions;
 
 namespace PayGuard.Notifications.Infrastructure;
 
-public class NotificationService : INotificationService
+public class NotificationService
 {
-    private readonly INotificationRepository _repository;
+    private readonly NotificationRepository _repository;
     private readonly ILogger<NotificationService> _logger;
 
-    public NotificationService(INotificationRepository repository, ILogger<NotificationService> logger)
+    public NotificationService(NotificationRepository repository, ILogger<NotificationService> logger)
     {
         _repository = repository;
         _logger = logger;
     }
 
-    public async Task<Result<NotificationResult>> SendAsync(SendNotificationCommand command)
+    public virtual async Task<Result<NotificationResult>> SendAsync(SendNotificationCommand command)
     {
         if (!Enum.TryParse<NotificationType>(command.Type, ignoreCase: true, out var type))
             return Result.Failure<NotificationResult>($"Invalid notification type: {command.Type}");

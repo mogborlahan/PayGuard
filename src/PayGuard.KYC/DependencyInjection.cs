@@ -19,8 +19,8 @@ public static class DependencyInjection
         services.AddDbContext<KYCDbContext>(options =>
             options.UseNpgsql(configuration.GetConnectionString("Default")));
 
-        services.AddScoped<IKYCRepository, KYCRepository>();
-        services.AddScoped<IKYCService, KYCService>();
+        services.AddScoped<KYCRepository>();
+        services.AddScoped<KYCService>();
 
         // MinIO S3-compatible object storage (for KYC document uploads)
         services.AddSingleton<IMinioClient>(sp =>
@@ -36,7 +36,7 @@ public static class DependencyInjection
                 .WithSSL(useSsl)
                 .Build();
         });
-        services.AddScoped<IObjectStorageService, MinioObjectStorageService>();
+        services.AddScoped<MinioObjectStorageService>();
 
         return services;
     }

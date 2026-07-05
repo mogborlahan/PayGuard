@@ -16,8 +16,8 @@ public static class DependencyInjection
         services.AddDbContext<DisputeDbContext>(options =>
             options.UseNpgsql(configuration.GetConnectionString("Default")));
 
-        services.AddScoped<IDisputeRepository, DisputeRepository>();
-        services.AddScoped<IDisputeService, DisputeService>();
+        services.AddScoped<DisputeRepository>();
+        services.AddScoped<DisputeService>();
 
         services.AddHostedService<DisputeAutoEscalationService>();
 

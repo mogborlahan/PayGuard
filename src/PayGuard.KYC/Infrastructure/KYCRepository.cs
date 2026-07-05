@@ -4,7 +4,7 @@ using PayGuard.Shared.Enums;
 
 namespace PayGuard.KYC.Infrastructure;
 
-public class KYCRepository : IKYCRepository
+public class KYCRepository
 {
     private readonly KYCDbContext _context;
 

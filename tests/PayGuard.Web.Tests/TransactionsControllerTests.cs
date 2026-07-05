@@ -1,11 +1,16 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Moq;
 using PayGuard.Escrow.Application;
+using PayGuard.Escrow.Infrastructure;
+using PayGuard.Notifications.Infrastructure;
+using PayGuard.Shared.Abstractions;
 using PayGuard.Shared.Extensions;
 using PayGuard.Wallet.Application;
+using PayGuard.Wallet.Infrastructure;
 using PayGuard.Web.Controllers;
 using PayGuard.Web.DTOs;
 using PayGuard.Web.Hubs;
@@ -14,8 +19,8 @@ namespace PayGuard.Web.Tests;
 
 public class TransactionsControllerTests
 {
-    private readonly Mock<IEscrowService> _escrowService = new();
-    private readonly Mock<IWalletService> _walletService = new();
+    private readonly Mock<EscrowService> _escrowService;
+    private readonly Mock<WalletService> _walletService;
     private readonly Mock<IHubContext<TransactionHub>> _hubContext = new();
     private readonly Mock<IHubClients> _hubClients = new();
     private readonly Mock<IClientProxy> _clientProxy = new();
@@ -26,6 +31,27 @@ public class TransactionsControllerTests
 
     public TransactionsControllerTests()
     {
+        var escrowOptions = new DbContextOptionsBuilder<EscrowDbContext>().Options;
+        var escrowCtx = new EscrowDbContext(escrowOptions);
+        var escrowRepo = new EscrowRepository(escrowCtx);
+
+        var notifOptions = new DbContextOptionsBuilder<NotificationDbContext>().Options;
+        var notifCtx = new NotificationDbContext(notifOptions);
+        var notifRepo = new NotificationRepository(notifCtx);
+        var notifService = new NotificationService(notifRepo, Mock.Of<ILogger<NotificationService>>());
+
+        var walletOptions = new DbContextOptionsBuilder<WalletDbContext>().Options;
+        var walletCtx = new WalletDbContext(walletOptions);
+        var walletRepo = new WalletRepository(walletCtx);
+
+        _escrowService = new Mock<EscrowService>(
+            escrowRepo, Mock.Of<IDistributedLockService>(),
+            notifService, Mock.Of<IEventBus>(),
+            new FraudDetectionService(Mock.Of<ILogger<FraudDetectionService>>()),
+            Mock.Of<ILogger<EscrowService>>());
+        _walletService = new Mock<WalletService>(
+            walletRepo, Mock.Of<IDistributedLockService>());
+
         // Set up SignalR hub context mock: Clients.Group(...).SendCoreAsync(...)
         // Note: IClientProxy.SendAsync is an extension method (ClientProxyExtensions),
         // so we mock the underlying interface method SendCoreAsync instead.

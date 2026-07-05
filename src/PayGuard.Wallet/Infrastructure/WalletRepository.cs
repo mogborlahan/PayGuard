@@ -3,7 +3,7 @@ using PayGuard.Wallet.Domain;
 
 namespace PayGuard.Wallet.Infrastructure;
 
-public class WalletRepository : IWalletRepository
+public class WalletRepository
 {
     private readonly WalletDbContext _context;
 

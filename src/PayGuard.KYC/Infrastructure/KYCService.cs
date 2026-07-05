@@ -5,11 +5,11 @@ using PayGuard.Shared.Enums;
 
 namespace PayGuard.KYC.Infrastructure;
 
-public class KYCService : IKYCService
+public class KYCService
 {
-    private readonly IKYCRepository _repository;
+    private readonly KYCRepository _repository;
 
-    public KYCService(IKYCRepository repository)
+    public KYCService(KYCRepository repository)
     {
         _repository = repository;
     }

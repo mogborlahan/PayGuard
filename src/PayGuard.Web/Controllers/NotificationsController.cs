@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PayGuard.Notifications.Application;
+using PayGuard.Notifications.Infrastructure;
 using PayGuard.Shared.Extensions;
 using PayGuard.Web.DTOs;
 
@@ -16,9 +17,9 @@ namespace PayGuard.Web.Controllers;
 [EnableRateLimiting("Global")]
 public class NotificationsController : BaseController
 {
-    private readonly INotificationService _notificationService;
+    private readonly NotificationService _notificationService;
 
-    public NotificationsController(INotificationService notificationService)
+    public NotificationsController(NotificationService notificationService)
     {
         _notificationService = notificationService;
     }

@@ -9,12 +9,12 @@ using StackExchange.Redis;
 
 namespace PayGuard.Identity.Infrastructure;
 
-public class AuthService : IAuthService
+public class AuthService
 {
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly SignInManager<ApplicationUser> _signInManager;
-    private readonly IJwtService _jwtService;
-    private readonly IOtpService _otpService;
+    private readonly JwtService _jwtService;
+    private readonly OtpService _otpService;
     private readonly IEmailService _emailService;
     private readonly ISmsService _smsService;
     private readonly IVoiceOtpService _voiceOtpService;
@@ -25,8 +25,8 @@ public class AuthService : IAuthService
     public AuthService(
         UserManager<ApplicationUser> userManager,
         SignInManager<ApplicationUser> signInManager,
-        IJwtService jwtService,
-        IOtpService otpService,
+        JwtService jwtService,
+        OtpService otpService,
         IEmailService emailService,
         ISmsService smsService,
         IVoiceOtpService voiceOtpService,

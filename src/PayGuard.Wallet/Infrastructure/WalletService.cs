@@ -6,12 +6,12 @@ using PayGuard.Wallet.Domain;
 
 namespace PayGuard.Wallet.Infrastructure;
 
-public class WalletService : IWalletService
+public class WalletService
 {
-    private readonly IWalletRepository _repository;
+    private readonly WalletRepository _repository;
     private readonly IDistributedLockService _lockService;
 
-    public WalletService(IWalletRepository repository, IDistributedLockService lockService)
+    public WalletService(WalletRepository repository, IDistributedLockService lockService)
     {
         _repository = repository;
         _lockService = lockService;
@@ -29,7 +29,7 @@ public class WalletService : IWalletService
         return Result.Success(Map(wallet));
     }
 
-    public async Task<Result<WalletResult>> CreditAsync(CreditWalletCommand command)
+    public virtual async Task<Result<WalletResult>> CreditAsync(CreditWalletCommand command)
     {
         await using var handle = await _lockService.AcquireLockAsync(LockKey(command.UserId), LockTimeout);
         if (handle is null)

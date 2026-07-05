@@ -19,9 +19,9 @@ public static class DependencyInjection
         services.AddDbContext<EscrowDbContext>(options =>
             options.UseNpgsql(configuration.GetConnectionString("Default")));
 
-        services.AddScoped<IEscrowRepository, EscrowRepository>();
-        services.AddScoped<IEscrowService, EscrowService>();
-        services.AddScoped<IFraudDetectionService, FraudDetectionService>();
+        services.AddScoped<EscrowRepository>();
+        services.AddScoped<EscrowService>();
+        services.AddScoped<FraudDetectionService>();
 
         // RabbitMQ event bus — connection and bus are singletons.
         // RabbitMQ.Client 7.x is async-only; GetAwaiter().GetResult() is safe here

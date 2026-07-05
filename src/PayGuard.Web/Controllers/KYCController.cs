@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PayGuard.KYC.Application;
+using PayGuard.KYC.Infrastructure;
 using PayGuard.Shared.Extensions;
 using PayGuard.Web.DTOs;
 
@@ -16,9 +17,9 @@ namespace PayGuard.Web.Controllers;
 [EnableRateLimiting("Global")]
 public class KYCController : BaseController
 {
-    private readonly IKYCService _kycService;
+    private readonly KYCService _kycService;
 
-    public KYCController(IKYCService kycService)
+    public KYCController(KYCService kycService)
     {
         _kycService = kycService;
     }

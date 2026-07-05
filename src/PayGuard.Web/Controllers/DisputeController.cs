@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PayGuard.Dispute.Application;
+using PayGuard.Dispute.Infrastructure;
 using PayGuard.Escrow.Application;
+using PayGuard.Escrow.Infrastructure;
 using PayGuard.Shared.Enums;
 using PayGuard.Shared.Extensions;
 using PayGuard.Web.DTOs;
@@ -18,10 +20,10 @@ namespace PayGuard.Web.Controllers;
 [EnableRateLimiting("Global")]
 public class DisputeController : BaseController
 {
-    private readonly IDisputeService _disputeService;
-    private readonly IEscrowService _escrowService;
+    private readonly DisputeService _disputeService;
+    private readonly EscrowService _escrowService;
 
-    public DisputeController(IDisputeService disputeService, IEscrowService escrowService)
+    public DisputeController(DisputeService disputeService, EscrowService escrowService)
     {
         _disputeService = disputeService;
         _escrowService = escrowService;

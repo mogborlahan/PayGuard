@@ -16,14 +16,14 @@ public static class DependencyInjection
         services.AddDbContext<PaymentDbContext>(options =>
             options.UseNpgsql(configuration.GetConnectionString("Default")));
 
-        services.AddHttpClient<IPaystackClient, PaystackClient>(client =>
+        services.AddHttpClient<PaystackClient>(client =>
         {
             client.BaseAddress = new Uri("https://api.paystack.co");
             client.DefaultRequestHeaders.Add("Authorization", $"Bearer {configuration["Paystack:SecretKey"]}");
         });
 
-        services.AddScoped<IPaymentRepository, PaymentRepository>();
-        services.AddScoped<IPaymentService, PaymentService>();
+        services.AddScoped<PaymentRepository>();
+        services.AddScoped<PaymentService>();
 
         services.AddHostedService<PendingPaymentReminderService>();
 

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using PayGuard.Escrow.Domain;
 using PayGuard.Notifications.Application;
+using PayGuard.Notifications.Infrastructure;
 using PayGuard.Shared.Enums;
 
 namespace PayGuard.Escrow.Infrastructure;
@@ -48,7 +49,7 @@ public class TransactionAutoReleaseService : BackgroundService
     private async Task ProcessDeliveredTransactionsAsync(CancellationToken cancellationToken)
     {
         using var scope = _scopeFactory.CreateScope();
-        var repository = scope.ServiceProvider.GetRequiredService<IEscrowRepository>();
+        var repository = scope.ServiceProvider.GetRequiredService<EscrowRepository>();
 
         // Fetch all Delivered transactions; filter in-memory by DeliveredAt + auto-release period.
         // Disputed transactions have status Disputed, so they are automatically excluded.
@@ -75,7 +76,7 @@ public class TransactionAutoReleaseService : BackgroundService
                 // Notify seller of auto-release
                 try
                 {
-                    var notifications = scope.ServiceProvider.GetRequiredService<INotificationService>();
+                    var notifications = scope.ServiceProvider.GetRequiredService<NotificationService>();
                     await notifications.SendAsync(new SendNotificationCommand(
                         transaction.SellerId, "transaction.auto_released", "in-app",
                         transaction.SellerId.ToString(),

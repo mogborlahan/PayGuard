@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using PayGuard.Notifications.Application;
+using PayGuard.Notifications.Infrastructure;
 using PayGuard.Payments.Domain;
 
 namespace PayGuard.Payments.Infrastructure;
@@ -58,8 +59,8 @@ public class PendingPaymentReminderService : BackgroundService
     private async Task ProcessPendingPaymentsAsync(CancellationToken cancellationToken)
     {
         using var scope = _scopeFactory.CreateScope();
-        var repository = scope.ServiceProvider.GetRequiredService<IPaymentRepository>();
-        var notifications = scope.ServiceProvider.GetRequiredService<INotificationService>();
+        var repository = scope.ServiceProvider.GetRequiredService<PaymentRepository>();
+        var notifications = scope.ServiceProvider.GetRequiredService<NotificationService>();
 
         var olderThan = DateTime.UtcNow.Subtract(PendingThreshold);
         var lastActivityBefore = DateTime.UtcNow.Subtract(MinReminderInterval);
