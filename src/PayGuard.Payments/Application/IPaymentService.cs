@@ -61,7 +61,8 @@ public record WebhookResult(
     Guid? TransactionId,
     Guid? UserId,
     decimal? Amount,
-    string? Currency);
+    string? Currency,
+    bool IsVirtualAccountFunding = false);
 
 /// <summary>Service for payment processing via the Paystack gateway.</summary>
 public interface IPaymentService
@@ -98,4 +99,9 @@ public interface IPaymentService
     /// a new assignment later.
     /// </summary>
     Task<Result> DeactivateVirtualAccountAsync(Guid userId);
+
+    /// <summary>
+    /// Returns all virtual accounts with optional active-only filter for admin reconciliation.
+    /// </summary>
+    Task<Result<IReadOnlyList<VirtualAccountResult>>> GetAllVirtualAccountsAsync(bool? activeOnly = null);
 }

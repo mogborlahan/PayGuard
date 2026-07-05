@@ -569,17 +569,16 @@ public class AdminController : BaseController
     [HttpGet("virtual-accounts")]
     public async Task<IActionResult> GetVirtualAccounts([FromQuery] bool? activeOnly = null)
     {
+        var result = await _paymentService.GetAllVirtualAccountsAsync(activeOnly);
+        if (result.IsFailure)
+            return BadRequest(new ErrorResponse(result.Error!, 400));
+
         var adminId = GetUserId();
-
-        // Note: Full implementation requires exposing GetAllVirtualAccountsAsync via IPaymentService.
-        // The repository method exists at IPaymentRepository.GetAllVirtualAccountsAsync.
-
         await _adminService.LogAdminActionAsync(new LogAdminActionCommand(
             adminId, "ListVirtualAccounts", "VirtualAccount", "",
             activeOnly.HasValue ? $"Active only filter: {activeOnly}" : "All"));
 
-        // Return a reference for the admin; full data integration planned
-        return Ok(new { message = "Virtual account listing available via IPaymentRepository.GetAllVirtualAccountsAsync — IPaymentService exposure planned in a follow-up." });
+        return Ok(result.Value ?? []);
     }
 
     [HttpGet("audit-logs")]

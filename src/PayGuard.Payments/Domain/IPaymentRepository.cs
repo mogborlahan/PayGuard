@@ -11,6 +11,7 @@ public interface IPaymentRepository
 
     // ── Virtual Accounts ────────────────────────────────────────────────
     Task<VirtualAccount?> GetVirtualAccountByUserIdAsync(Guid userId);
+    Task<VirtualAccount?> GetVirtualAccountByCustomerCodeAsync(string customerCode);
     Task<IReadOnlyList<VirtualAccount>> GetAllVirtualAccountsAsync(bool? activeOnly = null);
     Task AddVirtualAccountAsync(VirtualAccount account);
     Task UpdateVirtualAccountAsync(VirtualAccount account);

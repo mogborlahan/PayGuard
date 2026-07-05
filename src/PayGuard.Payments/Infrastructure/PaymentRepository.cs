@@ -66,6 +66,10 @@ public class PaymentRepository : IPaymentRepository
             .OrderByDescending(v => v.AssignedAt)
             .FirstOrDefaultAsync();
 
+    public async Task<VirtualAccount?> GetVirtualAccountByCustomerCodeAsync(string customerCode) =>
+        await _context.VirtualAccounts
+            .FirstOrDefaultAsync(v => v.CustomerCode == customerCode);
+
     public async Task<IReadOnlyList<VirtualAccount>> GetAllVirtualAccountsAsync(bool? activeOnly = null)
     {
         var query = _context.VirtualAccounts.AsQueryable();

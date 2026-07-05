@@ -169,7 +169,9 @@ public class PaymentService : IPaymentService
         PaystackWebhookCustomer? Customer,
         PaystackWebhookAuthorization? Authorization);
 
-    private sealed record PaystackWebhookCustomer(string Email);
+    private sealed record PaystackWebhookCustomer(
+        string Email,
+        string? CustomerCode);
 
     private sealed record PaystackWebhookAuthorization(
         string AuthorizationCode,
@@ -178,7 +180,11 @@ public class PaymentService : IPaymentService
         string? ExpMonth,
         string? ExpYear,
         string? Bank,
-        string? Channel);
+        string? Channel,
+        string? SenderBank,
+        string? SenderBankAccountNumber,
+        string? SenderName,
+        string? ReceiverBankAccountNumber);
 
     public async Task<Result<WebhookResult>> HandleWebhookAsync(string rawBody, string paystackSignature)
     {
@@ -202,6 +208,7 @@ public class PaymentService : IPaymentService
         {
             webhookEvent = JsonSerializer.Deserialize<PaystackWebhookEvent>(rawBody, new JsonSerializerOptions
             {
+                PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
                 PropertyNameCaseInsensitive = true
             });
         }
@@ -249,6 +256,22 @@ public class PaymentService : IPaymentService
         var payment = await _repository.GetByReferenceAsync(data.Reference);
         if (payment is null)
         {
+            // 5a. Check if this is a virtual account funding (channel = dedicated_nuban)
+            var auth = data.Authorization;
+            if (string.Equals(auth?.Channel, "dedicated_nuban", StringComparison.OrdinalIgnoreCase))
+            {
+                var customerCode = data.Customer?.CustomerCode;
+                if (!string.IsNullOrEmpty(customerCode))
+                {
+                    return await HandleVirtualAccountFundingAsync(
+                        webhookEvent, data, customerCode, db, idempotencyKey);
+                }
+
+                _logger.LogWarning(
+                    "Paystack webhook has dedicated_nuban channel but no customer_code; ref={Reference}, event={EventId}",
+                    data.Reference, eventId);
+            }
+
             _logger.LogWarning(
                 "Paystack webhook for unknown reference {Reference}, event {EventId}",
                 data.Reference, eventId);
@@ -305,6 +328,97 @@ public class PaymentService : IPaymentService
             payment.Id, payment.TransactionId, payment.UserId,
             payment.Amount, payment.Currency));
     }
+
+    /// <summary>
+    /// Handles a <c>charge.success</c> webhook that originated from a dedicated virtual account deposit.
+    /// Looks up the VirtualAccount by customer code, creates a payment record, and returns
+    /// a <see cref="WebhookResult"/> with the UserId so the controller can credit the wallet.
+    /// </summary>
+    private async Task<Result<WebhookResult>> HandleVirtualAccountFundingAsync(
+        PaystackWebhookEvent webhookEvent,
+        PaystackWebhookData data,
+        string customerCode,
+        IDatabase db,
+        string idempotencyKey)
+    {
+        // Find the virtual account by customer code
+        var virtualAccount = await _repository.GetVirtualAccountByCustomerCodeAsync(customerCode);
+        if (virtualAccount is null)
+        {
+            _logger.LogWarning(
+                "Virtual account funding webhook for unknown customer code {CustomerCode}, ref={Reference}",
+                customerCode, data.Reference);
+            await db.StringSetAsync(idempotencyKey, "processed", WebhookIdempotencyTtl);
+            return Result.Success(new WebhookResult(webhookEvent.Event, data.Reference, true,
+                "No virtual account found for this customer code", null, null, null, null, null));
+        }
+
+        if (!virtualAccount.IsActive)
+        {
+            _logger.LogWarning(
+                "Virtual account funding webhook for deactivated account {CustomerCode} (acct: {AccountNumber}), ref={Reference}",
+                customerCode, virtualAccount.AccountNumber, data.Reference);
+            await db.StringSetAsync(idempotencyKey, "processed", WebhookIdempotencyTtl);
+            return Result.Success(new WebhookResult(webhookEvent.Event, data.Reference, true,
+                "Virtual account is no longer active. Funds cannot be credited automatically.",
+                null, null, virtualAccount.UserId, data.Amount / 100, data.Currency));
+        }
+
+        // Acquire a lock on the virtual account to prevent duplicate processing
+        var lockKey = $"dva:funding:{virtualAccount.Id:N}";
+        await using var handle = await _lockService.AcquireLockAsync(lockKey, TimeSpan.FromSeconds(30));
+        if (!handle.Acquired)
+        {
+            _logger.LogWarning(
+                "Could not acquire lock for virtual account funding on account {AccountNumber}",
+                virtualAccount.AccountNumber);
+            return Result.Failure<WebhookResult>(
+                "Could not acquire lock for virtual account funding. The webhook will be retried by Paystack.");
+        }
+
+        // Double-check: re-fetch under lock to see if this webhook was already processed
+        var recheck = await _repository.GetByReferenceAsync(data.Reference);
+        if (recheck is not null)
+        {
+            _logger.LogInformation(
+                "Virtual account funding webhook {EventId} already processed (payment exists), skipping",
+                data.Id);
+            await db.StringSetAsync(idempotencyKey, "processed", WebhookIdempotencyTtl);
+            return Result.Success(new WebhookResult(webhookEvent.Event, data.Reference, false,
+                "Duplicate webhook — payment already recorded",
+                recheck.Id, null, virtualAccount.UserId, recheck.Amount, recheck.Currency));
+        }
+
+        // Create a payment record for this virtual account funding
+        // Use a new GUID as TransactionId since there's no escrow transaction for wallet top-ups
+        var payment = new Payment(
+            Guid.NewGuid(),
+            virtualAccount.UserId,
+            data.Amount / 100,  // Paystack sends amount in kobo
+            data.Currency ?? "NGN",
+            data.Customer?.Email ?? string.Empty);
+
+        payment.Initialize(data.Reference, string.Empty, string.Empty);
+        payment.MarkSuccess();
+
+        await _repository.AddAsync(payment);
+
+        _logger.LogInformation(
+            "Virtual account payment recorded: Payment={PaymentId}, User={UserId}, Amount={Amount}, Ref={Reference}",
+            payment.Id, virtualAccount.UserId, payment.Amount, data.Reference);
+
+        // Mark idempotency
+        await db.StringSetAsync(idempotencyKey, "processed", WebhookIdempotencyTtl);
+
+        return Result.Success(new WebhookResult(
+            webhookEvent.Event, data.Reference, true,
+            "Virtual account funding processed successfully",
+            payment.Id, null, virtualAccount.UserId,
+            payment.Amount, payment.Currency,
+            IsVirtualAccountFunding: true));
+    }
+
+
 
     /// <summary>
     /// Validates the Paystack webhook HMAC-SHA256 signature.
@@ -451,6 +565,13 @@ public class PaymentService : IPaymentService
             userId, account.BankName, account.AccountNumber);
 
         return Result.Success();
+    }
+
+    public async Task<Result<IReadOnlyList<VirtualAccountResult>>> GetAllVirtualAccountsAsync(bool? activeOnly = null)
+    {
+        var accounts = await _repository.GetAllVirtualAccountsAsync(activeOnly);
+        return Result.Success<IReadOnlyList<VirtualAccountResult>>(
+            accounts.Select(MapVirtualAccount).ToList());
     }
 
     private static VirtualAccountResult MapVirtualAccount(VirtualAccount a) => new(

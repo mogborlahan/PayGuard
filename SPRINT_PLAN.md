@@ -338,14 +338,14 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 | 1 | Foundation & Core Infra | 2 weeks | 14 | XL | **11/14 (79%)** |
 | 2 | Identity & Auth | 1 week | 10 | M | **10/10 (100%)** |
 | 3 | Escrow Engine & Transactions | 1 week | 9 | M | **7/9 (78%)** |
-| 4 | Payments, Wallet & Release | 2 weeks | 12 | L | **5/12 (42%)** |
+| 4 | Payments, Wallet & Release | 2 weeks | 12 | L | **6/12 (50%)** |
 | 5 | KYC, Trust & Fraud | 2 weeks | 10 | L | **3/10 (30%)** |
 | 6 | Disputes, Notifications & Real-time | 2 weeks | 13 | XL | **5/13 (38%)** |
 | 7 | Admin Portal & Audit | 1 week | 7 | M | **3/7 (43%)** |
 | 8 | Testing, Security & Polish | 2 weeks | 15 | XL | **4/15 (27%)** |
 | 9 | Production Readiness | 2 weeks | 12 | XL | **0/12 (0%)** |
 
-**Overall Backend: 48/102 stories complete (~47%) | 6 Test Projects with 67+ tests**
+**Overall Backend: 49/102 stories complete (~48%) | 6 Test Projects with 74+ tests**
 **Remaining: ~12 weeks of backend work + 7 weeks of frontend (MAUI)**
 
 ---
@@ -479,7 +479,7 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 | # | Story | Status | Effort | Acceptance Criteria |
 |---|-------|--------|--------|-------------------|
 | 4.1 | Implement Paystack webhook handler | ✅ Complete | L | `PaystackWebhookController` + `PaymentService.HandleWebhookAsync` — HMAC-SHA256 signature validation; JSON deserialization of Paystack webhook event; Redis idempotency key with 24h TTL (`webhook:{eventId}`); distributed lock on payment processing; auto-funds escrow on `charge.success`; returns 400 on signature failure, 200 on idempotency skip |
-| 4.2 | Implement virtual account funding (Plan MVP #14) | 🔄 To Do | XL | POST /api/payments/virtual-account — calls Paystack dedicated virtual account API; stores account details |
+| 4.2 | Implement virtual account funding (Plan MVP #14) | ✅ Complete | XL | Dedicated virtual account assignment via Paystack DVA API; webhook handler for <c>charge.success</c> with <c>dedicated_nuban</c> channel — customer_code matching, distributed lock, payment record creation, wallet credit orchestration; admin listing endpoint <c>GET /api/admin/virtual-accounts</c> with active/inactive filter; 7+ unit tests covering happy path, deactivated account, duplicate webhook, lock failure, missing customer_code, non-DVA channel |
 | 4.3 | Implement wallet withdrawal endpoint | ✅ Complete | M | `POST /api/wallet/withdraw` — validates balance, creates debit transaction; protected by `[RequireScope(Scopes.WalletWithdraw)]` + `[RequireStepUp]`; `IWalletService.WithdrawAsync` with `WithdrawCommand` |
 | 4.4 | Auto-create wallet on user registration | ✅ Complete | S | `AuthController.Register` calls `_walletService.EnsureWalletExistsAsync(userId, "NGN")` after successful registration; wallet auto-created with default NGN currency |
 | 4.5 | Add wallet freeze/unfreeze admin endpoints | 🔄 To Do | S | POST /api/admin/wallet/{userId}/freeze, /unfreeze |
@@ -876,7 +876,7 @@ Sprint 1 (Foundation)
 | 1 | 7 | 5 | 2 | 0 | 29 | 2 | **11/14** |
 | 2 | 3 | 7 | 0 | 0 | 27 | 1 | **10/10** |
 | 3 | 3 | 5 | 1 | 0 | 28 | 1 | **7/9** |
-| 4 | 3 | 5 | 3 | 1 | 34 | 2 | **5/12** |
+| 4 | 3 | 5 | 3 | 1 | 34 | 2 | **6/12** |
 | 5 | 3 | 5 | 2 | 0 | 25 | 2 | **3/10** |
 | 6 | 1 | 7 | 4 | 1 | 42 | 2 | **5/13** |
 | 7 | 3 | 4 | 0 | 0 | 15 | 1 | **3/7** |
