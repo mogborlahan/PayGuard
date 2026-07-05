@@ -25,6 +25,8 @@ public static class DependencyInjection
         services.AddScoped<IPaymentRepository, PaymentRepository>();
         services.AddScoped<IPaymentService, PaymentService>();
 
+        services.AddHostedService<PendingPaymentReminderService>();
+
         return services;
     }
 }

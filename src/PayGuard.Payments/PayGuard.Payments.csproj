@@ -2,6 +2,11 @@
 
   <ItemGroup>
     <ProjectReference Include="..\PayGuard.Shared\PayGuard.Shared.csproj" />
+    <ProjectReference Include="..\PayGuard.Notifications\PayGuard.Notifications.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
   <ItemGroup>

@@ -46,6 +46,15 @@ public class PaymentRepository : IPaymentRepository
             .ToListAsync();
     }
 
+    public async Task<IReadOnlyList<Payment>> GetPendingInitializedPaymentsAsync(DateTime olderThan, DateTime lastActivityBefore) =>
+        await _context.Payments
+            .Where(p => p.Status == PaymentStatus.Pending)
+            .Where(p => p.PaystackReference != null)
+            .Where(p => p.CreatedAt <= olderThan)
+            .Where(p => p.UpdatedAt <= lastActivityBefore)
+            .OrderBy(p => p.CreatedAt)
+            .ToListAsync();
+
     public async Task AddAsync(Payment payment)
     {
         await _context.Payments.AddAsync(payment);

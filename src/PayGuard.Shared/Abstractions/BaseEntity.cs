@@ -16,4 +16,7 @@ public abstract class BaseEntity
     {
         Id = id;
     }
+
+    /// <summary>Sets UpdatedAt to now. Used by background services to mark processing time without changing entity state.</summary>
+    public void Touch() => UpdatedAt = DateTime.UtcNow;
 }

@@ -9,6 +9,9 @@ public interface IPaymentRepository
     Task AddAsync(Payment payment);
     Task UpdateAsync(Payment payment);
 
+    /// <summary>Returns pending initialized payments whose CreatedAt is older than the given threshold, filtered to avoid re-processing recently handled payments.</summary>
+    Task<IReadOnlyList<Payment>> GetPendingInitializedPaymentsAsync(DateTime olderThan, DateTime lastActivityBefore);
+
     // ── Virtual Accounts ────────────────────────────────────────────────
     Task<VirtualAccount?> GetVirtualAccountByUserIdAsync(Guid userId);
     Task<VirtualAccount?> GetVirtualAccountByCustomerCodeAsync(string customerCode);
