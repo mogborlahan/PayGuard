@@ -216,7 +216,7 @@ public class AdminController : BaseController
             return NotFound(new ErrorResponse("User not found", 404));
 
         await _tokenBlacklist.RevokeAllUserTokensAsync(id);
-        await LogAsync(GetUserId(), "RevokeUserTokens", "ApplicationUser", id.ToString(),"All tokens revoked");
+        await LogAsync(GetUserId(), "RevokeUserTokens", "ApplicationUser", id.ToString(), "All tokens revoked");
 
         return Ok(new { message = $"All tokens revoked for user {id}" });
     }

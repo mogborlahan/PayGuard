@@ -19,7 +19,7 @@ public class KycDocumentsController : BaseController
     private readonly KYCService _kycService;
     private readonly MinioObjectStorageService _storageService;
     private readonly IConfiguration _configuration;
-    private static readonly string[] AllowedContentTypes = [ "image/jpeg", "image/png", "image/webp", "application/pdf" ];
+    private static readonly string[] AllowedContentTypes = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
     private const long MaxFileSize = 10 * 1024 * 1024; // 10 MB
 
     public KycDocumentsController(

@@ -116,7 +116,7 @@ public class PaystackWebhookController : ControllerBase
 
     /// <summary>
     /// Credits the user's wallet from a virtual account deposit.
-    /// The payment record has already been created by <see cref="IPaymentService.HandleWebhookAsync"/>.
+    /// The payment record has already been created by <see cref="PaymentService.HandleWebhookAsync"/>.
     /// </summary>
     private async Task CreditWalletFromVirtualAccountFundingAsync(WebhookResult webhookResult)
     {

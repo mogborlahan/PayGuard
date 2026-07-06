@@ -1,10 +1,10 @@
+namespace PayGuard.Shared.Extensions;
+
 /// <summary>
 /// Represents the result of an operation, encapsulating success/failure
 /// state and an optional error message. Used instead of exceptions for
 /// expected domain operation failures.
 /// </summary>
-namespace PayGuard.Shared.Extensions;
-
 public class Result
 {
     public bool IsSuccess { get; }

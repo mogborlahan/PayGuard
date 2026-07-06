@@ -1,12 +1,12 @@
 using System.Text.RegularExpressions;
 
+namespace PayGuard.Shared.ValueObjects;
+
 /// <summary>
 /// Represents a validated phone number supporting international format
 /// with 7-15 digit length validation. Records provide structural
 /// equality out of the box.
 /// </summary>
-namespace PayGuard.Shared.ValueObjects;
-
 public sealed partial record PhoneNumber
 {
     public string Value { get; }

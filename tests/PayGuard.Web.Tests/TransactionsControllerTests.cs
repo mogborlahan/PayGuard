@@ -31,26 +31,9 @@ public class TransactionsControllerTests
 
     public TransactionsControllerTests()
     {
-        var escrowOptions = new DbContextOptionsBuilder<EscrowDbContext>().Options;
-        var escrowCtx = new EscrowDbContext(escrowOptions);
-        var escrowRepo = new EscrowRepository(escrowCtx);
-
-        var notifOptions = new DbContextOptionsBuilder<NotificationDbContext>().Options;
-        var notifCtx = new NotificationDbContext(notifOptions);
-        var notifRepo = new NotificationRepository(notifCtx);
-        var notifService = new NotificationService(notifRepo, Mock.Of<ILogger<NotificationService>>());
-
-        var walletOptions = new DbContextOptionsBuilder<WalletDbContext>().Options;
-        var walletCtx = new WalletDbContext(walletOptions);
-        var walletRepo = new WalletRepository(walletCtx);
-
-        _escrowService = new Mock<EscrowService>(
-            escrowRepo, Mock.Of<IDistributedLockService>(),
-            notifService, Mock.Of<IEventBus>(),
-            new FraudDetectionService(Mock.Of<ILogger<FraudDetectionService>>()),
-            Mock.Of<ILogger<EscrowService>>());
-        _walletService = new Mock<WalletService>(
-            walletRepo, Mock.Of<IDistributedLockService>());
+        var repos = CreateServiceMocks();
+        _escrowService = repos.escrowMock;
+        _walletService = repos.walletMock;
 
         // Set up SignalR hub context mock: Clients.Group(...).SendCoreAsync(...)
         // Note: IClientProxy.SendAsync is an extension method (ClientProxyExtensions),
@@ -96,6 +79,34 @@ public class TransactionsControllerTests
         };
 
         return controller;
+    }
+
+    /// <summary>
+    /// Creates mocked EscrowService and WalletService with all required
+    /// DbContext and repository dependencies wired up.
+    /// </summary>
+    private static (Mock<EscrowService> escrowMock, Mock<WalletService> walletMock) CreateServiceMocks()
+    {
+        var escrowCtx = new EscrowDbContext(new DbContextOptionsBuilder<EscrowDbContext>().Options);
+        var escrowRepo = new EscrowRepository(escrowCtx);
+
+        var notifCtx = new NotificationDbContext(new DbContextOptionsBuilder<NotificationDbContext>().Options);
+        var notifRepo = new NotificationRepository(notifCtx);
+        var notifService = new NotificationService(notifRepo, Mock.Of<ILogger<NotificationService>>());
+
+        var walletCtx = new WalletDbContext(new DbContextOptionsBuilder<WalletDbContext>().Options);
+        var walletRepo = new WalletRepository(walletCtx);
+
+        var escrowMock = new Mock<EscrowService>(
+            escrowRepo, Mock.Of<IDistributedLockService>(),
+            notifService, Mock.Of<IEventBus>(),
+            new FraudDetectionService(Mock.Of<ILogger<FraudDetectionService>>()),
+            Mock.Of<ILogger<EscrowService>>());
+
+        var walletMock = new Mock<WalletService>(
+            walletRepo, Mock.Of<IDistributedLockService>());
+
+        return (escrowMock, walletMock);
     }
 
     private static TransactionDetailResult MakeTransactionDetail(

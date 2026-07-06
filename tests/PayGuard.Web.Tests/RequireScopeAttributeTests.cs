@@ -39,15 +39,11 @@ public class RequireScopeAttributeTests
             new Dictionary<string, object?>(),
             new object());
 
-        var invoked = false;
         ActionExecutionDelegate next = () =>
-        {
-            invoked = true;
-            return Task.FromResult(new ActionExecutedContext(
+            Task.FromResult(new ActionExecutedContext(
                 actionContext,
                 new List<IFilterMetadata>(),
                 new object()));
-        };
 
         return (executingContext, next);
     }

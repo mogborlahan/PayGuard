@@ -1,12 +1,12 @@
 using System.Text.RegularExpressions;
 
+namespace PayGuard.Shared.ValueObjects;
+
 /// <summary>
 /// Represents a validated email address with regex pattern matching
 /// and automatic normalization to lowercase. Records provide structural
 /// equality out of the box.
 /// </summary>
-namespace PayGuard.Shared.ValueObjects;
-
 public sealed partial record Email
 {
     public string Value { get; }

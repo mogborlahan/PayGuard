@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.AspNetCore.TestHost;
@@ -20,6 +19,8 @@ public class SignalRTestFixture : IAsyncLifetime
     public IHubContext<TransactionHub> TransactionHubContext { get; private set; } = null!;
     public IHubContext<NotificationHub> NotificationHubContext { get; private set; } = null!;
     public IHubContext<AdminHub> AdminHubContext { get; private set; } = null!;
+
+#pragma warning disable ASPDEPR004, ASPDEPR008 // WebHostBuilder/TestServer: deliberate use of deprecated API for SignalR test infrastructure
 
     public async Task InitializeAsync()
     {
@@ -55,6 +56,7 @@ public class SignalRTestFixture : IAsyncLifetime
             });
 
         _server = new TestServer(hostBuilder);
+#pragma warning restore ASPDEPR004, ASPDEPR008
         TransactionHubContext = _server.Services.GetRequiredService<IHubContext<TransactionHub>>();
         NotificationHubContext = _server.Services.GetRequiredService<IHubContext<NotificationHub>>();
         AdminHubContext = _server.Services.GetRequiredService<IHubContext<AdminHub>>();

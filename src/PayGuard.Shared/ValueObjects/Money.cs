@@ -1,10 +1,10 @@
+namespace PayGuard.Shared.ValueObjects;
+
 /// <summary>
 /// Represents a monetary amount in a specific currency. Provides
 /// arithmetic operations (add, subtract) with currency validation.
 /// Records provide structural equality out of the box.
 /// </summary>
-namespace PayGuard.Shared.ValueObjects;
-
 public sealed record Money
 {
     public decimal Amount { get; }
