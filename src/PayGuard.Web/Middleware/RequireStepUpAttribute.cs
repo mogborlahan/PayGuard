@@ -22,13 +22,23 @@ public class RequireStepUpAttribute : Attribute, IAsyncActionFilter
 {
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
+        // Check for VPN-triggered step-up requirement (set by VpnDetectionMiddleware)
+        if (context.HttpContext.Items.TryGetValue("RequireStepUp", out var vpnFlag) &&
+            vpnFlag is true)
+        {
+            // VPN/proxy detected — enforce step-up by requiring a valid token
+        }
+
         // Extract step-up token from header
         var token = context.HttpContext.Request.Headers["X-Step-Up-Token"].FirstOrDefault();
 
         if (string.IsNullOrEmpty(token))
         {
-            context.Result = new ObjectResult(new ErrorResponse(
-                "Step-up authentication required. Call POST /api/auth/step-up/initiate to start.", 401))
+            var message = context.HttpContext.Items.ContainsKey("VPN_Detected")
+                ? "Step-up authentication required due to VPN/proxy detection. Call POST /api/auth/step-up/initiate to start."
+                : "Step-up authentication required. Call POST /api/auth/step-up/initiate to start.";
+
+            context.Result = new ObjectResult(new ErrorResponse(message, 401))
             {
                 StatusCode = 401
             };

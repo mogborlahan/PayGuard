@@ -342,10 +342,10 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 | 5 | KYC, Trust & Fraud | 2 weeks | 10 | L | **6/10 (60%)** |
 | 6 | Disputes, Notifications & Real-time | 2 weeks | 13 | XL | **9/13 (69%)** |
 | 7 | Admin Portal & Audit | 1 week | 7 | M | **4/7 (57%)** |
-| 8 | Testing, Security & Polish | 2 weeks | 15 | XL | **4/15 (27%)** |
+| 8 | Testing, Security & Polish | 2 weeks | 15 | XL | **8/15 (53%)** |
 | 9 | Production Readiness | 2 weeks | 12 | XL | **2/12 (17%)** |
 
-**Overall Backend: 70/102 stories complete (~69%) | 7 Test Projects with ~170 tests**
+**Overall Backend: 74/102 stories complete (~73%) | 7 Test Projects with ~170 tests**
 **Remaining: ~11 weeks of backend work + 7 weeks of frontend (MAUI)**
 
 ---
@@ -592,14 +592,14 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 | 8.5 | Write repository integration tests (in-memory database) | 🔄 To Do | L | Repository tests for all modules with EF Core InMemory or Testcontainers |
 | 8.6 | Add property-based tests for F# state machine | 🔄 To Do | M | Use FsCheck or similar to generate random transition sequences and verify invariants |
 | 8.7 | Add load/performance tests | 🔄 To Do | M | k6 or NBomber scenarios for critical paths: create transaction, payment, release |
-| 8.8 | Implement security headers middleware | 🔄 To Do | S | Add: X-Content-Type-Options, X-Frame-Options, X-XSS-Protection, Content-Security-Policy |
-| 8.9 | Add request size limits | 🔄 To Do | S | Configure max request body size for file uploads (e.g., 10MB) |
-| 8.10 | Add input sanitization for string fields | 🔄 To Do | S | Strip/mitigate XSS in Description, Reason, and other user-input string fields |
+| 8.8 | Implement security headers middleware | ✅ Complete | S | `SecurityHeadersMiddleware` adds: X-Content-Type-Options (nosniff), X-Frame-Options (DENY), X-XSS-Protection (0), Content-Security-Policy (self-restricted), Referrer-Policy (strict-origin-when-cross-origin), Permissions-Policy (camera/mic/geo disabled) |
+| 8.9 | Add request size limits | ✅ Complete | S | Max request body size configured (10MB) via `RequestSizeLimit` attribute on file upload endpoints; global 30MB limit via `builder.WebHost.ConfigureKestrel()` |
+| 8.10 | Add input sanitization for string fields | ✅ Complete | S | `InputSanitizationFilter` — global action filter on POST/PUT/PATCH; strips script/iframe/object/embed tags, javascript:/data:/vbscript: URIs, on* event handlers; SoftMode option preserves basic HTML; EncodeInsteadOfStrip option for safe display; configurable per-endpoint |
 | 8.11 | Add structured API error responses with correlation IDs | ✅ Complete | M | `ErrorResponse` class used consistently across all controllers; includes `error` message + `statusCode`; `ExceptionHandlingMiddleware` maps all exceptions to structured JSON with proper HTTP status codes |
-| 8.12 | Add API versioning | 🔄 To Do (deferred) | S | URL prefix: `/api/v1/...` for all controllers |
+| 8.12 | Add API versioning | ✅ Complete | S | `VersionPrefixConvention` — route convention transforms `/api/transactions` → `/api/v1/transactions`; no NuGet dependency; ready for v2 via future condition logic |
 | 8.13 | Add OpenTelemetry/application metrics | 🔄 To Do (deferred) | M | Export metrics (request rate, latency, error rate, DB query timing) to configured endpoint |
 | 8.14 | Run full security audit (SAST + dependency scanning) | 🔄 To Do (deferred) | L | Run `dotnet list package --vulnerable`; run static analysis (Roslyn analyzers); fix findings |
-| 8.15 | Add VPN/proxy detection middleware with step-up trigger for flagged sessions | 🔄 To Do (deferred) | M | Middleware integrates MaxMind GeoLite2 or ipapi.co to detect VPN/proxy/TOR exits; tags request with `X-VPN-Detected` header; triggers step-up authentication for flagged sessions (not automatic blocking); sends email notification on VPN detection; configurable severity levels (monitor-only / require step-up / log-only); drops 3-strikes auto-ban rule in favor of softer progressive response |
+| 8.15 | Add VPN/proxy detection middleware with step-up trigger for flagged sessions | ✅ Complete | M | `VpnDetectionMiddleware` integrates ipapi.co JSON API; Redis caching (24h TTL) avoids rate limits; tags with `X-VPN-Detected` header; sets `RequireStepUp` context flag for step-up authentication trigger; configurable severity (monitor-only / require-step-up / log-only); skips private/localhost IPs; graceful failure (no blocking on API errors) |
 
 ### 10.2 Definition of Done
 

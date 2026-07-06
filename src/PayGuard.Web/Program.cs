@@ -35,7 +35,13 @@ builder.Host.UseSerilog();
 
 // Built-in [ApiController] model validation handles DataAnnotations attributes automatically.
 
-builder.Services.AddControllers();
+builder.Services.AddControllers(options =>
+{
+    // Prepend api/v1/ to all controller routes
+    options.Conventions.Add(new VersionPrefixConvention());
+    // Global input sanitization for POST/PUT/PATCH string fields
+    options.Filters.Add<InputSanitizationFilter>();
+});
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
@@ -119,6 +125,14 @@ builder.Services.AddSingleton<IConnectionMultiplexer>(sp =>
 builder.Services.AddScoped<IDistributedLockService, RedisDistributedLockService>();
 builder.Services.AddScoped<ITokenBlacklistService, RedisTokenBlacklistService>();
 builder.Services.AddScoped<IStepUpService, RedisStepUpService>();
+
+// HTTP client for VPN detection API
+builder.Services.AddHttpClient("VpnDetection", client =>
+{
+    client.BaseAddress = new Uri("https://ipapi.co");
+    client.DefaultRequestHeaders.Add("User-Agent", "PayGuard/1.0");
+    client.Timeout = TimeSpan.FromSeconds(5);
+});
 
 builder.Services.AddSignalR();
 
@@ -224,10 +238,13 @@ using (var scope = app.Services.CreateScope())
     await SeedRolesAsync(roleManager);
 }
 
+app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseMiddleware<RequestLoggingMiddleware>();
 // Blocks admin routes from non-local/VPN IPs (defense-in-depth)
 app.UseMiddleware<AdminHostRestrictionMiddleware>();
+// VPN/proxy detection — placed before auth so X-VPN-Detected header is available for step-up
+app.UseMiddleware<VpnDetectionMiddleware>();
 
 if (app.Environment.IsDevelopment())
 {
