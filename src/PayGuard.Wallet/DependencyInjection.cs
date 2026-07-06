@@ -16,8 +16,8 @@ public static class DependencyInjection
         services.AddDbContext<WalletDbContext>(options =>
             options.UseNpgsql(configuration.GetConnectionString("Default")));
 
-        services.AddScoped<WalletRepository>();
-        services.AddScoped<WalletService>();
+        services.AddScoped<IWalletRepository, WalletRepository>();
+        services.AddScoped<IWalletService, WalletService>();
 
         return services;
     }

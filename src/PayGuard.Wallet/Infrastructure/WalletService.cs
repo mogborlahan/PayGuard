@@ -6,12 +6,12 @@ using PayGuard.Wallet.Domain;
 
 namespace PayGuard.Wallet.Infrastructure;
 
-public class WalletService
+public class WalletService : IWalletService
 {
-    private readonly WalletRepository _repository;
+    private readonly IWalletRepository _repository;
     private readonly IDistributedLockService _lockService;
 
-    public WalletService(WalletRepository repository, IDistributedLockService lockService)
+    public WalletService(IWalletRepository repository, IDistributedLockService lockService)
     {
         _repository = repository;
         _lockService = lockService;

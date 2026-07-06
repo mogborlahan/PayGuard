@@ -1,9 +1,10 @@
 using Microsoft.EntityFrameworkCore;
+using PayGuard.Wallet.Application;
 using PayGuard.Wallet.Domain;
 
 namespace PayGuard.Wallet.Infrastructure;
 
-public class WalletRepository
+public class WalletRepository : IWalletRepository
 {
     private readonly WalletDbContext _context;
 

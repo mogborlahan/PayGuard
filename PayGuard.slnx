@@ -22,5 +22,7 @@
     <Project Path="tests/PayGuard.EscrowEngine.Tests/PayGuard.EscrowEngine.Tests.csproj" />
     <Project Path="tests/PayGuard.Dispute.Tests/PayGuard.Dispute.Tests.csproj" />
     <Project Path="tests/PayGuard.Web.Tests/PayGuard.Web.Tests.csproj" />
+    <Project Path="tests/PayGuard.Payments.Tests/PayGuard.Payments.Tests.csproj" />
+    <Project Path="tests/PayGuard.Wallet.Tests/PayGuard.Wallet.Tests.csproj" />
   </Folder>
 </Solution>

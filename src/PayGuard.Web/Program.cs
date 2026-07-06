@@ -45,6 +45,19 @@ if (string.IsNullOrEmpty(jwtSecret) || jwtSecret.Length < 32)
     Log.Warning("JWT Secret is missing or too short. Authentication will fail. Set Jwt:Secret in configuration.");
 }
 
+// ── Paystack key validation ───────────────────────────────────────────
+var paystackSecretKey = builder.Configuration["Paystack:SecretKey"];
+if (string.IsNullOrEmpty(paystackSecretKey))
+{
+    Log.Warning("Paystack SecretKey is not configured. Payment initialization and webhook validation will fail. Set Paystack:SecretKey in configuration.");
+}
+
+var paystackPublicKey = builder.Configuration["Paystack:PublicKey"];
+if (string.IsNullOrEmpty(paystackPublicKey))
+{
+    Log.Information("Paystack PublicKey is not configured. Some client-side payment flows may not work. Set Paystack:PublicKey in configuration if needed.");
+}
+
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {

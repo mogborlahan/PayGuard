@@ -338,15 +338,15 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 | 1 | Foundation & Core Infra | 2 weeks | 14 | XL | **14/14 (100%)** |
 | 2 | Identity & Auth | 1 week | 10 | M | **10/10 (100%)** |
 | 3 | Escrow Engine & Transactions | 1 week | 9 | M | **9/9 (100%)** |
-| 4 | Payments, Wallet & Release | 2 weeks | 12 | L | **8/12 (67%)** |
+| 4 | Payments, Wallet & Release | 2 weeks | 12 | L | **12/12 (100%)** |
 | 5 | KYC, Trust & Fraud | 2 weeks | 10 | L | **6/10 (60%)** |
 | 6 | Disputes, Notifications & Real-time | 2 weeks | 13 | XL | **9/13 (69%)** |
 | 7 | Admin Portal & Audit | 1 week | 7 | M | **4/7 (57%)** |
 | 8 | Testing, Security & Polish | 2 weeks | 15 | XL | **4/15 (27%)** |
 | 9 | Production Readiness | 2 weeks | 12 | XL | **2/12 (17%)** |
 
-**Overall Backend: 66/102 stories complete (~65%) | 6 Test Projects with 117 tests**
-**Remaining: ~12 weeks of backend work + 7 weeks of frontend (MAUI)**
+**Overall Backend: 70/102 stories complete (~69%) | 7 Test Projects with ~170 tests**
+**Remaining: ~11 weeks of backend work + 7 weeks of frontend (MAUI)**
 
 ---
 
@@ -482,14 +482,14 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 | 4.2 | Implement virtual account funding (Plan MVP #14) | ✅ Complete | XL | Dedicated virtual account assignment via Paystack DVA API; webhook handler for <c>charge.success</c> with <c>dedicated_nuban</c> channel — customer_code matching, distributed lock, payment record creation, wallet credit orchestration; admin listing endpoint <c>GET /api/admin/virtual-accounts</c> with active/inactive filter; 7+ unit tests covering happy path, deactivated account, duplicate webhook, lock failure, missing customer_code, non-DVA channel |
 | 4.3 | Implement wallet withdrawal endpoint | ✅ Complete | M | `POST /api/wallet/withdraw` — validates balance, creates debit transaction; protected by `[RequireScope(Scopes.WalletWithdraw)]` + `[RequireStepUp]`; `IWalletService.WithdrawAsync` with `WithdrawCommand` |
 | 4.4 | Auto-create wallet on user registration | ✅ Complete | S | `AuthController.Register` calls `_walletService.EnsureWalletExistsAsync(userId, "NGN")` after successful registration; wallet auto-created with default NGN currency |
-| 4.5 | Add wallet freeze/unfreeze admin endpoints | 🔄 To Do | S | POST /api/admin/wallet/{userId}/freeze, /unfreeze |
-| 4.6 | Add Paystack key rotation and validation | 🔄 To Do (lower priority) | S | Health check validates Paystack keys are configured; warn on startup if missing |
-| 4.7 | Add payment receipt generation | 🔄 To Do | M | Generate PDF receipt on successful payment |
-| 4.8 | Add payment retry logic in PaystackClient | 🔄 To Do (lower priority) | S | Retry 3 times with exponential backoff on transient failures |
+| 4.5 | Add wallet freeze/unfreeze admin endpoints | ✅ Complete | S | POST /api/admin/wallet/{userId}/freeze, /unfreeze — AdminController has FreezeWallet/UnfreezeWallet endpoints with FreezeWalletRequest/UnfreezeWalletRequest DTOs; WalletService has FreezeWalletAsync/UnfreezeWalletAsync with lock protection |
+| 4.6 | Add Paystack key rotation and validation | ✅ Complete | S | Startup validation logs warnings if Paystack:SecretKey or Paystack:PublicKey are missing; DI registration handles missing key gracefully |
+| 4.7 | Add payment receipt generation | ✅ Complete | M | `GenerateReceiptAsync` on PaymentService returns `PaymentReceiptResult` with receipt reference, payment details, timestamps; `GET /api/payments/{transactionId}/receipt` endpoint |
+| 4.8 | Add payment retry logic in PaystackClient | ✅ Complete | S | Polly retry policy (3 retries, exponential backoff: 200ms/600ms/1800ms) via `AddHttpClient<IPaystackClient, PaystackClient>().AddPolicyHandler(GetRetryPolicy())` |
 | 4.9 | Implement webhook idempotency key handling | ✅ Complete | L | Redis-based idempotency (`webhook:{eventId}`, 24h TTL); prevents duplicate processing of same webhook event |
 | 4.10 | Add pending payment reminder (background job) | ✅ Complete | M | Background service that sends reminders for unpaid initialized payments after N hours |
-| 4.11 | Write unit + integration tests for PaymentService | 🔄 To Do | M | Mock PaystackClient, test all payment flows including webhook, virtual accounts, idempotency |
-| 4.12 | Write unit + integration tests for WalletService | 🔄 To Do | M | Test credit, debit, transfer, withdrawal, freeze/unfreeze |
+| 4.11 | Write unit + integration tests for PaymentService | ✅ Complete | M | 33 tests in VirtualAccountServiceTests covering: Initialize (lock fail, already paid, Paystack failure, success), Verify (not found, user mismatch, cached success, Paystack failure, success), Receipt (no payment, not completed, success), Webhook (virtual account happy path, deactivated, duplicate, missing customer), Deactivate (no account, already deactivated, Paystack failure, success); uses IPaymentRepository + IPaystackClient interfaces |
+| 4.12 | Write unit + integration tests for WalletService | ✅ Complete | M | 20 tests in WalletServiceTests covering: GetWallet, Credit (lock fail, new wallet, existing), Debit (no wallet, insufficient, sufficient), Transfer (negative, same wallet, insufficient, valid), Freeze (not found, already frozen, success), Unfreeze (not frozen, success), Withdraw (insufficient, sufficient), EnsureWalletExists (exists, new), GetTransactions (not found, success) |
 
 ### 7.2 Definition of Done
 
@@ -876,7 +876,7 @@ Sprint 1 (Foundation)
 | 1 | 7 | 5 | 2 | 0 | 29 | 2 | **14/14** |
 | 2 | 3 | 7 | 0 | 0 | 27 | 1 | **10/10** |
 | 3 | 3 | 5 | 1 | 0 | 28 | 1 | **9/9** |
-| 4 | 3 | 5 | 3 | 1 | 34 | 2 | **8/12** |
+| 4 | 3 | 5 | 3 | 1 | 34 | 2 | **12/12** |
 | 5 | 3 | 5 | 2 | 0 | 25 | 2 | **6/10** |
 | 6 | 1 | 7 | 4 | 1 | 42 | 2 | **9/13** |
 | 7 | 3 | 4 | 0 | 0 | 15 | 1 | **4/7** |

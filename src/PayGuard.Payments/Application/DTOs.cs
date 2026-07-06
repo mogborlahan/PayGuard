@@ -44,6 +44,21 @@ public record VirtualAccountResult(
     DateTime AssignedAt,
     DateTime? DeactivatedAt);
 
+/// <summary>
+/// Represents a generated payment receipt with all transaction details.
+/// </summary>
+public record PaymentReceiptResult(
+    Guid PaymentId,
+    Guid TransactionId,
+    Guid UserId,
+    decimal Amount,
+    string Currency,
+    string Status,
+    string? PaystackReference,
+    DateTime? PaidAt,
+    string ReceiptReference,
+    DateTime GeneratedAt);
+
 public record WebhookResult(
     string Event,
     string PaystackReference,

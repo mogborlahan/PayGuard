@@ -1,9 +1,10 @@
 using Microsoft.EntityFrameworkCore;
+using PayGuard.Payments.Application;
 using PayGuard.Payments.Domain;
 
 namespace PayGuard.Payments.Infrastructure;
 
-public class PaymentRepository
+public class PaymentRepository : IPaymentRepository
 {
     private readonly PaymentDbContext _context;
 

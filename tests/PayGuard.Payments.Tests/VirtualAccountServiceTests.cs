@@ -344,6 +344,303 @@ public class VirtualAccountServiceTests
         Assert.Equal(UserId, result.Value.UserId);
     }
 
+    // ── InitializePaymentAsync ────────────────────────────────────────────
+
+    [Fact]
+    public async Task Initialize_WhenLockNotAcquired_ReturnsFailure()
+    {
+        // Arrange
+        var txnId = Guid.NewGuid();
+        _lockService.Setup(x => x.AcquireLockAsync(
+                It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IAsyncDisposable?)null);
+
+        var result = await _paymentService.InitializePaymentAsync(
+            new InitializePaymentCommand(txnId, UserId, 5000m, "NGN", Email, null));
+
+        // Assert
+        Assert.True(result.IsFailure);
+        Assert.Contains("high concurrency", result.Error);
+
+        // Reset for other tests
+        _lockService.Setup(x => x.AcquireLockAsync(
+                It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Mock.Of<IAsyncDisposable>());
+    }
+
+    [Fact]
+    public async Task Initialize_WhenAlreadyPaid_ReturnsFailure()
+    {
+        // Arrange
+        var txnId = Guid.NewGuid();
+        var existing = new Payment(txnId, UserId, 5000m, "NGN", Email);
+        existing.MarkSuccess();
+        _repository.Setup(r => r.GetByTransactionAsync(txnId))
+            .ReturnsAsync(existing);
+
+        var result = await _paymentService.InitializePaymentAsync(
+            new InitializePaymentCommand(txnId, UserId, 5000m, "NGN", Email, null));
+
+        // Assert
+        Assert.True(result.IsFailure);
+        Assert.Contains("already paid", result.Error);
+    }
+
+    [Fact]
+    public async Task Initialize_WhenPaystackFails_MarksPaymentFailed()
+    {
+        // Arrange
+        var txnId = Guid.NewGuid();
+        _repository.Setup(r => r.GetByTransactionAsync(txnId))
+            .ReturnsAsync((Payment?)null);
+        _paystackClient.Setup(p => p.InitializeAsync(It.IsAny<PaystackInitializeRequest>()))
+            .ReturnsAsync((PaystackInitializeResponse?)null);
+
+        var result = await _paymentService.InitializePaymentAsync(
+            new InitializePaymentCommand(txnId, UserId, 5000m, "NGN", Email, null));
+
+        // Assert
+        Assert.True(result.IsFailure);
+        Assert.Contains("Payment gateway unavailable", result.Error);
+        _repository.Verify(r => r.AddAsync(It.IsAny<Payment>()), Times.Once);
+        _repository.Verify(r => r.UpdateAsync(It.Is<Payment>(p =>
+            p.Status == PaymentStatus.Failed)), Times.Once);
+    }
+
+    [Fact]
+    public async Task Initialize_WhenPaystackReturnsFailureStatus_MarksPaymentFailed()
+    {
+        // Arrange
+        var txnId = Guid.NewGuid();
+        _repository.Setup(r => r.GetByTransactionAsync(txnId))
+            .ReturnsAsync((Payment?)null);
+        _paystackClient.Setup(p => p.InitializeAsync(It.IsAny<PaystackInitializeRequest>()))
+            .ReturnsAsync(new PaystackInitializeResponse(
+                Status: false,
+                Message: "Invalid amount",
+                Data: null));
+
+        var result = await _paymentService.InitializePaymentAsync(
+            new InitializePaymentCommand(txnId, UserId, 5000m, "NGN", Email, null));
+
+        // Assert
+        Assert.True(result.IsFailure);
+        Assert.Contains("Invalid amount", result.Error);
+        _repository.Verify(r => r.UpdateAsync(It.Is<Payment>(p =>
+            p.Status == PaymentStatus.Failed)), Times.Once);
+    }
+
+    [Fact]
+    public async Task Initialize_WhenSuccessful_ReturnsMappedResult()
+    {
+        // Arrange
+        var txnId = Guid.NewGuid();
+        var reference = "PG-test-ref-001";
+        var accessCode = "access_code_001";
+        var authUrl = "https://paystack.com/authorize/001";
+
+        _repository.Setup(r => r.GetByTransactionAsync(txnId))
+            .ReturnsAsync((Payment?)null);
+        _paystackClient.Setup(p => p.InitializeAsync(It.IsAny<PaystackInitializeRequest>()))
+            .ReturnsAsync(new PaystackInitializeResponse(
+                Status: true,
+                Message: "Authorization URL created",
+                Data: new PaystackInitializeData(authUrl, accessCode, reference)));
+
+        var result = await _paymentService.InitializePaymentAsync(
+            new InitializePaymentCommand(txnId, UserId, 5000m, "NGN", Email, "https://example.com/callback"));
+
+        // Assert
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(result.Value);
+        Assert.Equal(reference, result.Value.PaystackReference);
+        Assert.Equal(authUrl, result.Value.PaystackAuthorizationUrl);
+        Assert.Equal(accessCode, result.Value.PaystackAccessCode);
+        Assert.Equal("Pending", result.Value.Status);
+        Assert.Equal(txnId, result.Value.TransactionId);
+        Assert.Equal(UserId, result.Value.UserId);
+        _repository.Verify(r => r.AddAsync(It.IsAny<Payment>()), Times.Once);
+        _repository.Verify(r => r.UpdateAsync(It.IsAny<Payment>()), Times.Once);
+    }
+
+    // ── VerifyPaymentAsync ──────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Verify_WhenPaymentNotFound_ReturnsFailure()
+    {
+        // Arrange
+        _repository.Setup(r => r.GetByReferenceAsync("unknown_ref"))
+            .ReturnsAsync((Payment?)null);
+
+        var result = await _paymentService.VerifyPaymentAsync(
+            new VerifyPaymentCommand("unknown_ref", UserId));
+
+        // Assert
+        Assert.True(result.IsFailure);
+        Assert.Contains("Payment not found", result.Error);
+    }
+
+    [Fact]
+    public async Task Verify_WhenUserMismatch_ReturnsFailure()
+    {
+        // Arrange
+        var otherUserId = Guid.NewGuid();
+        var payment = new Payment(Guid.NewGuid(), UserId, 5000m, "NGN", Email);
+        payment.Initialize("ref_001", "access", "url");
+
+        _repository.Setup(r => r.GetByReferenceAsync("ref_001"))
+            .ReturnsAsync(payment);
+
+        var result = await _paymentService.VerifyPaymentAsync(
+            new VerifyPaymentCommand("ref_001", otherUserId));
+
+        // Assert
+        Assert.True(result.IsFailure);
+        Assert.Contains("does not belong", result.Error);
+    }
+
+    [Fact]
+    public async Task Verify_WhenAlreadySuccess_ReturnsCachedResult()
+    {
+        // Arrange
+        var payment = new Payment(Guid.NewGuid(), UserId, 5000m, "NGN", Email);
+        payment.Initialize("ref_002", "access", "url");
+        payment.MarkSuccess();
+
+        _repository.Setup(r => r.GetByReferenceAsync("ref_002"))
+            .ReturnsAsync(payment);
+
+        var result = await _paymentService.VerifyPaymentAsync(
+            new VerifyPaymentCommand("ref_002", UserId));
+
+        // Assert
+        Assert.True(result.IsSuccess);
+        Assert.Equal("Success", result.Value!.Status);
+        // Should NOT call Paystack verify since already successful
+        _paystackClient.Verify(p => p.VerifyAsync(It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Verify_WhenPaystackFails_MarksPaymentFailed()
+    {
+        // Arrange
+        var payment = new Payment(Guid.NewGuid(), UserId, 5000m, "NGN", Email);
+        payment.Initialize("ref_003", "access", "url");
+
+        // Capture the payment argument when UpdateAsync is called
+        Payment? capturedPayment = null;
+        _repository.Setup(r => r.GetByReferenceAsync("ref_003"))
+            .ReturnsAsync(payment);
+        _paystackClient.Setup(p => p.VerifyAsync("ref_003"))
+            .ReturnsAsync((PaystackVerifyResponse?)null);
+        _repository.Setup(r => r.UpdateAsync(It.IsAny<Payment>()))
+            .Callback<Payment>(p => capturedPayment = p)
+            .Returns(Task.CompletedTask);
+
+        var result = await _paymentService.VerifyPaymentAsync(
+            new VerifyPaymentCommand("ref_003", UserId));
+
+        // Assert
+        Assert.True(result.IsFailure);
+        // Error is "Payment verification failed" (lowercase 'v')
+        Assert.Contains("verification failed", result.Error);
+        // Verify payment was marked as failed using captured reference
+        Assert.NotNull(capturedPayment);
+        Assert.Equal(PaymentStatus.Failed, capturedPayment!.Status);
+    }
+
+    [Fact]
+    public async Task Verify_WhenPaystackReturnsSuccess_MarksPaymentSuccess()
+    {
+        // Arrange
+        var payment = new Payment(Guid.NewGuid(), UserId, 5000m, "NGN", Email);
+        payment.Initialize("ref_004", "access", "url");
+
+        _repository.Setup(r => r.GetByReferenceAsync("ref_004"))
+            .ReturnsAsync(payment);
+        _paystackClient.Setup(p => p.VerifyAsync("ref_004"))
+            .ReturnsAsync(new PaystackVerifyResponse(
+                Status: true,
+                Message: "Verification successful",
+                Data: new PaystackVerifyData(
+                    Reference: "ref_004",
+                    Status: "success",
+                    Amount: 5000_00,
+                    Currency: "NGN",
+                    Customer: new PaystackCustomer(Email))));
+
+        var result = await _paymentService.VerifyPaymentAsync(
+            new VerifyPaymentCommand("ref_004", UserId));
+
+        // Assert
+        Assert.True(result.IsSuccess);
+        Assert.Equal("Success", result.Value!.Status);
+        Assert.NotNull(result.Value.PaidAt);
+        _repository.Verify(r => r.UpdateAsync(It.Is<Payment>(p =>
+            p.Status == PaymentStatus.Success)), Times.Once);
+    }
+
+    // ── GenerateReceiptAsync ───────────────────────────────────────────────
+
+    [Fact]
+    public async Task Receipt_WhenNoPayment_ReturnsFailure()
+    {
+        // Arrange
+        var txnId = Guid.NewGuid();
+        _repository.Setup(r => r.GetByTransactionAsync(txnId))
+            .ReturnsAsync((Payment?)null);
+
+        var result = await _paymentService.GenerateReceiptAsync(txnId);
+
+        // Assert
+        Assert.True(result.IsFailure);
+        Assert.Contains("No payment found", result.Error);
+    }
+
+    [Fact]
+    public async Task Receipt_WhenPaymentNotSuccess_ReturnsFailure()
+    {
+        // Arrange
+        var txnId = Guid.NewGuid();
+        var payment = new Payment(txnId, UserId, 5000m, "NGN", Email);
+        // Payment is still Pending — not completed
+        _repository.Setup(r => r.GetByTransactionAsync(txnId))
+            .ReturnsAsync(payment);
+
+        var result = await _paymentService.GenerateReceiptAsync(txnId);
+
+        // Assert
+        Assert.True(result.IsFailure);
+        Assert.Contains("only available for completed", result.Error);
+    }
+
+    [Fact]
+    public async Task Receipt_WhenSuccessful_ReturnsReceiptResult()
+    {
+        // Arrange
+        var txnId = Guid.NewGuid();
+        var payment = new Payment(txnId, UserId, 5000m, "NGN", Email);
+        payment.Initialize("ref_rcpt_001", "access", "url");
+        payment.MarkSuccess();
+
+        _repository.Setup(r => r.GetByTransactionAsync(txnId))
+            .ReturnsAsync(payment);
+
+        var result = await _paymentService.GenerateReceiptAsync(txnId);
+
+        // Assert
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(result.Value);
+        Assert.Equal(payment.Id, result.Value.PaymentId);
+        Assert.Equal(txnId, result.Value.TransactionId);
+        Assert.Equal(UserId, result.Value.UserId);
+        Assert.Equal(5000m, result.Value.Amount);
+        Assert.Equal("NGN", result.Value.Currency);
+        Assert.Equal("ref_rcpt_001", result.Value.PaystackReference);
+        Assert.NotNull(result.Value.PaidAt);
+        Assert.StartsWith("RCPT-", result.Value.ReceiptReference);
+    }
+
     // ── HandleWebhookAsync (Virtual Account Funding) ────────────────────────
 
     private static readonly string WebhookSecretKey = "sk_test_1234567890abcdef";

@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using PayGuard.Payments.Application;
 
 namespace PayGuard.Payments.Infrastructure;
 
@@ -32,7 +33,7 @@ public record PaystackAssignedCustomer(int Id, string CustomerCode, string Email
 
 public record PaystackDeactivateDvaResponse(bool Status, string Message);
 
-public class PaystackClient
+public class PaystackClient : IPaystackClient
 {
     private readonly HttpClient _httpClient;
     private readonly ILogger<PaystackClient> _logger;

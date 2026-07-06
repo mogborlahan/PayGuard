@@ -13,16 +13,16 @@ namespace PayGuard.Payments.Infrastructure;
 
 public class PaymentService
 {
-    private readonly PaymentRepository _repository;
-    private readonly PaystackClient _paystackClient;
+    private readonly IPaymentRepository _repository;
+    private readonly IPaystackClient _paystackClient;
     private readonly IDistributedLockService _lockService;
     private readonly IConnectionMultiplexer _redis;
     private readonly IConfiguration _configuration;
     private readonly ILogger<PaymentService> _logger;
 
     public PaymentService(
-        PaymentRepository repository,
-        PaystackClient paystackClient,
+        IPaymentRepository repository,
+        IPaystackClient paystackClient,
         IDistributedLockService lockService,
         IConnectionMultiplexer redis,
         IConfiguration configuration,
@@ -136,6 +136,30 @@ public class PaymentService
             return Result.Failure<PaymentResult>("Payment not found");
 
         return Result.Success(Map(payment));
+    }
+
+    public async Task<Result<PaymentReceiptResult>> GenerateReceiptAsync(Guid transactionId)
+    {
+        var payment = await _repository.GetByTransactionAsync(transactionId);
+        if (payment is null)
+            return Result.Failure<PaymentReceiptResult>("No payment found for this transaction");
+
+        if (payment.Status != PaymentStatus.Success)
+            return Result.Failure<PaymentReceiptResult>("Receipt is only available for completed payments");
+
+        var receipt = new PaymentReceiptResult(
+            payment.Id,
+            payment.TransactionId,
+            payment.UserId,
+            payment.Amount,
+            payment.Currency,
+            payment.Status.ToString(),
+            payment.PaystackReference,
+            payment.PaidAt,
+            ReceiptReference: $"RCPT-{payment.Id:N}"[..20],
+            GeneratedAt: DateTime.UtcNow);
+
+        return Result.Success(receipt);
     }
 
     public async Task<Result<PaymentResult>> GetPaymentByTransactionAsync(Guid transactionId)

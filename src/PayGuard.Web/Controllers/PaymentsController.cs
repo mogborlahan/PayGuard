@@ -99,6 +99,25 @@ public class PaymentsController : BaseController
         return Ok(result.Value);
     }
 
+    [HttpGet("{transactionId:guid}/receipt")]
+    public async Task<IActionResult> GetReceipt(Guid transactionId)
+    {
+        var userId = GetUserId();
+
+        var paymentResult = await _paymentService.GetPaymentByTransactionAsync(transactionId);
+        if (paymentResult.IsFailure)
+            return NotFound(new ErrorResponse(paymentResult.Error!, 404));
+
+        if (paymentResult.Value!.UserId != userId)
+            return Forbid();
+
+        var receipt = await _paymentService.GenerateReceiptAsync(transactionId);
+        if (receipt.IsFailure)
+            return BadRequest(new ErrorResponse(receipt.Error!, 400));
+
+        return Ok(receipt.Value);
+    }
+
     // ── Virtual Accounts ────────────────────────────────────────────────
 
     /// <summary>
