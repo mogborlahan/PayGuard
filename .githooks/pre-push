@@ -1,0 +1,37 @@
+#!/bin/sh
+# Pre-push hook: block push to main if build or tests fail
+# Managed via core.hooksPath — changes are version-controlled
+
+branch=$(git symbolic-ref HEAD 2>/dev/null | sed 's/refs\/heads\///')
+
+if [ "$branch" = "main" ]; then
+    echo "=== Running build & tests before push to main... ==="
+    echo ""
+
+    echo "--- dotnet restore ---"
+    dotnet restore
+    echo ""
+    echo "--- dotnet build ---"
+    dotnet build -p:TreatWarningsAsErrors=true --no-restore
+    if [ $? -ne 0 ]; then
+        echo ""
+        echo "ERROR: Build failed. Push to main has been BLOCKED."
+        exit 1
+    fi
+    echo "Build succeeded."
+    echo ""
+
+    echo "--- dotnet test ---"
+    dotnet test --no-restore
+    if [ $? -ne 0 ]; then
+        echo ""
+        echo "ERROR: Tests failed. Push to main has been BLOCKED."
+        exit 1
+    fi
+    echo "Tests passed."
+    echo ""
+
+    echo "=== Build & tests passed. Proceeding with push to main. ==="
+fi
+
+exit 0
