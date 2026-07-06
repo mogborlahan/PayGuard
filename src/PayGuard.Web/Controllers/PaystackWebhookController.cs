@@ -6,6 +6,7 @@ using PayGuard.Payments.Application;
 using PayGuard.Payments.Infrastructure;
 using PayGuard.Shared.Extensions;
 using PayGuard.Web.DTOs;
+using PayGuard.Web.Middleware;
 using PayGuard.Wallet.Application;
 using PayGuard.Wallet.Infrastructure;
 
@@ -27,6 +28,7 @@ namespace PayGuard.Web.Controllers;
 [ApiController]
 [Route("api/payments")]
 [EnableRateLimiting("Global")]
+[SkipSanitization]
 public class PaystackWebhookController : ControllerBase
 {
     private readonly PaymentService _paymentService;

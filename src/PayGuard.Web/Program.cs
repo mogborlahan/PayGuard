@@ -21,6 +21,9 @@ using PayGuard.Shared.Abstractions;
 using PayGuard.Web.Hubs;
 using PayGuard.Web.Infrastructure;
 using PayGuard.Web.Middleware;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
 using Serilog;
 using StackExchange.Redis;
 
@@ -135,6 +138,30 @@ builder.Services.AddHttpClient("VpnDetection", client =>
 });
 
 builder.Services.AddSignalR();
+
+// ── OpenTelemetry ────────────────────────────────────────────────────
+builder.Services.AddOpenTelemetry()
+    .ConfigureResource(resource => resource
+        .AddService("PayGuard", serviceVersion: "1.0.0"))
+    .WithMetrics(metrics =>
+    {
+        metrics.AddAspNetCoreInstrumentation()
+               .AddHttpClientInstrumentation()
+               .AddRuntimeInstrumentation()
+               .AddMeter("Microsoft.AspNetCore.Hosting", "Microsoft.AspNetCore.Server.Kestrel");
+        // Add OTLP exporter for production: metrics.AddOtlpExporter();
+        if (builder.Environment.IsDevelopment())
+            metrics.AddConsoleExporter();
+    })
+    .WithTracing(tracing =>
+    {
+        tracing.AddAspNetCoreInstrumentation()
+               .AddHttpClientInstrumentation()
+               .AddEntityFrameworkCoreInstrumentation();
+        // Add OTLP exporter for production: tracing.AddOtlpExporter();
+        if (builder.Environment.IsDevelopment())
+            tracing.AddConsoleExporter();
+    });
 
 // Read allowed CORS origins from config. Default to ["*"] (allow all) for development.
 // Override in production with specific origins (e.g., ["https://app.payguard.com"]).

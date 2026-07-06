@@ -19,6 +19,7 @@ namespace PayGuard.Web.Controllers;
 [ApiController]
 [Route("api/[controller]")]
 [EnableRateLimiting("Auth")]
+[SkipSanitization]
 public class AuthController : BaseController
 {
     private readonly AuthService _authService;
