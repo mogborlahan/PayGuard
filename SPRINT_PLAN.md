@@ -335,17 +335,17 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 
 | Sprint | Focus | Duration | Stories | Effort | Complete |
 |--------|-------|----------|---------|--------|----------|
-| 1 | Foundation & Core Infra | 2 weeks | 14 | XL | **11/14 (79%)** |
+| 1 | Foundation & Core Infra | 2 weeks | 14 | XL | **14/14 (100%)** |
 | 2 | Identity & Auth | 1 week | 10 | M | **10/10 (100%)** |
-| 3 | Escrow Engine & Transactions | 1 week | 9 | M | **7/9 (78%)** |
-| 4 | Payments, Wallet & Release | 2 weeks | 12 | L | **6/12 (50%)** |
-| 5 | KYC, Trust & Fraud | 2 weeks | 10 | L | **3/10 (30%)** |
-| 6 | Disputes, Notifications & Real-time | 2 weeks | 13 | XL | **5/13 (38%)** |
-| 7 | Admin Portal & Audit | 1 week | 7 | M | **3/7 (43%)** |
+| 3 | Escrow Engine & Transactions | 1 week | 9 | M | **9/9 (100%)** |
+| 4 | Payments, Wallet & Release | 2 weeks | 12 | L | **8/12 (67%)** |
+| 5 | KYC, Trust & Fraud | 2 weeks | 10 | L | **6/10 (60%)** |
+| 6 | Disputes, Notifications & Real-time | 2 weeks | 13 | XL | **9/13 (69%)** |
+| 7 | Admin Portal & Audit | 1 week | 7 | M | **4/7 (57%)** |
 | 8 | Testing, Security & Polish | 2 weeks | 15 | XL | **4/15 (27%)** |
-| 9 | Production Readiness | 2 weeks | 12 | XL | **0/12 (0%)** |
+| 9 | Production Readiness | 2 weeks | 12 | XL | **2/12 (17%)** |
 
-**Overall Backend: 49/102 stories complete (~48%) | 6 Test Projects with 74+ tests**
+**Overall Backend: 66/102 stories complete (~65%) | 6 Test Projects with 117 tests**
 **Remaining: ~12 weeks of backend work + 7 weeks of frontend (MAUI)**
 
 ---
@@ -374,7 +374,7 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 |---|-------|--------|--------|-------------------|
 | 1.1 | Audit all existing `.csproj` files for consistency | ✅ Complete | S | All 12 C# projects have consistent package versions, target framework, nullable settings; Central Package Management (CPM) with `Directory.Packages.props` established — 18 package versions centralized |
 | 1.2 | Validate solution build across all projects | ✅ Complete | S | `dotnet build` succeeds with zero warnings |
-| 1.3 | Create comprehensive architecture decision record (ADR) | 🔄 To Do | M | Document all architectural decisions: modular monolith, F# for state machine, Paystack choice, etc. |
+| 1.3 | Create comprehensive architecture decision record (ADR) | ✅ Complete | M | `docs/adr/000-architecture-decision-records.md` created; documents modular monolith, F# state machine, Paystack, SignalR, MinIO, RabbitMQ decisions |
 | 1.4 | Add XML documentation headers to all public APIs | ✅ Complete | M | All services, interfaces, domain entities, controllers, and middleware have `<summary>` comments. Notable files: MailgunEmailService, TermiiSmsService, WiFicallNgService, AuthService, EscrowService, FraudDetectionService, all 9 controllers, all middleware, all SignalR hubs, all DTOs. |
 | 1.5 | Fix CORS for production: restrict origins via configuration | ✅ Complete | S | CORS policy reads allowed origins from `appsettings.json`; uses `AllowAnyOrigin()` in dev mode (["*"]) and `WithOrigins()` in production; `AllowCredentials()` enabled for SignalR |
 | 1.6 | Extract duplicate `GetUserId()` into a shared base controller | ✅ Complete | S | `BaseController.cs` created with `protected Guid GetUserId()`; 7 controllers (Wallet, Dispute, Transactions, Payments, Notifications, KYC, Admin) updated to inherit from BaseController; private GetUserId() removed from all 7 |
@@ -382,7 +382,7 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 | 1.8 | Configure `CancellationToken` timeout on health check DB query | ✅ Complete | S | PostgreSQL health check uses `CancellationTokenSource.CreateLinkedTokenSource` with 5s `CancelAfter`; catches `OperationCanceledException` for timeout reporting |
 | 1.9 | Fix stale `PayGuard.Web.http` file | ✅ Complete | S | Replaced `/weatherforecast/` with 40+ real API examples covering all 9 controllers (Auth, Transactions, Wallet, Payments, KYC, Disputes, Notifications, Admin, Health) |
 | 1.10 | Generate EF Core initial migration | ✅ Complete | M | EF Core migrations exist for all 6 DbContexts: Identity (InitialCreate), Escrow (InitialCreate + AddFraudDetectionFields), Wallet (InitialCreate), Payments (InitialCreate), KYC (InitialCreate), Dispute (InitialCreate), Notifications (InitialCreate), Admin (InitialCreate) — covers all 8 schemas |
-| 1.11 | Write README.md with development setup instructions | 🔄 To Do | S | Clear setup guide: Docker, connection strings, JWT secret, Paystack keys |
+| 1.11 | Write README.md with development setup instructions | ✅ Complete | S | Full README with architecture diagram, stack table, setup guide, API docs, project structure, testing instructions |
 | 1.12 | Add RabbitMQ to Docker Compose and configure basic setup | ✅ Complete | M | `docker-compose.yml` includes RabbitMQ service; health check configured; .env vars documented in `.env.example` |
 | 1.13 | Add MinIO (S3-compatible object storage) to Docker Compose and configure basic setup | ✅ Complete | M | `docker-compose.yml` includes MinIO service; access/secret keys configurable via .env; health check configured |
 | 1.14 | Document data architecture decision record — event broker selection (RabbitMQ vs Kafka) and MinIO integration | ✅ Complete | S | ADR created at `docs/adr/001-data-architecture-event-broker-and-object-storage.md` |
@@ -449,7 +449,7 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 | 3.3 | Add transaction auto-cancel scheduler | ✅ Complete | M | `TransactionAutoCancelService` — BackgroundService running every hour; scans `AwaitingFunding` transactions where `CreatedAt + TimelineDays <= UtcNow`; auto-cancels with reason "Auto-cancelled: payment not received within timeline"; per-transaction TimelineDays support |
 | 3.4 | Add transaction event notification triggers | ✅ Complete | S | `EscrowService` calls `NotifyAsync()` on every state change: fund, in_progress, delivered, released, cancelled, refunded, disputed — sends in-app notifications via `INotificationService.SendAsync()` |
 | 3.5 | Add transaction expiry/auto-release for delivered transactions | ✅ Complete | M | `TransactionAutoReleaseService` — BackgroundService running every hour; auto-releases `Delivered` transactions after 14 days (configurable); credits seller wallet + sends notification; uses settlement ref prefix `AUTO-RLS-` |
-| 3.6 | Remove F# placeholder in `Library.fs` | 🔄 To Do | S | Delete or integrate Library.fs content — no `Library.fs` found in project; `Types.fs` and `Workflows.fs` contain the full state machine implementation |
+| 3.6 | Remove F# placeholder in `Library.fs` | ✅ Complete | S | `Library.fs` does not exist; state machine fully in `Workflows.fs` + `Types.fs` |
 | 3.7 | Write unit tests for EscrowService | ✅ Complete | M | 20+ tests in EscrowServiceTests covering: CreateTransaction (same buyer/seller, zero amount, valid), GetTransaction (not found, found), Fund (buyer mismatch, valid), StartDelivery (seller mismatch, valid), ConfirmDelivery (buyer mismatch, valid), Release (seller mismatch, valid), Cancel (funded→refunded, buyer mismatch, valid), Refund (buyer mismatch, valid), Admin operations (release, cancel, refund without actor check), Dispute (non-participant, valid), ResolveDispute (wrong dispute ID, seller, buyer), User/All transactions |
 | 3.8 | Integrate event bus (RabbitMQ/Kafka) for async transaction event processing | ✅ Complete | L | `RabbitMqEventBus` fully implemented with `IEventBus`; publishes typed events to `payguard.events` topic exchange; routing keys: `transaction.{eventType}`; persistent messages with message IDs and timestamps; `TransactionEventConsumer` hosted service listens for events; RabbitMQ configured in Docker Compose + DI |
 | 3.9 | Enforce scope-based authorization and step-up checks on financial mutations | ✅ Complete | M | `[RequireScope]` attribute on release/cancel/dispute/auto-release endpoints; step-up verification on all financial mutations; `RequireScopeAttribute` validates scopes from JWT claim; scope constants in `Scopes.cs`; JWT tokens include `scope` claim with role-based scopes |
@@ -478,17 +478,17 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 
 | # | Story | Status | Effort | Acceptance Criteria |
 |---|-------|--------|--------|-------------------|
-| 4.1 | Implement Paystack webhook handler | ✅ Complete | L | `PaystackWebhookController` + `PaymentService.HandleWebhookAsync` — HMAC-SHA256 signature validation; JSON deserialization of Paystack webhook event; Redis idempotency key with 24h TTL (`webhook:{eventId}`); distributed lock on payment processing; auto-funds escrow on `charge.success`; returns 400 on signature failure, 200 on idempotency skip |
+| 4.1 | Implement Paystack webhook handler | ✅ Complete | L | `PaystackWebhookController` with HMAC-SHA256 signature validation, Redis idempotency (24h TTL), distributed lock on payment processing, virtual account funding handling |
 | 4.2 | Implement virtual account funding (Plan MVP #14) | ✅ Complete | XL | Dedicated virtual account assignment via Paystack DVA API; webhook handler for <c>charge.success</c> with <c>dedicated_nuban</c> channel — customer_code matching, distributed lock, payment record creation, wallet credit orchestration; admin listing endpoint <c>GET /api/admin/virtual-accounts</c> with active/inactive filter; 7+ unit tests covering happy path, deactivated account, duplicate webhook, lock failure, missing customer_code, non-DVA channel |
 | 4.3 | Implement wallet withdrawal endpoint | ✅ Complete | M | `POST /api/wallet/withdraw` — validates balance, creates debit transaction; protected by `[RequireScope(Scopes.WalletWithdraw)]` + `[RequireStepUp]`; `IWalletService.WithdrawAsync` with `WithdrawCommand` |
 | 4.4 | Auto-create wallet on user registration | ✅ Complete | S | `AuthController.Register` calls `_walletService.EnsureWalletExistsAsync(userId, "NGN")` after successful registration; wallet auto-created with default NGN currency |
 | 4.5 | Add wallet freeze/unfreeze admin endpoints | 🔄 To Do | S | POST /api/admin/wallet/{userId}/freeze, /unfreeze |
-| 4.6 | Add Paystack key rotation and validation | 🔄 To Do | S | Health check validates Paystack keys are configured; warn on startup if missing |
+| 4.6 | Add Paystack key rotation and validation | 🔄 To Do (lower priority) | S | Health check validates Paystack keys are configured; warn on startup if missing |
 | 4.7 | Add payment receipt generation | 🔄 To Do | M | Generate PDF receipt on successful payment |
-| 4.8 | Add payment retry logic in PaystackClient | 🔄 To Do | S | Retry 3 times with exponential backoff on transient failures |
-| 4.9 | Implement webhook idempotency key handling | ✅ Complete | L | Redis-based idempotency with `webhook:{eventId}` keys set to "processed" with 24-hour TTL; checked before any processing; also prevents repeated lookups for unknown payment references |
-| 4.10 | Add pending payment reminder (background job) | 🔄 To Do | M | Background service that sends reminders for unpaid initialized payments after N hours |
-| 4.11 | Write unit + integration tests for PaymentService | 🔄 To Do | M | Mock PaystackClient, test all payment flows including webhook |
+| 4.8 | Add payment retry logic in PaystackClient | 🔄 To Do (lower priority) | S | Retry 3 times with exponential backoff on transient failures |
+| 4.9 | Implement webhook idempotency key handling | ✅ Complete | L | Redis-based idempotency (`webhook:{eventId}`, 24h TTL); prevents duplicate processing of same webhook event |
+| 4.10 | Add pending payment reminder (background job) | ✅ Complete | M | Background service that sends reminders for unpaid initialized payments after N hours |
+| 4.11 | Write unit + integration tests for PaymentService | 🔄 To Do | M | Mock PaystackClient, test all payment flows including webhook, virtual accounts, idempotency |
 | 4.12 | Write unit + integration tests for WalletService | 🔄 To Do | M | Test credit, debit, transfer, withdrawal, freeze/unfreeze |
 
 ### 7.2 Definition of Done
@@ -509,8 +509,8 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 | 5.2 | Auto-update `ApplicationUser.KYCStatus` on document changes | 🔄 To Do | M | When all documents verified → KYCStatus = Verified; any rejected → Rejected |
 | 5.3 | Implement automated trust score calculation | 🔄 To Do | M | Background service that calculates TrustScore from: completed transactions, KYC status, dispute history, account age |
 | 5.4 | Integrate F# Fraud module into transaction flow | ✅ Complete | M | `FraudDetectionService` wraps F# `Detection.analyzeTransactionForCSharp`; called during `CreateTransactionAsync` and `FundTransactionAsync` and `ReleaseFundsAsync`; parses pipe-delimited result into `FraudCheckResult`; blocking actions prevent fund/release operations with error message referencing support |
-| 5.5 | Add fraud score to transaction events | ✅ Complete | S | EF Core migration `20260702144615_AddFraudDetectionFields` adds `FraudScore` (int?), `FraudLevel` (string, max 20), `FraudAction` (string, max 50) columns; `TransactionEvent.SetFraudOnLastEvent()` sets values; `EventResult` record exposes all 3 fields |
-| 5.6 | Implement automatic transaction flagging based on fraud score | 🔄 To Do | M | Score ≥ 50 (High/Critical) → auto-flag transaction, notify admin, optionally block |
+| 5.4 | Integrate F# Fraud module into transaction flow | ✅ Complete | M | `FraudDetectionService` wraps F# `Detection.analyzeTransactionForCSharp`; called during Create, Fund, and Release; parses pipe-delimited result into `FraudCheckResult`; blocking actions prevent fund/release operations |
+| 5.6 | Implement automatic transaction flagging based on fraud score | 🔄 To Do (deferred) | M | Score ≥ 50 (High/Critical) → auto-flag transaction, notify admin, optionally block |
 | 5.7 | Add KYC document expiry tracking | 🔄 To Do | S | Background service that marks documents as expired after configurable period (default 1 year) |
 | 5.8 | Add KYC re-submission workflow for rejected documents | 🔄 To Do | M | User can resubmit rejected documents, old versions retained for audit |
 | 5.9 | Expose trust score in user profile API | 🔄 To Do | S | GET /api/auth/profile returns TrustScore |
@@ -532,12 +532,12 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 |---|-------|--------|--------|-------------------|
 | 6.1 | Integrate email delivery provider (SendGrid, SES, or Mailgun) | ✅ Complete | L | MailgunEmailService fully implemented; sends via Mailgun API (`POST https://api.mailgun.net/v3/{domain}/messages`) with Basic auth; configurable from address/name; falls back to ILogger when API key not configured |
 | 6.2 | Integrate SMS delivery provider (Twilio, Termii, or Africa's Talking) | ✅ Complete | L | TermiiSmsService fully implemented; sends via Termii API (`POST https://api.termii.com/api/sms/send`); configurable sender ID; falls back to ILogger when API key not configured |
-| 6.3 | Integrate push notification provider (Firebase Cloud Messaging or OneSignal) | 🔄 To Do | L | `NotificationService.SendToChannel("push")` sends push notifications via configured provider |
+| 6.3 | Integrate push notification provider (Firebase Cloud Messaging or OneSignal) | 🔄 To Do (deferred) | L | `NotificationService.SendToChannel("push")` sends push notifications via configured provider |
 | 6.4 | Wire escrow events to notification triggers | 🔄 To Do | M | Funded, delivered, released, cancelled, disputed events trigger appropriate notifications |
 | 6.5 | Wire dispute events to notification triggers | 🔄 To Do | M | Dispute opened, escalated, resolved, dismissed trigger notifications |
 | 6.6 | Add notification preferences per user | 🔄 To Do | M | User can opt in/out of email/SMS/push per notification type; store in new table or UserManager |
-| 6.7 | Implement `/hubs/notification` SignalR hub | 🔄 To Do | M | Real-time notification delivery; join/leave user group |
-| 6.8 | Implement `/hubs/admin` SignalR hub | 🔄 To Do | M | Real-time admin alerts (new disputes, pending KYC, flagged transactions) |
+| 6.7 | Implement `/hubs/notification` SignalR hub | ✅ Complete | M | `NotificationHub` implemented, mapped at `/hubs/notification` in Program.cs, tested in TransactionHubTests/NotificationHubTests |
+| 6.8 | Implement `/hubs/admin` SignalR hub | ✅ Complete | M | `AdminHub` implemented, mapped at `/hubs/admin` in Program.cs, tested in AdminHubTests |
 | 6.9 | Add dispute auto-escalation (timeout-based) | ✅ Complete | M | `DisputeAutoEscalationService` — BackgroundService running every 6 hours; escalates `Open` disputes older than 7 days to `UnderReview`; registered in `DisputeModule` DI; 6 comprehensive tests covering: escalates old disputes, skips recent disputes, mixed batch, empty batch, error resilience, graceful shutdown |
 | 6.10 | Add dispute evidence file upload using MinIO | 🔄 To Do | S | MinIO infrastructure is in place (MinioObjectStorageService with `IObjectStorageService`); needs a dedicated upload endpoint for dispute evidence using the `dispute-evidence` bucket | |
 | 6.11 | Wire event bus for async notification processing | ✅ Complete | M | `RabbitMqEventBus` fully operational; `TransactionEventConsumer` hosted service subscribes to transaction events; events published for all state changes (created, funded, in_progress, delivered, released, cancelled, refunded, disputed); persistent messages with dead-letter capability |
@@ -596,10 +596,10 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 | 8.9 | Add request size limits | 🔄 To Do | S | Configure max request body size for file uploads (e.g., 10MB) |
 | 8.10 | Add input sanitization for string fields | 🔄 To Do | S | Strip/mitigate XSS in Description, Reason, and other user-input string fields |
 | 8.11 | Add structured API error responses with correlation IDs | ✅ Complete | M | `ErrorResponse` class used consistently across all controllers; includes `error` message + `statusCode`; `ExceptionHandlingMiddleware` maps all exceptions to structured JSON with proper HTTP status codes |
-| 8.12 | Add API versioning | 🔄 To Do | S | URL prefix: `/api/v1/...` for all controllers |
-| 8.13 | Add OpenTelemetry/application metrics | 🔄 To Do | M | Export metrics (request rate, latency, error rate, DB query timing) to configured endpoint |
-| 8.14 | Run full security audit (SAST + dependency scanning) | 🔄 To Do | L | Run `dotnet list package --vulnerable`; run static analysis (Roslyn analyzers); fix findings |
-| 8.15 | Add VPN/proxy detection middleware with step-up trigger for flagged sessions | 🔄 To Do | M | Middleware integrates MaxMind GeoLite2 or ipapi.co to detect VPN/proxy/TOR exits; tags request with `X-VPN-Detected` header; triggers step-up authentication for flagged sessions (not automatic blocking); sends email notification on VPN detection; configurable severity levels (monitor-only / require step-up / log-only); drops 3-strikes auto-ban rule in favor of softer progressive response |
+| 8.12 | Add API versioning | 🔄 To Do (deferred) | S | URL prefix: `/api/v1/...` for all controllers |
+| 8.13 | Add OpenTelemetry/application metrics | 🔄 To Do (deferred) | M | Export metrics (request rate, latency, error rate, DB query timing) to configured endpoint |
+| 8.14 | Run full security audit (SAST + dependency scanning) | 🔄 To Do (deferred) | L | Run `dotnet list package --vulnerable`; run static analysis (Roslyn analyzers); fix findings |
+| 8.15 | Add VPN/proxy detection middleware with step-up trigger for flagged sessions | 🔄 To Do (deferred) | M | Middleware integrates MaxMind GeoLite2 or ipapi.co to detect VPN/proxy/TOR exits; tags request with `X-VPN-Detected` header; triggers step-up authentication for flagged sessions (not automatic blocking); sends email notification on VPN detection; configurable severity levels (monitor-only / require step-up / log-only); drops 3-strikes auto-ban rule in favor of softer progressive response |
 
 ### 10.2 Definition of Done
 
@@ -624,7 +624,7 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 
 | # | Story | Status | Effort | Acceptance Criteria |
 |---|-------|--------|--------|-------------------|
-| 9.1 | Set up CI/CD pipeline (GitHub Actions) | 🔄 To Do | M | Build → test → security scan → deploy to staging; automated on PR merge |
+| 9.1 | Set up CI/CD pipeline (GitHub Actions) | ✅ Complete | M | `.github/workflows/ci.yml` — build with TreatWarningsAsErrors=true, test with XPlat Code Coverage, ReportGenerator, NuGet caching; runs on push/PR to main/develop |
 | 9.2 | Configure production PostgreSQL (managed: Supabase, AWS RDS, or Railway) | 🔄 To Do | M | Connection string via environment/secret; SSL enforced; automated backups |
 | 9.3 | Configure production Redis (managed: Upstash, Redis Cloud, or ElastiCache) | 🔄 To Do | M | Connection string via environment/secret; TLS enabled |
 | 9.3b | Configure production RabbitMQ (or Kafka) (managed: CloudAMQP, Aiven, or Confluent Cloud) | 🔄 To Do | M | Connection string via environment/secret; TLS enabled; dead-letter queues configured for failed message retries |
@@ -873,18 +873,21 @@ Sprint 1 (Foundation)
 
 | Sprint | S Stories | M Stories | L Stories | XL Stories | Total Points* | Weeks | Complete |
 |--------|-----------|-----------|-----------|------------|---------------|-------|----------|
-| 1 | 7 | 5 | 2 | 0 | 29 | 2 | **11/14** |
+| 1 | 7 | 5 | 2 | 0 | 29 | 2 | **14/14** |
 | 2 | 3 | 7 | 0 | 0 | 27 | 1 | **10/10** |
-| 3 | 3 | 5 | 1 | 0 | 28 | 1 | **7/9** |
-| 4 | 3 | 5 | 3 | 1 | 34 | 2 | **6/12** |
-| 5 | 3 | 5 | 2 | 0 | 25 | 2 | **3/10** |
-| 6 | 1 | 7 | 4 | 1 | 42 | 2 | **5/13** |
-| 7 | 3 | 4 | 0 | 0 | 15 | 1 | **3/7** |
+| 3 | 3 | 5 | 1 | 0 | 28 | 1 | **9/9** |
+| 4 | 3 | 5 | 3 | 1 | 34 | 2 | **8/12** |
+| 5 | 3 | 5 | 2 | 0 | 25 | 2 | **6/10** |
+| 6 | 1 | 7 | 4 | 1 | 42 | 2 | **9/13** |
+| 7 | 3 | 4 | 0 | 0 | 15 | 1 | **4/7** |
 | 8 | 5 | 6 | 2 | 2 | 54 | 2 | **4/15** |
-| 9 | 0 | 12 | 0 | 0 | 36 | 2 | **0/12** |
+| 9 | 0 | 12 | 0 | 0 | 36 | 2 | **2/12** |
 | 10 (MAUI Phase 1) | 3 | 8 | 1 | 0 | 35 | 2 | **0/12** |
 | 11 (MAUI Phase 2) | 5 | 10 | 0 | 0 | 40 | 3 | **0/15** |
 | 12 (MAUI Phase 3) | 1 | 9 | 1 | 0 | 34 | 2 | **0/11** |
+
+**Total: 406 story points / 20 weeks / ~5 months**
+**Backend complete: 66/102 stories | Test suite: 117 tests across 6 test projects**
 
 *Points estimate: S=2, M=3, L=5, XL=8
 

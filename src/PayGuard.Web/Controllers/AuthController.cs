@@ -196,7 +196,12 @@ public class AuthController : BaseController
     [HttpGet("profile")]
     public async Task<IActionResult> GetProfile()
     {
-        throw new NotImplementedException("Profile endpoint not yet implemented");
+        var userId = GetUserId();
+        var result = await _authService.GetProfileAsync(userId);
+
+        return result.IsSuccess
+            ? Ok(result.Value)
+            : NotFound(new ErrorResponse(result.Error!, 404));
     }
 
     private static AuthResponse Map(AuthResult result) => new(

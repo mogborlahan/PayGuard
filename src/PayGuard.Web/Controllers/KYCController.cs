@@ -1,7 +1,10 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using PayGuard.Identity.Domain;
 using PayGuard.KYC.Application;
 using PayGuard.KYC.Infrastructure;
+using PayGuard.Shared.Enums;
 using PayGuard.Shared.Extensions;
 using PayGuard.Web.DTOs;
 
@@ -18,10 +21,12 @@ namespace PayGuard.Web.Controllers;
 public class KYCController : BaseController
 {
     private readonly KYCService _kycService;
+    private readonly UserManager<ApplicationUser> _userManager;
 
-    public KYCController(KYCService kycService)
+    public KYCController(KYCService kycService, UserManager<ApplicationUser> userManager)
     {
         _kycService = kycService;
+        _userManager = userManager;
     }
 
     [HttpPost("documents")]
@@ -74,7 +79,37 @@ public class KYCController : BaseController
         if (result.IsFailure)
             return BadRequest(new ErrorResponse(result.Error!, 400));
 
+        // If the document was approved, check if all user's documents are now verified
+        // and auto-promote the user's KYC status if so
+        if (request.Approved && result.Value is not null)
+        {
+            await AutoPromoteKycIfComplete(result.Value.UserId);
+        }
+
         return Ok(result.Value);
+    }
+
+    /// <summary>
+    /// Checks whether all KYC documents for a user are verified. If so, auto-promotes
+    /// the user's KYCStatus to Verified and adjusts their TrustScore accordingly.
+    /// </summary>
+    private async Task AutoPromoteKycIfComplete(Guid userId)
+    {
+        var documents = await _kycService.GetUserDocumentsAsync(userId);
+        if (documents.IsFailure || documents.Value is null || documents.Value.Count == 0)
+            return;
+
+        // Only promote if ALL documents are verified (none pending, none rejected)
+        if (documents.Value.All(d => d.Status == "Verified"))
+        {
+            var user = await _userManager.FindByIdAsync(userId.ToString());
+            if (user is null || user.KYCStatus == KYCStatus.Verified)
+                return;
+
+            user.KYCStatus = KYCStatus.Verified;
+            user.TrustScore = Math.Min(user.TrustScore + 10, 100);
+            await _userManager.UpdateAsync(user);
+        }
     }
 
     [HttpGet("pending")]

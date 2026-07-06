@@ -45,4 +45,7 @@ public record UserProfileResult(
     string FirstName,
     string LastName,
     bool EmailVerified,
-    bool PhoneVerified);
+    bool PhoneVerified,
+    string KYCStatus,
+    decimal TrustScore,
+    DateTime CreatedAt);

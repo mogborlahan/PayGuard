@@ -318,6 +318,27 @@ public class AuthService
         return Result.Success();
     }
 
+    public async Task<Result<UserProfileResult>> GetProfileAsync(Guid userId)
+    {
+        var user = await _userManager.FindByIdAsync(userId.ToString());
+        if (user is null)
+            return Result.Failure<UserProfileResult>("User not found");
+
+        var roles = await _userManager.GetRolesAsync(user);
+        var primaryRole = roles.FirstOrDefault() ?? "Buyer";
+
+        return Result.Success(new UserProfileResult(
+            user.Id,
+            user.Email ?? string.Empty,
+            user.FirstName,
+            user.LastName,
+            user.EmailVerified,
+            user.PhoneVerified,
+            user.KYCStatus.ToString(),
+            user.TrustScore,
+            user.CreatedAt));
+    }
+
     public async Task<Result> LogoutAllAsync(Guid userId, string currentJti, DateTime currentJwtExpiresAt)
     {
         var db = _redis.GetDatabase();
