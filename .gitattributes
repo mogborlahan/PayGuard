@@ -1,0 +1,58 @@
+# Auto detect text files and perform LF normalization
+* text=auto
+
+# C# source files
+*.cs text diff=csharp
+
+# F# source files
+*.fs text
+*.fsi text
+*.fsx text
+
+# Solution and project files
+*.sln text
+*.slnx text
+*.csproj text
+*.fsproj text
+*.props text
+*.targets text
+
+# Scripts
+*.ps1 text eol=crlf
+*.sh text eol=lf
+
+# Configuration files
+*.json text
+*.xml text
+*.yaml text
+*.yml text
+*.config text
+*.editorconfig text
+
+# Markdown and docs
+*.md text
+*.txt text
+*.csv text
+
+# Docker
+Dockerfile text
+docker-compose*.yml text
+
+# Git files
+.gitattributes text
+.gitignore text
+.gitkeep text
+
+# Binary files - keep as-is
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.zip binary
+*.tar binary
+*.gz binary
+*.exe binary
+*.dll binary
+*.pdb binary
