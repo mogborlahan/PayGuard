@@ -250,6 +250,7 @@ builder.Services.AddHealthChecks()
 
 builder.Services.AddEscrowModule(builder.Configuration);
 builder.Services.AddIdentityModule(builder.Configuration);
+builder.Services.AddHostedService<TrustScoreCalculationService>();
 builder.Services.AddWalletModule(builder.Configuration);
 builder.Services.AddKYCModule(builder.Configuration);
 builder.Services.AddDisputeModule(builder.Configuration);
