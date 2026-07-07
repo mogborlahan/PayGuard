@@ -34,7 +34,6 @@ public static class DependencyInjection
         .AddPolicyHandler(GetRetryPolicy());
 
         services.AddScoped<IPaymentRepository, PaymentRepository>();
-        services.AddScoped<PaymentRepository>();
         services.AddScoped<PaymentService>();
 
         services.AddHostedService<PendingPaymentReminderService>();

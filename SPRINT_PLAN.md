@@ -894,7 +894,7 @@ Sprint 1 (Foundation)
 
 ### Sprint 9 Status
 
-**Sprint 9 is in progress (3/12 stories complete, 25%).**
+**Sprint 9 is in progress (4/12 stories complete, 33%).**
 
 | # | Story | Status | Effort | Notes |
 |---|-------|--------|--------|-------|
@@ -906,7 +906,7 @@ Sprint 1 (Foundation)
 | 9.3c | Production MinIO | 🔄 To Do | M | Configure S3-compatible storage |
 | 9.4 | Production logging/monitoring | 🔄 To Do | M | Serilog → Seq/Datadog/Grafana |
 | 9.5 | APM setup | 🔄 To Do | M | OpenTelemetry exporter configuration |
-| 9.6 | Operational runbook | 🔄 To Do | M | Deployment, rollback, incident response docs |
+| 9.6 | Operational runbook | ✅ Complete | M | `docs/operational-runbook.md` — deployment, rollback, scaling, backup/restore, incident response, common alerts, security incidents, automation scripts |
 | 9.7 | Staging environment | 🔄 To Do | M | Docker Compose or managed infra |
 | 9.8 | Seed data scripts | ✅ Complete | M | `scripts/seed-data.sql` |
 | 9.9 | E2E smoke tests | 🔄 To Do | M | k6 smoke test scenario |

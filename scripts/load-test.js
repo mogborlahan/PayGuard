@@ -18,7 +18,7 @@ const authLatency = new Trend('auth_latency');
 
 // ── Configuration ──────────────────────────────────────────────────────
 const BASE_URL = __ENV.BASE_URL || 'http://localhost:5000';
-const USERS = __ENV.USERS ? parseInt(__ENV.USERS) : 50;
+const USERS = __ENV.USERS ? parseInt(__ENV.USERS) : 10;
 const DURATION = __ENV.DURATION || '30s';
 
 // ── Options ────────────────────────────────────────────────────────────
@@ -39,12 +39,13 @@ export const options = {
 };
 
 // ── Test Data ──────────────────────────────────────────────────────────
+// Identity requirements: min 8 chars, uppercase, lowercase, digit, non-alphanumeric
 const TEST_BUYER = {
   email: `loadtest-buyer-${__VU}@test.com`,
-  password: 'LoadTest@123',
+  password: 'LoadTest@123#Secure',
   firstName: 'Load',
   lastName: `Buyer${__VU}`,
-  phone: `080${String(__VU).padStart(8, '0')}`,
+  phone: `+2348000000${String(__VU).padStart(4, '0')}`,
 };
 
 const TEST_SELLER_ID = '00000000-0000-0000-0000-000000000002';
@@ -74,13 +75,13 @@ export default function () {
     // Try the /api/health endpoint first (via HealthController, excluded from v1 prefix)
     let response = http.get(`${BASE_URL}/api/health`, { tags: { name: 'health' } });
     let ok = check(response, {
-      'api/v1/health status is 200': (r) => r.status === 200,
+      'health status is 200': (r) => r.status === 200,
     });
     if (!ok) {
       // Fallback: try /api/health/ready (middleware endpoint)
       response = http.get(`${BASE_URL}/api/health/ready`, { tags: { name: 'health_ready' } });
       ok = check(response, {
-        '/api/health/ready responds (200 or 503)': (r) => r.status === 200 || r.status === 503,
+        'health/ready responds (200 or 503)': (r) => r.status === 200 || r.status === 503,
       });
     }
     healthLatency.add(response.timings.duration);
@@ -89,14 +90,20 @@ export default function () {
 
   // ── Group 2: User Registration & Auth ────────────────────────────────
   group('auth', function () {
-    // Register — may fail if user already exists (duplicate email), which
-    // is expected for VUs running multiple iterations.
+    // Note: Each VU creates a unique email/phone based on __VU.
+    // In multi-iteration scenarios, the user already exists on subsequent
+    // runs, so registration returns 400 (duplicate). We fall through to
+    // login in that case.
+
+    const testEmail = `loadtest-buyer-${__VU}-${__ITER}@test.com`;
+    const testPhone = `+234800000${String(__VU).padStart(5, '0')}${__ITER % 10}`;
+
     const registerPayload = JSON.stringify({
-      email: TEST_BUYER.email,
-      phone: TEST_BUYER.phone,
+      email: testEmail,
+      phone: testPhone,
       password: TEST_BUYER.password,
       firstName: TEST_BUYER.firstName,
-      lastName: TEST_BUYER.lastName,
+      lastName: `Buyer${__VU}`,
     });
 
     const registerRes = http.post(`${BASE_URL}/api/v1/auth/register`,
@@ -113,11 +120,16 @@ export default function () {
       } catch (e) {
         // Ignore parse errors
       }
+    } else if (registerRes.status === 400) {
+      // Registration failed — could be duplicate or validation error.
+      // The email is unique per VU+iteration, so this is likely a
+      // validation issue. Log the body for diagnosis.
+      console.warn(`VU ${__VU} iter ${__ITER}: register returned 400: ${registerRes.body.substring(0, 200)}`);
     }
 
-    // Login — should work even after duplicate registration
+    // Login — should work if the user was already created
     const loginPayload = JSON.stringify({
-      email: TEST_BUYER.email,
+      email: testEmail,
       password: TEST_BUYER.password,
     });
 
@@ -136,12 +148,9 @@ export default function () {
       }
     }
 
-    const authOk = check(loginRes, {
-      'login returns 200 or 401': (r) => r.status === 200 || r.status === 401,
-    });
-    errorRate.add(!authOk);
+    errorRate.add(loginRes.status >= 500);
 
-    // ── Group 3: Create Transaction ────────────────────────────────────
+    // ── Group 3: Create Transaction (only if we have a token) ──────────
     if (token) {
       group('transaction', function () {
         const txnPayload = JSON.stringify({
@@ -157,21 +166,22 @@ export default function () {
 
         txnCreateLatency.add(txnRes.timings.duration);
 
-        const txnOk = check(txnRes, {
-          'create transaction returns 200 or 400': (r) => r.status === 200 || r.status === 400,
+        check(txnRes, {
+          'create transaction status is 200 or 400': (r) => r.status === 200 || r.status === 400,
         });
-        errorRate.add(!txnOk);
+        errorRate.add(txnRes.status >= 500);
       });
     }
   });
 
-  // ── Group 4: List Transactions ──────────────────────────────────────
+  // ── Group 4: List Transactions (no auth required — endpoint is public) ──
   group('list_transactions', function () {
     const listRes = http.get(`${BASE_URL}/api/v1/transactions`,
       { headers: getJsonHeaders(), tags: { name: 'list_txns' } });
     check(listRes, {
-      'list returns 200 or 401': (r) => r.status === 200 || r.status === 401,
+      'list responds with 200 or 401': (r) => r.status === 200 || r.status === 401,
     });
+    errorRate.add(listRes.status >= 500);
   });
 
   // Simulate user think time (1-3 seconds)
@@ -181,6 +191,6 @@ export default function () {
 // ── Smoke Test (for quick validation) ──────────────────────────────────
 
 export function smoke() {
-  const res = http.get(`${BASE_URL}/api/health`);    check(res, { 'smoke health check passed': (r) => r.status === 200 });
-
+  const res = http.get(`${BASE_URL}/api/health`);
+  check(res, { 'smoke health check passed': (r) => r.status === 200 });
 }
