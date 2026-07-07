@@ -70,6 +70,33 @@ public class SignalRTestFixture : IAsyncLifetime
     public HttpMessageHandler CreateNotificationHandler() => _server.CreateHandler();
     public HttpMessageHandler CreateAdminHandler() => _server.CreateHandler();
 
+    /// <summary>
+    /// Creates a base64-encoded test auth header value for SignalR connections
+    /// that connect to [Authorize] hubs. The format is "TestScheme &lt;base64&gt;"
+    /// which is consumed by <see cref="TestAuthHandler"/>.
+    /// </summary>
+    public string CreateNotificationAuthHeader() => CreateTestAuthHeader(
+        Guid.Parse("99999999-9999-9999-9999-999999999901"), "User");
+
+    public string CreateAdminAuthHeader() => CreateTestAuthHeader(
+        Guid.Parse("99999999-9999-9999-9999-999999999902"), "Admin");
+
+    private static string CreateTestAuthHeader(Guid userId, string role)
+    {
+        var claims = new TestAuthClaims
+        {
+            UserId = userId,
+            Role = role,
+            Claims = []
+        };
+        var json = System.Text.Json.JsonSerializer.Serialize(claims, new System.Text.Json.JsonSerializerOptions
+        {
+            PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
+        });
+        var base64 = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(json));
+        return $"{TestAuthHandler.SchemeName} {base64}";
+    }
+
     public async Task DisposeAsync()
     {
         if (_server is IAsyncDisposable ad)
@@ -301,10 +328,15 @@ public class NotificationHubTests : IClassFixture<SignalRTestFixture>
 
     private HubConnection CreateConnection()
     {
+        var authHeader = _fixture.CreateNotificationAuthHeader();
         return new HubConnectionBuilder()
             .WithUrl("http://localhost/hubs/notification", options =>
             {
                 options.HttpMessageHandlerFactory = _ => _fixture.CreateNotificationHandler();
+                options.Headers = new Dictionary<string, string>
+                {
+                    ["Authorization"] = authHeader
+                };
             })
             .Build();
     }
@@ -388,10 +420,15 @@ public class AdminHubTests : IClassFixture<SignalRTestFixture>
 
     private HubConnection CreateConnection()
     {
+        var authHeader = _fixture.CreateAdminAuthHeader();
         return new HubConnectionBuilder()
             .WithUrl("http://localhost/hubs/admin", options =>
             {
                 options.HttpMessageHandlerFactory = _ => _fixture.CreateAdminHandler();
+                options.Headers = new Dictionary<string, string>
+                {
+                    ["Authorization"] = authHeader
+                };
             })
             .Build();
     }

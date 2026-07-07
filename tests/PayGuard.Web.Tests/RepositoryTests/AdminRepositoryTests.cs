@@ -43,10 +43,13 @@ public class AdminRepositoryTests
 
         await ctx.SaveChangesAsync();
 
-        var page1 = await repo.GetAuditLogsAsync(1, 2);
+        var page1 = await repo.GetAuditLogsAsync(0, 2);
         Assert.Equal(2, page1.Count);
 
-        var page3 = await repo.GetAuditLogsAsync(3, 2);
+        var page2 = await repo.GetAuditLogsAsync(2, 2);
+        Assert.Equal(2, page2.Count);
+
+        var page3 = await repo.GetAuditLogsAsync(4, 2);
         Assert.Single(page3);
     }
 
