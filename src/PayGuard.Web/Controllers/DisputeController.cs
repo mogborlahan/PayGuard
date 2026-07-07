@@ -4,6 +4,7 @@ using PayGuard.Dispute.Application;
 using PayGuard.Dispute.Infrastructure;
 using PayGuard.Escrow.Application;
 using PayGuard.Escrow.Infrastructure;
+using PayGuard.KYC.Infrastructure;
 using PayGuard.Shared.Enums;
 using PayGuard.Shared.Extensions;
 using PayGuard.Web.DTOs;
@@ -22,11 +23,21 @@ public class DisputeController : BaseController
 {
     private readonly DisputeService _disputeService;
     private readonly EscrowService _escrowService;
+    private readonly MinioObjectStorageService _storageService;
+    private readonly IConfiguration _configuration;
+    private static readonly string[] AllowedContentTypes = ["image/jpeg", "image/png", "image/webp", "application/pdf", "text/plain"];
+    private const long MaxFileSize = 10 * 1024 * 1024; // 10 MB
 
-    public DisputeController(DisputeService disputeService, EscrowService escrowService)
+    public DisputeController(
+        DisputeService disputeService,
+        EscrowService escrowService,
+        MinioObjectStorageService storageService,
+        IConfiguration configuration)
     {
         _disputeService = disputeService;
         _escrowService = escrowService;
+        _storageService = storageService;
+        _configuration = configuration;
     }
 
     [HttpPost("{transactionId:guid}")]
@@ -83,6 +94,61 @@ public class DisputeController : BaseController
             return BadRequest(new ErrorResponse(result.Error!, 400));
 
         return Ok(result.Value);
+    }
+
+    /// <summary>
+    /// Upload a dispute evidence file to MinIO and attach it to the dispute.
+    /// Accepts multipart form data with the file and an optional description.
+    /// </summary>
+    [HttpPost("{id:guid}/evidence/upload")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(MaxFileSize)]
+    [ProducesResponseType(typeof(DisputeEvidenceResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> UploadEvidence(Guid id, [FromForm] UploadDisputeEvidenceRequest request)
+    {
+        if (request.File is null || request.File.Length == 0)
+            return BadRequest(new ErrorResponse("File is required", 400));
+
+        if (request.File.Length > MaxFileSize)
+            return BadRequest(new ErrorResponse($"File size must be less than {MaxFileSize / (1024 * 1024)} MB", 400));
+
+        if (!AllowedContentTypes.Contains(request.File.ContentType))
+            return BadRequest(new ErrorResponse(
+                $"Invalid file type. Allowed: {string.Join(", ", AllowedContentTypes)}", 400));
+
+        var userId = GetUserId();
+
+        // Verify the dispute exists and user has access
+        var dispute = await _disputeService.GetDisputeAsync(id);
+        if (dispute.IsFailure)
+            return NotFound(new ErrorResponse(dispute.Error!, 404));
+
+        if (!await CanAccessTransactionAsync(userId, dispute.Value!.TransactionId))
+            return Forbid();
+
+        try
+        {
+            // Upload to MinIO dispute-evidence bucket
+            var bucket = _configuration["MinIO:Buckets:DisputeEvidence"] ?? "payguard-evidence-dev";
+            var objectName = $"disputes/{id:N}/{Guid.NewGuid():N}_{request.File.FileName}";
+
+            await using var stream = request.File.OpenReadStream();
+            var fileUrl = await _storageService.UploadAsync(bucket, objectName, stream, request.File.ContentType);
+
+            // Create the evidence record
+            var command = new AddEvidenceCommand(id, userId, fileUrl, request.Description);
+            var result = await _disputeService.AddEvidenceAsync(command);
+
+            if (result.IsFailure)
+                return BadRequest(new ErrorResponse(result.Error!, 400));
+
+            return Ok(result.Value);
+        }
+        catch (Exception ex)
+        {
+            return StatusCode(500, new ErrorResponse($"Upload failed: {ex.Message}", 500));
+        }
     }
 
     [HttpGet("transaction/{transactionId:guid}")]

@@ -86,6 +86,12 @@ public class KYCController : BaseController
             await AutoPromoteKycIfComplete(result.Value.UserId);
         }
 
+        // If the document was rejected, auto-demote the user's KYC status to Rejected
+        if (!request.Approved && result.Value is not null)
+        {
+            await AutoDemoteKycOnRejection(result.Value.UserId);
+        }
+
         return Ok(result.Value);
     }
 
@@ -110,6 +116,21 @@ public class KYCController : BaseController
             user.TrustScore = Math.Min(user.TrustScore + 10, 100);
             await _userManager.UpdateAsync(user);
         }
+    }
+
+    /// <summary>
+    /// When any KYC document is rejected, sets the user's KYCStatus to Rejected
+    /// and decreases their TrustScore. A single rejection overrides all other documents.
+    /// </summary>
+    private async Task AutoDemoteKycOnRejection(Guid userId)
+    {
+        var user = await _userManager.FindByIdAsync(userId.ToString());
+        if (user is null || user.KYCStatus == KYCStatus.Rejected)
+            return;
+
+        user.KYCStatus = KYCStatus.Rejected;
+        user.TrustScore = Math.Max(user.TrustScore - 10, 0);
+        await _userManager.UpdateAsync(user);
     }
 
     [HttpGet("pending")]
