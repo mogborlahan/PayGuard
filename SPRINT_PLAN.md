@@ -343,7 +343,7 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 | 6 | Disputes, Notifications & Real-time | 2 weeks | 13 | XL | **9/13 (69%)** |
 | 7 | Admin Portal & Audit | 1 week | 7 | M | **4/7 (57%)** |
 | 8 | Testing, Security & Polish | 2 weeks | 15 | XL | **15/15 (100%)** |
-| 9 | Production Readiness | 2 weeks | 12 | XL | **2/12 (17%)** |
+| 9 | Production Readiness | 2 weeks | 12 | XL | **3/12 (25%)** |
 
 **Overall Backend: 82/102 stories complete (~80%) | 8 Test Projects with 210+ tests**
 **Remaining: ~11 weeks of backend work + 7 weeks of frontend (MAUI)**
@@ -625,6 +625,7 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 | # | Story | Status | Effort | Acceptance Criteria |
 |---|-------|--------|--------|-------------------|
 | 9.1 | Set up CI/CD pipeline (GitHub Actions) | ✅ Complete | M | `.github/workflows/ci.yml` — build with TreatWarningsAsErrors=true, test with XPlat Code Coverage, ReportGenerator, NuGet caching; runs on push/PR to main/develop |
+| 9.1b | Add HealthController with /api/v1/health endpoint for load balancer probes | ✅ Complete | S | `src/PayGuard.Web/Controllers/HealthController.cs` — lightweight health endpoint that always returns 200 OK without dependency checks, suitable for load balancer probes |
 | 9.2 | Configure production PostgreSQL (managed: Supabase, AWS RDS, or Railway) | 🔄 To Do | M | Connection string via environment/secret; SSL enforced; automated backups |
 | 9.3 | Configure production Redis (managed: Upstash, Redis Cloud, or ElastiCache) | 🔄 To Do | M | Connection string via environment/secret; TLS enabled |
 | 9.3b | Configure production RabbitMQ (or Kafka) (managed: CloudAMQP, Aiven, or Confluent Cloud) | 🔄 To Do | M | Connection string via environment/secret; TLS enabled; dead-letter queues configured for failed message retries |
@@ -633,7 +634,7 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 | 9.5 | Set up application performance monitoring (APM) | 🔄 To Do | M | OpenTelemetry → configured backend; dashboards for key metrics |
 | 9.6 | Create operational runbook | 🔄 To Do | M | Document: deployment, rollback, scaling, backup restore, incident response, common alerts |
 | 9.7 | Set up staging environment | 🔄 To Do | M | Separate Docker Compose or managed infra; mirrors production configuration |
-| 9.8 | Create seed data scripts for demo/testing | 🔄 To Do | M | Scripts create: admin user, test buyer/seller users, sample transactions, KYC documents |
+| 9.8 | Create seed data scripts for demo/testing | ✅ Complete | M | `scripts/seed-data.sql` — inserts system configurations (escrow defaults, dispute auto-escalation, KYC expiry, max amount) and sample audit logs. Admin/test users to be added via API registration. |
 | 9.9 | Create end-to-end smoke tests | 🔄 To Do | M | CLI or script that runs through full happy path: register → login → create escrow → pay → deliver → release |
 | 9.10 | Final documentation pass | 🔄 To Do | M | Update all docs: README, ARCHITECTURE.md, API.md, deployment guide, troubleshooting |
 
@@ -888,5 +889,32 @@ Sprint 1 (Foundation)
 
 **Total: 406 story points / 20 weeks / ~5 months**
 **Backend complete: 82/102 stories | Test suite: 210+ tests across 8 test projects**
+
+---
+
+### Sprint 9 Status
+
+**Sprint 9 is in progress (3/12 stories complete, 25%).**
+
+| # | Story | Status | Effort | Notes |
+|---|-------|--------|--------|-------|
+| 9.1 | CI/CD pipeline | ✅ Complete | M | GitHub Actions CI with build+test+coverage |
+| 9.1b | HealthController for LB probes | ✅ Complete | S | `/api/v1/health` lightweight endpoint |
+| 9.2 | Production PostgreSQL | 🔄 To Do | M | Configure managed PostgreSQL (Supabase/RDS/Railway) |
+| 9.3 | Production Redis | 🔄 To Do | M | Configure managed Redis (Upstash/Redis Cloud) |
+| 9.3b | Production RabbitMQ | 🔄 To Do | M | Configure managed RabbitMQ (CloudAMQP/Aiven) |
+| 9.3c | Production MinIO | 🔄 To Do | M | Configure S3-compatible storage |
+| 9.4 | Production logging/monitoring | 🔄 To Do | M | Serilog → Seq/Datadog/Grafana |
+| 9.5 | APM setup | 🔄 To Do | M | OpenTelemetry exporter configuration |
+| 9.6 | Operational runbook | 🔄 To Do | M | Deployment, rollback, incident response docs |
+| 9.7 | Staging environment | 🔄 To Do | M | Docker Compose or managed infra |
+| 9.8 | Seed data scripts | ✅ Complete | M | `scripts/seed-data.sql` |
+| 9.9 | E2E smoke tests | 🔄 To Do | M | k6 smoke test scenario |
+| 9.10 | Final documentation pass | 🔄 To Do | M | README, ARCHITECTURE.md, API docs |
+
+**To continue Sprint 9, start with** `docs/operational-runbook.md` for story 9.6.
+
+---
+
 
 ---
