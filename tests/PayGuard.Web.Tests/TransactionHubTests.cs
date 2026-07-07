@@ -28,7 +28,7 @@ public class SignalRTestFixture : IAsyncLifetime
             .ConfigureServices(services =>
             {
                 services.AddAuthentication(TestAuthHandler.SchemeName)
-                    .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
+                    .AddScheme<TestAuthHandlerOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
                 services.AddAuthorization();
                 services.AddSignalR();
                 services.AddCors(options =>

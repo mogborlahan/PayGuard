@@ -2,6 +2,8 @@
 
   <PropertyGroup>
     <IsPackable>false</IsPackable>
+    <!-- NU1902/NU1903: MessagePack transitive dependency vulnerability (not in PayGuard code directly) -->
+    <NoWarn>$(NoWarn);NU1902;NU1903</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
@@ -12,10 +14,16 @@
     <PackageReference Include="Moq" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" />
   </ItemGroup>
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Using Include="Moq" />
+    <Using Include="PayGuard.Web.DTOs" />
+    <Using Include="PayGuard.Shared.Abstractions" />
+    <Using Include="PayGuard.Payments.Application" />
+    <Using Include="PayGuard.Shared.Extensions" />
   </ItemGroup>
 
   <ItemGroup>

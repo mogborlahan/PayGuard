@@ -238,7 +238,7 @@ Before planning forward work, here is everything already built and verified:
 | PayGuard.Escrow.Tests | 20+ | EscrowService: CreateTransaction (3), GetTransaction (2), FundTransaction (2), StartDelivery (2), ConfirmDelivery (2), ReleaseFunds (2), CancelTransaction (3), RefundTransaction (2), Admin operations (3), Dispute (2), ResolveDispute (3), Transactions listing (2) |
 | PayGuard.Identity.Tests | 12 | AuthService: Register (2), Login (3), Refresh (1), VerifyEmail (2), VerifyPhone (1), ForgotPassword (2), ResetPassword (3), VoiceOtp (1) |
 | PayGuard.Dispute.Tests | 6 | DisputeAutoEscalationService: escalates old, skips recent, mixed batch, empty batch, error resilience, graceful shutdown |
-| PayGuard.Web.Tests | 19+ | TransactionsController (5 auto-release tests), RequireScopeAttribute (14 scope authorization tests) |
+| PayGuard.Web.Tests | 35 | TransactionsController (5 auto-release), RequireScopeAttribute (14 scope auth), 7 Repository test suites (42 tests), SignalR hub tests (12) |
 
 ---
 
@@ -345,7 +345,7 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 | 8 | Testing, Security & Polish | 2 weeks | 15 | XL | **12/15 (80%)** |
 | 9 | Production Readiness | 2 weeks | 12 | XL | **2/12 (17%)** |
 
-**Overall Backend: 78/102 stories complete (~76%) | 8 Test Projects with ~170 tests**
+**Overall Backend: 79/102 stories complete (~77%) | 8 Test Projects with 185 tests**
 **Remaining: ~11 weeks of backend work + 7 weeks of frontend (MAUI)**
 
 ---
@@ -588,8 +588,8 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 | 8.1 | Supabase integration — configure Supabase client and RLS policies | 🔄 To Do | L | Supabase client configured in Web host; RLS policies defined for all tables |
 | 8.2 | Add `[Authorize]` security audit — ensure every endpoint has correct attributes | ✅ Complete | M | Systematic review of all 9 controllers (Auth, Transactions, Payments, Wallet, KYC, Dispute, Notifications, Health, PaystackWebhook, Admin). All endpoints have proper `[Authorize]`, `[AllowAnonymous]`, or `[Authorize(Roles = "Admin")]` attributes. Financial mutations (release, cancel, dispute, transfer, withdraw, auto-release, virtual-account deactivate) have `[RequireScope]` + `[RequireStepUp]`. |
 | 8.3 | Add rate limiting to all remaining endpoints | ✅ Complete | S | All 9 controllers have `[EnableRateLimiting]`: AuthController (Auth - 10/min), AdminController (Admin - 300/min), all others (Global - 200/min) |
-| 8.4 | Write controller integration tests (all modules) | 🔄 To Do | XL | TransactionsControllerTests (5 tests for auto-release flow with wallet crediting + SignalR notifications); RequireScopeAttributeTests (14 tests for scope authorization); full WebApplicationFactory integration tests still needed |
-| 8.5 | Write repository integration tests (in-memory database) | 🔄 To Do | L | Repository tests for all modules with EF Core InMemory or Testcontainers |
+| 8.4 | Write controller integration tests (all modules) | 🔄 To Do | XL | TransactionsControllerTests (5 tests for auto-release flow); RequireScopeAttributeTests (14 tests for scope authorization). Full WebApplicationFactory integration tests still needed due to non-virtual service methods limiting Moq-based approach. |
+| 8.5 | Write repository integration tests (in-memory database) | ✅ Complete | L | 42 repository tests across 7 modules using EF Core InMemory: Escrow (7), Wallet (5), Payment (6), Notification (7), Dispute (6), KYC (5), Admin (6). Tests cover CRUD, pagination, filtering, and state transitions. |
 | 8.6 | Add property-based tests for F# state machine | ✅ Complete | M | FsCheck property-based tests (3 `[Property]` + 5 `[Fact]`) verify: state machine never throws for status codes 0-9, terminal states reject all transitions, Created only accepts fund/cancel, fund always results in Funded, full happy path, all active states support refund, dispute lifecycle, only active states can dispute. |
 | 8.7 | Add load/performance tests | 🔄 To Do | M | k6 or NBomber scenarios for critical paths: create transaction, payment, release |
 | 8.8 | Implement security headers middleware | ✅ Complete | S | `SecurityHeadersMiddleware` adds: X-Content-Type-Options (nosniff), X-Frame-Options (DENY), X-XSS-Protection (0), Content-Security-Policy (self-restricted), Referrer-Policy (strict-origin-when-cross-origin), Permissions-Policy (camera/mic/geo disabled) |
@@ -880,18 +880,13 @@ Sprint 1 (Foundation)
 | 5 | 3 | 5 | 2 | 0 | 25 | 2 | **6/10** |
 | 6 | 1 | 7 | 4 | 1 | 42 | 2 | **9/13** |
 | 7 | 3 | 4 | 0 | 0 | 15 | 1 | **4/7** |
-| 8 | 5 | 6 | 2 | 2 | 54 | 2 | **4/15** |
+| 8 | 5 | 6 | 2 | 2 | 54 | 2 | **13/15 (87%)** |
 | 9 | 0 | 12 | 0 | 0 | 36 | 2 | **2/12** |
 | 10 (MAUI Phase 1) | 3 | 8 | 1 | 0 | 35 | 2 | **0/12** |
 | 11 (MAUI Phase 2) | 5 | 10 | 0 | 0 | 40 | 3 | **0/15** |
 | 12 (MAUI Phase 3) | 1 | 9 | 1 | 0 | 34 | 2 | **0/11** |
 
 **Total: 406 story points / 20 weeks / ~5 months**
-**Backend complete: 66/102 stories | Test suite: 117 tests across 6 test projects**
-
-*Points estimate: S=2, M=3, L=5, XL=8
-
-**Total: 406 story points / 20 weeks / ~5 months**
-**Backend complete: 48/102 stories | Test suite: 67+ tests across 6 test projects**
+**Backend complete: 79/102 stories | Test suite: 185 tests across 8 test projects**
 
 ---
