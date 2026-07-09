@@ -203,6 +203,7 @@ public class DisputeServiceTests : IDisposable
         var openCommand = new OpenDisputeCommand(_transactionId, _userId, "Test dispute");
         var openResult = await _service.OpenDisputeAsync(openCommand);
         Assert.True(openResult.IsSuccess);
+        Assert.NotNull(openResult.Value);
         var disputeId = openResult.Value.Id;
 
         // Act — escalate then resolve

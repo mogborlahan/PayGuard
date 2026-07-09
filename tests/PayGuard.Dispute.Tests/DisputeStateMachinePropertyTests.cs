@@ -120,7 +120,7 @@ public class DisputeStateMachinePropertyTests
     [MemberData(nameof(GetTerminalStatuses))]
     public void ResolveAndDismiss_RejectedFromTerminalStates(DisputeStatus fromStatus)
     {
-        var dispute = new Dispute(TransactionId, UserId, "Test");
+        var dispute = new DisputeEntity(TransactionId, UserId, "Test");
         MoveToState(dispute, fromStatus);
 
         var ex1 = Record.Exception((Action)(() => dispute.Resolve(UserId, "Refund", "Notes")));
@@ -137,7 +137,7 @@ public class DisputeStateMachinePropertyTests
     [MemberData(nameof(GetTerminalStatuses))]
     public void AddEvidence_RejectedFromTerminalStates(DisputeStatus fromStatus)
     {
-        var dispute = new Dispute(TransactionId, UserId, "Test");
+        var dispute = new DisputeEntity(TransactionId, UserId, "Test");
         MoveToState(dispute, fromStatus);
 
         var ex = Record.Exception((Action)(() =>
@@ -154,7 +154,7 @@ public class DisputeStateMachinePropertyTests
     [InlineData(DisputeStatus.Dismissed)]
     public void TerminalState_EvidenceCollectionIsFrozen(DisputeStatus terminalStatus)
     {
-        var dispute = new Dispute(TransactionId, UserId, "Test");
+        var dispute = new DisputeEntity(TransactionId, UserId, "Test");
         MoveToState(dispute, terminalStatus);
 
         // Evidence collection should still be accessible but AddEvidence should throw
