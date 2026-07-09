@@ -1,5 +1,8 @@
+using Microsoft.Extensions.Logging;
 using PayGuard.Dispute.Application;
 using PayGuard.Dispute.Domain;
+using PayGuard.Notifications.Application;
+using PayGuard.Notifications.Infrastructure;
 using PayGuard.Shared.Extensions;
 using PayGuard.Shared.Enums;
 
@@ -10,10 +13,30 @@ using Dispute = PayGuard.Dispute.Domain.Dispute;
 public class DisputeService
 {
     private readonly DisputeRepository _repository;
+    private readonly NotificationService _notificationService;
+    private readonly ILogger<DisputeService> _logger;
 
-    public DisputeService(DisputeRepository repository)
+    public DisputeService(
+        DisputeRepository repository,
+        NotificationService notificationService,
+        ILogger<DisputeService> logger)
     {
         _repository = repository;
+        _notificationService = notificationService;
+        _logger = logger;
+    }
+
+    private async Task NotifyAsync(Guid userId, string eventType, string subject, string body)
+    {
+        try
+        {
+            await _notificationService.SendAsync(new SendNotificationCommand(
+                userId, eventType, "in-app", userId.ToString(), subject, body));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to send notification for event {EventType} to user {UserId}", eventType, userId);
+        }
     }
 
     public async Task<Result<DisputeResult>> OpenDisputeAsync(OpenDisputeCommand command)
@@ -24,6 +47,11 @@ public class DisputeService
 
         var dispute = new Dispute(command.TransactionId, command.OpenedBy, command.Reason);
         await _repository.AddAsync(dispute);
+
+        // Notify the other party that a dispute has been opened
+        await NotifyAsync(command.OpenedBy, "dispute.opened",
+            "Dispute Opened",
+            $"Your dispute has been opened and is awaiting review.");
 
         return Result.Success(Map(dispute));
     }
@@ -86,6 +114,11 @@ public class DisputeService
 
         dispute.Escalate(command.EscalatedBy, command.Notes);
         await _repository.UpdateAsync(dispute);
+
+        await NotifyAsync(dispute.OpenedBy, "dispute.escalated",
+            "Dispute Under Review",
+            $"Your dispute has been escalated and is now under review by an admin.");
+
         return Result.Success(Map(dispute));
     }
 
@@ -101,6 +134,10 @@ public class DisputeService
         dispute.Resolve(command.ResolvedBy, command.Resolution, command.AdminNotes);
         await _repository.UpdateAsync(dispute);
 
+        await NotifyAsync(dispute.OpenedBy, "dispute.resolved",
+            "Dispute Resolved",
+            $"Your dispute has been resolved. Resolution: {command.Resolution}");
+
         return Result.Success(Map(dispute));
     }
 
@@ -115,6 +152,10 @@ public class DisputeService
 
         dispute.Dismiss(command.DismissedBy, command.Reason, command.AdminNotes);
         await _repository.UpdateAsync(dispute);
+
+        await NotifyAsync(dispute.OpenedBy, "dispute.dismissed",
+            "Dispute Dismissed",
+            $"Your dispute has been dismissed. Reason: {command.Reason}");
 
         return Result.Success(Map(dispute));
     }

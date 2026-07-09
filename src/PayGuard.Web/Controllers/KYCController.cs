@@ -30,6 +30,8 @@ public class KYCController : BaseController
     }
 
     [HttpPost("documents")]
+    [ProducesResponseType(typeof(KycDocumentResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> SubmitDocument([FromBody] SubmitDocumentRequest request)
     {
         var userId = GetUserId();
@@ -43,6 +45,7 @@ public class KYCController : BaseController
     }
 
     [HttpGet("documents")]
+    [ProducesResponseType(typeof(IReadOnlyList<KycDocumentResult>), 200)]
     public async Task<IActionResult> GetDocuments()
     {
         var userId = GetUserId();
@@ -52,6 +55,7 @@ public class KYCController : BaseController
     }
 
     [HttpGet("status")]
+    [ProducesResponseType(200)]
     public async Task<IActionResult> GetStatus()
     {
         var userId = GetUserId();
@@ -60,16 +64,61 @@ public class KYCController : BaseController
             return Ok(new { status = "NotSubmitted", documents = Array.Empty<object>() });
 
         var docs = documents.Value!;
-        var overallStatus = docs.Any(d => d.Status == "Rejected") ? "Rejected" :
-                            docs.All(d => d.Status == "Verified") ? "Verified" :
-                            docs.Any(d => d.Status == "Pending") ? "Pending" :
+
+        // Determine overall KYC status from document states:
+        // - If any doc is Pending (or resubmitted-pending) -> "Pending" (under review)
+        // - If any doc is Rejected with NO pending resubmission -> "Rejected"
+        // - If any doc is Expired with NO active docs -> "Expired" (needs resubmission)
+        // - If all docs are Verified (none expired) -> "Verified"
+        // - Otherwise -> "NotSubmitted"
+        var hasPending = docs.Any(d => d.Status == "Pending");
+        var hasRejected = docs.Any(d => d.Status == "Rejected");
+        var hasExpired = docs.Any(d => d.Status == "Expired");
+        var allVerified = docs.Where(d => d.Status != "Expired").All(d => d.Status == "Verified");
+        var hasVerified = docs.Any(d => d.Status == "Verified");
+
+        var overallStatus = hasPending ? "Pending" :
+                            hasRejected && !hasPending ? "Rejected" :
+                            hasExpired && !hasVerified && !hasPending ? "Expired" :
+                            allVerified && hasVerified ? "Verified" :
+                            docs.Count == 0 ? "NotSubmitted" :
+                            hasVerified ? "Verified" :
                             "NotSubmitted";
 
         return Ok(new { status = overallStatus, documents = docs });
     }
 
+    /// <summary>
+    /// Resubmit a rejected or expired KYC document. Creates a new document record
+    /// linked to the original for audit trail, with status Pending for re-review.
+    /// </summary>
+    [HttpPost("documents/{documentId:guid}/resubmit")]
+    [ProducesResponseType(typeof(KycDocumentResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> ResubmitDocument(Guid documentId, [FromBody] SubmitDocumentRequest request)
+    {
+        var userId = GetUserId();
+        var command = new ResubmitDocumentCommand(userId, documentId, request.DocumentType, request.FileUrl);
+        var result = await _kycService.ResubmitDocumentAsync(command);
+
+        if (result.IsFailure)
+            return BadRequest(new ErrorResponse(result.Error!, 400));
+
+        // Reset user's KYC status back to Pending since they've resubmitted
+        var user = await _userManager.FindByIdAsync(userId.ToString());
+        if (user is not null && user.KYCStatus != KYCStatus.Pending)
+        {
+            user.KYCStatus = KYCStatus.Pending;
+            await _userManager.UpdateAsync(user);
+        }
+
+        return Ok(result.Value);
+    }
+
     [HttpPost("review/{documentId:guid}")]
     [Authorize(Roles = "Admin")]
+    [ProducesResponseType(typeof(KycDocumentResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> ReviewDocument(Guid documentId, [FromBody] ReviewDocumentRequest request)
     {
         var reviewerId = GetUserId();
@@ -135,6 +184,7 @@ public class KYCController : BaseController
 
     [HttpGet("pending")]
     [Authorize(Roles = "Admin")]
+    [ProducesResponseType(typeof(IReadOnlyList<KycDocumentResult>), 200)]
     public async Task<IActionResult> GetPendingReviews()
     {
         var result = await _kycService.GetPendingReviewsAsync();

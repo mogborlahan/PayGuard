@@ -29,16 +29,30 @@ using StackExchange.Redis;
 
 var builder = WebApplication.CreateBuilder(args);
 
-Log.Logger = new LoggerConfiguration()
+var loggerConfiguration = new LoggerConfiguration()
     .ReadFrom.Configuration(builder.Configuration)
     .Enrich.FromLogContext()
-    .CreateLogger();
+    .Enrich.WithProperty("Application", "PayGuard")
+    .Enrich.WithProperty("Environment", builder.Environment.EnvironmentName);
+
+// Seq — only enabled when Seq:ServerUrl is explicitly configured
+var seqUrl = builder.Configuration["Seq:ServerUrl"];
+if (!string.IsNullOrEmpty(seqUrl))
+{
+    loggerConfiguration = loggerConfiguration.WriteTo.Seq(
+        serverUrl: seqUrl,
+        apiKey: builder.Configuration["Seq:ApiKey"] ?? "",
+        restrictedToMinimumLevel: Serilog.Events.LogEventLevel.Information,
+        period: TimeSpan.FromSeconds(2));
+}
+
+Log.Logger = loggerConfiguration.CreateLogger();
 
 builder.Host.UseSerilog();
 
 // Built-in [ApiController] model validation handles DataAnnotations attributes automatically.
 
-builder.Services.AddControllers(options =>
+builder.Services.AddControllersWithViews(options =>
 {
     // Prepend api/v1/ to all controller routes
     options.Conventions.Add(new VersionPrefixConvention());
@@ -46,7 +60,20 @@ builder.Services.AddControllers(options =>
     options.Filters.Add<InputSanitizationFilter>();
 });
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
+builder.Services.AddSwaggerGen(options =>
+{
+    options.SwaggerDoc("v1", new()
+    {
+        Title = "PayGuard API",
+        Version = "v1",
+        Description = "Escrow payment platform API — manages transactions, disputes, KYC verification, wallets, and admin operations.",
+        Contact = new()
+        {
+            Name = "PayGuard Support",
+            Email = "support@payguard.com"
+        }
+    });
+});
 
 var jwtSecret = builder.Configuration["Jwt:Secret"]!;
 if (string.IsNullOrEmpty(jwtSecret) || jwtSecret.Length < 32)
@@ -140,6 +167,9 @@ builder.Services.AddHttpClient("VpnDetection", client =>
 builder.Services.AddSignalR();
 
 // ── OpenTelemetry ────────────────────────────────────────────────────
+var otlpEndpoint = builder.Configuration["Otlp:Endpoint"];
+var useOtlp = !string.IsNullOrEmpty(otlpEndpoint);
+
 builder.Services.AddOpenTelemetry()
     .ConfigureResource(resource => resource
         .AddService("PayGuard", serviceVersion: "1.0.0"))
@@ -149,8 +179,10 @@ builder.Services.AddOpenTelemetry()
                .AddHttpClientInstrumentation()
                .AddRuntimeInstrumentation()
                .AddMeter("Microsoft.AspNetCore.Hosting", "Microsoft.AspNetCore.Server.Kestrel");
-        // Add OTLP exporter for production: metrics.AddOtlpExporter();
-        if (builder.Environment.IsDevelopment())
+
+        if (useOtlp)
+            metrics.AddOtlpExporter(options => options.Endpoint = new Uri(otlpEndpoint!));
+        else if (builder.Environment.IsDevelopment())
             metrics.AddConsoleExporter();
     })
     .WithTracing(tracing =>
@@ -158,8 +190,10 @@ builder.Services.AddOpenTelemetry()
         tracing.AddAspNetCoreInstrumentation()
                .AddHttpClientInstrumentation()
                .AddEntityFrameworkCoreInstrumentation();
-        // Add OTLP exporter for production: tracing.AddOtlpExporter();
-        if (builder.Environment.IsDevelopment())
+
+        if (useOtlp)
+            tracing.AddOtlpExporter(options => options.Endpoint = new Uri(otlpEndpoint!));
+        else if (builder.Environment.IsDevelopment())
             tracing.AddConsoleExporter();
     });
 
@@ -210,9 +244,61 @@ builder.Services.AddRateLimiter(options =>
         opt.QueueLimit = 0;
     });
 
+    // Stricter limits for sensitive auth endpoints
+    options.AddFixedWindowLimiter("AuthLogin", opt =>
+    {
+        opt.PermitLimit = 5;
+        opt.Window = TimeSpan.FromMinutes(1);
+        opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+        opt.QueueLimit = 0;
+    });
+
+    options.AddFixedWindowLimiter("AuthRegister", opt =>
+    {
+        opt.PermitLimit = 3;
+        opt.Window = TimeSpan.FromMinutes(1);
+        opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+        opt.QueueLimit = 0;
+    });
+
+    options.AddFixedWindowLimiter("AuthForgotPassword", opt =>
+    {
+        opt.PermitLimit = 3;
+        opt.Window = TimeSpan.FromMinutes(5);
+        opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+        opt.QueueLimit = 0;
+    });
+
+    options.AddFixedWindowLimiter("AuthResetPassword", opt =>
+    {
+        opt.PermitLimit = 5;
+        opt.Window = TimeSpan.FromMinutes(5);
+        opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+        opt.QueueLimit = 0;
+    });
+
+    // Webhook endpoint: 100 req/min — sufficient for Paystack retries while
+    // preventing abuse. Paystack retries with exponential backoff on non-2xx.
+    options.AddFixedWindowLimiter("Webhook", opt =>
+    {
+        opt.PermitLimit = 100;
+        opt.Window = TimeSpan.FromMinutes(1);
+        opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+        opt.QueueLimit = 0;
+    });
+
     options.AddFixedWindowLimiter("Admin", opt =>
     {
         opt.PermitLimit = 300;
+        opt.Window = TimeSpan.FromMinutes(1);
+        opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+        opt.QueueLimit = 0;
+    });
+
+    // Payment Link endpoints: 20 req/min to prevent abuse
+    options.AddFixedWindowLimiter("PayLink", opt =>
+    {
+        opt.PermitLimit = 20;
         opt.Window = TimeSpan.FromMinutes(1);
         opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
         opt.QueueLimit = 0;
@@ -251,6 +337,8 @@ builder.Services.AddHealthChecks()
 builder.Services.AddEscrowModule(builder.Configuration);
 builder.Services.AddIdentityModule(builder.Configuration);
 builder.Services.AddHostedService<TrustScoreCalculationService>();
+builder.Services.AddHostedService<KycDocumentExpiryService>();
+builder.Services.AddHostedService<PaymentLinkEventConsumer>();
 builder.Services.AddWalletModule(builder.Configuration);
 builder.Services.AddKYCModule(builder.Configuration);
 builder.Services.AddDisputeModule(builder.Configuration);
@@ -266,6 +354,7 @@ using (var scope = app.Services.CreateScope())
     await SeedRolesAsync(roleManager);
 }
 
+app.UseMiddleware<ApiVersioningMiddleware>();
 app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseMiddleware<RequestLoggingMiddleware>();

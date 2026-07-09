@@ -67,6 +67,7 @@ public class AdminController : BaseController
     }
 
     [HttpGet("dashboard")]
+    [ProducesResponseType(200)]
     public async Task<IActionResult> GetDashboard()
     {
         var transactions = await _escrowService.GetAllTransactionsAsync(1, 1);
@@ -91,6 +92,8 @@ public class AdminController : BaseController
     }
 
     [HttpGet("users")]
+    [ProducesResponseType(typeof(AdminPagedResponse<AdminUserDto>), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> GetUsers(
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 50,
@@ -124,6 +127,8 @@ public class AdminController : BaseController
     }
 
     [HttpGet("users/{id:guid}")]
+    [ProducesResponseType(typeof(AdminUserDto), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
     public async Task<IActionResult> GetUser(Guid id)
     {
         var user = await _userManager.FindByIdAsync(id.ToString());
@@ -134,6 +139,9 @@ public class AdminController : BaseController
     }
 
     [HttpPut("users/{id:guid}/kyc-status")]
+    [ProducesResponseType(typeof(AdminUserDto), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
     public async Task<IActionResult> UpdateUserKycStatus(Guid id, [FromBody] UpdateUserKycStatusRequest request)
     {
         if (!Enum.TryParse<KYCStatus>(request.Status, true, out var status))
@@ -160,6 +168,9 @@ public class AdminController : BaseController
     }
 
     [HttpPut("users/{id:guid}/trust-score")]
+    [ProducesResponseType(typeof(AdminUserDto), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
     public async Task<IActionResult> UpdateUserTrustScore(Guid id, [FromBody] UpdateUserTrustScoreRequest request)
     {
         var user = await _userManager.FindByIdAsync(id.ToString());
@@ -176,6 +187,9 @@ public class AdminController : BaseController
     }
 
     [HttpPost("users/{id:guid}/roles")]
+    [ProducesResponseType(typeof(AdminUserDto), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
     public async Task<IActionResult> AddUserRole(Guid id, [FromBody] SetUserRoleRequest request)
     {
         if (!Enum.TryParse<UserRole>(request.Role, true, out var role))
@@ -209,6 +223,8 @@ public class AdminController : BaseController
     }
 
     [HttpPost("users/{id:guid}/revoke-tokens")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
     public async Task<IActionResult> RevokeUserTokens(Guid id)
     {
         var user = await _userManager.FindByIdAsync(id.ToString());
@@ -222,6 +238,9 @@ public class AdminController : BaseController
     }
 
     [HttpPost("users/{id:guid}/disable")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
     public async Task<IActionResult> DisableUser(Guid id, [FromBody] DisableUserRequest request)
     {
         var user = await _userManager.FindByIdAsync(id.ToString());
@@ -245,6 +264,9 @@ public class AdminController : BaseController
     }
 
     [HttpPost("users/{id:guid}/enable")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
     public async Task<IActionResult> EnableUser(Guid id)
     {
         var user = await _userManager.FindByIdAsync(id.ToString());
@@ -271,6 +293,9 @@ public class AdminController : BaseController
     }
 
     [HttpDelete("users/{id:guid}/roles/{role}")]
+    [ProducesResponseType(typeof(AdminUserDto), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
     public async Task<IActionResult> RemoveUserRole(Guid id, string role)
     {
         if (!Enum.TryParse<UserRole>(role, true, out _))
@@ -289,6 +314,8 @@ public class AdminController : BaseController
     }
 
     [HttpGet("transactions")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> GetTransactions(
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 50,
@@ -312,6 +339,8 @@ public class AdminController : BaseController
     }
 
     [HttpGet("transactions/{id:guid}")]
+    [ProducesResponseType(typeof(TransactionDetailResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
     public async Task<IActionResult> GetTransaction(Guid id)
     {
         var result = await _escrowService.GetTransactionAsync(id);
@@ -322,6 +351,8 @@ public class AdminController : BaseController
     }
 
     [HttpPost("transactions/{id:guid}/cancel")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> CancelTransaction(Guid id, [FromBody] CancelTransactionRequest request)
     {
         var result = await _escrowService.AdminCancelTransactionAsync(id, request.Reason);
@@ -342,6 +373,8 @@ public class AdminController : BaseController
     }
 
     [HttpPost("transactions/{id:guid}/refund")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> RefundTransaction(Guid id, [FromBody] RefundTransactionRequest request)
     {
         var result = await _escrowService.AdminRefundTransactionAsync(id, request.Reason);
@@ -362,6 +395,8 @@ public class AdminController : BaseController
     }
 
     [HttpPost("transactions/{id:guid}/release")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> ReleaseTransactionFunds(Guid id, [FromBody] ReleaseFundsRequest request)
     {
         var result = await _escrowService.AdminReleaseFundsAsync(id, request.SettlementRef);
@@ -382,6 +417,8 @@ public class AdminController : BaseController
     }
 
     [HttpPost("transactions/{id:guid}/disputes/{disputeId:guid}/resolve-seller")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> ResolveDisputeForSeller(Guid id, Guid disputeId, [FromBody] ResolveSellerRequest request)
     {
         var adminId = GetUserId();
@@ -411,6 +448,8 @@ public class AdminController : BaseController
     }
 
     [HttpPost("transactions/{id:guid}/disputes/{disputeId:guid}/resolve-buyer")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> ResolveDisputeForBuyer(Guid id, Guid disputeId, [FromBody] ResolveBuyerRequest request)
     {
         var adminId = GetUserId();
@@ -440,6 +479,7 @@ public class AdminController : BaseController
     }
 
     [HttpGet("kyc/pending")]
+    [ProducesResponseType(typeof(IReadOnlyList<KycDocumentResult>), 200)]
     public async Task<IActionResult> GetPendingKycReviews()
     {
         var result = await _kycService.GetPendingReviewsAsync();
@@ -447,6 +487,8 @@ public class AdminController : BaseController
     }
 
     [HttpPost("kyc/{documentId:guid}/approve")]
+    [ProducesResponseType(typeof(KycDocumentResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> ApproveKycDocument(Guid documentId)
     {
         var adminId = GetUserId();
@@ -462,6 +504,8 @@ public class AdminController : BaseController
     }
 
     [HttpPost("kyc/{documentId:guid}/reject")]
+    [ProducesResponseType(typeof(KycDocumentResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> RejectKycDocument(Guid documentId, [FromBody] ReviewDocumentRequest request)
     {
         var adminId = GetUserId();
@@ -477,6 +521,7 @@ public class AdminController : BaseController
     }
 
     [HttpGet("disputes/pending")]
+    [ProducesResponseType(typeof(IReadOnlyList<DisputeResult>), 200)]
     public async Task<IActionResult> GetPendingDisputes()
     {
         var open = await _disputeService.GetDisputesByStatusAsync(DisputeStatus.Open);
@@ -490,6 +535,8 @@ public class AdminController : BaseController
     }
 
     [HttpGet("disputes/{id:guid}")]
+    [ProducesResponseType(typeof(DisputeResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
     public async Task<IActionResult> GetDispute(Guid id)
     {
         var result = await _disputeService.GetDisputeAsync(id);
@@ -500,6 +547,8 @@ public class AdminController : BaseController
     }
 
     [HttpPost("disputes/{id:guid}/escalate")]
+    [ProducesResponseType(typeof(DisputeResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> EscalateDispute(Guid id, [FromBody] EscalateDisputeRequest request)
     {
         var adminId = GetUserId();
@@ -512,6 +561,8 @@ public class AdminController : BaseController
     }
 
     [HttpPost("disputes/{id:guid}/resolve")]
+    [ProducesResponseType(typeof(DisputeResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> ResolveDispute(Guid id, [FromBody] ResolveDisputeRequest request)
     {
         var adminId = GetUserId();
@@ -526,6 +577,8 @@ public class AdminController : BaseController
     }
 
     [HttpPost("disputes/{id:guid}/dismiss")]
+    [ProducesResponseType(typeof(DisputeResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> DismissDispute(Guid id, [FromBody] DismissDisputeRequest request)
     {
         var adminId = GetUserId();
@@ -540,6 +593,8 @@ public class AdminController : BaseController
     }
 
     [HttpGet("payments")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> GetPayments(
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 50,
@@ -563,6 +618,8 @@ public class AdminController : BaseController
     }
 
     [HttpGet("payments/{id:guid}")]
+    [ProducesResponseType(typeof(PaymentResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
     public async Task<IActionResult> GetPayment(Guid id)
     {
         var result = await _paymentService.GetPaymentAsync(id);
@@ -573,6 +630,8 @@ public class AdminController : BaseController
     }
 
     [HttpGet("virtual-accounts")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> GetVirtualAccounts([FromQuery] bool? activeOnly = null)
     {
         var result = await _paymentService.GetAllVirtualAccountsAsync(activeOnly);
@@ -588,13 +647,22 @@ public class AdminController : BaseController
     }
 
     [HttpGet("audit-logs")]
-    public async Task<IActionResult> GetAuditLogs([FromQuery] int page = 1, [FromQuery] int pageSize = 50)
+    [ProducesResponseType(200)]
+    public async Task<IActionResult> GetAuditLogs(
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        [FromQuery] string? entityType = null,
+        [FromQuery] string? action = null,
+        [FromQuery] Guid? adminId = null,
+        [FromQuery] DateTime? fromDate = null,
+        [FromQuery] DateTime? toDate = null)
     {
-        var result = await _adminService.GetAuditLogsAsync(page, pageSize);
+        var result = await _adminService.GetAuditLogsAsync(page, pageSize, entityType, action, adminId, fromDate, toDate);
         return Ok(result.Value ?? []);
     }
 
     [HttpGet("config")]
+    [ProducesResponseType(200)]
     public async Task<IActionResult> GetConfigurations()
     {
         var result = await _adminService.GetAllConfigurationsAsync();
@@ -602,6 +670,8 @@ public class AdminController : BaseController
     }
 
     [HttpGet("config/{key}")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
     public async Task<IActionResult> GetConfiguration(string key)
     {
         var result = await _adminService.GetConfigurationAsync(key);
@@ -613,6 +683,8 @@ public class AdminController : BaseController
     }
 
     [HttpPost("wallet/{userId:guid}/freeze")]
+    [ProducesResponseType(typeof(WalletResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> FreezeWallet(Guid userId, [FromBody] FreezeWalletRequest request)
     {
         var result = await _walletService.FreezeWalletAsync(userId);
@@ -624,6 +696,8 @@ public class AdminController : BaseController
     }
 
     [HttpPost("wallet/{userId:guid}/unfreeze")]
+    [ProducesResponseType(typeof(WalletResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> UnfreezeWallet(Guid userId, [FromBody] UnfreezeWalletRequest request)
     {
         var result = await _walletService.UnfreezeWalletAsync(userId);
@@ -635,6 +709,8 @@ public class AdminController : BaseController
     }
 
     [HttpPut("config/{key}")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> SetConfiguration(string key, [FromBody] SetConfigRequest request)
     {
         var adminId = GetUserId();

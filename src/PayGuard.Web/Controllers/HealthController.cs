@@ -22,6 +22,7 @@ public class HealthController : ControllerBase
     /// dependency verification.
     /// </summary>
     [HttpGet]
+    [ProducesResponseType(200)]
     public IActionResult Get()
     {
         return Ok(new { status = "Healthy", timestamp = DateTime.UtcNow });

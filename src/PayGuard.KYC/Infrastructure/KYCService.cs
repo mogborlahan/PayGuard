@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Options;
 using PayGuard.KYC.Application;
 using PayGuard.KYC.Domain;
 using PayGuard.Shared.Extensions;
@@ -8,10 +9,12 @@ namespace PayGuard.KYC.Infrastructure;
 public class KYCService
 {
     private readonly KYCRepository _repository;
+    private readonly TimeSpan _documentExpiryPeriod;
 
-    public KYCService(KYCRepository repository)
+    public KYCService(KYCRepository repository, IOptions<KycExpiryOptions>? expiryOptions = null)
     {
         _repository = repository;
+        _documentExpiryPeriod = expiryOptions?.Value.DocumentExpiryPeriod ?? TimeSpan.FromDays(365);
     }
 
     public async Task<Result<KycDocumentResult>> SubmitDocumentAsync(SubmitDocumentCommand command)
@@ -23,6 +26,34 @@ public class KYCService
         await _repository.AddAsync(document);
 
         return Result.Success(Map(document));
+    }
+
+    /// <summary>
+    /// Resubmit a previously rejected document. Creates a new KYCDocument that links back
+    /// to the rejected original via PreviousVersionId for audit trail purposes.
+    /// The old document's status (Rejected) and review history are preserved unchanged.
+    /// </summary>
+    public async Task<Result<KycDocumentResult>> ResubmitDocumentAsync(ResubmitDocumentCommand command)
+    {
+        // Verify the previous document exists and belongs to this user
+        var previousDoc = await _repository.GetByIdAsync(command.PreviousDocumentId);
+        if (previousDoc is null)
+            return Result.Failure<KycDocumentResult>("Original document not found");
+
+        if (previousDoc.UserId != command.UserId)
+            return Result.Failure<KycDocumentResult>("Document does not belong to this user");
+
+        if (previousDoc.Status != KYCStatus.Rejected && previousDoc.Status != KYCStatus.Expired)
+            return Result.Failure<KycDocumentResult>("Only rejected or expired documents can be resubmitted");
+
+        if (!Enum.TryParse<DocumentType>(command.DocumentType, ignoreCase: true, out var docType))
+            return Result.Failure<KycDocumentResult>($"Invalid document type: {command.DocumentType}");
+
+        // Create a new document version linked to the previous one
+        var newDocument = new KYCDocument(command.UserId, docType, command.FileUrl, command.PreviousDocumentId);
+        await _repository.AddAsync(newDocument);
+
+        return Result.Success(Map(newDocument));
     }
 
     public async Task<Result<IReadOnlyList<KycDocumentResult>>> GetUserDocumentsAsync(Guid userId)
@@ -44,6 +75,8 @@ public class KYCService
         if (command.Approved)
         {
             document.Approve(command.ReviewerId, command.Notes);
+            // Set the document expiry date (e.g., 1 year from now)
+            document.SetExpiryDate(DateTime.UtcNow.Add(_documentExpiryPeriod));
         }
         else
         {
@@ -64,7 +97,26 @@ public class KYCService
             documents.Select(Map).ToList());
     }
 
+    /// <summary>
+    /// Returns all verified documents that have passed their expiry date.
+    /// Used by the KycDocumentExpiryService background job.
+    /// </summary>
+    public async Task<IReadOnlyList<KYCDocument>> GetExpiredDocumentsAsync()
+    {
+        return await _repository.GetExpiredDocumentsAsync();
+    }
+
+    /// <summary>
+    /// Marks a document as expired and persists the change.
+    /// </summary>
+    public async Task MarkDocumentExpiredAsync(KYCDocument document)
+    {
+        document.MarkExpired();
+        await _repository.UpdateAsync(document);
+    }
+
     private static KycDocumentResult Map(KYCDocument d) => new(
         d.Id, d.UserId, d.DocumentType.ToString(), d.FileUrl, d.Status.ToString(),
-        d.CreatedAt, d.ReviewedBy, d.ReviewedAt, d.RejectionReason, d.Notes);
+        d.CreatedAt, d.ReviewedBy, d.ReviewedAt, d.RejectionReason, d.Notes,
+        d.ExpiresAt, d.ExpiredAt, d.PreviousVersionId);
 }

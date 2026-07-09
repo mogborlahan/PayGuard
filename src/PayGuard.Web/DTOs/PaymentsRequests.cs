@@ -18,3 +18,15 @@ public record AssignVirtualAccountRequest(
     [Required, StringLength(100)] string FirstName,
     [Required, StringLength(100)] string LastName,
     [RegularExpression(@"^\+?[\d\s\-()]{7,20}$", ErrorMessage = "A valid phone number is required (7-20 digits)")] string? Phone);
+
+// ── Payment Links ────────────────────────────────────────────────────────
+
+public record CreatePaymentLinkRequest(
+    [Required, StringLength(200)] string Description,
+    [Range(1, 999999)] int Quantity,
+    [Range(0.01, 100_000_000)] decimal UnitPrice,
+    [StringLength(3, MinimumLength = 3)] string? Currency,
+    DateTime? ExpiresAt);
+
+public record ExtendPaymentLinkRequest(
+    [Range(1, 365)] int? ExtensionDays);

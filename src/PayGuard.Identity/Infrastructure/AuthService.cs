@@ -51,6 +51,8 @@ public class AuthService
     private readonly ITokenBlacklistService _tokenBlacklist;
 
     private static TimeSpan OtpExpiry => TimeSpan.FromMinutes(15);
+    private static TimeSpan FailedLoginTrackingWindow => TimeSpan.FromMinutes(15);
+    private const int MaxFailedLoginAttempts = 5;
 
     public async Task<Result<AuthResult>> RegisterAsync(RegisterCommand command)
     {
@@ -136,13 +138,47 @@ public class AuthService
 
     public async Task<Result<AuthResult>> LoginAsync(LoginCommand command)
     {
+        var db = _redis.GetDatabase();
+        var failedLoginKey = $"failed_login:{command.Email.ToLowerInvariant()}";
+
+        // Check if the account is temporarily locked due to too many failed attempts
+        var failedCount = (int)await db.StringGetAsync(failedLoginKey);
+        if (failedCount >= MaxFailedLoginAttempts)
+        {
+            var ttl = await db.KeyTimeToLiveAsync(failedLoginKey);
+            var minutesRemaining = ttl?.TotalMinutes is > 0 ? (int)ttl!.Value.TotalMinutes : 15;
+            _logger.LogWarning(
+                "Login blocked for {Email}: {Count} failed attempts, {MinutesRemaining} min remaining",
+                command.Email, failedCount, minutesRemaining);
+            return Result.Failure<AuthResult>(
+                $"Too many login attempts. Please try again in {minutesRemaining} minute(s).");
+        }
+
         var user = await _userManager.FindByEmailAsync(command.Email);
         if (user is null)
+        {
+            // Increment failed attempt tracking regardless (prevents email enumeration by timing)
+            await db.StringIncrementAsync(failedLoginKey);
+            await db.KeyExpireAsync(failedLoginKey, FailedLoginTrackingWindow);
             return Result.Failure<AuthResult>("Invalid email or password");
+        }
 
         var result = await _signInManager.CheckPasswordSignInAsync(user, command.Password, false);
         if (!result.Succeeded)
+        {
+            // Increment failed attempt counter in Redis with sliding window
+            await db.StringIncrementAsync(failedLoginKey);
+            await db.KeyExpireAsync(failedLoginKey, FailedLoginTrackingWindow);
+
+            var remainingAttempts = Math.Max(0, MaxFailedLoginAttempts - failedCount - 1);
+            _logger.LogWarning(
+                "Failed login for {Email}: {FailedCount} attempts, {Remaining} remaining before lockout",
+                command.Email, failedCount + 1, remainingAttempts);
             return Result.Failure<AuthResult>("Invalid email or password");
+        }
+
+        // Successful login — reset failed attempt counter
+        await db.KeyDeleteAsync(failedLoginKey);
 
         user.LastLoginAt = DateTime.UtcNow;
         await _userManager.UpdateAsync(user);
@@ -154,7 +190,6 @@ public class AuthService
         var (accessToken, expiresAt) = await _jwtService.GenerateAccessTokenAsync(user, primaryRole);
         var refreshToken = _jwtService.GenerateRefreshToken();
 
-        var db = _redis.GetDatabase();
         await db.StringSetAsync($"refresh:{refreshToken}", user.Id.ToString(), TimeSpan.FromDays(7));
         await db.SetAddAsync($"user_tokens:{user.Id}", refreshToken);
 

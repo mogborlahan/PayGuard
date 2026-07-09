@@ -37,6 +37,9 @@ public class PaymentsController : BaseController
     }
 
     [HttpPost("initialize")]
+    [ProducesResponseType(typeof(PaymentResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
     public async Task<IActionResult> Initialize([FromBody] InitializePaymentRequest request)
     {
         var userId = GetUserId();
@@ -62,6 +65,8 @@ public class PaymentsController : BaseController
     }
 
     [HttpPost("verify")]
+    [ProducesResponseType(typeof(PaymentResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> Verify([FromBody] VerifyPaymentRequest request)
     {
         var userId = GetUserId();
@@ -85,6 +90,9 @@ public class PaymentsController : BaseController
     }
 
     [HttpGet("{transactionId:guid}")]
+    [ProducesResponseType(typeof(PaymentResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
+    [ProducesResponseType(typeof(ErrorResponse), 403)]
     public async Task<IActionResult> GetByTransaction(Guid transactionId)
     {
         var userId = GetUserId();
@@ -100,6 +108,10 @@ public class PaymentsController : BaseController
     }
 
     [HttpGet("{transactionId:guid}/receipt")]
+    [ProducesResponseType(typeof(PaymentReceiptResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
+    [ProducesResponseType(typeof(ErrorResponse), 403)]
     public async Task<IActionResult> GetReceipt(Guid transactionId)
     {
         var userId = GetUserId();
@@ -127,6 +139,8 @@ public class PaymentsController : BaseController
     /// </summary>
     [HttpPost("virtual-account/assign")]
     [RequireScope("virtual-account:assign")]
+    [ProducesResponseType(typeof(VirtualAccountResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> AssignVirtualAccount([FromBody] AssignVirtualAccountRequest request)
     {
         var userId = GetUserId();
@@ -146,6 +160,8 @@ public class PaymentsController : BaseController
     /// including bank name, account number, and account name.
     /// </summary>
     [HttpGet("virtual-account")]
+    [ProducesResponseType(typeof(VirtualAccountResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
     public async Task<IActionResult> GetVirtualAccount()
     {
         var userId = GetUserId();
@@ -165,6 +181,7 @@ public class PaymentsController : BaseController
     [HttpPost("virtual-account/deactivate")]
     [RequireScope("virtual-account:manage")]
     [RequireStepUp]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> DeactivateVirtualAccount()
     {
         var userId = GetUserId();

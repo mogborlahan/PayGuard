@@ -12,7 +12,7 @@ namespace PayGuard.Web.Controllers;
 /// derived controller declares it explicitly for clarity, and some
 /// controllers (like AuthController) may have different attribute combinations.
 /// </summary>
-public abstract class BaseController : ControllerBase
+public abstract class BaseController : Controller
 {
     /// <summary>
     /// Extracts the authenticated user's ID from the JWT claims.

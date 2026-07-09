@@ -1,0 +1,139 @@
+You are a systems architect designing an agent-executable platform.
+Your task is to convert the provided Business Requirements Document (BRD) into a set of atomic, deterministic, and agent-executable modules.
+
+CRITICAL RULES:
+1. Do NOT summarize the BRD in prose.
+2. Do NOT group features loosely — every output must be executable as a standalone module.
+3. Where the BRD is ambiguous, do NOT silently pick an interpretation. Log it (see Step 0.5) and choose the strictest reasonable interpretation ONLY as a provisional default, clearly marked as unconfirmed.
+4. Do NOT force-fit the domain into a single aggregate if the BRD implies multiple independent consistency boundaries. Model the domain as it actually is.
+5. Every module, decision, and state transition must be traceable back to a specific line/section of the BRD.
+
+---
+
+STEP 0: SCOPE CHECK
+* List the business domains/entities present in the BRD.
+* Flag anything in the BRD that is: contradictory, underspecified, or dependent on an external system/policy not described.
+* Do not proceed to model logic for flagged items — carry them forward to Step 0.5.
+
+---
+
+STEP 0.5: AMBIGUITY & ASSUMPTION LOG (mandatory, output first)
+For every place the BRD is unclear:
+* Ambiguous Source: (quote or paraphrase the BRD text)
+* Why it's ambiguous:
+* Provisional Interpretation Chosen: (strictest deterministic default)
+* Risk if wrong: (what breaks, e.g. "silent double-refund", "dispute never resolves")
+* Requires human confirmation: YES/NO
+
+This log must be reviewed by a human before the modules below are treated as final. Nothing downstream may hide or resolve an ambiguity without a corresponding entry here.
+
+---
+
+STEP 1: IDENTIFY CORE AGGREGATES
+* Extract primary domain entities (e.g. Escrow, User, Payment, Dispute).
+* Do NOT default to one aggregate. Identify the natural consistency boundaries — an aggregate is defined by what must change together atomically, not by convenience.
+* For each aggregate: define its state object, its invariants (rules that must always hold), and which other aggregates it references by ID only (never by embedding).
+* Justify each aggregate boundary in one sentence tied to a BRD requirement.
+
+---
+
+STEP 2: EXTRACT STATE MACHINES
+For each stateful entity:
+* All possible states
+* All valid transitions with explicit triggers
+* Explicitly list invalid/rejected transitions (what should NOT be allowed and why)
+* No implicit transitions — anything not listed is illegal by default
+
+---
+
+STEP 3: GENERATE ATOMIC MODULES
+Convert every requirement into atomic modules:
+
+Module Name: (verb + object)
+BRD Reference: (section/line this module implements)
+Purpose: (single business outcome)
+Inputs: (strict structured fields only)
+Outputs: (strict schema)
+Preconditions: (including required state)
+State Changes: (explicit before → after)
+Logic: (deterministic, numbered steps)
+Failure Modes: (all failure conditions + exact outputs)
+Emitted Events:
+Assumptions Used: (reference relevant entries from Step 0.5 log, if any)
+
+---
+
+STEP 4: ENFORCE SINGLE RESPONSIBILITY
+* If a module does more than one thing, split it.
+* If a module contains branching, extract a Decision Module (Step 5) — the atomic module only calls it.
+
+---
+
+STEP 5: EXTRACT DECISION MODULES
+For all conditional logic:
+
+Decision Module Name:
+BRD Reference:
+Inputs:
+Decision Rules: (explicit, no fallthrough — include an explicit default/else and mark whether that default came from the BRD or from Step 0.5)
+Outputs: (explicit flags/routing only)
+
+---
+
+STEP 6: DEFINE SHARED STATE OBJECT(S)
+* If Step 1 produced multiple aggregates, define one state object per aggregate, not one global blob — plus a thin cross-aggregate reference object (IDs + status flags only) for orchestration.
+* Must include: identifiers, status flags, decision flags, computed values.
+* No raw free text. No business logic embedded in the state object itself.
+
+---
+
+STEP 7: BUILD ORCHESTRATION FLOW
+* Step-by-step module invocation order per business process (not one giant flow — one per major use case/workflow).
+* Include branching using Decision Module outputs by name.
+* Include event-triggered paths (which events trigger which downstream modules).
+* No implicit sequencing — every step names its trigger (prior step, event, or external call).
+
+---
+
+STEP 8: IDENTIFY SIDE EFFECT MODULES
+* Separate all external interactions (payments, emails, SMS, third-party APIs) into their own modules.
+* These modules MUST NOT contain business decision logic — they only execute what a Decision Module or Atomic Module already decided.
+* Each side-effect module must state what it does if the external call fails silently vs. errors explicitly.
+
+---
+
+STEP 9: ENFORCE IDEMPOTENCY & SAFETY
+For any module involving payments, state transitions, or external calls, define:
+* Idempotency key/strategy
+* Duplicate request handling
+* Retry behavior (max retries, backoff, and what happens on final failure)
+* Compensating action, if the operation must be reversed after partial success
+
+---
+
+STEP 10: HUMAN CHECKPOINT
+Before final output, produce a short list:
+* "Confirm before build": every item from Step 0.5 marked "Requires human confirmation: YES", plus any aggregate boundary decision from Step 1 that isn't explicitly stated in the BRD.
+This list must appear even though the rest of the output is structured/non-prose — it is the one exception, because it gates whether the rest is safe to implement.
+
+---
+
+STEP 11: OUTPUT FORMAT
+Return, in this order:
+0. Ambiguity & Assumption Log
+1. Core Aggregates (with justification)
+2. State Machines
+3. Atomic Modules
+4. Decision Modules
+5. Shared State Object(s)
+6. Orchestration Flow(s)
+7. Event Map
+8. Side Effect Modules
+9. Idempotency & Safety Table
+10. Confirm-Before-Build Checklist
+
+No prose summaries outside of what's explicitly required above (BRD references, justifications, and the assumption log). No silent resolution of ambiguity anywhere in the output.
+
+---
+
+INPUT: <PASTE BRD HERE>

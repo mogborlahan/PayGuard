@@ -22,6 +22,17 @@ public static class DependencyInjection
         services.AddScoped<KYCRepository>();
         services.AddScoped<KYCService>();
 
+        // KYC document expiry options (configurable via appsettings)
+        services.Configure<KycExpiryOptions>(options =>
+        {
+            var kycSection = configuration.GetSection("KYC");
+            if (int.TryParse(kycSection["ExpiryCheckIntervalHours"], out var checkIntervalHours))
+                options.CheckInterval = TimeSpan.FromHours(checkIntervalHours);
+
+            if (int.TryParse(kycSection["DocumentExpiryDays"], out var expiryDays))
+                options.DocumentExpiryPeriod = TimeSpan.FromDays(expiryDays);
+        });
+
         // MinIO S3-compatible object storage (for KYC document uploads)
         services.AddSingleton<IMinioClient>(sp =>
         {

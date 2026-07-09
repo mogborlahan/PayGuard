@@ -77,12 +77,29 @@ public class EscrowService
             var result = await _fraudDetection.AnalyzeTransactionAsync(
                 amount, currency, txCount24h, avgAmount);
 
-            if (result.IsBlocking)
+            // Auto-flagging: Score ≥ 50 (High/Critical) triggers admin alert
+            if (result.Score >= 50)
             {
                 _logger.LogWarning(
-                    "Fraud check BLOCKING for user {UserId}: Score={Score}, Level={Level}, Action={Action}, Flags={Flags}",
+                    "FRAUD FLAGGED for user {UserId}: Score={Score}, Level={Level}, Action={Action}, Flags={Flags}",
                     actorId, result.Score, result.Level, result.RecommendedAction,
                     string.Join("; ", result.Flags));
+
+                // Notify the user that their transaction has been flagged
+                try
+                {
+                    var flagMsg = result.IsBlocking
+                        ? $"Your transaction was blocked by fraud detection (Score: {result.Score}, Level: {result.Level}). Please contact support."
+                        : $"Your transaction has been flagged for review (Score: {result.Score}, Level: {result.Level}). An admin will review shortly.";
+
+                    await _notificationService.SendAsync(new SendNotificationCommand(
+                        actorId, "fraud.flagged", "in-app", actorId.ToString(),
+                        "Fraud Alert", flagMsg));
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to send fraud flag notification to user {UserId}", actorId);
+                }
             }
 
             return result;
@@ -94,7 +111,7 @@ public class EscrowService
         }
     }
 
-    public async Task<Result<TransactionResult>> CreateTransactionAsync(CreateTransactionCommand command)
+    public virtual async Task<Result<TransactionResult>> CreateTransactionAsync(CreateTransactionCommand command)
     {
         if (command.BuyerId == command.SellerId)
             return Result.Failure<TransactionResult>("Buyer and seller must be different");

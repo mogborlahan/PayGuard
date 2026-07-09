@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Moq;
 using PayGuard.Escrow.Application;
 using PayGuard.Escrow.Domain;
@@ -31,7 +32,13 @@ public class EscrowServiceTests
         var notifOptions = new DbContextOptionsBuilder<NotificationDbContext>().Options;
         var notifCtx = new NotificationDbContext(notifOptions);
         var notifRepo = new NotificationRepository(notifCtx);
-        _notificationService = new Mock<NotificationService>(notifRepo, Mock.Of<ILogger<NotificationService>>());
+        var notifPrefRepo = new NotificationPreferenceRepository(notifCtx);
+        var deviceTokenRepo = new DeviceTokenRepository(notifCtx);
+        var pushService = new FirebasePushService(
+            Options.Create(new FirebaseOptions()),
+            deviceTokenRepo,
+            Mock.Of<ILogger<FirebasePushService>>());
+        _notificationService = new Mock<NotificationService>(notifRepo, notifPrefRepo, pushService, Mock.Of<ILogger<NotificationService>>());
         _eventBus = new Mock<IEventBus>();
         _fraudDetection = new Mock<FraudDetectionService>(Mock.Of<ILogger<FraudDetectionService>>());
         _logger = new Mock<ILogger<EscrowService>>();

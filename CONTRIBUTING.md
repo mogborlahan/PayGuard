@@ -232,6 +232,35 @@ chore/update-npgsql
 - Prefer `Theory` with `InlineData` for testing multiple cases
 - Aim for meaningful test names: `MethodName_Scenario_ExpectedResult`
 
+### Database Migrations
+
+When adding or modifying entities in any module, generate an EF Core migration:
+
+```bash
+# From solution root, specifying the target project and startup project
+# Example: adding a MigrationName to the Payments module
+dotnet ef migrations add <MigrationName> \
+    --project src/PayGuard.Payments/PayGuard.Payments.csproj \
+    --startup-project src/PayGuard.Web/PayGuard.Web.csproj \
+    --output-dir Migrations \
+    --context PaymentDbContext
+```
+
+If the `--startup-project` has multiple `DbContext` classes, specify the exact context with `--context`.
+
+Available DbContexts for migrations:
+
+| Module | DbContext | Schema | Startup Flags |
+|--------|-----------|--------|---------------|
+| Identity | `IdentityDbContext` | `identity` | `--context IdentityDbContext` |
+| Escrow | `EscrowDbContext` | `escrow` | `--context EscrowDbContext` |
+| Wallet | `WalletDbContext` | `wallet` | `--context WalletDbContext` |
+| Payments | `PaymentDbContext` | `payments` | `--context PaymentDbContext` |
+| KYC | `KYCDbContext` | `kyc` | `--context KYCDbContext` |
+| Dispute | `DisputeDbContext` | `dispute` | `--context DisputeDbContext` |
+| Notifications | `NotificationDbContext` | `notifications` | `--context NotificationDbContext` |
+| Admin | `AdminDbContext` | `admin` | `--context AdminDbContext` |
+
 ### Prohibited Patterns
 
 - ❌ `catch (Exception)` without rethrowing or logging
@@ -266,7 +295,8 @@ reportgenerator -reports:"**/coverage.cobertura.xml" -targetdir:"coveragereport"
 | `PayGuard.EscrowEngine.Tests` | F# state machine transitions | xUnit + F# |
 | `PayGuard.Identity.Tests` | Auth service (JWT, OTP, login) | xUnit + Moq |
 | `PayGuard.Escrow.Tests` | Escrow service, event consumers | xUnit + Moq |
-| `PayGuard.Web.Tests` | Controllers, hubs, attributes | xUnit + Moq |
+| `PayGuard.Payments.Tests` | Payment links (CRUD, expiry, analytics), virtual accounts, webhooks | xUnit + Moq |
+| `PayGuard.Web.Tests` | Controllers (unit + integration), hubs, attributes, SignalR | xUnit + Moq |
 | `PayGuard.Dispute.Tests` | Auto-escalation service | xUnit + Moq |
 
 ---

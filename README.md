@@ -271,6 +271,7 @@ PayGuard/
 | Transactions | `/api/transactions` | 10 (CRUD, fund, deliver, release, cancel, dispute) | JWT |
 | Wallet | `/api/wallet` | 3 (balance, transactions, transfer) | JWT |
 | Payments | `/api/payments` | 3 (initialize, verify, get) | JWT |
+| Payment Links | `/api/v1/payment-links` | 7 (create, get, redeem, list, analytics, cancel, extend) | JWT |
 | KYC | `/api/kyc` | 5 (submit, list, status, review, pending) | JWT / Admin |
 | Disputes | `/api/dispute` | 8 (open, list, detail, evidence, resolve, dismiss) | JWT / Admin |
 | Notifications | `/api/notifications` | 3 (list, unread-count, mark-read) | JWT |
@@ -304,7 +305,7 @@ For full API details, see [Swagger UI](http://localhost:5000/swagger) when runni
 | `identity` | AspNetUsers, AspNetRoles, AspNetUserRoles, AspNetRoleClaims, AspNetUserClaims, AspNetUserLogins, AspNetUserTokens |
 | `escrow` | transactions, transaction_events |
 | `wallet` | wallets, wallet_transactions |
-| `payments` | payments |
+| `payments` | payments, payment_links, virtual_accounts |
 | `kyc` | kyc_documents |
 | `dispute` | disputes, dispute_evidence |
 | `notifications` | notifications |
@@ -331,6 +332,8 @@ dotnet test --verbosity detailed
 |---------|-------|----------------|
 | PayGuard.Shared.Tests | 18 | Value objects (Money, Email, PhoneNumber), enums |
 | PayGuard.EscrowEngine.Tests | 14 | F# state machine transitions, happy path, error cases |
+| PayGuard.Payments.Tests | 66 | Payment links (CRUD, expiry, analytics), virtual accounts, Paystack webhooks |
+| PayGuard.Web.Tests | 238 | Controller unit tests, integration tests, SignalR hubs, auth attributes |
 
 ---
 

@@ -1,10 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Moq;
 using PayGuard.Dispute.Domain;
 using PayGuard.Dispute.Infrastructure;
 using DisputeEntity = PayGuard.Dispute.Domain.Dispute;
+using PayGuard.Notifications.Infrastructure;
 using PayGuard.Shared.Abstractions;
 using PayGuard.Shared.Enums;
 using System.Reflection;
@@ -16,6 +18,7 @@ public class DisputeAutoEscalationServiceTests
     private readonly Mock<DisputeRepository> _repository;
     private readonly Mock<ILogger<DisputeAutoEscalationService>> _logger;
     private readonly DisputeAutoEscalationService _service;
+    private readonly Mock<NotificationService> _notificationService;
 
     public DisputeAutoEscalationServiceTests()
     {
@@ -24,9 +27,22 @@ public class DisputeAutoEscalationServiceTests
         _repository = new Mock<DisputeRepository>(disputeCtx);
         _logger = new Mock<ILogger<DisputeAutoEscalationService>>();
 
+        var notifOptions = new DbContextOptionsBuilder<PayGuard.Notifications.Infrastructure.NotificationDbContext>().Options;
+        var notifCtx = new PayGuard.Notifications.Infrastructure.NotificationDbContext(notifOptions);
+        var notifRepo = new PayGuard.Notifications.Infrastructure.NotificationRepository(notifCtx);
+        var notifPrefRepo = new NotificationPreferenceRepository(notifCtx);
+        var deviceTokenRepo = new DeviceTokenRepository(notifCtx);
+        var pushService = new FirebasePushService(
+            Options.Create(new FirebaseOptions()),
+            deviceTokenRepo,
+            Mock.Of<ILogger<FirebasePushService>>());
+        _notificationService = new Mock<NotificationService>(notifRepo, notifPrefRepo, pushService, Mock.Of<ILogger<NotificationService>>());
+
         var serviceProvider = new Mock<IServiceProvider>();
         serviceProvider.Setup(sp => sp.GetService(typeof(DisputeRepository)))
             .Returns(_repository.Object);
+        serviceProvider.Setup(sp => sp.GetService(typeof(NotificationService)))
+            .Returns(_notificationService.Object);
 
         var scope = new Mock<IServiceScope>();
         scope.Setup(s => s.ServiceProvider).Returns(serviceProvider.Object);

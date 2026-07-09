@@ -32,12 +32,20 @@ public class Dispute : BaseEntity
 
     public void AddEvidence(Guid uploadedBy, string fileUrl, string? description = null)
     {
+        if (Status is DisputeStatus.Resolved or DisputeStatus.Dismissed)
+            throw new InvalidOperationException(
+                $"Cannot add evidence to a dispute that is already {Status}");
+
         _evidence.Add(new DisputeEvidence(Id, uploadedBy, fileUrl, description));
         UpdatedAt = DateTime.UtcNow;
     }
 
     public void Escalate(Guid escalatedBy, string? notes = null)
     {
+        if (Status != DisputeStatus.Open)
+            throw new InvalidOperationException(
+                $"Cannot escalate a dispute in status {Status}; only Open disputes can be escalated");
+
         Status = DisputeStatus.UnderReview;
         AdminNotes = notes;
         UpdatedAt = DateTime.UtcNow;
@@ -45,6 +53,10 @@ public class Dispute : BaseEntity
 
     public void Resolve(Guid resolvedBy, string resolution, string? notes = null)
     {
+        if (Status is not (DisputeStatus.Open or DisputeStatus.UnderReview))
+            throw new InvalidOperationException(
+                $"Cannot resolve a dispute in status {Status}");
+
         Status = DisputeStatus.Resolved;
         ResolvedBy = resolvedBy;
         ResolvedAt = DateTime.UtcNow;
@@ -55,6 +67,10 @@ public class Dispute : BaseEntity
 
     public void Dismiss(Guid dismissedBy, string reason, string? notes = null)
     {
+        if (Status is not (DisputeStatus.Open or DisputeStatus.UnderReview))
+            throw new InvalidOperationException(
+                $"Cannot dismiss a dispute in status {Status}");
+
         Status = DisputeStatus.Dismissed;
         ResolvedBy = dismissedBy;
         ResolvedAt = DateTime.UtcNow;

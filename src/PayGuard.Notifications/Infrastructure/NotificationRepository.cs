@@ -44,4 +44,17 @@ public class NotificationRepository
         _context.Notifications.Update(notification);
         await _context.SaveChangesAsync();
     }
+
+    /// <summary>
+    /// Returns all distinct user IDs that have at least one unread notification.
+    /// Used by the digest background service to find recipients.
+    /// </summary>
+    public async Task<IReadOnlyList<Guid>> GetDistinctUsersWithUnreadAsync()
+    {
+        return await _context.Notifications
+            .Where(n => !n.IsRead)
+            .Select(n => n.UserId)
+            .Distinct()
+            .ToListAsync();
+    }
 }

@@ -41,6 +41,8 @@ public class DisputeController : BaseController
     }
 
     [HttpPost("{transactionId:guid}")]
+    [ProducesResponseType(typeof(DisputeResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> Open(Guid transactionId, [FromBody] OpenDisputeRequest request)
     {
         var userId = GetUserId();
@@ -54,6 +56,7 @@ public class DisputeController : BaseController
     }
 
     [HttpGet]
+    [ProducesResponseType(typeof(IReadOnlyList<DisputeResult>), 200)]
     public async Task<IActionResult> List()
     {
         var userId = GetUserId();
@@ -62,6 +65,8 @@ public class DisputeController : BaseController
     }
 
     [HttpGet("{id:guid}")]
+    [ProducesResponseType(typeof(DisputeResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
     public async Task<IActionResult> GetById(Guid id)
     {
         var userId = GetUserId();
@@ -77,6 +82,9 @@ public class DisputeController : BaseController
     }
 
     [HttpPost("{id:guid}/evidence")]
+    [ProducesResponseType(typeof(DisputeEvidenceResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
     public async Task<IActionResult> AddEvidence(Guid id, [FromBody] AddEvidenceRequest request)
     {
         var userId = GetUserId();
@@ -152,6 +160,7 @@ public class DisputeController : BaseController
     }
 
     [HttpGet("transaction/{transactionId:guid}")]
+    [ProducesResponseType(typeof(IReadOnlyList<DisputeResult>), 200)]
     public async Task<IActionResult> GetByTransaction(Guid transactionId)
     {
         var userId = GetUserId();
@@ -164,6 +173,8 @@ public class DisputeController : BaseController
 
     [HttpPost("{id:guid}/resolve")]
     [Authorize(Roles = "Admin")]
+    [ProducesResponseType(typeof(DisputeResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> Resolve(Guid id, [FromBody] ResolveDisputeRequest request)
     {
         var adminId = GetUserId();
@@ -178,6 +189,8 @@ public class DisputeController : BaseController
 
     [HttpPost("{id:guid}/dismiss")]
     [Authorize(Roles = "Admin")]
+    [ProducesResponseType(typeof(DisputeResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> Dismiss(Guid id, [FromBody] DismissDisputeRequest request)
     {
         var adminId = GetUserId();
@@ -192,6 +205,7 @@ public class DisputeController : BaseController
 
     [HttpGet("pending")]
     [Authorize(Roles = "Admin")]
+    [ProducesResponseType(typeof(IReadOnlyList<DisputeResult>), 200)]
     public async Task<IActionResult> GetPending()
     {
         var open = await _disputeService.GetDisputesByStatusAsync(DisputeStatus.Open);

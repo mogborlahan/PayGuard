@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using PayGuard.Shared.Events;
 using PayGuard.Shared.Abstractions;
 using RabbitMQ.Client;
 
@@ -81,6 +82,7 @@ public class RabbitMqEventBus : IEventBus, IDisposable
     private static string ResolveRoutingKey(object @event) => @event switch
     {
         TransactionEventMessage m => $"transaction.{m.EventType}",
+        PaymentLinkEventMessage m => $"payment-link.{m.EventType}",
         _ => $"event.{@event.GetType().Name}"
     };
 

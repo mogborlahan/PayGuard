@@ -17,7 +17,16 @@ public static class DependencyInjection
             options.UseNpgsql(configuration.GetConnectionString("Default")));
 
         services.AddScoped<NotificationRepository>();
+        services.AddScoped<NotificationPreferenceRepository>();
+        services.AddScoped<DeviceTokenRepository>();
         services.AddScoped<NotificationService>();
+        services.AddScoped<FirebasePushService>();
+        services.AddScoped<NotificationDigestService>();
+        services.AddHostedService<NotificationDigestBackgroundService>();
+
+        // Firebase Cloud Messaging options
+        var firebaseSection = configuration.GetSection("Firebase");
+        services.Configure<FirebaseOptions>(options => firebaseSection.Bind(options));
 
         return services;
     }

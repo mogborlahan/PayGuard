@@ -38,6 +38,8 @@ public class TransactionsController : BaseController
     }
 
     [HttpPost]
+    [ProducesResponseType(typeof(TransactionResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> Create([FromBody] CreateTransactionRequest request)
     {
         var userId = GetUserId();
@@ -56,6 +58,7 @@ public class TransactionsController : BaseController
     }
 
     [HttpGet]
+    [ProducesResponseType(typeof(IReadOnlyList<TransactionResult>), 200)]
     public async Task<IActionResult> List()
     {
         var userId = GetUserId();
@@ -65,6 +68,8 @@ public class TransactionsController : BaseController
     }
 
     [HttpGet("{id:guid}")]
+    [ProducesResponseType(typeof(TransactionResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
     public async Task<IActionResult> GetById(Guid id)
     {
         var result = await _escrowService.GetTransactionAsync(id);
@@ -81,6 +86,8 @@ public class TransactionsController : BaseController
     }
 
     [HttpPost("{id:guid}/fund")]
+    [ProducesResponseType(typeof(TransactionResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> Fund(Guid id)
     {
         var userId = GetUserId();
@@ -95,6 +102,8 @@ public class TransactionsController : BaseController
     }
 
     [HttpPost("{id:guid}/start-delivery")]
+    [ProducesResponseType(typeof(TransactionResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> StartDelivery(Guid id)
     {
         var userId = GetUserId();
@@ -109,6 +118,8 @@ public class TransactionsController : BaseController
     }
 
     [HttpPost("{id:guid}/confirm-delivery")]
+    [ProducesResponseType(typeof(TransactionResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> ConfirmDelivery(Guid id)
     {
         var userId = GetUserId();
@@ -125,6 +136,8 @@ public class TransactionsController : BaseController
     [HttpPost("{id:guid}/release")]
     [RequireScope("escrow:release")]
     [RequireStepUp]
+    [ProducesResponseType(typeof(TransactionResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> ReleaseFunds(Guid id, [FromBody] ReleaseFundsRequest request)
     {
         var userId = GetUserId();
@@ -150,6 +163,8 @@ public class TransactionsController : BaseController
     [HttpPost("{id:guid}/cancel")]
     [RequireScope("escrow:cancel")]
     [RequireStepUp]
+    [ProducesResponseType(typeof(TransactionResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> Cancel(Guid id, [FromBody] CancelTransactionRequest request)
     {
         var userId = GetUserId();
@@ -175,6 +190,8 @@ public class TransactionsController : BaseController
     [HttpPost("{id:guid}/dispute")]
     [RequireScope("escrow:dispute")]
     [RequireStepUp]
+    [ProducesResponseType(typeof(TransactionResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> Dispute(Guid id)
     {
         var userId = GetUserId();
@@ -192,6 +209,8 @@ public class TransactionsController : BaseController
     [HttpPost("{id:guid}/auto-release")]
     [RequireScope("escrow:auto-release")]
     [RequireStepUp]
+    [ProducesResponseType(typeof(TransactionResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> AutoRelease(Guid id)
     {
         var settlementRef = $"ARL-{id:N}";
@@ -214,6 +233,8 @@ public class TransactionsController : BaseController
     }
 
     [HttpGet("{id:guid}/events")]
+    [ProducesResponseType(typeof(IReadOnlyList<EventResult>), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
     public async Task<IActionResult> GetEvents(Guid id)
     {
         var transaction = await _escrowService.GetTransactionAsync(id);

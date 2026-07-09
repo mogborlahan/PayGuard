@@ -1,0 +1,252 @@
+using Microsoft.Extensions.Logging;
+using PayGuard.Payments.Application;
+using PayGuard.Payments.Domain;
+using PayGuard.Shared.Abstractions;
+using PayGuard.Shared.Events;
+using PayGuard.Shared.Extensions;
+
+namespace PayGuard.Payments.Infrastructure;
+
+public class PaymentLinkService
+{
+    private readonly IPaymentLinkRepository _repository;
+    private readonly IEventBus _eventBus;
+    private readonly ILogger<PaymentLinkService> _logger;
+
+    private static readonly TimeSpan DefaultExpiry = TimeSpan.FromDays(7);
+
+    public PaymentLinkService(
+        IPaymentLinkRepository repository,
+        IEventBus eventBus,
+        ILogger<PaymentLinkService> logger)
+    {
+        _repository = repository;
+        _eventBus = eventBus;
+        _logger = logger;
+    }
+
+    public virtual async Task<Result<PaymentLinkResult>> CreateLinkAsync(CreatePaymentLinkCommand command)
+    {
+        if (command.Quantity <= 0)
+            return Result.Failure<PaymentLinkResult>("Quantity must be greater than zero");
+
+        if (command.UnitPrice <= 0)
+            return Result.Failure<PaymentLinkResult>("Unit price must be greater than zero");
+
+        var expiry = command.ExpiresAt ?? DateTime.UtcNow.Add(DefaultExpiry);
+        if (expiry <= DateTime.UtcNow)
+            return Result.Failure<PaymentLinkResult>("Expiry must be in the future");
+
+        var link = new PaymentLink(
+            command.SellerUserId,
+            command.Description,
+            command.Quantity,
+            command.UnitPrice,
+            command.Currency,
+            expiry);
+
+        await _repository.AddAsync(link);
+
+        // Publish payment-link.created event
+        await PublishEventAsync("payment-link.created", link);
+
+        _logger.LogInformation(
+            "Payment link created: {LinkId}, Seller={SellerId}, Amount={Amount}, Fee={Fee}",
+            link.Id, link.SellerUserId, link.EscrowAmount, link.TotalFee);
+
+        return Result.Success(Map(link));
+    }
+
+    public virtual async Task<Result<PaymentLinkResult>> GetLinkAsync(string token)
+    {
+        var link = await _repository.GetByTokenAsync(token);
+        if (link is null)
+            return Result.Failure<PaymentLinkResult>("Payment link not found");
+
+        // Record view
+        link.RecordView();
+        await _repository.UpdateAsync(link);
+
+        // Publish payment-link.viewed event
+        await PublishEventAsync("payment-link.viewed", link);
+
+        return Result.Success(Map(link));
+    }
+
+    public async Task<Result<PaymentLinkResult>> GetLinkByIdAsync(Guid id)
+    {
+        var link = await _repository.GetByIdAsync(id);
+        if (link is null)
+            return Result.Failure<PaymentLinkResult>("Payment link not found");
+
+        return Result.Success(Map(link));
+    }
+
+    public virtual async Task<Result<PaymentLinkResult>> RedeemLinkAsync(string token, Guid buyerUserId, Guid transactionId)
+    {
+        var link = await _repository.GetByTokenAsync(token);
+        if (link is null)
+            return Result.Failure<PaymentLinkResult>("Payment link not found");
+
+        if (!link.ValidateToken(token))
+            return Result.Failure<PaymentLinkResult>("Invalid payment link token");
+
+        if (!link.IsRedeemable)
+            return Result.Failure<PaymentLinkResult>(
+                link.IsExpired ? "This payment link has expired" : "This payment link has already been used");
+
+        link.MarkRedeemed(buyerUserId, transactionId);
+        await _repository.UpdateAsync(link);
+
+        _logger.LogInformation(
+            "Payment link redeemed: {LinkId}, Buyer={BuyerId}, Transaction={TransactionId}",
+            link.Id, buyerUserId, transactionId);
+
+        return Result.Success(Map(link));
+    }
+
+    public virtual async Task<Result> CancelLinkAsync(Guid id, Guid userId)
+    {
+        var link = await _repository.GetByIdAsync(id);
+        if (link is null)
+            return Result.Failure("Payment link not found");
+
+        if (link.SellerUserId != userId)
+            return Result.Failure("Only the seller who created this link can cancel it");
+
+        link.Cancel();
+        await _repository.UpdateAsync(link);
+
+        _logger.LogInformation("Payment link cancelled: {LinkId}", link.Id);
+
+        return Result.Success();
+    }
+
+    public virtual async Task<Result> ExtendLinkExpiryAsync(Guid id, Guid userId, TimeSpan extension)
+    {
+        var link = await _repository.GetByIdAsync(id);
+        if (link is null)
+            return Result.Failure("Payment link not found");
+
+        if (link.SellerUserId != userId)
+            return Result.Failure("Only the seller who created this link can extend it");
+
+        if (link.Status != PaymentLinkStatus.Active)
+            return Result.Failure("Only active payment links can have their expiry extended");
+
+        link.ExtendExpiry(extension);
+        await _repository.UpdateAsync(link);
+
+        _logger.LogInformation(
+            "Payment link expiry extended: {LinkId}, NewExpiry={Expiry}", link.Id, link.ExpiresAt);
+
+        return Result.Success();
+    }
+
+    public virtual async Task<Result<IReadOnlyList<PaymentLinkListItemResult>>> GetSellerLinksAsync(
+        Guid sellerUserId, PaymentLinkStatus? status = null)
+    {
+        var links = await _repository.GetBySellerAsync(sellerUserId, status);
+        return Result.Success<IReadOnlyList<PaymentLinkListItemResult>>(
+            links.Select(MapListItem).ToList());
+    }
+
+    public virtual async Task<Result<PaymentLinkAnalyticsResult>> GetAnalyticsAsync(Guid sellerUserId)
+    {
+        var links = await _repository.GetBySellerAsync(sellerUserId);
+        var activeLinks = links.Count(l => l.Status == PaymentLinkStatus.Active && !l.IsExpired);
+        var usedLinks = links.Count(l => l.Status == PaymentLinkStatus.Used);
+        var expiredLinks = links.Count(l => l.Status == PaymentLinkStatus.Expired || l.IsExpired);
+        var totalViews = links.Sum(l => l.ViewCount);
+        var totalConversions = usedLinks;
+        var conversionRate = totalViews > 0 ? (double)totalConversions / totalViews * 100 : 0;
+        var totalVolume = links.Where(l => l.Status == PaymentLinkStatus.Used).Sum(l => l.EscrowAmount);
+        var totalFees = links.Where(l => l.Status == PaymentLinkStatus.Used).Sum(l => l.TotalFee);
+
+        return Result.Success(new PaymentLinkAnalyticsResult(
+            links.Count, activeLinks, usedLinks, expiredLinks,
+            totalViews, totalConversions, conversionRate, totalVolume, totalFees));
+    }
+
+    /// <summary>
+    /// Marks a payment link as paid after its associated escrow transaction is funded via webhook.
+    /// Looks up the link by the escrow transaction ID.
+    /// </summary>
+    public async Task<Result> MarkLinkAsPaidByTransactionAsync(Guid transactionId)
+    {
+        var link = await _repository.GetByTransactionIdAsync(transactionId);
+        if (link is null)
+            return Result.Success(); // Not a payment link transaction — nothing to do
+
+        if (link.Status != PaymentLinkStatus.Used)
+        {
+            _logger.LogDebug(
+                "Payment link {LinkId} for transaction {TxnId} has status {Status}, not marking as paid",
+                link.Id, transactionId, link.Status);
+            return Result.Success();
+        }
+
+        link.MarkPaid();
+        await _repository.UpdateAsync(link);
+
+        // Publish payment-link.paid event
+        await PublishEventAsync("payment-link.paid", link);
+
+        _logger.LogInformation(
+            "Payment link marked as paid: {LinkId}, Transaction={TxnId}",
+            link.Id, transactionId);
+
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Processes expired payment links — marks them as expired and publishes events.
+    /// Called periodically by a background service.
+    /// </summary>
+    public async Task ProcessExpiredLinksAsync()
+    {
+        var expired = await _repository.GetExpiredLinksAsync();
+        foreach (var link in expired)
+        {
+            link.MarkExpired();
+            await _repository.UpdateAsync(link);
+
+            _logger.LogInformation(
+                "Payment link auto-expired: {LinkId}, Seller={SellerId}",
+                link.Id, link.SellerUserId);
+        }
+    }
+
+    private async Task PublishEventAsync(string eventType, PaymentLink link)
+    {
+        try
+        {
+            var message = new PaymentLinkEventMessage(
+                link.Id, link.SellerUserId, link.BuyerUserId, link.TransactionId,
+                link.EscrowAmount, link.Currency, link.TotalFee,
+                eventType, link.Status.ToString(), DateTime.UtcNow);
+
+            await _eventBus.PublishAsync(message);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to publish payment link event {EventType}", eventType);
+        }
+    }
+
+    private static PaymentLinkResult Map(PaymentLink l) => new(
+        l.Id, l.SellerUserId, l.Description, l.Quantity, l.UnitPrice,
+        l.EscrowAmount, l.BuyerFee, l.TotalPrice,
+        l.SellerFee, l.SellerPayout, l.TotalFee,
+        l.Currency, l.Status.ToString(),
+        $"/pay/{l.Token}", l.ViewCount,
+        l.CreatedAt, l.ExpiresAt,
+        l.BuyerUserId, l.TransactionId, l.PaidAt);
+
+    private static PaymentLinkListItemResult MapListItem(PaymentLink l) => new(
+        l.Id, l.Description, l.TotalPrice, l.Currency,
+        l.Status.ToString(), l.ViewCount,
+        l.CreatedAt, l.ExpiresAt,
+        l.TransactionId, l.PaidAt,
+        $"/pay/{l.Token}");
+}

@@ -7,6 +7,7 @@ public class PaymentDbContext : DbContext
 {
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<VirtualAccount> VirtualAccounts => Set<VirtualAccount>();
+    public DbSet<PaymentLink> PaymentLinks => Set<PaymentLink>();
 
     public PaymentDbContext(DbContextOptions<PaymentDbContext> options) : base(options) { }
 
@@ -43,6 +44,24 @@ public class PaymentDbContext : DbContext
             entity.Property(v => v.BankName).HasMaxLength(100).IsRequired();
             entity.Property(v => v.BankSlug).HasMaxLength(50).IsRequired();
             entity.HasIndex(v => v.UserId);
+        });
+
+        builder.Entity<PaymentLink>(entity =>
+        {
+            entity.ToTable("payment_links");
+
+            entity.HasKey(p => p.Id);
+            entity.Property(p => p.Description).HasMaxLength(500).IsRequired();
+            entity.Property(p => p.Quantity).IsRequired();
+            entity.Property(p => p.UnitPrice).HasPrecision(18, 2).IsRequired();
+            entity.Property(p => p.TotalPrice).HasPrecision(18, 2).IsRequired();
+            entity.Property(p => p.Currency).HasMaxLength(3).IsRequired();
+            entity.Property(p => p.Status).HasConversion<int>().IsRequired();
+            entity.Property(p => p.Token).HasMaxLength(64).IsRequired();
+            entity.HasIndex(p => p.Token).IsUnique();
+            entity.Property(p => p.ViewCount).IsRequired();
+            entity.HasIndex(p => p.SellerUserId);
+            entity.HasIndex(p => p.Status);
         });
     }
 }

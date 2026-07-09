@@ -41,6 +41,9 @@ public class AuthController : BaseController
 
     [AllowAnonymous]
     [HttpPost("register")]
+    [EnableRateLimiting("AuthRegister")]
+    [ProducesResponseType(typeof(AuthResponse), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> Register([FromBody] RegisterRequest request)
     {
         var command = new RegisterCommand(
@@ -66,6 +69,9 @@ public class AuthController : BaseController
 
     [AllowAnonymous]
     [HttpPost("login")]
+    [EnableRateLimiting("AuthLogin")]
+    [ProducesResponseType(typeof(AuthResponse), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 401)]
     public async Task<IActionResult> Login([FromBody] LoginRequest request)
     {
         var result = await _authService.LoginAsync(new LoginCommand(request.Email, request.Password));
@@ -77,6 +83,8 @@ public class AuthController : BaseController
 
     [AllowAnonymous]
     [HttpPost("refresh")]
+    [ProducesResponseType(typeof(AuthResponse), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 401)]
     public async Task<IActionResult> Refresh([FromBody] RefreshTokenRequest request)
     {
         var result = await _authService.RefreshTokenAsync(new RefreshTokenCommand(request.RefreshToken));
@@ -88,6 +96,8 @@ public class AuthController : BaseController
 
     [AllowAnonymous]
     [HttpPost("verify-email")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> VerifyEmail([FromBody] VerifyEmailRequest request)
     {
         var result = await _authService.VerifyEmailAsync(new VerifyEmailCommand(request.Email, request.Otp));
@@ -99,6 +109,8 @@ public class AuthController : BaseController
 
     [AllowAnonymous]
     [HttpPost("verify-phone")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> VerifyPhone([FromBody] VerifyPhoneRequest request)
     {
         var result = await _authService.VerifyPhoneAsync(new VerifyPhoneCommand(request.Phone, request.Otp));
@@ -110,6 +122,8 @@ public class AuthController : BaseController
 
     [AllowAnonymous]
     [HttpPost("forgot-password")]
+    [EnableRateLimiting("AuthForgotPassword")]
+    [ProducesResponseType(200)]
     public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequest request)
     {
         var result = await _authService.ForgotPasswordAsync(new ForgotPasswordCommand(request.Email));
@@ -120,6 +134,9 @@ public class AuthController : BaseController
 
     [AllowAnonymous]
     [HttpPost("reset-password")]
+    [EnableRateLimiting("AuthResetPassword")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request)
     {
         var result = await _authService.ResetPasswordAsync(
@@ -132,6 +149,7 @@ public class AuthController : BaseController
 
     [AllowAnonymous]
     [HttpPost("send-voice-otp")]
+    [ProducesResponseType(200)]
     public async Task<IActionResult> SendVoiceOtp([FromBody] SendVoiceOtpRequest request)
     {
         // Generate OTP and send via voice call
@@ -143,6 +161,7 @@ public class AuthController : BaseController
 
     [Authorize]
     [HttpPost("step-up/initiate")]
+    [ProducesResponseType(200)]
     public async Task<IActionResult> InitiateStepUp()
     {
         var userId = GetUserId();
@@ -160,6 +179,8 @@ public class AuthController : BaseController
 
     [Authorize]
     [HttpPost("step-up/verify")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> VerifyStepUp([FromBody] VerifyStepUpRequest request)
     {
         var userId = GetUserId();
@@ -173,6 +194,8 @@ public class AuthController : BaseController
 
     [Authorize]
     [HttpPost("logout-all")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> LogoutAll()
     {
         var userId = GetUserId();
@@ -195,6 +218,8 @@ public class AuthController : BaseController
 
     [Authorize]
     [HttpGet("profile")]
+    [ProducesResponseType(typeof(UserProfileResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
     public async Task<IActionResult> GetProfile()
     {
         var userId = GetUserId();

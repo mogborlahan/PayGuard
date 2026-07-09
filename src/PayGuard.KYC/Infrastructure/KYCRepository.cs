@@ -28,6 +28,26 @@ public class KYCRepository
             .OrderByDescending(d => d.CreatedAt)
             .ToListAsync();
 
+    /// <summary>
+    /// Returns all verified documents that have passed their expiry date.
+    /// Used by the KycDocumentExpiryService background job.
+    /// </summary>
+    public async Task<IReadOnlyList<KYCDocument>> GetExpiredDocumentsAsync() =>
+        await _context.KYCDocuments
+            .Where(d => d.Status == KYCStatus.Verified && d.ExpiresAt != null && d.ExpiresAt <= DateTime.UtcNow)
+            .OrderBy(d => d.ExpiresAt)
+            .ToListAsync();
+
+    /// <summary>
+    /// Returns the latest pending document for a user of a specific type (if any).
+    /// Used to check if a user has already resubmitted a document.
+    /// </summary>
+    public async Task<KYCDocument?> GetLatestPendingByUserAndTypeAsync(Guid userId, DocumentType documentType) =>
+        await _context.KYCDocuments
+            .Where(d => d.UserId == userId && d.DocumentType == documentType && d.Status == KYCStatus.Pending)
+            .OrderByDescending(d => d.CreatedAt)
+            .FirstOrDefaultAsync();
+
     public async Task AddAsync(KYCDocument document)
     {
         await _context.KYCDocuments.AddAsync(document);

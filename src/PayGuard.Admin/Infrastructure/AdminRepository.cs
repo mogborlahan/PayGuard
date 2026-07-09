@@ -12,12 +12,39 @@ public class AdminRepository
         _context = context;
     }
 
-    public async Task<IReadOnlyList<AuditLog>> GetAuditLogsAsync(int skip, int take) =>
-        await _context.AuditLogs
-            .OrderByDescending(l => l.CreatedAt)
+    public async Task<IReadOnlyList<AuditLog>> GetAuditLogsAsync(
+        int skip,
+        int take,
+        string? entityType = null,
+        string? action = null,
+        Guid? adminId = null,
+        DateTime? fromDate = null,
+        DateTime? toDate = null)
+    {
+        IQueryable<AuditLog> query = _context.AuditLogs;
+
+        if (!string.IsNullOrWhiteSpace(entityType))
+            query = query.Where(l => l.EntityType == entityType);
+
+        if (!string.IsNullOrWhiteSpace(action))
+            query = query.Where(l => l.Action.Contains(action));
+
+        if (adminId.HasValue)
+            query = query.Where(l => l.AdminId == adminId.Value);
+
+        if (fromDate.HasValue)
+            query = query.Where(l => l.CreatedAt >= fromDate.Value);
+
+        if (toDate.HasValue)
+            query = query.Where(l => l.CreatedAt <= toDate.Value);
+
+        query = query.OrderByDescending(l => l.CreatedAt);
+
+        return await query
             .Skip(skip)
             .Take(take)
             .ToListAsync();
+    }
 
     public async Task AddAuditLogAsync(AuditLog log)
     {

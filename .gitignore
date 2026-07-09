@@ -12,6 +12,11 @@ logs/
 .env
 *.env.local
 
+# Credentials / secrets (never commit)
+database/connection_string.txt
+*.pfx
+*.p12
+
 # IDE
 .vs/
 .vscode/

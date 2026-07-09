@@ -13,10 +13,17 @@ public class AdminService
         _repository = repository;
     }
 
-    public async Task<Result<IReadOnlyList<AuditLogResult>>> GetAuditLogsAsync(int page = 1, int pageSize = 50)
+    public async Task<Result<IReadOnlyList<AuditLogResult>>> GetAuditLogsAsync(
+        int page = 1,
+        int pageSize = 50,
+        string? entityType = null,
+        string? action = null,
+        Guid? adminId = null,
+        DateTime? fromDate = null,
+        DateTime? toDate = null)
     {
         var skip = (page - 1) * pageSize;
-        var logs = await _repository.GetAuditLogsAsync(skip, pageSize);
+        var logs = await _repository.GetAuditLogsAsync(skip, pageSize, entityType, action, adminId, fromDate, toDate);
         return Result.Success<IReadOnlyList<AuditLogResult>>(
             logs.Select(l => new AuditLogResult(
                 l.Id, l.AdminId, l.Action, l.EntityType, l.EntityId, l.Details, l.CreatedAt)).ToList());

@@ -10,10 +10,19 @@ public record KycDocumentResult(
     Guid? ReviewedBy,
     DateTime? ReviewedAt,
     string? RejectionReason,
-    string? Notes);
+    string? Notes,
+    DateTime? ExpiresAt,
+    DateTime? ExpiredAt,
+    Guid? PreviousVersionId);
 
 public record SubmitDocumentCommand(
     Guid UserId,
+    string DocumentType,
+    string FileUrl);
+
+public record ResubmitDocumentCommand(
+    Guid UserId,
+    Guid PreviousDocumentId,
     string DocumentType,
     string FileUrl);
 

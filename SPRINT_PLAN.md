@@ -17,18 +17,20 @@
 5. [Sprint 2: Identity & Auth](#5-sprint-2-identity--auth)
 6. [Sprint 3: Escrow Engine & Transactions](#6-sprint-3-escrow-engine--transactions)
 7. [Sprint 4: Payments, Wallet & Release Flows](#7-sprint-4-payments-wallet--release-flows)
-8. [Sprint 5: KYC, Trust & Fraud](#8-sprint-5-kyc-trust--fraud)
-9. [Sprint 6: Disputes, Notifications & Real-time](#9-sprint-6-disputes-notifications--real-time)
-10. [Sprint 7: Admin Portal & Audit](#10-sprint-7-admin-portal--audit)
-11. [Sprint 8: Testing, Security & Polish](#11-sprint-8-testing-security--polish)
-12. [Sprint 9: Production Readiness](#12-sprint-9-production-readiness)
-13. [Sprint 10: Blazor Hybrid + MAUI Frontend — Phase 1 (Scaffold & Auth)](#13-sprint-10-blazor-hybrid--maui-frontend--phase-1-scaffold--auth)
-14. [Sprint 11: Blazor Hybrid + MAUI Frontend — Phase 2 (Core Screens)](#14-sprint-11-blazor-hybrid--maui-frontend--phase-2-core-screens)
-15. [Sprint 12: Blazor Hybrid + MAUI Frontend — Phase 3 (Admin, Real-time & Polish)](#15-sprint-12-blazor-hybrid--maui-frontend--phase-3-admin-real-time--polish)
-16. [Appendix: Production-Ready Data Architecture](#appendix-production-ready-data-architecture)
-17. [Appendix: Dependency Graph](#appendix-dependency-graph)
-18. [Appendix: Task Allocation by Developer Role](#appendix-task-allocation-by-developer-role)
-19. [Appendix: Effort Summary](#appendix-effort-summary)
+8. [Sprint 4b: Payment Links & Fee Model](#8-sprint-4b-payment-links--fee-model)
+9. [Sprint 5: KYC, Trust & Fraud](#9-sprint-5-kyc-trust--fraud)
+10. [Sprint 6: Disputes, Notifications & Real-time](#10-sprint-6-disputes-notifications--real-time)
+11. [Sprint 7: Admin Portal & Audit](#11-sprint-7-admin-portal--audit)
+12. [Sprint 8: Testing, Security & Polish](#12-sprint-8-testing-security--polish)
+13. [Sprint 9: Production Readiness](#13-sprint-9-production-readiness)
+14. [Sprint 10: Blazor Hybrid + MAUI Frontend — Phase 1 (Scaffold & Auth)](#14-sprint-10-blazor-hybrid--maui-frontend--phase-1-scaffold--auth)
+15. [Sprint 11: Blazor Hybrid + MAUI Frontend — Phase 2 (Core Screens)](#15-sprint-11-blazor-hybrid--maui-frontend--phase-2-core-screens)
+16. [Sprint 12: Blazor Hybrid + MAUI Frontend — Phase 3 (Admin, Real-time & Polish)](#16-sprint-12-blazor-hybrid--maui-frontend--phase-3-admin-real-time--polish)
+17. [Appendix: Production-Ready Data Architecture](#appendix-production-ready-data-architecture)
+18. [Appendix: Dependency Graph](#appendix-dependency-graph)
+19. [Appendix: Task Allocation by Developer Role](#appendix-task-allocation-by-developer-role)
+20. [Appendix: Effort Summary](#appendix-effort-summary)
+21. [Appendix: TrustPay BRD Alignment & Gaps Summary](#appendix-trustpay-brd-alignment--gaps-summary)
 
 ---
 
@@ -339,14 +341,15 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 | 2 | Identity & Auth | 1 week | 10 | M | **10/10 (100%)** |
 | 3 | Escrow Engine & Transactions | 1 week | 9 | M | **9/9 (100%)** |
 | 4 | Payments, Wallet & Release | 2 weeks | 12 | L | **12/12 (100%)** |
+| 4b | Payment Links & Fee Model | 2 weeks | 8 | L | **5/8 (63%)** |
 | 5 | KYC, Trust & Fraud | 2 weeks | 10 | L | **6/10 (60%)** |
 | 6 | Disputes, Notifications & Real-time | 2 weeks | 13 | XL | **9/13 (69%)** |
 | 7 | Admin Portal & Audit | 1 week | 7 | M | **4/7 (57%)** |
 | 8 | Testing, Security & Polish | 2 weeks | 15 | XL | **15/15 (100%)** |
 | 9 | Production Readiness | 2 weeks | 12 | XL | **3/12 (25%)** |
 
-**Overall Backend: 82/102 stories complete (~80%) | 8 Test Projects with 210+ tests**
-**Remaining: ~11 weeks of backend work + 7 weeks of frontend (MAUI)**
+**Overall Backend: 87/110 stories complete (~79%) | 8 Test Projects with 210+ tests**
+**Remaining: ~12 weeks of backend work + 7 weeks of frontend (MAUI)**
 
 ---
 
@@ -495,7 +498,42 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 
 ---
 
-## 8. Sprint 5: KYC, Trust & Fraud
+## 8. Sprint 4b: Payment Links & Fee Model
+
+> **New sprint added from TrustPay BRD alignment — Payment Link System and Fee Model were specified in the TrustPay BRD but not yet implemented in PayGuard.**
+
+**Goal:** Implement the Payment Link System and Fee Model as specified in the TrustPay BRD.
+
+**Duration:** 2 weeks | **Effort:** L | **Dependencies:** Sprint 4 (payments infrastructure)
+
+### 8.1 Stories
+
+| # | Story | Status | Effort | Acceptance Criteria |
+|---|-------|--------|--------|-------------------|
+| 4b.1 | Create PaymentLink entity and database schema | ✅ Complete | M | `PaymentLinks` table: Id, SellerUserId, Description, Quantity, UnitPrice, TotalPrice (computed as UnitPrice × Quantity × 1.01 to include buyer fee), Status (Active/Used/Expired), ViewCount, CreatedAt, ExpiresAt, BuyerUserId (nullable); EF Core migration created |
+| 4b.2 | Implement Payment Link creation endpoint (seller flow) | ✅ Complete | M | `POST /api/payment-links` — seller creates link with item details; system generates GUID + HMAC-signed token; validates quantity > 0, unit price > 0; sets configurable expiry (default 7 days); returns shareable URL with token |
+| 4b.3 | Implement Payment Link redemption endpoint (buyer flow) | ✅ Complete | M | `GET /api/payment-links/{guid}` — validates HMAC signature, checks expiry, enforces one-time use; creates escrow transaction; returns escrow initiation details with payment methods |
+| 4b.4 | Add payment link rate limiting (20/min) | ✅ Complete | S | New rate limit policy `PayLink` with `PermitLimit = 20`, `Window = TimeSpan.FromMinutes(1)`; applied to payment link redemption endpoints |
+| 4b.5 | Implement Fee Model (2% total: 1% buyer + 1% seller) | ✅ Complete | M | `TotalPrice = (UnitPrice × Quantity) × 1.01` — buyer sees 1% fee added to displayed total; at release, system computes `SellerPayout = EscrowAmount × 0.99` (1% seller fee deducted before release); fee transactions recorded in `FeeTransactions` table; revenue metrics in admin dashboard |
+| 4b.6 | **Escrow Landing Page** — branded page at `/pay/{guid}?token=...` | 🔄 To Do | M | Hosted Razor Page showing item details (description, quantity, unit price), price breakdown (subtotal + 1% buyer fee = total), payment method selection (Paystack card, bank transfer, virtual account), and current escrow status after payment. Uses TrustPay design system (black bg, indigo accent, Glass3D cards). |
+| 4b.7 | **Seller Link Dashboard** — list/manage links with analytics | 🔄 To Do | M | API endpoints: `GET /api/payment-links` (list seller's links with status filter), `DELETE /api/payment-links/{id}` (deactivate link), `PATCH /api/payment-links/{id}/extend` (extend expiry). Analytics: views, conversion rate, total volume per link. Dashboard page using TrustPay design system. |
+| 4b.8 | **Payment Link Webhook Events** — publish lifecycle events | 🔄 To Do | M | Publish events to RabbitMQ: `payment-link.created`, `payment-link.viewed`, `payment-link.paid`, `payment-link.expired` via existing `IEventBus`. Events include link ID, seller/buyer IDs, amount, currency, and timestamps. |
+
+### 8.2 Definition of Done
+
+- [ ] Seller can create payment links with item details
+- [ ] Payment link URLs use HMAC-signed tokens for tamper protection
+- [ ] Expired or used payment links return appropriate error responses
+- [ ] Buyer can redeem a payment link, log in, and pay via Paystack
+- [ ] Rate limit of 20 requests/min enforced on payment link redemptions
+- [ ] Fee model charges 1% buyer + 1% seller on successful completion
+- [ ] Fee transactions are recorded in the financial ledger
+- [ ] All new endpoints have [ProducesResponseType] annotations
+- [ ] Unit tests cover: link creation, redemption, expiry, rate limiting, fee calculation
+
+---
+
+## 9. Sprint 5: KYC, Trust & Fraud
 
 **Goal:** Complete KYC automation, trust score calculation, and integrate the F# fraud detection engine.
 
@@ -516,11 +554,11 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 | 5.9 | Expose trust score in user profile API | 🔄 To Do | S | GET /api/auth/profile returns TrustScore |
 | 5.10 | Write unit + integration tests for KYC, Fraud, and Trust Score | 🔄 To Do | M | Test all KYC workflows, fraud scoring with various inputs, trust score calculation |
 
-### 8.2 Definition of Done
+### 9.2 Definition of Done
 
 ---
 
-## 9. Sprint 6: Disputes, Notifications & Real-time
+## 10. Sprint 6: Disputes, Notifications & Real-time
 
 **Goal:** Complete dispute workflows, implement real notification delivery, add remaining SignalR hubs.
 
@@ -543,16 +581,19 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 | 6.11 | Wire event bus for async notification processing | ✅ Complete | M | `RabbitMqEventBus` fully operational; `TransactionEventConsumer` hosted service subscribes to transaction events; events published for all state changes (created, funded, in_progress, delivered, released, cancelled, refunded, disputed); persistent messages with dead-letter capability |
 | 6.12 | Create notification batch/digest service | 🔄 To Do | M | Users can receive daily/weekly digest of unread notifications |
 | 6.13 | Write unit + integration tests for notification delivery | ✅ Complete | M | DisputeAutoEscalationServiceTests (6 tests) cover auto-escalation logic; EscrowServiceTests verify notification calls via `INotificationService.SendAsync`; TransactionsControllerTests verify SignalR notifications |
+| 6.14 | **NEW — Implement Dispute Messages (threaded communication)** | 🔄 To Do | M | `DisputeMessages` table: Id, DisputeId, SenderId, Message (text), CreatedAt; `POST /api/dispute/{id}/messages` — add message; `GET /api/dispute/{id}/messages` — list messages for a dispute; messages visible to dispute participants + admins; no file attachments in Phase 1 |
 
 ### 9.2 Definition of Done
 
 ---
 
-## 10. Sprint 7: Admin Portal & Audit
+## 11. Sprint 7: Admin Portal & Audit
 
 **Goal:** Complete remaining admin features and automatic audit logging.
 
 **Duration:** 1 week | **Effort:** M | **Dependencies:** Sprint 5 (KYC/Fraud), Sprint 6 (Notifications)
+
+> **TrustPay BRD alignment:** The Admin BRD specifies a role hierarchy (Super Admin, Admin, Support Agent, Fraud Analyst, Viewer) and specific dashboard sections (sidebar: Dashboard, Users, Escrows, Transactions, Disputes, Payment Links, Logs, Settings). These were not in the original PayGuard sprint plan and are added below.
 
 ### 10.1 Stories
 
@@ -564,7 +605,11 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 | 7.4 | Enhance admin dashboard with charts and trends | 🔄 To Do | M | Dashboard returns daily/weekly/monthly aggregates: transactions, volume, disputes, KYC |
 | 7.5 | Add admin notification (broadcast) capability | 🔄 To Do | S | POST /api/admin/notifications/broadcast — sends notification to all or filtered users |
 | 7.6 | Create internal-only admin web portal with localhost/VPN restriction | ✅ Complete (API) | M | `AdminHostRestrictionMiddleware` rejects external requests to `/api/admin/*`, `/admin/*`, `/hubs/admin/*` with 403 JSON; uses IPNetwork CIDR matching (localhost + private networks allowed); admin Razor Pages/Blazor Server portal not yet scaffolded |
-| 7.7 | Write integration tests for admin endpoints | 🔄 To Do | M | Test all admin endpoints with authorization, pagination, search, filtering |
+| 7.7 | **NEW — Implement Admin Role Hierarchy (5 roles)** | 🔄 To Do | M | Roles: Super Admin (full access + admin management), Admin (disputes, users, escrows, transactions), Support Agent (view escrows, basic support), Fraud Analyst (view transactions, flag accounts), Viewer (read-only dashboard). Implement via ASP.NET Core Identity roles with policy-based authorization. |
+| 7.8 | **NEW — Add Admin Dashboard Sidebar Sections** | 🔄 To Do | S | Sidebar: Dashboard, Users, Escrows, Transactions, Disputes, Payment Links, Logs, Settings. Each section shows relevant metrics and actions based on role permissions. |
+| 7.9 | **NEW — Add Dashboard Metrics (TrustPay BRD)** | 🔄 To Do | M | Dashboard endpoints return: Total users (+active), Total escrow volume, Completed transactions, Active disputes, Platform revenue (from fees). Returns daily/weekly/monthly aggregates with trend data. |
+| 7.10 | **NEW — Add SLA Tracking (KYC 24h, Dispute 48h)** | 🔄 To Do | S | Track KYC review times (alert if pending beyond 24h); track dispute resolution times (target 90% within 48h); expose SLA metrics in admin dashboard |
+| 7.11 | Write integration tests for admin endpoints | 🔄 To Do | M | Test all admin endpoints with authorization, pagination, search, filtering |
 
 ### 10.2 Definition of Done
 
@@ -575,7 +620,7 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 
 ---
 
-## 11. Sprint 8: Testing, Security & Polish
+## 12. Sprint 8: Testing, Security & Polish
 
 **Goal:** Achieve comprehensive test coverage and address all security/quality concerns.
 
@@ -601,7 +646,7 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 | 8.14 | Run full security audit (SAST + dependency scanning) | ✅ Complete | L | `dotnet list package --vulnerable` found 0 vulnerable packages. Build uses `-p:TreatWarningsAsErrors=true` for static analysis enforcement. |
 | 8.15 | Add VPN/proxy detection middleware with step-up trigger for flagged sessions | ✅ Complete | M | `VpnDetectionMiddleware` integrates ipapi.co JSON API; Redis caching (24h TTL) avoids rate limits; tags with `X-VPN-Detected` header; sets `RequireStepUp` context flag for step-up authentication trigger; configurable severity (monitor-only / require-step-up / log-only); skips private/localhost IPs; graceful failure (no blocking on API errors) |
 
-### 10.2 Definition of Done
+### 12.2 Definition of Done
 
 - [ ] 90%+ line coverage across all modules
 - [ ] Property-based tests pass (10,000+ random sequences)
@@ -614,13 +659,13 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 
 ---
 
-## 12. Sprint 9: Production Readiness
+## 13. Sprint 9: Production Readiness
 
 **Goal:** Deploy PayGuard to production with monitoring, CI/CD, and documentation.
 
 **Duration:** 2 weeks | **Effort:** XL | **Dependencies:** All prior sprints
 
-### 12.1 Stories
+### 13.1 Stories
 
 | # | Story | Status | Effort | Acceptance Criteria |
 |---|-------|--------|--------|-------------------|
@@ -638,7 +683,7 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 | 9.9 | Create end-to-end smoke tests | 🔄 To Do | M | CLI or script that runs through full happy path: register → login → create escrow → pay → deliver → release |
 | 9.10 | Final documentation pass | 🔄 To Do | M | Update all docs: README, ARCHITECTURE.md, API.md, deployment guide, troubleshooting |
 
-### 12.2 Definition of Done
+### 13.2 Definition of Done
 
 - [ ] CI/CD pipeline builds, tests, and deploys automatically
 - [ ] Production PostgreSQL is configured with backups
@@ -650,7 +695,11 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 
 ---
 
-## 13. Sprint 10: Blazor Hybrid + MAUI Frontend — Phase 1 (Scaffold & Auth)
+## 14. Sprint 10: Blazor Hybrid + MAUI Frontend — Phase 1 (Scaffold & Auth)
+
+> **TrustPay BRD alignment:** The BRD specifies a Blazor Server frontend with a specific design system (black #000000 background, electric indigo #6366F1 primary, Ubuntu font, Glass3D card design). The current PayGuard plan uses MAUI Hybrid. **Decision needed:** Adopt the BRD's design system for the MAUI frontend (recommended — applies the TrustPay visual identity without changing the technology stack) or implement a separate Blazor Server admin portal as the BRD specifies, keeping MAUI for the user-facing mobile app.
+>
+> **Provisional approach (until confirmed):** Apply the TrustPay design system (colors, typography, Glass3D) to the MAUI Blazor Hybrid frontend. The design system is documented below and should be implemented across all MAUI pages.
 
 **Goal:** Scaffold the MAUI project, set up the service layer, and implement auth screens (login, register, profile).
 
@@ -661,7 +710,8 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 | # | Story | Status | Effort | Acceptance Criteria |
 |---|-------|--------|--------|-------------------|
 | 10.1 | Scaffold PayGuard.Maui project with Blazor Hybrid template | 🔄 To Do | S | `dotnet new maui-blazor` project created; added to `PayGuard.slnx`; builds successfully |
-| 10.2 | Move DTOs from PayGuard.Web to PayGuard.Shared | 🔄 To Do | M | All request/response DTOs moved from `Web/DTOs/` → `Shared/DTOs/`; both Web and Maui reference shared location |
+| 10.2 | **UPDATED — Apply TrustPay Design System (colors, typography, Glass3D)** | 🔄 To Do | M | Implement design system: black (#000000) background, electric indigo (#6366F1) primary, emerald (#10B981) success, amber (#F59E0B) warning, red (#EF4444) danger, white (#FFFFFF) primary text, indigo-200 (#C7D2FE) secondary text, gray-800 (#1F2937) borders, Ubuntu font family, 4px spacing scale, Glass3D CSS on cards/panels/modals/nav containers only (not tables/full pages), max 8 glass elements per view, disable blur on mobile |
+| 10.3 | Move DTOs from PayGuard.Web to PayGuard.Shared | 🔄 To Do | M | All request/response DTOs moved from `Web/DTOs/` → `Shared/DTOs/`; both Web and Maui reference shared location |
 | 10.3 | Create `ApiClient` service with JWT auto-injection | 🔄 To Do | M | `HttpClient` wrapper that reads JWT from `SecureStorage` and attaches `Authorization: Bearer` header; handles 401 → auto-redirect to login |
 | 10.4 | Create `AuthService` in MAUI (login, register, token storage) | 🔄 To Do | M | Wraps auth API; stores JWT + refresh token in `SecureStorage`; exposes `IsLoggedIn`, `CurrentUser` |
 | 10.5 | Build Login page | 🔄 To Do | M | Email + password form; validation; error display; loading state; redirects to home on success |
@@ -684,13 +734,15 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 
 ---
 
-## 14. Sprint 11: Blazor Hybrid + MAUI Frontend — Phase 2 (Core Screens)
+## 15. Sprint 11: Blazor Hybrid + MAUI Frontend — Phase 2 (Core Screens)
 
-**Goal:** Build the core customer-facing screens: transactions, wallet, KYC, and disputes.
+**Goal:** Build the core customer-facing screens: transactions, wallet, KYC, disputes, and payment links.
 
-**Duration:** 3 weeks | **Effort:** XL | **Dependencies:** Sprint 10 (auth/scaffold)
+**Duration:** 3 weeks | **Effort:** XL | **Dependencies:** Sprint 10 (auth/scaffold), Sprint 4b (payment link APIs)
 
-### 14.1 Stories
+### 15.1 Stories
+
+> **TrustPay BRD alignment:** Added Payment Link pages (stories 11.16-11.17) to match the BRD's Payment Link System. All pages should use the TrustPay design system (black/indigo/Glass3D).
 
 | # | Story | Status | Effort | Acceptance Criteria |
 |---|-------|--------|--------|-------------------|
@@ -709,8 +761,10 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 | 11.13 | Build Dispute detail page | 🔄 To Do | M | Shows transaction reference, dispute status, evidence list; add evidence button; escalate/resolve status display |
 | 11.14 | Create `NotificationService` in MAUI | 🔄 To Do | S | Wraps notification API: list, unread count, mark read |
 | 11.15 | Build Notifications page | 🔄 To Do | M | List of notifications with read/unread styling; mark as read on tap; unread count badge on shell |
+| 11.16 | **NEW — Build Payment Link creation page (seller)** | 🔄 To Do | M | Form: item description, quantity, unit price, expiry date; preview with total; confirmation before submit; displays generated link URL + copy button; lists active/expired/used payment links |
+| 11.17 | **NEW — Build Payment Link redemption page (buyer)** | 🔄 To Do | M | Accessible via `/pay/{guid}?token=...` route; shows item details (description, quantity, price); requires login (redirect if not authenticated); initiates Paystack payment flow |
 
-### 14.2 Definition of Done
+### 15.2 Definition of Done
 
 - [ ] Transactions list, detail, and create pages work end-to-end
 - [ ] Paystack payment flow works (initialize → WebView callback → verify)
@@ -722,13 +776,15 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 
 ---
 
-## 15. Sprint 12: Blazor Hybrid + MAUI Frontend — Phase 3 (Admin, Real-time & Polish)
+## 16. Sprint 12: Blazor Hybrid + MAUI Frontend — Phase 3 (Admin, Real-time & Polish)
 
 **Goal:** Build admin screens, integrate SignalR for real-time updates, and polish the UI.
 
 **Duration:** 2 weeks | **Effort:** L | **Dependencies:** Sprint 11 (core screens), backend sprints (admin APIs, SignalR hubs)
 
-### 15.1 Stories
+> **TrustPay BRD alignment:** Admin dashboard should implement the BRD's sidebar sections (Dashboard, Users, Escrows, Transactions, Disputes, Payment Links, Logs, Settings) and metrics (Total users, Active users, Total escrow volume, Completed transactions, Active disputes, Revenue). All admin pages should use the TrustPay design system.
+
+### 16.1 Stories
 
 | # | Story | Status | Effort | Acceptance Criteria |
 |---|-------|--------|--------|-------------------|
@@ -887,14 +943,83 @@ Sprint 1 (Foundation)
 | 11 (MAUI Phase 2) | 5 | 10 | 0 | 0 | 40 | 3 | **0/15** |
 | 12 (MAUI Phase 3) | 1 | 9 | 1 | 0 | 34 | 2 | **0/11** |
 
-**Total: 406 story points / 20 weeks / ~5 months**
-**Backend complete: 82/102 stories | Test suite: 210+ tests across 8 test projects**
+**Total: 441 story points / 21 weeks / ~5.25 months**
+**Backend complete: 82/107 stories | Test suite: 210+ tests across 8 test projects**
 
 ---
 
 ### Sprint 9 Status
 
 **Sprint 9 is in progress (4/12 stories complete, 33%).**
+
+---
+
+## Appendix: TrustPay BRD Alignment & Gaps Summary
+
+During a comprehensive review of the TrustPay BRD documents (located in `docs/BRD/`), the following gaps and alignment items were identified between the TrustPay specification and the current PayGuard implementation.
+
+### Documents Reviewed
+
+| Document | Path | Summary |
+|----------|------|---------|
+| TrustPay BRD (consolidated) | `docs/BRD/BRD.md` | Unified BRD with design system, state machine, payment links, fee model, Glass3D UI |
+| TrustPay System BRD | `docs/BRD/System BRD/TrustPay - Business Requirement Document.rtf` | Full 22-page formal BRD covering executive summary, stakeholders, tech stack, scope |
+| TrustPay Admin BRD | `docs/BRD/Admin BRD/ADMIN BRD.docx` | Admin role hierarchy, dashboard, KYC/dispute oversight |
+| TrustPay User BRD | `docs/BRD/User BRD/USER BRD.docx` | Unified user model, user states, buyer/seller roles |
+| Agent Executable Prompt | `docs/BRD/Agent Executable Prompt.txt` | 11-step structured process for converting BRDs to agent-executable modules |
+
+### Gaps Identified and Addressed
+
+| # | Gap | BRD Source | PayGuard Status | Sprint Added To |
+|---|-----|------------|-----------------|-----------------|
+| 1 | **Payment Link System** — Seller creates HMAC-signed payment links; buyer redeem via `/pay/{guid}?token=...` | BRD.md §4 | ❌ Not implemented | **Sprint 4b** (new) |
+| 2 | **Fee Model** — 2% total (1% buyer + 1% seller), charged on successful completion | BRD.md §8 | ❌ Not implemented | **Sprint 4b** (new) |
+| 3 | **Payment Link Rate Limiting** — 20 requests/min on pay-link endpoints | BRD.md §12 | ❌ Not implemented (only Global/Auth/Admin policies exist) | **Sprint 4b** (new) |
+| 4 | **Dispute Messages** — Threaded messaging within disputes (`DisputeMessages` table) | BRD.md §9 | ❌ Not implemented (only evidence upload exists) | **Sprint 6** (story 6.14) |
+| 5 | **Admin Role Hierarchy** — 5 roles: Super Admin, Admin, Support Agent, Fraud Analyst, Viewer | Admin BRD §3 | ❌ Only single Admin role exists | **Sprint 7** (story 7.7) |
+| 6 | **Admin Dashboard Sidebar** — Dashboard, Users, Escrows, Transactions, Disputes, Payment Links, Logs, Settings | BRD.md §17 | ❌ Not implemented | **Sprint 7** (story 7.8) |
+| 7 | **Dashboard Metrics** — Total users, Active users, Escrow volume, Completed transactions, Active disputes, Revenue | BRD.md §17 | 🔄 Partially (some stats exist in AdminController) | **Sprint 7** (story 7.9) |
+| 8 | **KYC Processing SLA** — 90% of KYC reviews completed within 24 hours | Admin BRD §1.2 | ❌ Not implemented | **Sprint 7** (story 7.10) |
+| 9 | **Dispute Resolution SLA** — 90% resolved within 48 hours | User BRD §1.2 | ❌ Not implemented | **Sprint 7** (story 7.10) |
+| 10 | **Design System** — Black (#000000) bg, indigo (#6366F1) primary, Ubuntu font, Glass3D, 4px spacing | BRD.md §20-21 | ❌ No frontend yet | **Sprint 10** (story 10.2) |
+| 11 | **Payment Link Pages (MAUI)** — Create + redeem payment link UI | BRD.md §4 | ❌ Not planned originally | **Sprint 11** (stories 11.16-11.17) |
+| 12 | **Admin Dashboard UI (MAUI)** — Sidebar sections and metrics | BRD.md §17 | ❌ Not planned originally | **Sprint 12** (applied to existing stories) |
+| 13 | **User States** — Unverified → Verified/Active → Restricted → Suspended | User BRD §2.2 | 🔄 Partially (KYC status exists but not full state machine) | Documented for future refinement |
+| 14 | **Escrow State Alignment** — BRD uses Shipped/Completed instead of InProgress/Released | BRD.md §6 | ⚠️ Design decision needed | Documented in ADR pattern |
+| 15 | **Blazor Server vs API-First** — BRD specifies Blazor Server; PayGuard is API-first + MAUI | BRD.md §15 | ⚠️ Decision needed | Noted in Sprint 10 header |
+
+### Agent Execution Prompt Integration
+
+The `docs/BRD/Agent Executable Prompt.txt` defines an 11-step methodology for converting BRDs into atomic, agent-executable modules:
+
+1. **Scope Check** — List entities, flag contradictions/ambiguities
+2. **Core Aggregates** — Identify natural consistency boundaries
+3. **State Machines** — Extract all valid/invalid state transitions
+4. **Atomic Modules** — Convert requirements into deterministic modules
+5. **Decision Modules** — Extract conditional logic into separate modules
+6. **Shared State Objects** — One per aggregate, not a global blob
+7. **Orchestration Flows** — Step-by-step module invocation per use case
+8. **Side Effect Modules** — External interactions (payments, email, SMS) separated
+9. **Idempotency & Safety** — Idempotency keys, retry, compensating actions
+10. **Human Checkpoint** — Items requiring human confirmation before build
+11. **Output Format** — Structured output: assumptions, aggregates, state machines, modules, etc.
+
+**Applied in this analysis:** Steps 0 (Scope Check), 0.5 (Ambiguity Log), and 1 (Core Aggregates) were used to identify the gaps above. Going forward, this prompt should be used as a structured methodology for:
+- Breaking down new features into atomic modules before implementation
+- Ensuring all ambiguity is surfaced before coding begins
+- Separating side-effect logic (email, SMS, payments) from business decisions
+- Enforcing idempotency on all payment/state-change operations
+
+### Key Design Decisions Required
+
+| Decision | Options | Recommended |
+|----------|---------|-------------|
+| **Escrow state names:** Shipped/Completed vs InProgress/Released | Align to BRD or keep current | Keep current (already integrated across codebase; ADR to document mapping) |
+| **Frontend tech:** Blazor Server (BRD) vs MAUI Hybrid (current plan) | Switch to Blazor Server or keep MAUI | Keep MAUI (cross-platform, mobile-ready); apply TrustPay design system to MAUI |
+| **Background jobs:** Hangfire (BRD) vs BackgroundService (current) | Switch or keep | Keep BackgroundService (simpler, no extra infra dependency) |
+| **File storage path:** Local `/var/data/escrow/proofs/` (BRD) vs MinIO (current) | Switch or keep | Keep MinIO (proper S3-compatible cloud storage, aligns with production architecture) |
+
+---
 
 | # | Story | Status | Effort | Notes |
 |---|-------|--------|--------|-------|
@@ -915,6 +1040,5 @@ Sprint 1 (Foundation)
 **To continue Sprint 9, start with** `docs/operational-runbook.md` for story 9.6.
 
 ---
-
 
 ---

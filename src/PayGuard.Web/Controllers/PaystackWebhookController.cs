@@ -9,6 +9,7 @@ using PayGuard.Web.DTOs;
 using PayGuard.Web.Middleware;
 using PayGuard.Wallet.Application;
 using PayGuard.Wallet.Infrastructure;
+using PayGuard.Payments.Domain;
 
 namespace PayGuard.Web.Controllers;
 
@@ -27,24 +28,27 @@ namespace PayGuard.Web.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/payments")]
-[EnableRateLimiting("Global")]
+[EnableRateLimiting("Webhook")]
 [SkipSanitization]
 public class PaystackWebhookController : ControllerBase
 {
     private readonly PaymentService _paymentService;
     private readonly EscrowService _escrowService;
     private readonly WalletService _walletService;
+    private readonly PaymentLinkService _paymentLinkService;
     private readonly ILogger<PaystackWebhookController> _logger;
 
     public PaystackWebhookController(
         PaymentService paymentService,
         EscrowService escrowService,
         WalletService walletService,
+        PaymentLinkService paymentLinkService,
         ILogger<PaystackWebhookController> logger)
     {
         _paymentService = paymentService;
         _escrowService = escrowService;
         _walletService = walletService;
+        _paymentLinkService = paymentLinkService;
         _logger = logger;
     }
 
@@ -56,6 +60,8 @@ public class PaystackWebhookController : ControllerBase
     /// </summary>
     [AllowAnonymous]
     [HttpPost("webhook")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> HandleWebhook()
     {
         string rawBody;
@@ -97,6 +103,7 @@ public class PaystackWebhookController : ControllerBase
             else if (webhookResult.TransactionId.HasValue)
             {
                 // Standard escrow payment — fund the escrow transaction
+                // Note: payment-link.paid events are published by PaymentService.HandleWebhookAsync
                 await FundEscrowTransactionAsync(webhookResult);
             }
         }

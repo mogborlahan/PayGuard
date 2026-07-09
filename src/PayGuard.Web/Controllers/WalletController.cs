@@ -26,6 +26,8 @@ public class WalletController : BaseController
     }
 
     [HttpGet("balance")]
+    [ProducesResponseType(typeof(WalletResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
     public async Task<IActionResult> GetBalance()
     {
         var userId = GetUserId();
@@ -38,6 +40,8 @@ public class WalletController : BaseController
     }
 
     [HttpGet("transactions")]
+    [ProducesResponseType(typeof(IReadOnlyList<WalletTransactionResult>), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> GetTransactions([FromQuery] int page = 1, [FromQuery] int pageSize = 20)
     {
         var userId = GetUserId();
@@ -52,6 +56,8 @@ public class WalletController : BaseController
     [HttpPost("transfer")]
     [RequireScope("wallet:transfer")]
     [RequireStepUp]
+    [ProducesResponseType(typeof(WalletTransactionResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> Transfer([FromBody] TransferRequest request)
     {
         var userId = GetUserId();
@@ -67,6 +73,8 @@ public class WalletController : BaseController
     [HttpPost("withdraw")]
     [RequireScope("wallet:withdraw")]
     [RequireStepUp]
+    [ProducesResponseType(typeof(WalletTransactionResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> Withdraw([FromBody] WithdrawRequest request)
     {
         var userId = GetUserId();

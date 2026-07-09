@@ -46,6 +46,15 @@ public record SetConfigRequest(
 public record DisableUserRequest(
     [StringLength(1000)] string? Reason);
 
+public record SetNotificationPreferenceRequest(
+    [Required, StringLength(100)] string EventType,
+    [Required, StringLength(20)] string Channel,
+    [Required] bool IsEnabled);
+
+public record RegisterDeviceTokenRequest(
+    [Required, StringLength(512)] string Token,
+    [Required, StringLength(20)] string Platform);
+
 public record FreezeWalletRequest(
     [StringLength(1000)] string? Reason);
 

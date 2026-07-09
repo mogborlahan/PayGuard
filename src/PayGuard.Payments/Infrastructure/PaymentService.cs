@@ -19,6 +19,7 @@ public class PaymentService
     private readonly IConnectionMultiplexer _redis;
     private readonly IConfiguration _configuration;
     private readonly ILogger<PaymentService> _logger;
+    private readonly PaymentLinkService _paymentLinkService;
 
     public PaymentService(
         IPaymentRepository repository,
@@ -26,7 +27,8 @@ public class PaymentService
         IDistributedLockService lockService,
         IConnectionMultiplexer redis,
         IConfiguration configuration,
-        ILogger<PaymentService> logger)
+        ILogger<PaymentService> logger,
+        PaymentLinkService? paymentLinkService = null)
     {
         _repository = repository;
         _paystackClient = paystackClient;
@@ -34,6 +36,7 @@ public class PaymentService
         _redis = redis;
         _configuration = configuration;
         _logger = logger;
+        _paymentLinkService = paymentLinkService!;
     }
 
     private static string LockKeyForTransaction(Guid transactionId) => $"payment:txn:{transactionId:N}";
@@ -338,6 +341,13 @@ public class PaymentService
         // 9. Mark as success
         payment.MarkSuccess();
         await _repository.UpdateAsync(payment);
+
+        // If this payment was for an escrow transaction created via a payment link,
+        // mark the payment link as paid and publish a payment-link.paid event
+        if (_paymentLinkService is not null)
+        {
+            await _paymentLinkService.MarkLinkAsPaidByTransactionAsync(payment.TransactionId);
+        }
 
         _logger.LogInformation(
             "Payment {PaymentId} (ref: {Reference}) marked as success via webhook",

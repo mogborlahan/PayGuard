@@ -2,6 +2,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using PayGuard.Dispute.Domain;
+using PayGuard.Notifications.Application;
+using PayGuard.Notifications.Infrastructure;
 using PayGuard.Shared.Enums;
 
 namespace PayGuard.Dispute.Infrastructure;
@@ -56,6 +58,7 @@ public class DisputeAutoEscalationService : BackgroundService
     {
         using var scope = _scopeFactory.CreateScope();
         var repository = scope.ServiceProvider.GetRequiredService<DisputeRepository>();
+        var notificationService = scope.ServiceProvider.GetRequiredService<NotificationService>();
 
         // Fetch all Open disputes
         var openDisputes = await repository.GetByStatusAsync(DisputeStatus.Open);
@@ -81,6 +84,21 @@ public class DisputeAutoEscalationService : BackgroundService
                     notes: $"Auto-escalated after {AutoEscalationThreshold.Days} days without resolution");
 
                 await repository.UpdateAsync(dispute);
+
+                // Notify the user that their dispute has been escalated
+                try
+                {
+                    await notificationService.SendAsync(new SendNotificationCommand(
+                        dispute.OpenedBy, "dispute.escalated", "in-app",
+                        dispute.OpenedBy.ToString(),
+                        "Dispute Escalated",
+                        $"Your dispute has been auto-escalated after {AutoEscalationThreshold.Days} days and is now under review."));
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to send escalation notification for dispute {DisputeId}", dispute.Id);
+                }
+
                 _logger.LogInformation(
                     "Auto-escalated dispute {DisputeId} on transaction {TransactionId} — open since {CreatedAt:O}",
                     dispute.Id, dispute.TransactionId, dispute.CreatedAt);

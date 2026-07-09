@@ -9,11 +9,19 @@ namespace PayGuard.Notifications.Infrastructure;
 public class NotificationService
 {
     private readonly NotificationRepository _repository;
+    private readonly NotificationPreferenceRepository _preferenceRepository;
+    private readonly FirebasePushService _pushService;
     private readonly ILogger<NotificationService> _logger;
 
-    public NotificationService(NotificationRepository repository, ILogger<NotificationService> logger)
+    public NotificationService(
+        NotificationRepository repository,
+        NotificationPreferenceRepository preferenceRepository,
+        FirebasePushService pushService,
+        ILogger<NotificationService> logger)
     {
         _repository = repository;
+        _preferenceRepository = preferenceRepository;
+        _pushService = pushService;
         _logger = logger;
     }
 
@@ -22,6 +30,19 @@ public class NotificationService
         if (!Enum.TryParse<NotificationType>(command.Type, ignoreCase: true, out var type))
             return Result.Failure<NotificationResult>($"Invalid notification type: {command.Type}");
 
+        // Check user's notification preferences before sending.
+        // If the user has disabled this channel/event type, skip silently.
+        var isEnabled = await _preferenceRepository.IsNotificationEnabledAsync(
+            command.UserId, command.Type, command.Channel);
+
+        if (!isEnabled)
+        {
+            _logger.LogDebug(
+                "Notification skipped: user {UserId} has disabled {Channel} for {EventType}",
+                command.UserId, command.Channel, command.Type);
+            return Result.Failure<NotificationResult>("Notification skipped per user preference");
+        }
+
         var notification = new Notification(
             command.UserId, type, command.Channel, command.Recipient, command.Subject, command.Body);
 
@@ -29,7 +50,7 @@ public class NotificationService
 
         try
         {
-            SendToChannel(notification);
+            await SendToChannelAsync(notification);
             notification.MarkSent();
             await _repository.UpdateAsync(notification);
         }
@@ -72,7 +93,41 @@ public class NotificationService
         return Result.Success(count);
     }
 
-    private void SendToChannel(Notification notification)
+    /// <summary>
+    /// Gets all notification preferences for a user.
+    /// If no preferences exist yet, creates default ones first.
+    /// </summary>
+    public async Task<Result<IReadOnlyList<NotificationPreferenceResult>>> GetPreferencesAsync(Guid userId)
+    {
+        await _preferenceRepository.SetDefaultPreferencesAsync(userId);
+        var prefs = await _preferenceRepository.GetByUserAsync(userId);
+
+        return Result.Success<IReadOnlyList<NotificationPreferenceResult>>(
+            prefs.Select(p => new NotificationPreferenceResult(
+                p.Id, p.EventType, p.Channel, p.IsEnabled)).ToList());
+    }
+
+    /// <summary>
+    /// Sets a notification preference for a user.
+    /// </summary>
+    public async Task<Result<NotificationPreferenceResult>> SetPreferenceAsync(SetPreferenceCommand command)
+    {
+        var validChannels = new[] { "email", "sms", "push", "in-app" };
+        if (!validChannels.Contains(command.Channel.ToLowerInvariant()))
+            return Result.Failure<NotificationPreferenceResult>(
+                $"Invalid channel. Allowed: {string.Join(", ", validChannels)}");
+
+        if (string.IsNullOrWhiteSpace(command.EventType))
+            return Result.Failure<NotificationPreferenceResult>("Event type is required");
+
+        var pref = await _preferenceRepository.SetPreferenceAsync(
+            command.UserId, command.EventType, command.Channel, command.IsEnabled);
+
+        return Result.Success(new NotificationPreferenceResult(
+            pref.Id, pref.EventType, pref.Channel, pref.IsEnabled));
+    }
+
+    private async Task SendToChannelAsync(Notification notification)
     {
         switch (notification.Channel.ToLowerInvariant())
         {
@@ -82,13 +137,23 @@ public class NotificationService
             case "sms":
                 _logger.LogInformation("SMS TO {Recipient}: {Subject}", notification.Recipient, notification.Subject);
                 break;
-            case "inapp":
+            case "in-app":
                 _logger.LogInformation("IN-APP TO {UserId}: {Subject}", notification.UserId, notification.Subject);
+                break;
+            case "push":
+                await SendPushNotificationAsync(notification);
                 break;
             default:
                 _logger.LogWarning("Unknown channel {Channel} for notification {Id}", notification.Channel, notification.Id);
                 break;
         }
+    }
+
+    private async Task SendPushNotificationAsync(Notification notification)
+    {
+        var sent = await _pushService.SendToUserAsync(notification.UserId, notification.Subject, notification.Body);
+        _logger.LogInformation("PUSH TO User {UserId}: {Subject} — sent to {Count} device(s)",
+            notification.UserId, notification.Subject, sent);
     }
 
     private static NotificationResult Map(Notification n) => new(
