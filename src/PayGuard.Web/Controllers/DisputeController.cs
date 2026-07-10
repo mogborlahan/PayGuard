@@ -172,7 +172,7 @@ public class DisputeController : BaseController
     }
 
     [HttpPost("{id:guid}/resolve")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Policy = "AdminDispute")]
     [ProducesResponseType(typeof(DisputeResult), 200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> Resolve(Guid id, [FromBody] ResolveDisputeRequest request)
@@ -188,7 +188,7 @@ public class DisputeController : BaseController
     }
 
     [HttpPost("{id:guid}/dismiss")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Policy = "AdminDispute")]
     [ProducesResponseType(typeof(DisputeResult), 200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> Dismiss(Guid id, [FromBody] DismissDisputeRequest request)
@@ -204,7 +204,7 @@ public class DisputeController : BaseController
     }
 
     [HttpGet("pending")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Policy = "AdminDispute")]
     [ProducesResponseType(typeof(IReadOnlyList<DisputeResult>), 200)]
     public async Task<IActionResult> GetPending()
     {

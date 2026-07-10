@@ -21,7 +21,12 @@ public enum UserRole
 {
     Buyer = 0,
     Seller = 1,
-    Admin = 2
+    Admin = 2,
+    SuperAdmin = 3,
+    SupportAgent = 4,
+    FraudAnalyst = 5,
+    Viewer = 6,
+    Auditor = 7
 }
 
 public enum WalletStatus

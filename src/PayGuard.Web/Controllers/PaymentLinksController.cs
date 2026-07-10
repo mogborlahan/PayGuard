@@ -37,7 +37,7 @@ public class PaymentLinksController : BaseController
 
     /// <summary>Creates a new payment link (seller action).</summary>
     [HttpPost]
-    [Authorize(Roles = "Seller,Admin")]
+    [Authorize(Roles = "Seller,SuperAdmin,SupportAgent,Admin")]
     [ProducesResponseType(typeof(PaymentLinkResult), 200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> CreateLink([FromBody] CreatePaymentLinkRequest request)
@@ -145,7 +145,7 @@ public class PaymentLinksController : BaseController
 
     /// <summary>Lists the authenticated seller's payment links with optional status filter.</summary>
     [HttpGet]
-    [Authorize(Roles = "Seller,Admin")]
+    [Authorize(Roles = "Seller,SuperAdmin,SupportAgent,Admin")]
     [ProducesResponseType(typeof(IReadOnlyList<PaymentLinkListItemResult>), 200)]
     public async Task<IActionResult> GetSellerLinks([FromQuery] PaymentLinkStatus? status = null)
     {
@@ -156,7 +156,7 @@ public class PaymentLinksController : BaseController
 
     /// <summary>Returns analytics for the authenticated seller's payment links.</summary>
     [HttpGet("analytics")]
-    [Authorize(Roles = "Seller,Admin")]
+    [Authorize(Roles = "Seller,SuperAdmin,SupportAgent,Admin")]
     [ProducesResponseType(typeof(PaymentLinkAnalyticsResult), 200)]
     public async Task<IActionResult> GetAnalytics()
     {
@@ -167,7 +167,7 @@ public class PaymentLinksController : BaseController
 
     /// <summary>Cancels/deactivates a payment link (seller action).</summary>
     [HttpDelete("{id:guid}")]
-    [Authorize(Roles = "Seller,Admin")]
+    [Authorize(Roles = "Seller,SuperAdmin,SupportAgent,Admin")]
     [ProducesResponseType(200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> CancelLink(Guid id)
@@ -213,7 +213,7 @@ public class PaymentLinksController : BaseController
     /// Shows all payment links with management actions and analytics.
     /// </summary>
     [HttpGet("~/seller/payment-links")]
-    [Authorize(Roles = "Seller,Admin")]
+    [Authorize(Roles = "Seller,SuperAdmin,SupportAgent,Admin")]
     [ProducesResponseType(200)]
     public async Task<IActionResult> Dashboard()
     {
@@ -234,7 +234,7 @@ public class PaymentLinksController : BaseController
 
     /// <summary>Extends the expiry of a payment link (seller action, default +7 days).</summary>
     [HttpPatch("{id:guid}/extend")]
-    [Authorize(Roles = "Seller,Admin")]
+    [Authorize(Roles = "Seller,SuperAdmin,SupportAgent,Admin")]
     [ProducesResponseType(200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> ExtendLinkExpiry(Guid id, [FromBody] ExtendPaymentLinkRequest request)
@@ -258,7 +258,7 @@ public class PaymentLinksController : BaseController
     /// and redirects back to /seller/payment-links with a status message.
     /// </summary>
     [HttpPost("{id:guid}/dashboard-cancel")]
-    [Authorize(Roles = "Seller,Admin")]
+    [Authorize(Roles = "Seller,SuperAdmin,SupportAgent,Admin")]
     [ProducesResponseType(302)]
     public async Task<IActionResult> DashboardCancelLink(Guid id)
     {
@@ -275,7 +275,7 @@ public class PaymentLinksController : BaseController
     /// and redirects back to /seller/payment-links with a status message.
     /// </summary>
     [HttpPost("{id:guid}/dashboard-extend")]
-    [Authorize(Roles = "Seller,Admin")]
+    [Authorize(Roles = "Seller,SuperAdmin,SupportAgent,Admin")]
     [ProducesResponseType(302)]
     public async Task<IActionResult> DashboardExtendLink(Guid id, [FromForm] int extensionDays = 7)
     {

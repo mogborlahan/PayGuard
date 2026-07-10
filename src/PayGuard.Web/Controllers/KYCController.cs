@@ -116,7 +116,7 @@ public class KYCController : BaseController
     }
 
     [HttpPost("review/{documentId:guid}")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Policy = "AdminKYC")]
     [ProducesResponseType(typeof(KycDocumentResult), 200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> ReviewDocument(Guid documentId, [FromBody] ReviewDocumentRequest request)
@@ -183,7 +183,7 @@ public class KYCController : BaseController
     }
 
     [HttpGet("pending")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Policy = "AdminKYC")]
     [ProducesResponseType(typeof(IReadOnlyList<KycDocumentResult>), 200)]
     public async Task<IActionResult> GetPendingReviews()
     {

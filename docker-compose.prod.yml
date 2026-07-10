@@ -1,0 +1,45 @@
+version: "3.9"
+
+# Production Docker Compose for PayGuard.
+# This compose file deploys ONLY the PayGuard API container — it does NOT
+# start local Postgres/Redis/RabbitMQ/MinIO because those are cloud-hosted
+# (Supabase, Upstash, CloudAMQP, Supabase Storage).
+#
+# Usage:
+#   1. Create a .env file (see .env.example) with production credentials
+#   2. docker compose -f docker-compose.prod.yml up -d
+#   3. docker compose -f docker-compose.prod.yml logs -f
+#
+# The .env file must contain:
+#   CONNECTIONSTRINGS__DEFAULT   — Supabase PostgreSQL connection string
+#   CONNECTIONSTRINGS__REDIS     — Upstash Redis connection string
+#   CONNECTIONSTRINGS__RABBITMQ  — CloudAMQP connection string
+#   JWT__SECRET                  — JWT signing key (min 32 chars)
+#   PAYSTACK__SECRETKEY          — Paystack secret key
+#   MINIO__*                     — MinIO/Supabase Storage credentials
+
+services:
+  payguard-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: payguard-api
+    ports:
+      - "${PAYGUARD_PORT:-5000}:8080"
+    env_file:
+      - .env
+    environment:
+      # Override ASP.NET environment for production
+      - ASPNETCORE_ENVIRONMENT=Production
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/api/health/ready"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"

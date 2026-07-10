@@ -30,7 +30,7 @@ namespace PayGuard.Web.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/[controller]")]
-[Authorize(Roles = "Admin")]
+[Authorize(Policy = "AdminOnly")]
 [EnableRateLimiting("Admin")]
 public class AdminController : BaseController
 {

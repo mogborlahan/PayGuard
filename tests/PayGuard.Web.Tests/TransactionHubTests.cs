@@ -29,7 +29,26 @@ public class SignalRTestFixture : IAsyncLifetime
             {
                 services.AddAuthentication(TestAuthHandler.SchemeName)
                     .AddScheme<TestAuthHandlerOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
-                services.AddAuthorization();
+                services.AddAuthorization(options =>
+                {
+                    // Must match policies from Program.cs for [Authorize(Policy = "...")] attributes
+                    options.AddPolicy("AdminOnly", policy =>
+                        policy.RequireRole("SuperAdmin", "SupportAgent", "Admin"));
+                    options.AddPolicy("AdminRead", policy =>
+                        policy.RequireRole("SuperAdmin", "SupportAgent", "FraudAnalyst", "Viewer", "Auditor", "Admin"));
+                    options.AddPolicy("AdminConfig", policy =>
+                        policy.RequireRole("SuperAdmin", "Admin"));
+                    options.AddPolicy("AdminAudit", policy =>
+                        policy.RequireRole("SuperAdmin", "Auditor", "Admin"));
+                    options.AddPolicy("AdminDispute", policy =>
+                        policy.RequireRole("SuperAdmin", "SupportAgent", "Admin"));
+                    options.AddPolicy("AdminKYC", policy =>
+                        policy.RequireRole("SuperAdmin", "SupportAgent", "Admin"));
+                    options.AddPolicy("AdminFraud", policy =>
+                        policy.RequireRole("SuperAdmin", "FraudAnalyst", "Admin"));
+                    options.AddPolicy("AdminWallet", policy =>
+                        policy.RequireRole("SuperAdmin", "SupportAgent", "Admin"));
+                });
                 services.AddSignalR();
                 services.AddCors(options =>
                 {

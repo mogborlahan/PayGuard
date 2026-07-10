@@ -156,7 +156,28 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         };
     });
 
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options =>
+{
+    // Admin role hierarchy policies — SuperAdmin has all access, others have scoped access.
+    // The legacy "Admin" role is included in all policies for backward compatibility
+    // with existing users and integration test infrastructure.
+    options.AddPolicy("AdminOnly", policy =>
+        policy.RequireRole("SuperAdmin", "SupportAgent", "Admin"));
+    options.AddPolicy("AdminRead", policy =>
+        policy.RequireRole("SuperAdmin", "SupportAgent", "FraudAnalyst", "Viewer", "Auditor", "Admin"));
+    options.AddPolicy("AdminConfig", policy =>
+        policy.RequireRole("SuperAdmin", "Admin"));
+    options.AddPolicy("AdminAudit", policy =>
+        policy.RequireRole("SuperAdmin", "Auditor", "Admin"));
+    options.AddPolicy("AdminDispute", policy =>
+        policy.RequireRole("SuperAdmin", "SupportAgent", "Admin"));
+    options.AddPolicy("AdminKYC", policy =>
+        policy.RequireRole("SuperAdmin", "SupportAgent", "Admin"));
+    options.AddPolicy("AdminFraud", policy =>
+        policy.RequireRole("SuperAdmin", "FraudAnalyst", "Admin"));
+    options.AddPolicy("AdminWallet", policy =>
+        policy.RequireRole("SuperAdmin", "SupportAgent", "Admin"));
+});
 
 builder.Services.AddSingleton<IConnectionMultiplexer>(sp =>
 {

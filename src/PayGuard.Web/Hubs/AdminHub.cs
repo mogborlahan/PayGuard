@@ -14,7 +14,7 @@ namespace PayGuard.Web.Hubs;
 /// Server-side sends via:
 ///   <c>IHubContext&lt;AdminHub&gt;.Clients.Group("admin").SendAsync("AlertReceived", ...)</c>
 /// </summary>
-[Authorize(Roles = "Admin")]
+[Authorize(Policy = "AdminOnly")]
 public class AdminHub : Hub
 {
     /// <summary>

@@ -61,7 +61,7 @@ public class JwtService
 
     private static IReadOnlySet<string> GetScopesForRole(string role) => role switch
     {
-        "Admin" => new HashSet<string>
+        "SuperAdmin" or "Admin" => new HashSet<string>
         {
             "escrow:create",
             "escrow:fund",
@@ -72,8 +72,30 @@ public class JwtService
             "escrow:dispute",
             "escrow:refund",
             "escrow:auto-release",
+            "wallet:transfer",
+            "wallet:withdraw",
+            "virtual-account:assign",
+            "virtual-account:manage"
+        },
+        "SupportAgent" => new HashSet<string>
+        {
+            "escrow:create",
+            "escrow:fund",
+            "escrow:start-delivery",
+            "escrow:confirm-delivery",
+            "escrow:release",
+            "escrow:cancel",
+            "escrow:dispute",
+            "escrow:refund",
             "wallet:transfer"
         },
+        "FraudAnalyst" => new HashSet<string>
+        {
+            "escrow:create",
+            "escrow:dispute"
+        },
+        "Viewer" => new HashSet<string>(),
+        "Auditor" => new HashSet<string>(),
         "Seller" => new HashSet<string>
         {
             "escrow:create",
