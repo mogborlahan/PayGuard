@@ -525,6 +525,103 @@ public class PaymentLinkServiceTests
         Assert.All(result.Value, l => Assert.StartsWith("/pay/", l.ShareUrl));
     }
 
+    // ── GetLinkByIdAsync ──────────────────────────────────────────────────
+
+    [Fact]
+    public async Task GetLinkById_WhenNotFound_ReturnsFailure()
+    {
+        // Arrange
+        _repository.Setup(r => r.GetByIdAsync(It.IsAny<Guid>()))
+            .ReturnsAsync((PaymentLink?)null);
+
+        // Act
+        var result = await _service.GetLinkByIdAsync(Guid.NewGuid());
+
+        // Assert
+        Assert.True(result.IsFailure);
+        Assert.Contains("Payment link not found", result.Error);
+    }
+
+    [Fact]
+    public async Task GetLinkById_WhenFound_ReturnsLink()
+    {
+        // Arrange
+        var link = MakeActiveLink();
+
+        _repository.Setup(r => r.GetByIdAsync(It.IsAny<Guid>()))
+            .ReturnsAsync(link);
+
+        // Act
+        var result = await _service.GetLinkByIdAsync(Guid.NewGuid());
+
+        // Assert
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(result.Value);
+        Assert.Equal(SellerUserId, result.Value.SellerUserId);
+    }
+
+    // ── ExtendLinkExpiryAsync (additional) ──────────────────────────────────
+
+    [Fact]
+    public async Task ExtendExpiry_WhenLinkNotActive_ReturnsFailure()
+    {
+        // Arrange — a used/cancelled link cannot have its expiry extended
+        var link = MakeActiveLink();
+        link.MarkRedeemed(BuyerUserId, Guid.NewGuid()); // status becomes Used
+
+        _repository.Setup(r => r.GetByIdAsync(It.IsAny<Guid>()))
+            .ReturnsAsync(link);
+
+        // Act
+        var result = await _service.ExtendLinkExpiryAsync(Guid.NewGuid(), SellerUserId, TimeSpan.FromDays(7));
+
+        // Assert
+        Assert.True(result.IsFailure);
+        Assert.Contains("Only active payment links", result.Error);
+        _repository.Verify(r => r.UpdateAsync(It.IsAny<PaymentLink>()), Times.Never);
+    }
+
+    // ── RedeemLinkAsync (additional) ────────────────────────────────────────
+
+    [Fact]
+    public async Task RedeemLink_WhenTokenInvalid_ReturnsFailure()
+    {
+        // Arrange — use a different token than the link's actual token
+        var link = MakeActiveLink();
+        var realToken = GetToken(link);
+
+        _repository.Setup(r => r.GetByTokenAsync(It.IsAny<string>()))
+            .ReturnsAsync(link);
+
+        // Act — pass a token that doesn't match the link's internal HMAC
+        var result = await _service.RedeemLinkAsync("invalid-token-that-wont-validate", BuyerUserId, Guid.NewGuid());
+
+        // Assert
+        Assert.True(result.IsFailure);
+        Assert.Contains("Invalid payment link token", result.Error);
+        _repository.Verify(r => r.UpdateAsync(It.IsAny<PaymentLink>()), Times.Never);
+    }
+
+    // ── PublishEventAsync (exception path) ──────────────────────────────────
+
+    [Fact]
+    public async Task CreateLink_WhenEventBusThrows_StillReturnsSuccess()
+    {
+        // Arrange — eventBus throws, but the service should still succeed
+        _eventBus.Setup(e => e.PublishAsync(It.IsAny<PaymentLinkEventMessage>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("RabbitMQ unavailable"));
+
+        var cmd = MakeCreateCommand();
+
+        // Act
+        var result = await _service.CreateLinkAsync(cmd);
+
+        // Assert — the link is still created and saved, even though the event failed
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(result.Value);
+        _repository.Verify(r => r.AddAsync(It.IsAny<PaymentLink>()), Times.Once);
+    }
+
     // ── ProcessExpiredLinksAsync ──────────────────────────────────────────
 
     [Fact]

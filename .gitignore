@@ -1,6 +1,18 @@
 # .NET
 bin/
 obj/
+
+# Build / Test Output
+TestResults/
+coverage*/
+
+# Reports
+*.html
+*.htm
+
+# Coverage
+*.cobertura.xml
+*.opencover.xml
 *.user
 *.suo
 *.sln.docstates
