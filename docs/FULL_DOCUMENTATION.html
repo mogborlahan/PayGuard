@@ -1,0 +1,1478 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PayGuard — Full Documentation</title>
+<style>
+  :root {
+    --bg: #0b0f19;
+    --bg-card: #111827;
+    --bg-card-hover: #1a2332;
+    --bg-sidebar: #0d1321;
+    --border: #1e293b;
+    --text: #e2e8f0;
+    --text-muted: #94a3b8;
+    --text-dim: #64748b;
+    --accent: #6366f1;
+    --accent-light: #818cf8;
+    --accent-glow: rgba(99,102,241,0.15);
+    --green: #22c55e;
+    --green-dim: rgba(34,197,94,0.12);
+    --amber: #f59e0b;
+    --amber-dim: rgba(245,158,11,0.12);
+    --red: #ef4444;
+    --red-dim: rgba(239,68,68,0.12);
+    --blue: #3b82f6;
+    --blue-dim: rgba(59,130,246,0.12);
+    --cyan: #06b6d4;
+    --purple: #a855f7;
+    --gradient-1: linear-gradient(135deg, #6366f1 0%, #a855f7 50%, #ec4899 100%);
+    --gradient-2: linear-gradient(135deg, #06b6d4 0%, #3b82f6 100%);
+    --gradient-3: linear-gradient(135deg, #22c55e 0%, #06b6d4 100%);
+    --radius: 12px;
+    --radius-sm: 8px;
+    --shadow: 0 4px 24px rgba(0,0,0,0.3);
+    --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace;
+  }
+
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html { scroll-behavior: smooth; font-size: 15px; }
+
+  body {
+    font-family: var(--font);
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.7;
+    overflow-x: hidden;
+  }
+
+  /* ── Sidebar ────────────────────────────────────── */
+  .sidebar {
+    position: fixed;
+    top: 0; left: 0;
+    width: 280px;
+    height: 100vh;
+    background: var(--bg-sidebar);
+    border-right: 1px solid var(--border);
+    overflow-y: auto;
+    z-index: 100;
+    padding: 24px 0;
+    transition: transform .3s ease;
+  }
+
+  .sidebar-logo {
+    padding: 0 24px 24px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 16px;
+  }
+
+  .sidebar-logo h1 {
+    font-size: 1.5rem;
+    font-weight: 800;
+    background: var(--gradient-1);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    letter-spacing: -0.03em;
+  }
+
+  .sidebar-logo p {
+    font-size: 0.75rem;
+    color: var(--text-dim);
+    margin-top: 4px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+
+  .sidebar nav a {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 24px;
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.87rem;
+    font-weight: 500;
+    transition: all .15s;
+    border-left: 3px solid transparent;
+  }
+
+  .sidebar nav a:hover {
+    color: var(--text);
+    background: var(--accent-glow);
+    border-left-color: var(--accent);
+  }
+
+  .sidebar nav a .icon { font-size: 1rem; width: 20px; text-align: center; }
+
+  .sidebar .section-label {
+    padding: 16px 24px 6px;
+    font-size: 0.65rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--text-dim);
+  }
+
+  .sidebar::-webkit-scrollbar { width: 4px; }
+  .sidebar::-webkit-scrollbar-track { background: transparent; }
+  .sidebar::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+  /* ── Mobile toggle ──────────────────────────────── */
+  .menu-toggle {
+    display: none;
+    position: fixed;
+    top: 16px; left: 16px;
+    z-index: 200;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 8px 12px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    font-size: 1.2rem;
+  }
+
+  @media (max-width: 900px) {
+    .sidebar { transform: translateX(-100%); }
+    .sidebar.open { transform: translateX(0); }
+    .menu-toggle { display: block; }
+    .main { margin-left: 0 !important; }
+  }
+
+  /* ── Main Content ───────────────────────────────── */
+  .main {
+    margin-left: 280px;
+    padding: 48px 56px 96px;
+    max-width: 1100px;
+  }
+
+  @media (max-width: 900px) {
+    .main { padding: 72px 20px 60px; }
+  }
+
+  /* ── Hero ────────────────────────────────────────── */
+  .hero {
+    position: relative;
+    padding: 64px 48px;
+    border-radius: 20px;
+    overflow: hidden;
+    margin-bottom: 56px;
+    background: linear-gradient(135deg, rgba(99,102,241,0.15) 0%, rgba(168,85,247,0.1) 50%, rgba(236,72,153,0.08) 100%);
+    border: 1px solid rgba(99,102,241,0.2);
+  }
+
+  .hero::before {
+    content: '';
+    position: absolute;
+    top: -50%; right: -30%;
+    width: 600px; height: 600px;
+    background: radial-gradient(circle, rgba(99,102,241,0.08) 0%, transparent 70%);
+    pointer-events: none;
+  }
+
+  .hero h1 {
+    font-size: 3rem;
+    font-weight: 900;
+    letter-spacing: -0.04em;
+    line-height: 1.1;
+    margin-bottom: 16px;
+    background: var(--gradient-1);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero .tagline {
+    font-size: 1.25rem;
+    color: var(--text-muted);
+    font-weight: 400;
+    margin-bottom: 28px;
+  }
+
+  .hero-badges {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    border: 1px solid;
+  }
+
+  .badge-purple { background: rgba(168,85,247,0.1); border-color: rgba(168,85,247,0.3); color: var(--purple); }
+  .badge-blue { background: var(--blue-dim); border-color: rgba(59,130,246,0.3); color: var(--blue); }
+  .badge-green { background: var(--green-dim); border-color: rgba(34,197,94,0.3); color: var(--green); }
+  .badge-amber { background: var(--amber-dim); border-color: rgba(245,158,11,0.3); color: var(--amber); }
+  .badge-cyan { background: rgba(6,182,212,0.1); border-color: rgba(6,182,212,0.3); color: var(--cyan); }
+
+  /* ── Section ─────────────────────────────────────── */
+  section { margin-bottom: 56px; }
+
+  section > h2 {
+    font-size: 1.7rem;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  section > h2 .sec-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px; height: 36px;
+    border-radius: 10px;
+    font-size: 1.1rem;
+  }
+
+  .sec-icon-purple { background: rgba(168,85,247,0.15); }
+  .sec-icon-blue { background: var(--blue-dim); }
+  .sec-icon-green { background: var(--green-dim); }
+  .sec-icon-amber { background: var(--amber-dim); }
+  .sec-icon-cyan { background: rgba(6,182,212,0.1); }
+  .sec-icon-red { background: var(--red-dim); }
+
+  section > .section-desc {
+    color: var(--text-muted);
+    margin-bottom: 28px;
+    font-size: 0.95rem;
+  }
+
+  h3 {
+    font-size: 1.15rem;
+    font-weight: 700;
+    margin: 32px 0 12px;
+    letter-spacing: -0.02em;
+  }
+
+  h4 {
+    font-size: 0.95rem;
+    font-weight: 600;
+    margin: 20px 0 8px;
+    color: var(--accent-light);
+  }
+
+  /* ── Cards ───────────────────────────────────────── */
+  .card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    transition: all .2s;
+  }
+
+  .card:hover {
+    border-color: var(--accent);
+    background: var(--bg-card-hover);
+    box-shadow: 0 0 30px rgba(99,102,241,0.08);
+    transform: translateY(-2px);
+  }
+
+  .card h4 {
+    margin: 0 0 6px;
+    color: var(--text);
+    font-size: 1rem;
+  }
+
+  .card p {
+    color: var(--text-muted);
+    font-size: 0.85rem;
+    line-height: 1.6;
+  }
+
+  .card .card-tag {
+    display: inline-block;
+    margin-top: 12px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 600;
+    background: var(--accent-glow);
+    color: var(--accent-light);
+    border: 1px solid rgba(99,102,241,0.2);
+  }
+
+  /* ── Tables ──────────────────────────────────────── */
+  .table-wrap {
+    overflow-x: auto;
+    margin: 16px 0 24px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.85rem;
+  }
+
+  thead th {
+    background: rgba(99,102,241,0.06);
+    padding: 12px 16px;
+    text-align: left;
+    font-weight: 700;
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--accent-light);
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+
+  tbody td {
+    padding: 11px 16px;
+    border-bottom: 1px solid rgba(30,41,59,0.5);
+    vertical-align: top;
+  }
+
+  tbody tr:last-child td { border-bottom: none; }
+
+  tbody tr:hover { background: rgba(99,102,241,0.03); }
+
+  td code, p code, li code {
+    font-family: var(--mono);
+    font-size: 0.82em;
+    background: rgba(99,102,241,0.1);
+    padding: 2px 7px;
+    border-radius: 5px;
+    color: var(--accent-light);
+  }
+
+  /* ── Code blocks ─────────────────────────────────── */
+  pre {
+    background: #0d1117;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px 24px;
+    overflow-x: auto;
+    margin: 16px 0 24px;
+    font-family: var(--mono);
+    font-size: 0.82rem;
+    line-height: 1.65;
+    color: #c9d1d9;
+  }
+
+  pre .comment { color: #8b949e; }
+  pre .keyword { color: #ff7b72; }
+  pre .string { color: #a5d6ff; }
+  pre .function { color: #d2a8ff; }
+  pre .type { color: #79c0ff; }
+  pre .number { color: #79c0ff; }
+  pre .prompt { color: var(--green); user-select: none; }
+
+  /* ── Flow diagram ────────────────────────────────── */
+  .flow {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    flex-wrap: wrap;
+    margin: 20px 0 28px;
+    padding: 24px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow-x: auto;
+  }
+
+  .flow-step {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    min-width: 110px;
+  }
+
+  .flow-step .node {
+    width: 48px; height: 48px;
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.2rem;
+    margin-bottom: 8px;
+    border: 2px solid;
+  }
+
+  .flow-step .node-blue { background: var(--blue-dim); border-color: rgba(59,130,246,0.4); }
+  .flow-step .node-green { background: var(--green-dim); border-color: rgba(34,197,94,0.4); }
+  .flow-step .node-purple { background: rgba(168,85,247,0.1); border-color: rgba(168,85,247,0.4); }
+  .flow-step .node-amber { background: var(--amber-dim); border-color: rgba(245,158,11,0.4); }
+  .flow-step .node-cyan { background: rgba(6,182,212,0.1); border-color: rgba(6,182,212,0.4); }
+  .flow-step .node-red { background: var(--red-dim); border-color: rgba(239,68,68,0.4); }
+
+  .flow-step .label {
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    max-width: 90px;
+  }
+
+  .flow-arrow {
+    font-size: 1.3rem;
+    color: var(--text-dim);
+    margin: 0 6px;
+    flex-shrink: 0;
+  }
+
+  /* ── Callout ─────────────────────────────────────── */
+  .callout {
+    padding: 18px 22px;
+    border-radius: var(--radius);
+    margin: 20px 0;
+    border-left: 4px solid;
+    font-size: 0.9rem;
+  }
+
+  .callout-info { background: var(--blue-dim); border-color: var(--blue); }
+  .callout-success { background: var(--green-dim); border-color: var(--green); }
+  .callout-warning { background: var(--amber-dim); border-color: var(--amber); }
+  .callout-danger { background: var(--red-dim); border-color: var(--red); }
+
+  .callout strong { display: block; margin-bottom: 4px; }
+
+  /* ── Stat cards ──────────────────────────────────── */
+  .stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 14px;
+    margin: 20px 0 28px;
+  }
+
+  .stat-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+    text-align: center;
+  }
+
+  .stat-card .stat-value {
+    font-size: 2rem;
+    font-weight: 900;
+    letter-spacing: -0.03em;
+    line-height: 1;
+    margin-bottom: 6px;
+  }
+
+  .stat-card .stat-label {
+    font-size: 0.75rem;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    font-weight: 600;
+  }
+
+  .stat-purple .stat-value { color: var(--purple); }
+  .stat-blue .stat-value { color: var(--blue); }
+  .stat-green .stat-value { color: var(--green); }
+  .stat-amber .stat-value { color: var(--amber); }
+  .stat-cyan .stat-value { color: var(--cyan); }
+
+  /* ── Lists ───────────────────────────────────────── */
+  ul, ol {
+    padding-left: 24px;
+    margin: 8px 0 16px;
+  }
+
+  li { margin-bottom: 6px; color: var(--text-muted); font-size: 0.9rem; }
+  li strong { color: var(--text); }
+
+  /* ── Divider ─────────────────────────────────────── */
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 40px 0;
+  }
+
+  /* ── Method badges ───────────────────────────────── */
+  .method {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+  }
+
+  .method-get { background: var(--blue-dim); color: var(--blue); }
+  .method-post { background: var(--green-dim); color: var(--green); }
+  .method-put { background: var(--amber-dim); color: var(--amber); }
+  .method-patch { background: rgba(168,85,247,0.12); color: var(--purple); }
+  .method-delete { background: var(--red-dim); color: var(--red); }
+
+  /* ── Scrollbar ───────────────────────────────────── */
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: #334155; }
+
+  /* ── TOC anchor offset ───────────────────────────── */
+  [id] { scroll-margin-top: 32px; }
+
+  /* ── Print ───────────────────────────────────────── */
+  @media print {
+    .sidebar, .menu-toggle { display: none !important; }
+    .main { margin-left: 0; padding: 20px; }
+    body { background: #fff; color: #111; }
+    .hero { background: #f1f5f9; border-color: #cbd5e1; }
+    .hero h1 { -webkit-text-fill-color: #4f46e5; }
+    .card, .stat-card, .table-wrap, pre { border-color: #e2e8f0; background: #f8fafc; }
+    thead th { background: #eef2ff; color: #4f46e5; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ─── Sidebar ──────────────────────────────────────────── -->
+<button class="menu-toggle" onclick="document.querySelector('.sidebar').classList.toggle('open')" aria-label="Toggle menu">☰</button>
+
+<aside class="sidebar">
+  <div class="sidebar-logo">
+    <h1>PayGuard</h1>
+    <p>Full Documentation v1.0</p>
+  </div>
+  <nav>
+    <div class="section-label">Overview</div>
+    <a href="#overview"><span class="icon">📋</span> Project Overview</a>
+    <a href="#stats"><span class="icon">📊</span> Key Statistics</a>
+    <a href="#architecture"><span class="icon">🏗️</span> Architecture</a>
+
+    <div class="section-label">Modules</div>
+    <a href="#module-shared"><span class="icon">🔗</span> Shared Kernel</a>
+    <a href="#module-identity"><span class="icon">🔐</span> Identity</a>
+    <a href="#module-escrow"><span class="icon">🏦</span> Escrow</a>
+    <a href="#module-wallet"><span class="icon">💳</span> Wallet</a>
+    <a href="#module-payments"><span class="icon">💰</span> Payments</a>
+    <a href="#module-kyc"><span class="icon">🪪</span> KYC</a>
+    <a href="#module-dispute"><span class="icon">⚖️</span> Dispute</a>
+    <a href="#module-notifications"><span class="icon">🔔</span> Notifications</a>
+    <a href="#module-admin"><span class="icon">🛡️</span> Admin</a>
+    <a href="#module-fsharp"><span class="icon">⚙️</span> F# Engines</a>
+
+    <div class="section-label">Technical</div>
+    <a href="#api"><span class="icon">🌐</span> API Reference</a>
+    <a href="#database"><span class="icon">🗄️</span> Database</a>
+    <a href="#state-machine"><span class="icon">🔄</span> State Machine</a>
+    <a href="#config"><span class="icon">⚙️</span> Configuration</a>
+    <a href="#security"><span class="icon">🔒</span> Security</a>
+    <a href="#background"><span class="icon">⏱️</span> Background Services</a>
+    <a href="#testing"><span class="icon">🧪</span> Testing</a>
+    <a href="#cicd"><span class="icon">🚀</span> CI/CD & Deploy</a>
+    <a href="#dependencies"><span class="icon">📦</span> Dependencies</a>
+    <a href="#roadmap"><span class="icon">🗺️</span> Roadmap</a>
+  </nav>
+</aside>
+
+<!-- ─── Main Content ─────────────────────────────────────── -->
+<div class="main">
+
+<!-- ════════════════════════════════════════════════════════ HERO -->
+<div class="hero" id="overview">
+  <h1>PayGuard</h1>
+  <p class="tagline">Pay First Without Risk — Transaction protection (escrow) platform for Nigerian online commerce.</p>
+  <div class="hero-badges">
+    <span class="badge badge-purple">ASP.NET Core 10</span>
+    <span class="badge badge-blue">F# 10</span>
+    <span class="badge badge-green">PostgreSQL</span>
+    <span class="badge badge-cyan">Redis</span>
+    <span class="badge badge-amber">RabbitMQ</span>
+    <span class="badge badge-purple">Paystack</span>
+    <span class="badge badge-green">Docker</span>
+    <span class="badge badge-blue">SignalR</span>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════ STATS -->
+<section id="stats">
+  <h2><span class="sec-icon sec-icon-purple">📊</span> Key Statistics</h2>
+  <div class="stat-grid">
+    <div class="stat-card stat-purple"><div class="stat-value">14</div><div class="stat-label">Projects</div></div>
+    <div class="stat-card stat-blue"><div class="stat-value">12</div><div class="stat-label">API Controllers</div></div>
+    <div class="stat-card stat-green"><div class="stat-value">86+</div><div class="stat-label">API Endpoints</div></div>
+    <div class="stat-card stat-amber"><div class="stat-value">8</div><div class="stat-label">DB Schemas</div></div>
+    <div class="stat-card stat-cyan"><div class="stat-value">527+</div><div class="stat-label">Test Cases</div></div>
+    <div class="stat-card stat-purple"><div class="stat-value">10</div><div class="stat-label">Background Svc</div></div>
+    <div class="stat-card stat-blue"><div class="stat-value">3</div><div class="stat-label">SignalR Hubs</div></div>
+    <div class="stat-card stat-green"><div class="stat-value">86%</div><div class="stat-label">Backend Done</div></div>
+  </div>
+</section>
+
+<!-- ════════════════════════════════════════════════════════ ARCHITECTURE -->
+<section id="architecture">
+  <h2><span class="sec-icon sec-icon-blue">🏗️</span> Architecture</h2>
+  <p class="section-desc">PayGuard is a <strong>modular monolith</strong> — a single .NET application with clearly separated modules, each following Clean Architecture internally.</p>
+
+  <h3>Module Dependency Graph</h3>
+  <div class="flow">
+    <div class="flow-step"><div class="node node-purple">🌐</div><div class="label">Web (API Host)</div></div>
+    <span class="flow-arrow">→</span>
+    <div class="flow-step"><div class="node node-blue">🔗</div><div class="label">Shared Kernel</div></div>
+    <span class="flow-arrow">→</span>
+    <div class="flow-step"><div class="node node-green">🔐</div><div class="label">Identity</div></div>
+    <span class="flow-arrow">→</span>
+    <div class="flow-step"><div class="node node-green">🏦</div><div class="label">Escrow</div></div>
+    <span class="flow-arrow">→</span>
+    <div class="flow-step"><div class="node node-cyan">💳</div><div class="label">Wallet</div></div>
+    <span class="flow-arrow">→</span>
+    <div class="flow-step"><div class="node node-amber">💰</div><div class="label">Payments</div></div>
+    <span class="flow-arrow">→</span>
+    <div class="flow-step"><div class="node node-blue">🪪</div><div class="label">KYC</div></div>
+    <span class="flow-arrow">→</span>
+    <div class="flow-step"><div class="node node-red">⚖️</div><div class="label">Dispute</div></div>
+    <span class="flow-arrow">→</span>
+    <div class="flow-step"><div class="node node-cyan">🔔</div><div class="label">Notifications</div></div>
+  </div>
+
+  <h3>Module Internal Architecture (Clean Architecture)</h3>
+  <div class="flow">
+    <div class="flow-step"><div class="node node-blue">📦</div><div class="label">Domain</div></div>
+    <span class="flow-arrow">→</span>
+    <div class="flow-step"><div class="node node-green">📋</div><div class="label">Application</div></div>
+    <span class="flow-arrow">→</span>
+    <div class="flow-step"><div class="node node-purple">🔧</div><div class="label">Infrastructure</div></div>
+    <span class="flow-arrow">→</span>
+    <div class="flow-step"><div class="node node-amber">💉</div><div class="label">DI Registration</div></div>
+  </div>
+
+  <h3>Middleware Pipeline</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>#</th><th>Middleware</th><th>Purpose</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td><code>ApiVersioningMiddleware</code></td><td>Prepends <code>api/v1/</code> to all routes</td></tr>
+        <tr><td>2</td><td><code>SecurityHeadersMiddleware</code></td><td>X-Content-Type-Options, X-Frame-Options, etc.</td></tr>
+        <tr><td>3</td><td><code>ExceptionHandlingMiddleware</code></td><td>Maps exceptions to HTTP status codes</td></tr>
+        <tr><td>4</td><td><code>RequestLoggingMiddleware</code></td><td>Logs method, path, status, elapsed time</td></tr>
+        <tr><td>5</td><td><code>AdminHostRestrictionMiddleware</code></td><td>Blocks admin routes from non-localhost</td></tr>
+        <tr><td>6</td><td><code>VpnDetectionMiddleware</code></td><td>Detects VPN/proxy usage</td></tr>
+        <tr><td>7</td><td>Rate Limiter</td><td>Per-endpoint throttling</td></tr>
+        <tr><td>8</td><td>CORS</td><td>Cross-origin configuration</td></tr>
+        <tr><td>9</td><td>Authentication</td><td>JWT Bearer with blacklist check</td></tr>
+        <tr><td>10</td><td>Authorization</td><td>Policy-based role checks</td></tr>
+        <tr><td>11</td><td><code>AuditLoggingMiddleware</code></td><td>Logs all mutating operations</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<hr>
+
+<!-- ════════════════════════════════════════════════════════ SHARED KERNEL -->
+<section id="module-shared">
+  <h2><span class="sec-icon sec-icon-blue">🔗</span> PayGuard.Shared</h2>
+  <p class="section-desc">Shared primitives, enums, value objects, and abstraction contracts used across all modules.</p>
+
+  <div class="card-grid">
+    <div class="card"><h4>BaseEntity</h4><p>Id (Guid), CreatedAt, UpdatedAt — base for all domain entities.</p><span class="card-tag">Abstraction</span></div>
+    <div class="card"><h4>Result&lt;T&gt;</h4><p>Success/failure monad for domain operations. Eliminates exception-driven control flow.</p><span class="card-tag">Monad</span></div>
+    <div class="card"><h4>Money</h4><p>Value object with Amount + Currency. Validates non-negative, supported currencies (NGN, USD, EUR, GBP).</p><span class="card-tag">Value Object</span></div>
+    <div class="card"><h4>Email</h4><p>Value object with regex validation for email format.</p><span class="card-tag">Value Object</span></div>
+    <div class="card"><h4>PhoneNumber</h4><p>Value object with E.164 format validation.</p><span class="card-tag">Value Object</span></div>
+  </div>
+
+  <h3>Enums</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Enum</th><th>Values</th><th>Module</th></tr></thead>
+      <tbody>
+        <tr><td><code>TransactionStatus</code></td><td>Created, AwaitingFunding, Funded, InProgress, Delivered, Disputed, UnderReview, Released, Refunded, Cancelled</td><td>Escrow</td></tr>
+        <tr><td><code>UserRole</code></td><td>Buyer, Seller, Admin, SuperAdmin, SupportAgent, FraudAnalyst, Auditor, Viewer</td><td>Identity</td></tr>
+        <tr><td><code>KYCStatus</code></td><td>NotStarted, Pending, UnderReview, Approved, Rejected</td><td>KYC</td></tr>
+        <tr><td><code>DisputeStatus</code></td><td>Open, UnderReview, Resolved, Dismissed</td><td>Dispute</td></tr>
+        <tr><td><code>NotificationType</code></td><td>TransactionUpdate, PaymentAlert, SecurityAlert, SystemAnnouncement</td><td>Notifications</td></tr>
+        <tr><td><code>WalletStatus</code></td><td>Active, Frozen, Closed</td><td>Wallet</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Abstraction Interfaces</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Interface</th><th>Purpose</th></tr></thead>
+      <tbody>
+        <tr><td><code>IDistributedLockService</code></td><td>Redis-backed distributed locking for concurrent operations</td></tr>
+        <tr><td><code>IEventBus</code></td><td>RabbitMQ event publishing abstraction</td></tr>
+        <tr><td><code>IEmailService</code></td><td>Email delivery (Mailgun)</td></tr>
+        <tr><td><code>ISmsService</code></td><td>SMS delivery (Termii)</td></tr>
+        <tr><td><code>IVoiceOtpService</code></td><td>Voice OTP delivery (WiFicall.ng)</td></tr>
+        <tr><td><code>ITokenBlacklistService</code></td><td>JWT token blacklisting (Redis)</td></tr>
+        <tr><td><code>IStepUpService</code></td><td>Step-up verification (Redis-backed)</td></tr>
+        <tr><td><code>IObjectStorageService</code></td><td>File storage abstraction (MinIO)</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<hr>
+
+<!-- ════════════════════════════════════════════════════════ IDENTITY -->
+<section id="module-identity">
+  <h2><span class="sec-icon sec-icon-green">🔐</span> PayGuard.Identity</h2>
+  <p class="section-desc">User registration, login, JWT token management, OTP verification (email/SMS/voice), password reset. Schema: <code>identity</code></p>
+
+  <div class="card-grid">
+    <div class="card"><h4>ApplicationUser</h4><p>Extends IdentityUser&lt;Guid&gt; with KYCStatus, TrustScore, IsEmailVerified, IsPhoneVerified, and more.</p><span class="card-tag">Domain Entity</span></div>
+    <div class="card"><h4>AuthService</h4><p>Register, login, refresh tokens, verify email/phone, forgot/reset password, step-up, logout-all.</p><span class="card-tag">Core Service</span></div>
+    <div class="card"><h4>JwtService</h4><p>JWT token generation with configurable expiry, signing, and claims.</p><span class="card-tag">Infrastructure</span></div>
+    <div class="card"><h4>OtpService</h4><p>Redis-backed OTP generation and validation with expiry tracking.</p><span class="card-tag">Infrastructure</span></div>
+    <div class="card"><h4>MailgunEmailService</h4><p>Email delivery via Mailgun API. Falls back to ILogger when unconfigured.</p><span class="card-tag">Infrastructure</span></div>
+    <div class="card"><h4>TermiiSmsService</h4><p>SMS delivery via Termii API. Falls back to ILogger when unconfigured.</p><span class="card-tag">Infrastructure</span></div>
+    <div class="card"><h4>WiFicallNgService</h4><p>Voice OTP delivery via WiFicall.ng with exponential backoff retry.</p><span class="card-tag">Infrastructure</span></div>
+    <div class="card"><h4>EmailTemplateService</h4><p>6 HTML + plaintext templates with <code>{{Placeholder}}</code> substitution.</p><span class="card-tag">Infrastructure</span></div>
+  </div>
+</section>
+
+<hr>
+
+<!-- ════════════════════════════════════════════════════════ ESCROW -->
+<section id="module-escrow">
+  <h2><span class="sec-icon sec-icon-green">🏦</span> PayGuard.Escrow</h2>
+  <p class="section-desc">Escrow transaction orchestration, event audit trail, fraud detection, event bus publishing. Schema: <code>escrow</code></p>
+
+  <div class="card-grid">
+    <div class="card"><h4>Transaction</h4><p>Domain entity with 10-state lifecycle, event audit trail, auto-generated references (<code>PG-{timestamp}-{random}</code>).</p><span class="card-tag">Domain Entity</span></div>
+    <div class="card"><h4>TransactionEvent</h4><p>Immutable event record: FromStatus, ToStatus, ActorId, Reason, FraudScore/Level/Action.</p><span class="card-tag">Domain Entity</span></div>
+    <div class="card"><h4>EscrowService</h4><p>14+ operations: Create, Fund, StartDelivery, ConfirmDelivery, Release, Cancel, Refund, Dispute, Admin operations.</p><span class="card-tag">Core Service</span></div>
+    <div class="card"><h4>FraudDetectionService</h4><p>Wraps F# fraud detection engine. Called during Create, Fund, and Release operations.</p><span class="card-tag">Infrastructure</span></div>
+    <div class="card"><h4>RabbitMqEventBus</h4><p>Publishes typed events to <code>payguard.events</code> exchange via RabbitMQ.</p><span class="card-tag">Infrastructure</span></div>
+    <div class="card"><h4>TransactionAutoCancelService</h4><p>Hourly background service: auto-cancels unfunded transactions after configured timeline.</p><span class="card-tag">Background</span></div>
+    <div class="card"><h4>TransactionAutoReleaseService</h4><p>Hourly background service: auto-releases delivered transactions after 14 days.</p><span class="card-tag">Background</span></div>
+  </div>
+</section>
+
+<hr>
+
+<!-- ════════════════════════════════════════════════════════ WALLET -->
+<section id="module-wallet">
+  <h2><span class="sec-icon sec-icon-cyan">💳</span> PayGuard.Wallet</h2>
+  <p class="section-desc">Wallet balances, credit/debit, transfers, freeze/unfreeze with full audit trail. Schema: <code>wallet</code></p>
+
+  <div class="card-grid">
+    <div class="card"><h4>Wallet</h4><p>Balance, Currency, Status. Operations: Credit, Debit, Freeze, Unfreeze, Close. Auto-creation on first use.</p><span class="card-tag">Domain Entity</span></div>
+    <div class="card"><h4>WalletTransaction</h4><p>BalanceBefore + BalanceAfter for each transaction. Immutable audit trail of all balance changes.</p><span class="card-tag">Domain Entity</span></div>
+    <div class="card"><h4>WalletService</h4><p>Credit, Debit, Transfer (atomic), Freeze, Unfreeze, Withdraw (protected by step-up).</p><span class="card-tag">Core Service</span></div>
+  </div>
+</section>
+
+<hr>
+
+<!-- ════════════════════════════════════════════════════════ PAYMENTS -->
+<section id="module-payments">
+  <h2><span class="sec-icon sec-icon-amber">💰</span> PayGuard.Payments</h2>
+  <p class="section-desc">Paystack payment integration, virtual accounts, payment links with HMAC-signed tokens, fee model (1% buyer + 1% seller). Schema: <code>payments</code></p>
+
+  <div class="card-grid">
+    <div class="card"><h4>Payment</h4><p>Tracks Paystack reference, authorization URL, status. Links escrow transactions to Paystack operations.</p><span class="card-tag">Domain Entity</span></div>
+    <div class="card"><h4>PaymentLink</h4><p>Seller-created links with item details, configurable expiry, HMAC-signed token for redemption.</p><span class="card-tag">Domain Entity</span></div>
+    <div class="card"><h4>VirtualAccount</h4><p>Dedicated virtual bank account assignments for sellers via Paystack.</p><span class="card-tag">Domain Entity</span></div>
+    <div class="card"><h4>PaystackClient</h4><p>HTTP wrapper with Polly retry (3 retries, exponential backoff). Initialize, Verify, Transfer, Virtual Account APIs.</p><span class="card-tag">Infrastructure</span></div>
+    <div class="card"><h4>PaymentService</h4><p>Initialize, Verify, Webhook handling with HMAC-SHA256 validation and Redis idempotency.</p><span class="card-tag">Core Service</span></div>
+    <div class="card"><h4>PaymentLinkService</h4><p>Create, Get, Redeem, Cancel, Extend, Analytics. Creates escrow on redemption.</p><span class="card-tag">Core Service</span></div>
+  </div>
+</section>
+
+<hr>
+
+<!-- ════════════════════════════════════════════════════════ KYC -->
+<section id="module-kyc">
+  <h2><span class="sec-icon sec-icon-blue">🪪</span> PayGuard.KYC</h2>
+  <p class="section-desc">KYC document submission, admin review, MinIO file storage, trust score integration. Schema: <code>kyc</code></p>
+
+  <div class="card-grid">
+    <div class="card"><h4>KYCDocument</h4><p>Document submission entity with review status, admin notes, expiry tracking.</p><span class="card-tag">Domain Entity</span></div>
+    <div class="card"><h4>Document Types</h4><p>Passport, DriversLicense, NationalId, UtilityBill, BankStatement, BusinessRegistration.</p><span class="card-tag">Enum</span></div>
+    <div class="card"><h4>KYCService</h4><p>Submit, Review (approve/reject), GetPending, Status aggregation across document types.</p><span class="card-tag">Core Service</span></div>
+    <div class="card"><h4>MinioObjectStorageService</h4><p>Upload, presigned URLs, delete via MinIO SDK. Buckets: KycDocuments, DisputeEvidence, Receipts.</p><span class="card-tag">Infrastructure</span></div>
+  </div>
+</section>
+
+<hr>
+
+<!-- ════════════════════════════════════════════════════════ DISPUTE -->
+<section id="module-dispute">
+  <h2><span class="sec-icon sec-icon-red">⚖️</span> PayGuard.Dispute</h2>
+  <p class="section-desc">Dispute lifecycle management: open, evidence submission, escalation, resolution, dismissal. Schema: <code>dispute</code></p>
+
+  <div class="card-grid">
+    <div class="card"><h4>Dispute</h4><p>Full lifecycle entity with evidence collection, threaded messages, admin resolution tracking.</p><span class="card-tag">Domain Entity</span></div>
+    <div class="card"><h4>DisputeEvidence</h4><p>File URL, uploaded_by, description. Supports text and file-based evidence via MinIO.</p><span class="card-tag">Domain Entity</span></div>
+    <div class="card"><h4>DisputeMessage</h4><p>Threaded communication between parties. Phase 1: text-only messages.</p><span class="card-tag">Domain Entity</span></div>
+    <div class="card"><h4>DisputeService</h4><p>Open, Get, AddEvidence, Escalate, Resolve (buyer/seller), Dismiss.</p><span class="card-tag">Core Service</span></div>
+    <div class="card"><h4>AutoEscalationService</h4><p>Every 6 hours: escalates Open disputes older than 7 days to UnderReview.</p><span class="card-tag">Background</span></div>
+  </div>
+</section>
+
+<hr>
+
+<!-- ════════════════════════════════════════════════════════ NOTIFICATIONS -->
+<section id="module-notifications">
+  <h2><span class="sec-icon sec-icon-cyan">🔔</span> PayGuard.Notifications</h2>
+  <p class="section-desc">Notification storage, delivery tracking, user preferences, push notifications via Firebase. Schema: <code>notifications</code></p>
+
+  <div class="card-grid">
+    <div class="card"><h4>Notification</h4><p>Type, Channel, Subject, Body, IsSent, IsRead, ErrorMessage. Full delivery tracking.</p><span class="card-tag">Domain Entity</span></div>
+    <div class="card"><h4>NotificationPreference</h4><p>User-configurable notification preferences per channel and type.</p><span class="card-tag">Domain Entity</span></div>
+    <div class="card"><h4>DeviceToken</h4><p>Firebase device tokens for push notification delivery.</p><span class="card-tag">Domain Entity</span></div>
+    <div class="card"><h4>FirebasePushService</h4><p>Push notifications via Firebase Admin SDK with device token management.</p><span class="card-tag">Infrastructure</span></div>
+    <div class="card"><h4>DigestService</h4><p>Daily/weekly notification digest aggregation and background delivery.</p><span class="card-tag">Background</span></div>
+  </div>
+</section>
+
+<hr>
+
+<!-- ════════════════════════════════════════════════════════ ADMIN -->
+<section id="module-admin">
+  <h2><span class="sec-icon sec-icon-amber">🛡️</span> PayGuard.Admin</h2>
+  <p class="section-desc">Admin dashboard, audit logging, system configuration, user/transaction management. Schema: <code>admin</code></p>
+
+  <div class="card-grid">
+    <div class="card"><h4>AuditLog</h4><p>AdminId, Action, EntityType, EntityId, Details. Immutable audit trail of all admin operations.</p><span class="card-tag">Domain Entity</span></div>
+    <div class="card"><h4>SystemConfiguration</h4><p>Key-value store with audit trail. Runtime-configurable system parameters.</p><span class="card-tag">Domain Entity</span></div>
+    <div class="card"><h4>AdminService</h4><p>Dashboard stats, user management, transaction oversight, KYC review, dispute resolution, config CRUD.</p><span class="card-tag">Core Service</span></div>
+  </div>
+</section>
+
+<hr>
+
+<!-- ════════════════════════════════════════════════════════ F# ENGINES -->
+<section id="module-fsharp">
+  <h2><span class="sec-icon sec-icon-purple">⚙️</span> F# Engines</h2>
+  <p class="section-desc">Pure functional engines written in F# — compile-time safety via discriminated unions and pattern matching.</p>
+
+  <h3>Escrow State Machine</h3>
+  <p>Location: <code>src/FSharp/PayGuard.EscrowEngine/</code></p>
+  <div class="card-grid">
+    <div class="card"><h4>EscrowState</h4><p>10 discriminated union states: Created, AwaitingFunding, Funded, InProgress, Delivered, Disputed, UnderReview, Released, Refunded, Cancelled.</p><span class="card-tag">Types.fs</span></div>
+    <div class="card"><h4>Transition</h4><p>8 transitions: Fund, StartDelivery, ConfirmDelivery, ReleaseFunds, Refund, Cancel, OpenDispute, ResolveDispute.</p><span class="card-tag">Types.fs</span></div>
+    <div class="card"><h4>applyTransition</h4><p>Pure state machine core. <code>Result&lt;EscrowState, TransitionError&gt;</code> — no side effects, fully testable.</p><span class="card-tag">Workflows.fs</span></div>
+    <div class="card"><h4>C# Interop</h4><p><code>applyTransitionByCode</code> wrapper using int status codes + string names for C# consumers.</p><span class="card-tag">Workflows.fs</span></div>
+  </div>
+
+  <h3>Fraud Detection Engine</h3>
+  <p>Location: <code>src/FSharp/PayGuard.Fraud/</code></p>
+  <div class="card-grid">
+    <div class="card"><h4>FraudResult</h4><p>Score (0–100), Level (Low/Medium/High/Critical), Flags list, RecommendedAction.</p><span class="card-tag">Types.fs</span></div>
+    <div class="card"><h4>Detection Checks</h4><p>Amount thresholds (NGN 5M, USD 10K), new user (<7 days), velocity (>10 in 24h), amount deviation (>5x average).</p><span class="card-tag">Detection.fs</span></div>
+    <div class="card"><h4>Actions</h4><p>Allow, RequireAdditionalVerification, ManualReview, Block — based on composite risk score.</p><span class="card-tag">Detection.fs</span></div>
+  </div>
+</section>
+
+<hr>
+
+<!-- ════════════════════════════════════════════════════════ API REFERENCE -->
+<section id="api">
+  <h2><span class="sec-icon sec-icon-green">🌐</span> API Reference</h2>
+  <p class="section-desc">Complete REST API reference. All routes are prefixed with <code>/api/v1/</code> via versioning middleware.</p>
+
+  <h3>Auth — <code>/api/v1/auth</code></h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Method</th><th>Route</th><th>Auth</th><th>Description</th></tr></thead>
+      <tbody>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/register</code></td><td>None</td><td>Register new user account</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/login</code></td><td>None</td><td>Login with email + password</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/refresh</code></td><td>None</td><td>Refresh JWT access token</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/verify-email</code></td><td>None</td><td>Verify email with OTP code</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/verify-phone</code></td><td>None</td><td>Verify phone with OTP code</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/forgot-password</code></td><td>None</td><td>Request password reset</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/reset-password</code></td><td>None</td><td>Reset password with code</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/send-voice-otp</code></td><td>None</td><td>Send voice OTP via phone call</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/step-up/initiate</code></td><td>JWT</td><td>Initiate step-up verification</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/step-up/verify</code></td><td>JWT</td><td>Complete step-up verification</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/logout-all</code></td><td>JWT</td><td>Blacklist all user tokens</td></tr>
+        <tr><td><span class="method method-get">GET</span></td><td><code>/profile</code></td><td>JWT</td><td>Get authenticated user profile</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Transactions — <code>/api/v1/transactions</code></h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Method</th><th>Route</th><th>Auth</th><th>Description</th></tr></thead>
+      <tbody>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/</code></td><td>JWT</td><td>Create new escrow transaction</td></tr>
+        <tr><td><span class="method method-get">GET</span></td><td><code>/</code></td><td>JWT</td><td>List user's transactions</td></tr>
+        <tr><td><span class="method method-get">GET</span></td><td><code>/{id}</code></td><td>JWT</td><td>Get transaction details</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/{id}/fund</code></td><td>JWT</td><td>Fund transaction from wallet</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/{id}/start-delivery</code></td><td>JWT</td><td>Seller starts delivery</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/{id}/confirm-delivery</code></td><td>JWT</td><td>Buyer confirms delivery</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/{id}/release</code></td><td>JWT + Scope + StepUp</td><td>Release funds to seller</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/{id}/cancel</code></td><td>JWT + Scope + StepUp</td><td>Cancel transaction</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/{id}/dispute</code></td><td>JWT + Scope + StepUp</td><td>Open dispute on transaction</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/{id}/auto-release</code></td><td>JWT + Scope + StepUp</td><td>Force auto-release funds</td></tr>
+        <tr><td><span class="method method-get">GET</span></td><td><code>/{id}/events</code></td><td>JWT</td><td>Get transaction event history</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Payments — <code>/api/v1/payments</code></h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Method</th><th>Route</th><th>Auth</th><th>Description</th></tr></thead>
+      <tbody>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/initialize</code></td><td>JWT</td><td>Initialize Paystack payment</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/verify</code></td><td>JWT</td><td>Verify Paystack payment</td></tr>
+        <tr><td><span class="method method-get">GET</span></td><td><code>/{transactionId}</code></td><td>JWT</td><td>Get payment details</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/webhook</code></td><td>HMAC</td><td>Receive Paystack webhook</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Payment Links — <code>/api/v1/payment-links</code></h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Method</th><th>Route</th><th>Auth</th><th>Description</th></tr></thead>
+      <tbody>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/</code></td><td>Seller</td><td>Create payment link</td></tr>
+        <tr><td><span class="method method-get">GET</span></td><td><code>/{token}</code></td><td>None</td><td>Get link details (records view)</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/{token}/redeem</code></td><td>JWT</td><td>Redeem link (creates escrow)</td></tr>
+        <tr><td><span class="method method-get">GET</span></td><td><code>/</code></td><td>Seller</td><td>List seller's payment links</td></tr>
+        <tr><td><span class="method method-get">GET</span></td><td><code>/analytics</code></td><td>Seller</td><td>Link analytics &amp; stats</td></tr>
+        <tr><td><span class="method method-delete">DELETE</span></td><td><code>/{id}</code></td><td>Seller</td><td>Cancel/deactivate link</td></tr>
+        <tr><td><span class="method method-patch">PATCH</span></td><td><code>/{id}/extend</code></td><td>Seller</td><td>Extend link expiry</td></tr>
+        <tr><td><span class="method method-get">GET</span></td><td><code>~/pay/{token}</code></td><td>None</td><td>Payment landing page (Razor)</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Wallet — <code>/api/v1/wallet</code></h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Method</th><th>Route</th><th>Auth</th><th>Description</th></tr></thead>
+      <tbody>
+        <tr><td><span class="method method-get">GET</span></td><td><code>/balance</code></td><td>JWT</td><td>Get wallet balance</td></tr>
+        <tr><td><span class="method method-get">GET</span></td><td><code>/transactions</code></td><td>JWT</td><td>Get wallet transaction history</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/transfer</code></td><td>JWT</td><td>Transfer funds to another wallet</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/withdraw</code></td><td>JWT + Scope + StepUp</td><td>Withdraw funds</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>KYC — <code>/api/v1/kyc</code></h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Method</th><th>Route</th><th>Auth</th><th>Description</th></tr></thead>
+      <tbody>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/documents</code></td><td>JWT</td><td>Submit KYC document</td></tr>
+        <tr><td><span class="method method-get">GET</span></td><td><code>/documents</code></td><td>JWT</td><td>List user's KYC documents</td></tr>
+        <tr><td><span class="method method-get">GET</span></td><td><code>/status</code></td><td>JWT</td><td>Get overall KYC status</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/review/{documentId}</code></td><td>Admin</td><td>Review (approve/reject) document</td></tr>
+        <tr><td><span class="method method-get">GET</span></td><td><code>/pending</code></td><td>Admin</td><td>List pending KYC reviews</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Disputes — <code>/api/v1/dispute</code></h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Method</th><th>Route</th><th>Auth</th><th>Description</th></tr></thead>
+      <tbody>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/{transactionId}</code></td><td>JWT</td><td>Open dispute on transaction</td></tr>
+        <tr><td><span class="method method-get">GET</span></td><td><code>/</code></td><td>JWT</td><td>List user's disputes</td></tr>
+        <tr><td><span class="method method-get">GET</span></td><td><code>/{id}</code></td><td>JWT</td><td>Get dispute details</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/{id}/evidence</code></td><td>JWT</td><td>Add evidence to dispute</td></tr>
+        <tr><td><span class="method method-get">GET</span></td><td><code>/transaction/{transactionId}</code></td><td>JWT</td><td>Get disputes by transaction</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/{id}/resolve</code></td><td>Admin</td><td>Resolve dispute</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/{id}/dismiss</code></td><td>Admin</td><td>Dismiss dispute</td></tr>
+        <tr><td><span class="method method-get">GET</span></td><td><code>/pending</code></td><td>Admin</td><td>List pending disputes</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Notifications — <code>/api/v1/notifications</code></h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Method</th><th>Route</th><th>Auth</th><th>Description</th></tr></thead>
+      <tbody>
+        <tr><td><span class="method method-get">GET</span></td><td><code>/</code></td><td>JWT</td><td>List user notifications</td></tr>
+        <tr><td><span class="method method-get">GET</span></td><td><code>/unread-count</code></td><td>JWT</td><td>Get unread notification count</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/{id}/read</code></td><td>JWT</td><td>Mark notification as read</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Admin — <code>/api/v1/admin</code> (30 endpoints)</h3>
+  <div class="callout callout-info">
+    <strong>🔒 Access Control</strong>
+    Admin endpoints are restricted via <code>AdminHostRestrictionMiddleware</code> to localhost/VPN IPs only, in addition to JWT + role-based authorization.
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Method</th><th>Route</th><th>Role</th><th>Description</th></tr></thead>
+      <tbody>
+        <tr><td><span class="method method-get">GET</span></td><td><code>/dashboard</code></td><td>Admin</td><td>Dashboard statistics</td></tr>
+        <tr><td><span class="method method-get">GET</span></td><td><code>/users</code></td><td>Admin</td><td>List users (paginated, searchable)</td></tr>
+        <tr><td><span class="method method-get">GET</span></td><td><code>/users/{id}</code></td><td>Admin</td><td>Get user details</td></tr>
+        <tr><td><span class="method method-put">PUT</span></td><td><code>/users/{id}/kyc-status</code></td><td>Admin</td><td>Update user KYC status</td></tr>
+        <tr><td><span class="method method-put">PUT</span></td><td><code>/users/{id}/trust-score</code></td><td>Admin</td><td>Update trust score</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/users/{id}/roles</code></td><td>Admin</td><td>Add user role</td></tr>
+        <tr><td><span class="method method-delete">DELETE</span></td><td><code>/users/{id}/roles/{role}</code></td><td>Admin</td><td>Remove user role</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/users/{id}/revoke-tokens</code></td><td>Admin</td><td>Revoke all user tokens</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/users/{id}/disable</code></td><td>Admin</td><td>Disable user account</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/users/{id}/enable</code></td><td>Admin</td><td>Enable user account</td></tr>
+        <tr><td><span class="method method-get">GET</span></td><td><code>/transactions</code></td><td>Admin</td><td>List all transactions</td></tr>
+        <tr><td><span class="method method-get">GET</span></td><td><code>/transactions/{id}</code></td><td>Admin</td><td>Get transaction details</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/transactions/{id}/cancel</code></td><td>Admin</td><td>Admin cancel transaction</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/transactions/{id}/refund</code></td><td>Admin</td><td>Admin refund transaction</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/transactions/{id}/release</code></td><td>Admin</td><td>Admin release funds</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/kyc/{documentId}/approve</code></td><td>Admin</td><td>Approve KYC document</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/kyc/{documentId}/reject</code></td><td>Admin</td><td>Reject KYC document</td></tr>
+        <tr><td><span class="method method-get">GET</span></td><td><code>/disputes/pending</code></td><td>Admin</td><td>List pending disputes</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/disputes/{id}/resolve</code></td><td>Admin</td><td>Resolve dispute</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/disputes/{id}/dismiss</code></td><td>Admin</td><td>Dismiss dispute</td></tr>
+        <tr><td><span class="method method-get">GET</span></td><td><code>/payments</code></td><td>Admin</td><td>List all payments</td></tr>
+        <tr><td><span class="method method-get">GET</span></td><td><code>/audit-logs</code></td><td>Admin</td><td>List audit logs</td></tr>
+        <tr><td><span class="method method-get">GET</span></td><td><code>/config</code></td><td>SuperAdmin</td><td>List system configurations</td></tr>
+        <tr><td><span class="method method-put">PUT</span></td><td><code>/config/{key}</code></td><td>SuperAdmin</td><td>Set configuration value</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/wallet/{userId}/freeze</code></td><td>Admin</td><td>Freeze user wallet</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/wallet/{userId}/unfreeze</code></td><td>Admin</td><td>Unfreeze user wallet</td></tr>
+        <tr><td><span class="method method-post">POST</span></td><td><code>/notifications/broadcast</code></td><td>SuperAdmin</td><td>Broadcast notification to all users</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Health — <code>/api</code></h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Method</th><th>Route</th><th>Auth</th><th>Description</th></tr></thead>
+      <tbody>
+        <tr><td><span class="method method-get">GET</span></td><td><code>/api/health</code></td><td>None</td><td>Basic health check (200 OK)</td></tr>
+        <tr><td><span class="method method-get">GET</span></td><td><code>/api/health/ready</code></td><td>None</td><td>Readiness check (PostgreSQL + Redis)</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>SignalR Hubs</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Hub</th><th>Path</th><th>Purpose</th></tr></thead>
+      <tbody>
+        <tr><td><code>TransactionHub</code></td><td><code>/hubs/transaction</code></td><td>Real-time transaction status updates</td></tr>
+        <tr><td><code>NotificationHub</code></td><td><code>/hubs/notification</code></td><td>Real-time notification delivery</td></tr>
+        <tr><td><code>AdminHub</code></td><td><code>/hubs/admin</code></td><td>Real-time admin dashboard updates</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<hr>
+
+<!-- ════════════════════════════════════════════════════════ DATABASE -->
+<section id="database">
+  <h2><span class="sec-icon sec-icon-blue">🗄️</span> Database Schema</h2>
+  <p class="section-desc">PostgreSQL with 8 logical schemas, each managed by its own EF Core DbContext. Database-per-schema isolation within a single PostgreSQL instance.</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Schema</th><th>Tables</th><th>DbContext</th></tr></thead>
+      <tbody>
+        <tr><td><code>identity</code></td><td>AspNetUsers, AspNetRoles, AspNetUserRoles, AspNetRoleClaims, AspNetUserClaims, AspNetUserLogins, AspNetUserTokens</td><td>IdentityDbContext</td></tr>
+        <tr><td><code>escrow</code></td><td>transactions, transaction_events</td><td>EscrowDbContext</td></tr>
+        <tr><td><code>wallet</code></td><td>wallets, wallet_transactions</td><td>WalletDbContext</td></tr>
+        <tr><td><code>payments</code></td><td>payments, payment_links, virtual_accounts, fee_transactions</td><td>PaymentDbContext</td></tr>
+        <tr><td><code>kyc</code></td><td>kyc_documents</td><td>KYCDbContext</td></tr>
+        <tr><td><code>dispute</code></td><td>disputes, dispute_evidence</td><td>DisputeDbContext</td></tr>
+        <tr><td><code>notifications</code></td><td>notifications, notification_preferences, device_tokens</td><td>NotificationDbContext</td></tr>
+        <tr><td><code>admin</code></td><td>audit_logs, system_configurations</td><td>AdminDbContext</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<hr>
+
+<!-- ════════════════════════════════════════════════════════ STATE MACHINE -->
+<section id="state-machine">
+  <h2><span class="sec-icon sec-icon-purple">🔄</span> Escrow State Machine</h2>
+  <p class="section-desc">F#-powered state machine with 10 states and 8 transitions. Compile-time safety via discriminated unions.</p>
+
+  <div class="flow">
+    <div class="flow-step"><div class="node node-blue">📦</div><div class="label">Created</div></div>
+    <span class="flow-arrow">→</span>
+    <div class="flow-step"><div class="node node-amber">⏳</div><div class="label">Awaiting Funding</div></div>
+    <span class="flow-arrow">→</span>
+    <div class="flow-step"><div class="node node-green">💰</div><div class="label">Funded</div></div>
+    <span class="flow-arrow">→</span>
+    <div class="flow-step"><div class="node node-cyan">🚚</div><div class="label">In Progress</div></div>
+    <span class="flow-arrow">→</span>
+    <div class="flow-step"><div class="node node-purple">✅</div><div class="label">Delivered</div></div>
+    <span class="flow-arrow">→</span>
+    <div class="flow-step"><div class="node node-green">💸</div><div class="label">Released</div></div>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Transition</th><th>From States</th><th>To State</th><th>Notes</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Fund</strong></td><td>Created, AwaitingFunding</td><td>Funded</td><td>Requires wallet balance</td></tr>
+        <tr><td><strong>StartDelivery</strong></td><td>Funded</td><td>InProgress</td><td>Seller action</td></tr>
+        <tr><td><strong>ConfirmDelivery</strong></td><td>InProgress</td><td>Delivered</td><td>Buyer action</td></tr>
+        <tr><td><strong>ReleaseFunds</strong></td><td>Delivered</td><td>Released</td><td>Requires step-up verification</td></tr>
+        <tr><td><strong>Cancel</strong></td><td>Created, AwaitingFunding</td><td>Cancelled</td><td>Terminal state</td></tr>
+        <tr><td><strong>Cancel</strong></td><td>Funded</td><td>Refunded</td><td>Auto-refund to buyer</td></tr>
+        <tr><td><strong>Refund</strong></td><td>Funded, InProgress, Delivered, Disputed, UnderReview</td><td>Refunded</td><td>Terminal state</td></tr>
+        <tr><td><strong>OpenDispute</strong></td><td>Funded, InProgress, Delivered</td><td>Disputed</td><td>Either party</td></tr>
+        <tr><td><strong>ResolveDispute</strong></td><td>Disputed, UnderReview</td><td>Released / Refunded</td><td>Admin resolves to seller or buyer</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout callout-success">
+    <strong>Terminal States</strong>
+    Released, Refunded, and Cancelled are terminal — no further transitions are allowed from these states.
+  </div>
+</section>
+
+<hr>
+
+<!-- ════════════════════════════════════════════════════════ CONFIGURATION -->
+<section id="config">
+  <h2><span class="sec-icon sec-icon-amber">⚙️</span> Configuration</h2>
+  <p class="section-desc">Environment-based configuration via <code>.env</code> files, <code>appsettings.json</code>, and managed options.</p>
+
+  <h3>Core Environment Variables</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Variable</th><th>Purpose</th><th>Default</th></tr></thead>
+      <tbody>
+        <tr><td><code>CONNECTIONSTRINGS__DEFAULT</code></td><td>PostgreSQL connection string</td><td><code>Host=localhost;Database=payguard</code></td></tr>
+        <tr><td><code>CONNECTIONSTRINGS__REDIS</code></td><td>Redis connection string</td><td><code>localhost:6379</code></td></tr>
+        <tr><td><code>CONNECTIONSTRINGS__RABBITMQ</code></td><td>RabbitMQ AMQP URL</td><td><code>amqp://localhost:5672</code></td></tr>
+        <tr><td><code>JWT__SECRET</code></td><td>JWT signing key (min 32 chars)</td><td>—</td></tr>
+        <tr><td><code>JWT__EXPIRYMINUTES</code></td><td>Access token lifetime</td><td><code>60</code></td></tr>
+        <tr><td><code>JWT__REFRESHEXPIRYDAYS</code></td><td>Refresh token lifetime</td><td><code>7</code></td></tr>
+        <tr><td><code>PAYSTACK__SECRETKEY</code></td><td>Paystack secret key</td><td>—</td></tr>
+        <tr><td><code>PAYSTACK__PUBLICKEY</code></td><td>Paystack public key</td><td>—</td></tr>
+        <tr><td><code>MINIO__ENDPOINT</code></td><td>MinIO/S3 endpoint</td><td><code>localhost:9000</code></td></tr>
+        <tr><td><code>EMAILPROVIDER__APIKEY</code></td><td>Mailgun API key</td><td>(log only)</td></tr>
+        <tr><td><code>SMSPROVIDER__APIKEY</code></td><td>Termii API key</td><td>(log only)</td></tr>
+        <tr><td><code>FIREBASE__CREDENTIALFILEPATH</code></td><td>Firebase service account JSON</td><td>(disabled)</td></tr>
+        <tr><td><code>OTLP__ENDPOINT</code></td><td>OpenTelemetry OTLP endpoint</td><td>(console)</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Rate Limiting Policies</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Policy</th><th>Limit</th><th>Window</th><th>Applied To</th></tr></thead>
+      <tbody>
+        <tr><td>Global</td><td>200</td><td>1 min</td><td>All endpoints</td></tr>
+        <tr><td>Auth</td><td>10</td><td>1 min</td><td><code>/api/auth/*</code></td></tr>
+        <tr><td>Login</td><td>5</td><td>1 min</td><td><code>/api/auth/login</code></td></tr>
+        <tr><td>Register</td><td>3</td><td>1 min</td><td><code>/api/auth/register</code></td></tr>
+        <tr><td>Forgot Password</td><td>3</td><td>5 min</td><td><code>/api/auth/forgot-password</code></td></tr>
+        <tr><td>Webhook</td><td>100</td><td>1 min</td><td><code>/api/payments/webhook</code></td></tr>
+        <tr><td>Admin</td><td>300</td><td>1 min</td><td><code>/api/admin/*</code></td></tr>
+        <tr><td>PayLink</td><td>20</td><td>1 min</td><td>Payment link endpoints</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Authorization Policies</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Policy</th><th>Allowed Roles</th></tr></thead>
+      <tbody>
+        <tr><td><code>AdminOnly</code></td><td>SuperAdmin, SupportAgent, Admin</td></tr>
+        <tr><td><code>AdminRead</code></td><td>SuperAdmin, SupportAgent, FraudAnalyst, Viewer, Auditor, Admin</td></tr>
+        <tr><td><code>AdminConfig</code></td><td>SuperAdmin, Admin</td></tr>
+        <tr><td><code>AdminAudit</code></td><td>SuperAdmin, Auditor, Admin</td></tr>
+        <tr><td><code>AdminDispute</code></td><td>SuperAdmin, SupportAgent, Admin</td></tr>
+        <tr><td><code>AdminFraud</code></td><td>SuperAdmin, FraudAnalyst, Admin</td></tr>
+        <tr><td><code>AdminWallet</code></td><td>SuperAdmin, SupportAgent, Admin</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<hr>
+
+<!-- ════════════════════════════════════════════════════════ SECURITY -->
+<section id="security">
+  <h2><span class="sec-icon sec-icon-red">🔒</span> Security</h2>
+  <p class="section-desc">Multi-layered security approach with middleware, authorization policies, and infrastructure restrictions.</p>
+
+  <div class="card-grid">
+    <div class="card"><h4>JWT Authentication</h4><p>Bearer token authentication with configurable expiry, refresh token rotation, and Redis-backed blacklist.</p><span class="card-tag">Middleware</span></div>
+    <div class="card"><h4>Step-Up Verification</h4><p>Additional OTP verification required for sensitive operations (release, cancel, withdraw).</p><span class="card-tag">Attribute</span></div>
+    <div class="card"><h4>Scope-Based Access</h4><p><code>RequireScopeAttribute</code> restricts endpoints to specific user roles and scopes.</p><span class="card-tag">Attribute</span></div>
+    <div class="card"><h4>Admin IP Restriction</h4><p><code>AdminHostRestrictionMiddleware</code> blocks admin routes from non-localhost/non-VPN IPs.</p><span class="card-tag">Middleware</span></div>
+    <div class="card"><h4>VPN Detection</h4><p><code>VpnDetectionMiddleware</code> detects VPN/proxy usage and sets <code>X-VPN-Detected</code> header.</p><span class="card-tag">Middleware</span></div>
+    <div class="card"><h4>Input Sanitization</h4><p><code>InputSanitizationFilter</code> cleans all request inputs. Opt-out via <code>SkipSanitizationAttribute</code>.</p><span class="card-tag">Filter</span></div>
+    <div class="card"><h4>Security Headers</h4><p>X-Content-Type-Options, X-Frame-Options, X-XSS-Protection, Referrer-Policy, CSP.</p><span class="card-tag">Middleware</span></div>
+    <div class="card"><h4>Webhook HMAC</h4><p>Paystack webhooks validated with HMAC-SHA256 signature. Redis idempotency key prevents replay.</p><span class="card-tag">Payments</span></div>
+  </div>
+</section>
+
+<hr>
+
+<!-- ════════════════════════════════════════════════════════ BACKGROUND SERVICES -->
+<section id="background">
+  <h2><span class="sec-icon sec-icon-cyan">⏱️</span> Background Services</h2>
+  <p class="section-desc">10 hosted background services for automated workflows, cleanup, and notifications.</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Service</th><th>Schedule</th><th>Purpose</th></tr></thead>
+      <tbody>
+        <tr><td><code>TransactionAutoCancelService</code></td><td>Hourly</td><td>Auto-cancels unfunded transactions after configured timeline</td></tr>
+        <tr><td><code>TransactionAutoReleaseService</code></td><td>Hourly</td><td>Auto-releases delivered transactions after 14 days</td></tr>
+        <tr><td><code>DisputeAutoEscalationService</code></td><td>Every 6 hours</td><td>Escalates Open disputes older than 7 days</td></tr>
+        <tr><td><code>PaymentLinkExpiryService</code></td><td>Periodic</td><td>Expires old payment links past their validity period</td></tr>
+        <tr><td><code>TrustScoreCalculationService</code></td><td>Periodic</td><td>Recalculates user trust scores from transactions, KYC, disputes</td></tr>
+        <tr><td><code>KycDocumentExpiryService</code></td><td>Configurable</td><td>Marks KYC documents as expired after 365 days (configurable)</td></tr>
+        <tr><td><code>PendingPaymentReminderService</code></td><td>Periodic</td><td>Sends reminders for unpaid initialized payments</td></tr>
+        <tr><td><code>NotificationDigestBackgroundService</code></td><td>Daily/Weekly</td><td>Aggregates and delivers notification digests</td></tr>
+        <tr><td><code>TransactionEventConsumer</code></td><td>Continuous</td><td>Consumes transaction events from RabbitMQ</td></tr>
+        <tr><td><code>PaymentLinkEventConsumer</code></td><td>Continuous</td><td>Consumes payment link events from RabbitMQ</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<hr>
+
+<!-- ════════════════════════════════════════════════════════ TESTING -->
+<section id="testing">
+  <h2><span class="sec-icon sec-icon-green">🧪</span> Testing</h2>
+  <p class="section-desc">Comprehensive test suite with 527+ test cases across 8 test projects, including property-based testing and integration tests.</p>
+
+  <div class="stat-grid">
+    <div class="stat-card stat-purple"><div class="stat-value">527+</div><div class="stat-label">Total Tests</div></div>
+    <div class="stat-card stat-blue"><div class="stat-value">8</div><div class="stat-label">Test Projects</div></div>
+    <div class="stat-card stat-green"><div class="stat-value">40+</div><div class="stat-label">Integration Tests</div></div>
+    <div class="stat-card stat-amber"><div class="stat-value">FsCheck</div><div class="stat-label">Property Testing</div></div>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Test Project</th><th>Tests</th><th>Focus Areas</th></tr></thead>
+      <tbody>
+        <tr><td><code>PayGuard.Shared.Tests</code></td><td>45</td><td>Value objects (Money, Email, PhoneNumber), enums</td></tr>
+        <tr><td><code>PayGuard.EscrowEngine.Tests</code></td><td>21</td><td>F# state machine: standard + property-based (FsCheck)</td></tr>
+        <tr><td><code>PayGuard.Escrow.Tests</code></td><td>43</td><td>EscrowService lifecycle, fraud detection, event bus</td></tr>
+        <tr><td><code>PayGuard.Identity.Tests</code></td><td>15</td><td>AuthService: register, login, refresh, OTP, password reset</td></tr>
+        <tr><td><code>PayGuard.Dispute.Tests</code></td><td>47</td><td>Dispute lifecycle + auto-escalation</td></tr>
+        <tr><td><code>PayGuard.Wallet.Tests</code></td><td>33</td><td>Wallet credit/debit/transfer/freeze/unfreeze/withdraw</td></tr>
+        <tr><td><code>PayGuard.Payments.Tests</code></td><td>75</td><td>Payment links, virtual accounts, webhooks, receipts</td></tr>
+        <tr><td><code>PayGuard.Web.Tests</code></td><td>248</td><td>Controllers (40 integration), repos (42), hubs, trust score</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Test Commands</h3>
+  <pre><span class="comment"># Run all tests</span>
+<span class="prompt">$ </span>dotnet test
+
+<span class="comment"># Run with code coverage</span>
+<span class="prompt">$ </span>dotnet test --collect:"XPlat Code Coverage"
+
+<span class="comment"># Run specific test project</span>
+<span class="prompt">$ </span>dotnet test tests/PayGuard.EscrowEngine.Tests
+
+<span class="comment"># Generate HTML coverage report</span>
+<span class="prompt">$ </span>.\scripts\get-coverage.ps1</pre>
+</section>
+
+<hr>
+
+<!-- ════════════════════════════════════════════════════════ CI/CD -->
+<section id="cicd">
+  <h2><span class="sec-icon sec-icon-amber">🚀</span> CI/CD &amp; Deployment</h2>
+  <p class="section-desc">Automated build, test, and coverage pipeline via GitHub Actions.</p>
+
+  <h3>CI Pipeline (<code>.github/workflows/ci.yml</code>)</h3>
+  <div class="flow">
+    <div class="flow-step"><div class="node node-blue">📥</div><div class="label">Checkout</div></div>
+    <span class="flow-arrow">→</span>
+    <div class="flow-step"><div class="node node-purple">🔧</div><div class="label">Setup .NET 10</div></div>
+    <span class="flow-arrow">→</span>
+    <div class="flow-step"><div class="node node-cyan">📦</div><div class="label">Restore</div></div>
+    <span class="flow-arrow">→</span>
+    <div class="flow-step"><div class="node node-amber">🔨</div><div class="label">Build</div></div>
+    <span class="flow-arrow">→</span>
+    <div class="flow-step"><div class="node node-green">🧪</div><div class="label">Test</div></div>
+    <span class="flow-arrow">→</span>
+    <div class="flow-step"><div class="node node-blue">📊</div><div class="label">Coverage</div></div>
+  </div>
+
+  <h3>Git Hooks</h3>
+  <div class="card-grid">
+    <div class="card"><h4>Pre-push Hook</h4><p>Build + test gate before push to main. Blocks push on any failure.</p><span class="card-tag">.githooks/pre-push</span></div>
+    <div class="card"><h4>Commit-msg Hook</h4><p>Enforces Conventional Commits format (feat:, fix:, chore:, etc.).</p><span class="card-tag">.githooks/commit-msg</span></div>
+  </div>
+
+  <h3>Development Setup</h3>
+  <pre><span class="comment"># Clone and configure</span>
+<span class="prompt">$ </span>git clone git@github.com:mogborlahan/PayGuard.git
+<span class="prompt">$ </span>cd PayGuard
+<span class="prompt">$ </span>cp .env.example .env
+
+<span class="comment"># Start infrastructure (PostgreSQL, Redis, RabbitMQ, MinIO)</span>
+<span class="prompt">$ </span>docker compose up -d
+
+<span class="comment"># Build and run</span>
+<span class="prompt">$ </span>dotnet restore
+<span class="prompt">$ </span>dotnet build
+<span class="prompt">$ </span>dotnet run --project src/PayGuard.Web
+
+<span class="comment"># Verify</span>
+<span class="comment"># Swagger: http://localhost:5000/swagger</span>
+<span class="comment"># Health:  http://localhost:5000/api/health/ready</span></pre>
+
+  <h3>Production Deployment</h3>
+  <div class="callout callout-info">
+    <strong>Cloud-Managed Infrastructure</strong>
+    Production uses Supabase (PostgreSQL + Storage), Upstash (Redis), CloudAMQP (RabbitMQ) — all serverless. The API runs as a Docker container.
+  </div>
+  <pre><span class="comment"># Production deployment</span>
+<span class="prompt">$ </span>docker compose -f docker-compose.prod.yml up -d</pre>
+
+  <h3>Infrastructure (Development)</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Service</th><th>Image</th><th>Port</th><th>Credentials</th></tr></thead>
+      <tbody>
+        <tr><td>PostgreSQL</td><td><code>postgres:16-alpine</code></td><td>5432</td><td>payguard / payguard_dev</td></tr>
+        <tr><td>Redis</td><td><code>redis:7-alpine</code></td><td>6379</td><td>password: payguard_dev</td></tr>
+        <tr><td>RabbitMQ</td><td><code>rabbitmq:3-management-alpine</code></td><td>5672 / 15672</td><td>payguard / payguard_dev</td></tr>
+        <tr><td>MinIO</td><td><code>minio/minio:latest</code></td><td>9000 / 9001</td><td>payguard / payguard_dev</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<hr>
+
+<!-- ════════════════════════════════════════════════════════ DEPENDENCIES -->
+<section id="dependencies">
+  <h2><span class="sec-icon sec-icon-purple">📦</span> Dependencies</h2>
+  <p class="section-desc">Central Package Management via <code>Directory.Packages.props</code>. 30+ NuGet packages.</p>
+
+  <h3>Application Packages</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Package</th><th>Version</th><th>Purpose</th></tr></thead>
+      <tbody>
+        <tr><td>DotNetEnv</td><td>3.2.0</td><td>.env file loading</td></tr>
+        <tr><td>FirebaseAdmin</td><td>3.6.0</td><td>Push notifications</td></tr>
+        <tr><td>FSharp.Core</td><td>10.1.301</td><td>F# runtime</td></tr>
+        <tr><td>Microsoft.AspNetCore.Authentication.JwtBearer</td><td>10.0.9</td><td>JWT authentication</td></tr>
+        <tr><td>Microsoft.AspNetCore.Identity.EntityFrameworkCore</td><td>10.0.9</td><td>Identity framework</td></tr>
+        <tr><td>Microsoft.EntityFrameworkCore</td><td>10.0.9</td><td>ORM</td></tr>
+        <tr><td>Microsoft.EntityFrameworkCore.Design</td><td>10.0.9</td><td>EF Core design-time</td></tr>
+        <tr><td>Microsoft.Extensions.Http.Polly</td><td>10.0.9</td><td>HTTP resilience policies</td></tr>
+        <tr><td>Minio</td><td>7.0.0</td><td>MinIO/S3 object storage</td></tr>
+        <tr><td>Npgsql.EntityFrameworkCore.PostgreSQL</td><td>10.0.2</td><td>PostgreSQL provider</td></tr>
+        <tr><td>RabbitMQ.Client</td><td>7.2.1</td><td>AMQP message broker</td></tr>
+        <tr><td>Serilog.AspNetCore</td><td>10.0.0</td><td>Structured logging</td></tr>
+        <tr><td>Serilog.Sinks.Seq</td><td>9.1.0</td><td>Seq log sink</td></tr>
+        <tr><td>StackExchange.Redis</td><td>3.0.11</td><td>Redis client</td></tr>
+        <tr><td>Swashbuckle.AspNetCore</td><td>10.2.3</td><td>Swagger/OpenAPI</td></tr>
+        <tr><td>System.IdentityModel.Tokens.Jwt</td><td>8.19.1</td><td>JWT tokens</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>OpenTelemetry Packages</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Package</th><th>Version</th><th>Purpose</th></tr></thead>
+      <tbody>
+        <tr><td>OpenTelemetry.Exporter.OpenTelemetryProtocol</td><td>1.16.0</td><td>OTLP export</td></tr>
+        <tr><td>OpenTelemetry.Exporter.Console</td><td>1.16.0</td><td>Console export</td></tr>
+        <tr><td>OpenTelemetry.Extensions.Hosting</td><td>1.16.0</td><td>Hosting integration</td></tr>
+        <tr><td>OpenTelemetry.Instrumentation.AspNetCore</td><td>1.16.0</td><td>ASP.NET Core traces</td></tr>
+        <tr><td>OpenTelemetry.Instrumentation.EntityFrameworkCore</td><td>1.16.0-beta.1</td><td>EF Core traces</td></tr>
+        <tr><td>OpenTelemetry.Instrumentation.Http</td><td>1.16.0</td><td>HTTP client traces</td></tr>
+        <tr><td>OpenTelemetry.Instrumentation.Runtime</td><td>1.15.1</td><td>Runtime metrics</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Test Packages</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Package</th><th>Version</th><th>Purpose</th></tr></thead>
+      <tbody>
+        <tr><td>xunit</td><td>2.9.3</td><td>Test framework</td></tr>
+        <tr><td>xunit.v3</td><td>3.2.2</td><td>Test framework v3</td></tr>
+        <tr><td>FsCheck.Xunit</td><td>3.3.3</td><td>Property-based testing</td></tr>
+        <tr><td>Moq</td><td>4.20.72</td><td>Mocking framework</td></tr>
+        <tr><td>coverlet.collector</td><td>10.0.1</td><td>Code coverage</td></tr>
+        <tr><td>Microsoft.AspNetCore.Mvc.Testing</td><td>10.0.8</td><td>Integration testing</td></tr>
+        <tr><td>Microsoft.EntityFrameworkCore.InMemory</td><td>10.0.9</td><td>In-memory test DB</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<hr>
+
+<!-- ════════════════════════════════════════════════════════ ROADMAP -->
+<section id="roadmap">
+  <h2><span class="sec-icon sec-icon-red">🗺️</span> Roadmap &amp; Remaining Work</h2>
+  <p class="section-desc">Current completion: ~86% backend, ~60% total. Key remaining items:</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Item</th><th>Status</th><th>Priority</th></tr></thead>
+      <tbody>
+        <tr><td>Auto-KYC status update on ApplicationUser</td><td><span style="color:var(--amber)">Pending</span></td><td>High</td></tr>
+        <tr><td>Trust score automation wiring</td><td><span style="color:var(--amber)">Partial</span></td><td>High</td></tr>
+        <tr><td>KYC document expiry background service verification</td><td><span style="color:var(--amber)">Pending</span></td><td>Medium</td></tr>
+        <tr><td>Push notification full integration</td><td><span style="color:var(--amber)">Partial</span></td><td>Medium</td></tr>
+        <tr><td>Escrow event notification wiring (all states)</td><td><span style="color:var(--amber)">Partial</span></td><td>Medium</td></tr>
+        <tr><td>Dispute message threading API</td><td><span style="color:var(--amber)">Pending</span></td><td>Low</td></tr>
+        <tr><td>Admin role hierarchy enforcement</td><td><span style="color:var(--amber)">Partial</span></td><td>Medium</td></tr>
+        <tr><td>Frontend dashboard (React/Next.js)</td><td><span style="color:var(--red)">Not Started</span></td><td>High</td></tr>
+        <tr><td>E2E test suite expansion</td><td><span style="color:var(--amber)">Partial</span></td><td>Medium</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ════════════════════════════════════════════════════════ FOOTER -->
+<hr>
+<div style="text-align:center; padding:40px 0; color:var(--text-dim); font-size:0.85rem;">
+  <p style="margin-bottom:8px;"><strong style="color:var(--text-muted);">PayGuard</strong> — Pay First Without Risk</p>
+  <p>Generated documentation &bull; © 2026 PayGuard &bull; All rights reserved</p>
+</div>
+
+</div><!-- .main -->
+
+<!-- ─── Sidebar link close on mobile ─────────────────────── -->
+<script>
+document.querySelectorAll('.sidebar nav a').forEach(a => {
+  a.addEventListener('click', () => {
+    if (window.innerWidth <= 900) {
+      document.querySelector('.sidebar').classList.remove('open');
+    }
+  });
+});
+</script>
+
+</body>
+</html>

@@ -35,6 +35,7 @@ namespace PayGuard.Web.Controllers;
 public class AdminController : BaseController
 {
     private readonly AdminService _adminService;
+    private readonly DashboardService _dashboard;
     private readonly EscrowService _escrowService;
     private readonly KYCService _kycService;
     private readonly DisputeService _disputeService;
@@ -46,6 +47,7 @@ public class AdminController : BaseController
 
     public AdminController(
         AdminService adminService,
+        DashboardService dashboard,
         EscrowService escrowService,
         KYCService kycService,
         DisputeService disputeService,
@@ -56,6 +58,7 @@ public class AdminController : BaseController
         RoleManager<IdentityRole<Guid>> roleManager)
     {
         _adminService = adminService;
+        _dashboard = dashboard;
         _escrowService = escrowService;
         _kycService = kycService;
         _disputeService = disputeService;
@@ -67,28 +70,35 @@ public class AdminController : BaseController
     }
 
     [HttpGet("dashboard")]
-    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(DashboardMetricsResult), 200)]
     public async Task<IActionResult> GetDashboard()
     {
-        var transactions = await _escrowService.GetAllTransactionsAsync(1, 1);
-        var pendingKyc = await _kycService.GetPendingReviewsAsync();
-        var openDisputes = await _disputeService.GetDisputesByStatusAsync(DisputeStatus.Open);
-        var underReviewDisputes = await _disputeService.GetDisputesByStatusAsync(DisputeStatus.UnderReview);
-        var payments = await _paymentService.GetPaymentsAsync(1, 200);
-        var totalUsers = await _userManager.Users.CountAsync();
+        var metrics = await _dashboard.GetMetricsAsync();
+        return Ok(metrics);
+    }
 
-        var stats = new
-        {
-            totalUsers,
-            totalTransactions = transactions.Value?.Count ?? 0,
-            pendingKycCount = pendingKyc.Value?.Count ?? 0,
-            openDisputeCount = openDisputes.Value?.Count ?? 0,
-            underReviewDisputeCount = underReviewDisputes.Value?.Count ?? 0,
-            successfulPaymentsCount = payments.Value?.Count(p => p.Status == PaymentStatus.Success.ToString()) ?? 0,
-            timestamp = DateTime.UtcNow
-        };
+    [HttpGet("dashboard/trends")]
+    [ProducesResponseType(typeof(IReadOnlyList<DashboardTrendResult>), 200)]
+    public async Task<IActionResult> GetDashboardTrends([FromQuery] int days = 30)
+    {
+        var trends = await _dashboard.GetTrendsAsync(Math.Clamp(days, 7, 365));
+        return Ok(trends);
+    }
 
-        return Ok(stats);
+    [HttpGet("dashboard/sla")]
+    [ProducesResponseType(typeof(SlaStatusResult), 200)]
+    public async Task<IActionResult> GetDashboardSla()
+    {
+        var sla = await _dashboard.GetSlaStatusAsync();
+        return Ok(sla);
+    }
+
+    [HttpGet("dashboard/sidebar")]
+    [ProducesResponseType(typeof(SidebarCountsResult), 200)]
+    public async Task<IActionResult> GetDashboardSidebar()
+    {
+        var counts = await _dashboard.GetSidebarCountsAsync();
+        return Ok(counts);
     }
 
     [HttpGet("users")]

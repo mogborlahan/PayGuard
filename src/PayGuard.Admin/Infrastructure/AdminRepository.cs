@@ -60,6 +60,9 @@ public class AdminRepository
             .OrderBy(c => c.Key)
             .ToListAsync();
 
+    public async Task<int> GetAuditLogCountAsync() =>
+        await _context.AuditLogs.CountAsync();
+
     public async Task AddConfigurationAsync(SystemConfiguration config)
     {
         await _context.SystemConfigurations.AddAsync(config);

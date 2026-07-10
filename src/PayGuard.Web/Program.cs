@@ -378,6 +378,7 @@ builder.Services.AddDisputeModule(builder.Configuration);
 builder.Services.AddAdminModule(builder.Configuration);
 builder.Services.AddPaymentsModule(builder.Configuration);
 builder.Services.AddNotificationsModule(builder.Configuration);
+builder.Services.AddScoped<DashboardService>();
 
 var app = builder.Build();
 
