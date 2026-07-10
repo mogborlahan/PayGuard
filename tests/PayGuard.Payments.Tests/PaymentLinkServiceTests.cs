@@ -622,6 +622,121 @@ public class PaymentLinkServiceTests
         _repository.Verify(r => r.AddAsync(It.IsAny<PaymentLink>()), Times.Once);
     }
 
+    // ── PaymentLinkEventMessage Fields ─────────────────────────────────────
+
+    [Fact]
+    public async Task CreateLink_EventMessage_HasAllFieldsPopulated()
+    {
+        // Arrange
+        PaymentLinkEventMessage? capturedMessage = null;
+        _eventBus.Setup(e => e.PublishAsync(It.IsAny<PaymentLinkEventMessage>(), It.IsAny<CancellationToken>()))
+            .Callback<PaymentLinkEventMessage, CancellationToken>((msg, _) => capturedMessage = msg)
+            .Returns(Task.CompletedTask);
+
+        var cmd = MakeCreateCommand();
+
+        // Act
+        var result = await _service.CreateLinkAsync(cmd);
+
+        // Assert — verify ALL 10 fields of the event message
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(capturedMessage);
+
+        var link = result.Value!;
+        Assert.Equal(result.Value.Id, capturedMessage.LinkId);
+        Assert.Equal(SellerUserId, capturedMessage.SellerUserId);
+        Assert.Null(capturedMessage.BuyerUserId);
+        Assert.Null(capturedMessage.TransactionId);
+        Assert.Equal(10000m, capturedMessage.Amount);
+        Assert.Equal("NGN", capturedMessage.Currency);
+        Assert.Equal(200m, capturedMessage.TotalFee);
+        Assert.Equal("payment-link.created", capturedMessage.EventType);
+        Assert.Equal("Active", capturedMessage.Status);
+        Assert.True(capturedMessage.Timestamp > DateTime.UtcNow.AddMinutes(-1));
+    }
+
+    [Fact]
+    public async Task GetLink_EventMessage_HasBuyerFieldsNull()
+    {
+        // Arrange
+        PaymentLinkEventMessage? capturedMessage = null;
+        _eventBus.Setup(e => e.PublishAsync(It.IsAny<PaymentLinkEventMessage>(), It.IsAny<CancellationToken>()))
+            .Callback<PaymentLinkEventMessage, CancellationToken>((msg, _) => capturedMessage = msg)
+            .Returns(Task.CompletedTask);
+
+        var link = MakeActiveLink();
+        _repository.Setup(r => r.GetByTokenAsync(It.IsAny<string>()))
+            .ReturnsAsync(link);
+
+        // Act
+        await _service.GetLinkAsync("valid-token");
+
+        // Assert
+        Assert.NotNull(capturedMessage);
+        Assert.Equal("payment-link.viewed", capturedMessage.EventType);
+        Assert.Equal(link.Id, capturedMessage.LinkId);
+        Assert.Equal(SellerUserId, capturedMessage.SellerUserId);
+        Assert.Null(capturedMessage.BuyerUserId);
+        Assert.Null(capturedMessage.TransactionId);
+        Assert.Equal("Active", capturedMessage.Status);
+    }
+
+    [Fact]
+    public async Task RedeemLink_EventMessage_AfterRedeem_HasBuyerFields()
+    {
+        // Arrange — redeem first, then check the event from MarkPaid
+        PaymentLinkEventMessage? capturedPaidMessage = null;
+        _eventBus.Setup(e => e.PublishAsync(It.IsAny<PaymentLinkEventMessage>(), It.IsAny<CancellationToken>()))
+            .Callback<PaymentLinkEventMessage, CancellationToken>((msg, _) => capturedPaidMessage = msg)
+            .Returns(Task.CompletedTask);
+
+        var link = MakeActiveLink();
+        var transactionId = Guid.NewGuid();
+        link.MarkRedeemed(BuyerUserId, transactionId);
+
+        _repository.Setup(r => r.GetByTransactionIdAsync(It.IsAny<Guid>()))
+            .ReturnsAsync(link);
+
+        // Act — MarkLinkAsPaidByTransactionAsync publishes payment-link.paid
+        await _service.MarkLinkAsPaidByTransactionAsync(transactionId);
+
+        // Assert
+        Assert.NotNull(capturedPaidMessage);
+        Assert.Equal("payment-link.paid", capturedPaidMessage.EventType);
+        Assert.Equal(link.Id, capturedPaidMessage.LinkId);
+        Assert.Equal(SellerUserId, capturedPaidMessage.SellerUserId);
+        Assert.Equal(BuyerUserId, capturedPaidMessage.BuyerUserId);
+        Assert.Equal(transactionId, capturedPaidMessage.TransactionId);
+        Assert.Equal(10000m, capturedPaidMessage.Amount);
+        Assert.Equal("NGN", capturedPaidMessage.Currency);
+        Assert.Equal(200m, capturedPaidMessage.TotalFee);
+        Assert.Equal("Used", capturedPaidMessage.Status); // status at time of event
+        Assert.NotNull(capturedPaidMessage.Timestamp);
+    }
+
+    [Fact]
+    public async Task EventMessage_Timestamp_IsRecentOnCreation()
+    {
+        // Arrange
+        PaymentLinkEventMessage? capturedMessage = null;
+        _eventBus.Setup(e => e.PublishAsync(It.IsAny<PaymentLinkEventMessage>(), It.IsAny<CancellationToken>()))
+            .Callback<PaymentLinkEventMessage, CancellationToken>((msg, _) => capturedMessage = msg)
+            .Returns(Task.CompletedTask);
+
+        var before = DateTime.UtcNow;
+        var cmd = MakeCreateCommand();
+
+        // Act
+        await _service.CreateLinkAsync(cmd);
+
+        // Assert — timestamp should be between `before` and now
+        Assert.NotNull(capturedMessage);
+        Assert.True(capturedMessage.Timestamp >= before,
+            $"Timestamp {capturedMessage.Timestamp:O} should be >= {before:O}");
+        Assert.True(capturedMessage.Timestamp <= DateTime.UtcNow,
+            $"Timestamp {capturedMessage.Timestamp:O} should be <= now");
+    }
+
     // ── ProcessExpiredLinksAsync ──────────────────────────────────────────
 
     [Fact]
