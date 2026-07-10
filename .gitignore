@@ -4,7 +4,6 @@ obj/
 
 # Build / Test Output
 TestResults/
-coverage*/
 
 # Coverage Reports
 coverage.cobertura.xml

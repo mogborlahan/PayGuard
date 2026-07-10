@@ -711,7 +711,7 @@ public class PaymentLinkServiceTests
         Assert.Equal("NGN", capturedPaidMessage.Currency);
         Assert.Equal(200m, capturedPaidMessage.TotalFee);
         Assert.Equal("Used", capturedPaidMessage.Status); // status at time of event
-        Assert.NotNull(capturedPaidMessage.Timestamp);
+        Assert.NotEqual(default, capturedPaidMessage.Timestamp);
     }
 
     [Fact]
