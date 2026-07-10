@@ -641,18 +641,19 @@ public class PaymentLinkServiceTests
         // Assert — verify ALL 10 fields of the event message
         Assert.True(result.IsSuccess);
         Assert.NotNull(capturedMessage);
+        var msg = capturedMessage!;
 
         var link = result.Value!;
-        Assert.Equal(result.Value.Id, capturedMessage.LinkId);
-        Assert.Equal(SellerUserId, capturedMessage.SellerUserId);
-        Assert.Null(capturedMessage.BuyerUserId);
-        Assert.Null(capturedMessage.TransactionId);
-        Assert.Equal(10000m, capturedMessage.Amount);
-        Assert.Equal("NGN", capturedMessage.Currency);
-        Assert.Equal(200m, capturedMessage.TotalFee);
-        Assert.Equal("payment-link.created", capturedMessage.EventType);
-        Assert.Equal("Active", capturedMessage.Status);
-        Assert.True(capturedMessage.Timestamp > DateTime.UtcNow.AddMinutes(-1));
+        Assert.Equal(link.Id, msg.LinkId);
+        Assert.Equal(SellerUserId, msg.SellerUserId);
+        Assert.Null(msg.BuyerUserId);
+        Assert.Null(msg.TransactionId);
+        Assert.Equal(10000m, msg.Amount);
+        Assert.Equal("NGN", msg.Currency);
+        Assert.Equal(200m, msg.TotalFee);
+        Assert.Equal("payment-link.created", msg.EventType);
+        Assert.Equal("Active", msg.Status);
+        Assert.True(msg.Timestamp > DateTime.UtcNow.AddMinutes(-1));
     }
 
     [Fact]
@@ -673,12 +674,13 @@ public class PaymentLinkServiceTests
 
         // Assert
         Assert.NotNull(capturedMessage);
-        Assert.Equal("payment-link.viewed", capturedMessage.EventType);
-        Assert.Equal(link.Id, capturedMessage.LinkId);
-        Assert.Equal(SellerUserId, capturedMessage.SellerUserId);
-        Assert.Null(capturedMessage.BuyerUserId);
-        Assert.Null(capturedMessage.TransactionId);
-        Assert.Equal("Active", capturedMessage.Status);
+        var msg = capturedMessage!;
+        Assert.Equal("payment-link.viewed", msg.EventType);
+        Assert.Equal(link.Id, msg.LinkId);
+        Assert.Equal(SellerUserId, msg.SellerUserId);
+        Assert.Null(msg.BuyerUserId);
+        Assert.Null(msg.TransactionId);
+        Assert.Equal("Active", msg.Status);
     }
 
     [Fact]
@@ -731,10 +733,11 @@ public class PaymentLinkServiceTests
 
         // Assert — timestamp should be between `before` and now
         Assert.NotNull(capturedMessage);
-        Assert.True(capturedMessage.Timestamp >= before,
-            $"Timestamp {capturedMessage.Timestamp:O} should be >= {before:O}");
-        Assert.True(capturedMessage.Timestamp <= DateTime.UtcNow,
-            $"Timestamp {capturedMessage.Timestamp:O} should be <= now");
+        var msg = capturedMessage!;
+        Assert.True(msg.Timestamp >= before,
+            $"Timestamp {msg.Timestamp:O} should be >= {before:O}");
+        Assert.True(msg.Timestamp <= DateTime.UtcNow,
+            $"Timestamp {msg.Timestamp:O} should be <= now");
     }
 
     // ── ProcessExpiredLinksAsync ──────────────────────────────────────────
