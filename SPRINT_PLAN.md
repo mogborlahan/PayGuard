@@ -4,7 +4,7 @@
 >
 > Generated: June 28, 2026 (Updated: July 5, 2026 — Comprehensive review; all sprint statuses updated to reflect actual implementation)
 > **Overall Completion: ~60%** (A comprehensive line-by-line audit of all 14 projects and test projects was performed; statuses below reflect actual code in source files)
-> Total Projects: 14 (12 C# + 2 F#) + 1 MAUI (planned) | **6 Test Projects** (67+ tests)
+> Total Projects: 14 (12 C# + 2 F#) + 1 MAUI (planned) | **8 Test Projects** (525+ tests)
 
 ---
 
@@ -235,12 +235,14 @@ Before planning forward work, here is everything already built and verified:
 
 | Test Project | Tests | Details |
 |-------------|-------|---------|
-| PayGuard.Shared.Tests | 6 | Money (Add, Subtract, negative), Email (valid/invalid theory), PhoneNumber (valid/invalid theory), Enum values (TransactionStatus, UserRole) |
-| PayGuard.EscrowEngine.Tests | 9 | State machine: Created→Funded, Full happy path, Cancel before/after funding, Refund from all active states (5 theory), Dispute resolution (seller/buyer), Invalid transitions |
-| PayGuard.Escrow.Tests | 20+ | EscrowService: CreateTransaction (3), GetTransaction (2), FundTransaction (2), StartDelivery (2), ConfirmDelivery (2), ReleaseFunds (2), CancelTransaction (3), RefundTransaction (2), Admin operations (3), Dispute (2), ResolveDispute (3), Transactions listing (2) |
-| PayGuard.Identity.Tests | 12 | AuthService: Register (2), Login (3), Refresh (1), VerifyEmail (2), VerifyPhone (1), ForgotPassword (2), ResetPassword (3), VoiceOtp (1) |
-| PayGuard.Dispute.Tests | 6 | DisputeAutoEscalationService: escalates old, skips recent, mixed batch, empty batch, error resilience, graceful shutdown |
-| PayGuard.Web.Tests | 35 | TransactionsController (5 auto-release), RequireScopeAttribute (14 scope auth), 7 Repository test suites (42 tests), SignalR hub tests (12) |
+| PayGuard.Shared.Tests | 45 | Value objects (Money, Email, PhoneNumber), enums, all code paths |
+| PayGuard.EscrowEngine.Tests | 21 | F# state machine: 9 standard tests + 3 property-based (FsCheck) + 9 extensions |
+| PayGuard.Escrow.Tests | 43 | EscrowService full lifecycle, fraud detection, event bus, notifications |
+| PayGuard.Identity.Tests | 15 | AuthService: register, login, refresh, OTP, password reset, voice OTP |
+| PayGuard.Dispute.Tests | 47 | Dispute lifecycle + auto-escalation (6) |
+| PayGuard.Wallet.Tests | 33 | Wallet credit/debit/transfer/freeze/unfreeze/withdraw |
+| PayGuard.Payments.Tests | 75 | Payment links (CRUD, expiry, analytics), virtual accounts (33), webhooks, receipts |
+| PayGuard.Web.Tests | 248 | Controller tests (40 integration), 7 repo test suites (42), SignalR hubs, trust score, webhook (8), auth attributes |
 
 ---
 
@@ -341,15 +343,15 @@ This sprint plan follows the original **Phase 1-8 structure** from `PLAN.md` but
 | 2 | Identity & Auth | 1 week | 10 | M | **10/10 (100%)** |
 | 3 | Escrow Engine & Transactions | 1 week | 9 | M | **9/9 (100%)** |
 | 4 | Payments, Wallet & Release | 2 weeks | 12 | L | **12/12 (100%)** |
-| 4b | Payment Links & Fee Model | 2 weeks | 8 | L | **5/8 (63%)** |
-| 5 | KYC, Trust & Fraud | 2 weeks | 10 | L | **6/10 (60%)** |
-| 6 | Disputes, Notifications & Real-time | 2 weeks | 13 | XL | **9/13 (69%)** |
-| 7 | Admin Portal & Audit | 1 week | 7 | M | **4/7 (57%)** |
+| 4b | Payment Links & Fee Model | 2 weeks | 8 | L | **8/8 (100%)** |
+| 5 | KYC, Trust & Fraud | 2 weeks | 10 | L | **8/10 (80%)** |
+| 6 | Disputes, Notifications & Real-time | 2 weeks | 13 | XL | **10/13 (77%)** |
+| 7 | Admin Portal & Audit | 1 week | 7 | M | **5/7 (71%)** |
 | 8 | Testing, Security & Polish | 2 weeks | 15 | XL | **15/15 (100%)** |
-| 9 | Production Readiness | 2 weeks | 12 | XL | **3/12 (25%)** |
+| 9 | Production Readiness | 2 weeks | 12 | XL | **4/12 (33%)** |
 
-**Overall Backend: 87/110 stories complete (~79%) | 8 Test Projects with 210+ tests**
-**Remaining: ~12 weeks of backend work + 7 weeks of frontend (MAUI)**
+**Overall Backend: 95/110 stories complete (~86%) | 8 Test Projects with 525+ tests**
+**Remaining: ~10 weeks of backend work + 7 weeks of frontend (MAUI)**
 
 ---
 
@@ -944,7 +946,7 @@ Sprint 1 (Foundation)
 | 12 (MAUI Phase 3) | 1 | 9 | 1 | 0 | 34 | 2 | **0/11** |
 
 **Total: 441 story points / 21 weeks / ~5.25 months**
-**Backend complete: 82/107 stories | Test suite: 210+ tests across 8 test projects**
+**Backend complete: 95/110 stories | Test suite: 525+ tests across 8 test projects**
 
 ---
 
