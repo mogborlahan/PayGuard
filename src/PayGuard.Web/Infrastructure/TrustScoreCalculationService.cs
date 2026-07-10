@@ -25,6 +25,19 @@ public class TrustScoreCalculationService : BackgroundService
     private readonly ILogger<TrustScoreCalculationService> _logger;
     private static readonly TimeSpan CheckInterval = TimeSpan.FromHours(1);
 
+    // Test hook: completes after the first calculation cycle finishes.
+    // Tests await this instead of polling (which causes EF Core InMemory concurrency errors).
+    private TaskCompletionSource _initialCalculationTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Returns a task that completes when the first calculation cycle finishes.</summary>
+    public async Task WaitForInitialCalculationAsync(int timeoutMs = 10_000)
+    {
+        var timeout = Task.Delay(timeoutMs);
+        var completed = await Task.WhenAny(_initialCalculationTcs.Task, timeout);
+        if (completed == timeout)
+            throw new TimeoutException("Trust score calculation did not complete within the timeout.");
+    }
+
     public TrustScoreCalculationService(
         IServiceScopeFactory scopeFactory,
         ILogger<TrustScoreCalculationService> logger)
@@ -48,6 +61,10 @@ public class TrustScoreCalculationService : BackgroundService
             {
                 _logger.LogError(ex, "Error occurred while calculating trust scores");
             }
+
+            // Signal tests that the first calculation cycle completed.
+            // Must be OUTSIDE the try block so it fires even if CalculateTrustScoresAsync throws.
+            _initialCalculationTcs.TrySetResult();
 
             await Task.Delay(CheckInterval, stoppingToken);
         }

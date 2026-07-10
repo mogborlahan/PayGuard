@@ -88,14 +88,16 @@ public class TrustScoreCalculationServiceTests : IDisposable
         var (scopeFactory, logger) = SetupScopeFactory();
         var service = new TrustScoreCalculationService(scopeFactory.Object, logger.Object);
 
-        // Act
-        await service.StartAsync(CancellationToken.None);
-        await Task.Delay(100);
-        await service.StopAsync(CancellationToken.None);
+        // Act — start and stop with no users seeded; should not throw
+        var exception = await Record.ExceptionAsync(async () =>
+        {
+            await service.StartAsync(CancellationToken.None);
+            await Task.Delay(100);
+            await service.StopAsync(CancellationToken.None);
+        });
 
         // Assert — no users means no updates, no error thrown
-        // (just verify it didn't throw — success is the assertion here)
-        Assert.True(true);
+        Assert.Null(exception);
     }
 
     [Fact]
@@ -118,16 +120,16 @@ public class TrustScoreCalculationServiceTests : IDisposable
         var (scopeFactory, logger) = SetupScopeFactory();
         var service = new TrustScoreCalculationService(scopeFactory.Object, logger.Object);
 
-        // Act
+        // Act — wait for calculation via the built-in test signal (no polling = no EF Core concurrency issues)
         await service.StartAsync(CancellationToken.None);
-        await Task.Delay(100);
+        await service.WaitForInitialCalculationAsync();
         await service.StopAsync(CancellationToken.None);
 
-        // Assert — base score is 20, no bonuses
+        // Assert — base score is 20, plus 2 for 30 days age = ~22
         var updatedUser = await _userManager.FindByEmailAsync("newuser@example.com");
         Assert.NotNull(updatedUser);
         Assert.True(updatedUser.TrustScore >= 15 && updatedUser.TrustScore <= 25,
-            $"Expected base score ~20, got {updatedUser.TrustScore}");
+            $"Expected base score ~22, got {updatedUser.TrustScore}");
     }
 
     [Fact]
@@ -150,9 +152,9 @@ public class TrustScoreCalculationServiceTests : IDisposable
         var (scopeFactory, logger) = SetupScopeFactory();
         var service = new TrustScoreCalculationService(scopeFactory.Object, logger.Object);
 
-        // Act
+        // Act — wait for calculation via the built-in test signal
         await service.StartAsync(CancellationToken.None);
-        await Task.Delay(100);
+        await service.WaitForInitialCalculationAsync();
         await service.StopAsync(CancellationToken.None);
 
         // Assert — base 20 + KYC verified 30 = 50+
@@ -196,9 +198,9 @@ public class TrustScoreCalculationServiceTests : IDisposable
         var (scopeFactory, logger) = SetupScopeFactory();
         var service = new TrustScoreCalculationService(scopeFactory.Object, logger.Object);
 
-        // Act
+        // Act — wait for calculation via the built-in test signal
         await service.StartAsync(CancellationToken.None);
-        await Task.Delay(100);
+        await service.WaitForInitialCalculationAsync();
         await service.StopAsync(CancellationToken.None);
 
         // Assert — base 20 + KYC 30 + 3*5 transactions = 65
@@ -233,9 +235,9 @@ public class TrustScoreCalculationServiceTests : IDisposable
         var (scopeFactory, logger) = SetupScopeFactory();
         var service = new TrustScoreCalculationService(scopeFactory.Object, logger.Object);
 
-        // Act
+        // Act — wait for calculation via the built-in test signal
         await service.StartAsync(CancellationToken.None);
-        await Task.Delay(100);
+        await service.WaitForInitialCalculationAsync();
         await service.StopAsync(CancellationToken.None);
 
         // Assert — base 20 + KYC 30 - 2*15 disputes = 20
@@ -279,9 +281,9 @@ public class TrustScoreCalculationServiceTests : IDisposable
         var (scopeFactory, logger) = SetupScopeFactory();
         var service = new TrustScoreCalculationService(scopeFactory.Object, logger.Object);
 
-        // Act
+        // Act — wait for calculation via the built-in test signal
         await service.StartAsync(CancellationToken.None);
-        await Task.Delay(100);
+        await service.WaitForInitialCalculationAsync();
         await service.StopAsync(CancellationToken.None);
 
         // Assert — should be clamped to exactly 100 (20 base + 30 KYC + 30 transactions + 20 age = 100)
@@ -294,7 +296,9 @@ public class TrustScoreCalculationServiceTests : IDisposable
     [Fact]
     public async Task CalculateTrustScores_ScoreIsClampedTo0()
     {
-        // Arrange
+        // Arrange — start with TrustScore = 50 so the calculation detects a change (50 → 0)
+        // and actually calls UpdateAsync. Starting at 0 means no update fires and the test
+        // signal never completes.
         var user = new ApplicationUser
         {
             UserName = "clamp0@example.com",
@@ -302,7 +306,7 @@ public class TrustScoreCalculationServiceTests : IDisposable
             FirstName = "Test",
             LastName = "User",
             KYCStatus = KYCStatus.Rejected,
-            TrustScore = 0,
+            TrustScore = 50,
             CreatedAt = DateTime.UtcNow.AddDays(-30),
         };
         var createResult = await _userManager.CreateAsync(user);
@@ -318,9 +322,9 @@ public class TrustScoreCalculationServiceTests : IDisposable
         var (scopeFactory, logger) = SetupScopeFactory();
         var service = new TrustScoreCalculationService(scopeFactory.Object, logger.Object);
 
-        // Act
+        // Act — wait for calculation via the built-in test signal
         await service.StartAsync(CancellationToken.None);
-        await Task.Delay(100);
+        await service.WaitForInitialCalculationAsync();
         await service.StopAsync(CancellationToken.None);
 
         // Assert — base 20 - KYC rejected 20 - capped at 30 dispute penalty = 0

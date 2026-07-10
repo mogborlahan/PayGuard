@@ -27,6 +27,18 @@ using OpenTelemetry.Trace;
 using Serilog;
 using StackExchange.Redis;
 
+// Load .env file (if present) BEFORE the builder creates its configuration,
+// so environment variables from .env override appsettings.json values.
+// Production secrets (DB passwords, API keys) belong in .env, NOT in appsettings.json.
+// See .env.example for the required variables.
+// Looks first in the project root (CWD), then in the solution root (one level up).
+var envFile = new[] { ".env", Path.Combine("..", ".env") }
+    .Select(p => Path.GetFullPath(p))
+    .FirstOrDefault(File.Exists);
+
+if (envFile is not null)
+    DotNetEnv.Env.Load(envFile);
+
 var builder = WebApplication.CreateBuilder(args);
 
 var loggerConfiguration = new LoggerConfiguration()
