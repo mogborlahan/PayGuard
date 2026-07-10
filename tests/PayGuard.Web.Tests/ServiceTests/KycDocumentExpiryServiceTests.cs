@@ -2,159 +2,154 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Moq;
 using PayGuard.KYC.Domain;
 using PayGuard.KYC.Infrastructure;
+using PayGuard.Shared.Abstractions;
 using PayGuard.Shared.Enums;
 using PayGuard.Web.Infrastructure;
+using System.Reflection;
 
 namespace PayGuard.Web.Tests.ServiceTests;
 
 public class KycDocumentExpiryServiceTests : IDisposable
 {
     private readonly KYCDbContext _kycCtx;
-    private readonly KYCRepository _kycRepo;
     private readonly KYCService _kycService;
-    private readonly Mock<IServiceScopeFactory> _scopeFactory;
-    private readonly Mock<IServiceScope> _scope;
-    private readonly Mock<IServiceProvider> _serviceProvider;
     private readonly Mock<ILogger<KycDocumentExpiryService>> _logger;
-    private readonly IOptions<KycExpiryOptions> _options;
+    private readonly KycDocumentExpiryService _service;
 
     public KycDocumentExpiryServiceTests()
     {
-        // Use InMemory database so the real KYCRepository and KYCService work
+        // Real InMemory database per test instance
         var dbName = Guid.NewGuid().ToString();
-        var kycOptions = new DbContextOptionsBuilder<KYCDbContext>()
+        var options = new DbContextOptionsBuilder<KYCDbContext>()
             .UseInMemoryDatabase(databaseName: dbName)
             .Options;
-        _kycCtx = new KYCDbContext(kycOptions);
-        _kycRepo = new KYCRepository(_kycCtx);
-        _kycService = new KYCService(_kycRepo, Options.Create(new KycExpiryOptions()));
+        _kycCtx = new KYCDbContext(options);
+        var realRepo = new KYCRepository(_kycCtx);
+        _kycService = new KYCService(realRepo, Options.Create(new KycExpiryOptions()));
 
-        _scopeFactory = new Mock<IServiceScopeFactory>();
-        _scope = new Mock<IServiceScope>();
-        _serviceProvider = new Mock<IServiceProvider>();
         _logger = new Mock<ILogger<KycDocumentExpiryService>>();
-        _options = Options.Create(new KycExpiryOptions { CheckInterval = TimeSpan.FromHours(24) });
 
-        _scopeFactory.Setup(sf => sf.CreateScope()).Returns(_scope.Object);
-        _scope.Setup(s => s.ServiceProvider).Returns(_serviceProvider.Object);
-        _serviceProvider.Setup(sp => sp.GetService(typeof(KYCService))).Returns(_kycService);
+        var serviceProvider = new Mock<IServiceProvider>();
+        serviceProvider.Setup(sp => sp.GetService(typeof(KYCService)))
+            .Returns(_kycService);
+
+        var scope = new Mock<IServiceScope>();
+        scope.Setup(s => s.ServiceProvider).Returns(serviceProvider.Object);
+
+        var scopeFactory = new Mock<IServiceScopeFactory>();
+        scopeFactory.Setup(sf => sf.CreateScope()).Returns(scope.Object);
+
+        var expiryOptions = Options.Create(new KycExpiryOptions
+        {
+            CheckInterval = TimeSpan.FromHours(24)
+        });
+
+        _service = new KycDocumentExpiryService(scopeFactory.Object, expiryOptions, _logger.Object);
     }
 
-    [Fact]
-    public async Task ExpireDocumentsAsync_WhenNoExpiredDocs_DoesNothing()
+    // ── Helpers ────────────────────────────────────────────────────────
+
+    /// <summary>Sets ExpiresAt via reflection since the property setter is private.</summary>
+    private static void SetExpiresAt(KYCDocument doc, DateTime expiresAt)
     {
-        // Arrange — no documents in the InMemory database
-        var service = new KycDocumentExpiryService(_scopeFactory.Object, _options, _logger.Object);
-
-        // Act
-        await service.StartAsync(CancellationToken.None);
-        await Task.Delay(100);
-        await service.StopAsync(CancellationToken.None);
-
-        // Assert — no exception, and nothing was expired
+        var prop = typeof(KYCDocument).GetProperty("ExpiresAt", BindingFlags.Public | BindingFlags.Instance)!;
+        prop.SetValue(doc, expiresAt);
     }
 
-    [Fact]
-    public async Task ExpireDocumentsAsync_WhenSingleExpiredDoc_ExpiresIt()
+    /// <summary>Creates and seeds an approved document with the given expiry.</summary>
+    private async Task<KYCDocument> SeedDocumentAsync(DateTime expiresAt)
     {
-        // Arrange — seed an expired document
-        var userId = Guid.NewGuid();
-        var doc = new KYCDocument(userId, DocumentType.NationalId, "https://test.com/doc.jpg");
-        doc.Approve(Guid.NewGuid());
-        // Set expiry in the past (domain entity exposes public SetExpiryDate method)
-        doc.SetExpiryDate(DateTime.UtcNow.AddDays(-1));
+        var doc = new KYCDocument(Guid.NewGuid(), DocumentType.NationalId, "https://test.com/doc.jpg");
+        doc.Approve(Guid.NewGuid(), "Approved");
+        SetExpiresAt(doc, expiresAt);
         _kycCtx.KYCDocuments.Add(doc);
         await _kycCtx.SaveChangesAsync();
+        return doc;
+    }
 
-        var service = new KycDocumentExpiryService(_scopeFactory.Object, _options, _logger.Object);
+    // ── Tests ──────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task ExpiresDocuments_ThatHavePassedExpiryDate()
+    {
+        // Arrange — seed a document that expired 5 days ago
+        var expiredDoc = await SeedDocumentAsync(DateTime.UtcNow.AddDays(-5));
 
         // Act
-        await service.StartAsync(CancellationToken.None);
-        await Task.Delay(500);
-        await service.StopAsync(CancellationToken.None);
+        await _service.StartAsync(CancellationToken.None);
+        await Task.Delay(300);
+        await _service.StopAsync(CancellationToken.None);
 
-        // Assert — document should be marked as expired
-        var processedDoc = await _kycCtx.KYCDocuments.FindAsync(doc.Id);
-        Assert.NotNull(processedDoc);
-        Assert.Equal(KYCStatus.Expired, processedDoc!.Status);
-        Assert.NotNull(processedDoc.ExpiredAt);
+        // Assert — the document should be marked as expired
+        var processed = await _kycCtx.KYCDocuments.FindAsync(expiredDoc.Id);
+        Assert.NotNull(processed);
+        Assert.Equal(KYCStatus.Expired, processed!.Status);
+        Assert.NotNull(processed.ExpiredAt);
     }
 
     [Fact]
-    public async Task ExpireDocumentsAsync_WhenMultipleExpiredDocs_ExpiresAll()
+    public async Task SkipsDocuments_WithFutureExpiryDate()
     {
-        // Arrange — seed 3 expired documents
-        for (int i = 0; i < 3; i++)
-        {
-            var doc = new KYCDocument(Guid.NewGuid(), DocumentType.Passport, $"https://test.com/doc{i}.jpg");
-            doc.Approve(Guid.NewGuid());
-            doc.SetExpiryDate(DateTime.UtcNow.AddDays(-1));
-            _kycCtx.KYCDocuments.Add(doc);
-        }
-        await _kycCtx.SaveChangesAsync();
-
-        var service = new KycDocumentExpiryService(_scopeFactory.Object, _options, _logger.Object);
+        // Arrange — seed a document that expires in 30 days (still valid)
+        await SeedDocumentAsync(DateTime.UtcNow.AddDays(30));
 
         // Act
-        await service.StartAsync(CancellationToken.None);
-        await Task.Delay(500);
-        await service.StopAsync(CancellationToken.None);
+        await _service.StartAsync(CancellationToken.None);
+        await Task.Delay(300);
+        await _service.StopAsync(CancellationToken.None);
 
-        // Assert — all 3 should be expired
+        // Assert — no documents should be expired
         var expiredCount = await _kycCtx.KYCDocuments.CountAsync(d => d.Status == KYCStatus.Expired);
-        Assert.Equal(3, expiredCount);
+        Assert.Equal(0, expiredCount);
     }
 
     [Fact]
-    public async Task ExpireDocumentsAsync_SkipsNonExpiredDocs()
+    public async Task DoesNothing_WhenNoExpiredDocuments()
     {
-        // Arrange — seed 1 expired + 1 valid document
-        var userId = Guid.NewGuid();
-        var expiredDoc = new KYCDocument(userId, DocumentType.NationalId, "https://test.com/expired.jpg");
-        expiredDoc.Approve(Guid.NewGuid());
-        expiredDoc.SetExpiryDate(DateTime.UtcNow.AddDays(-1));
-
-        var validDoc = new KYCDocument(userId, DocumentType.Passport, "https://test.com/valid.jpg");
-        validDoc.Approve(Guid.NewGuid());
-        validDoc.SetExpiryDate(DateTime.UtcNow.AddDays(30)); // valid for 30 more days
-
-        _kycCtx.KYCDocuments.AddRange(expiredDoc, validDoc);
-        await _kycCtx.SaveChangesAsync();
-
-        var service = new KycDocumentExpiryService(_scopeFactory.Object, _options, _logger.Object);
-
-        // Act
-        await service.StartAsync(CancellationToken.None);
-        // Give the background service enough time to run ProcessExpiredDocumentsAsync
-        await Task.Delay(500);
-        await service.StopAsync(CancellationToken.None);
-
-        // Assert — only expired doc should be marked as Expired
-        var expiredDocs = await _kycCtx.KYCDocuments
-            .Where(d => d.Status == KYCStatus.Expired).ToListAsync();
-        Assert.True(expiredDocs.Count >= 1,
-            $"Expected at least 1 expired document, got {expiredDocs.Count}");
-        Assert.Contains(expiredDocs, d => d.Id == expiredDoc.Id);
-        Assert.DoesNotContain(expiredDocs, d => d.Id == validDoc.Id);
-    }
-
-    [Fact]
-    public async Task ExecuteAsync_StopsGracefullyOnCancellation()
-    {
-        // Arrange
-        var service = new KycDocumentExpiryService(_scopeFactory.Object, _options, _logger.Object);
-
-        // Act — start and immediately stop should not throw
-        await service.StartAsync(CancellationToken.None);
-        await Task.Delay(50);
-        var stopTask = service.StopAsync(CancellationToken.None);
-        await stopTask;
+        // Act — no documents seeded at all
+        await _service.StartAsync(CancellationToken.None);
+        await Task.Delay(300);
+        await _service.StopAsync(CancellationToken.None);
 
         // Assert
-        Assert.True(stopTask.IsCompletedSuccessfully);
+        var expiredCount = await _kycCtx.KYCDocuments.CountAsync(d => d.Status == KYCStatus.Expired);
+        Assert.Equal(0, expiredCount);
+    }
+
+    [Fact]
+    public async Task ExpiresOnlyExpiredDocuments_WhenMixed()
+    {
+        // Arrange — one expired, one still valid
+        var expiredDoc = await SeedDocumentAsync(DateTime.UtcNow.AddDays(-10));
+        await SeedDocumentAsync(DateTime.UtcNow.AddDays(30));
+
+        // Act
+        await _service.StartAsync(CancellationToken.None);
+        await Task.Delay(300);
+        await _service.StopAsync(CancellationToken.None);
+
+        // Assert — only the expired document should be expired
+        var expiredDocs = await _kycCtx.KYCDocuments.Where(d => d.Status == KYCStatus.Expired).ToListAsync();
+        Assert.Single(expiredDocs);
+        Assert.Equal(expiredDoc.Id, expiredDocs[0].Id);
+    }
+
+    [Fact]
+    public async Task StopsGracefully_OnCancellation()
+    {
+        // Arrange
+        await SeedDocumentAsync(DateTime.UtcNow.AddDays(-5));
+
+        // Act — start and stop should not throw
+        await _service.StartAsync(CancellationToken.None);
+        await Task.Delay(300);
+        await _service.StopAsync(CancellationToken.None);
+
+        // Assert — document should have been expired before cancellation
+        var expiredCount = await _kycCtx.KYCDocuments.CountAsync(d => d.Status == KYCStatus.Expired);
+        Assert.Equal(1, expiredCount);
     }
 
     public void Dispose()

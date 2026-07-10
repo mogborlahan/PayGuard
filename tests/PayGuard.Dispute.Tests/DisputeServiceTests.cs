@@ -255,6 +255,145 @@ public class DisputeServiceTests : IDisposable
         Assert.Equal("Dispute not found", result.Error);
     }
 
+    #region Dispute Messages
+
+    [Fact]
+    public async Task AddMessageAsync_WithValidDispute_ReturnsSuccess()
+    {
+        // Arrange
+        var dispute = SeedOpenDispute();
+        var command = new AddMessageCommand(dispute.Id, _userId, "This is my evidence explanation");
+
+        // Act
+        var result = await _service.AddMessageAsync(command);
+
+        // Assert
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(result.Value);
+        Assert.Equal(_userId, result.Value!.SenderId);
+        Assert.Equal("This is my evidence explanation", result.Value.Message);
+        Assert.False(result.Value.IsAdminMessage);
+    }
+
+    [Fact]
+    public async Task AddMessageAsync_WithNonexistentDispute_ReturnsFailure()
+    {
+        // Act
+        var result = await _service.AddMessageAsync(
+            new AddMessageCommand(Guid.NewGuid(), _userId, "Hello"));
+
+        // Assert
+        Assert.True(result.IsFailure);
+        Assert.Equal("Dispute not found", result.Error);
+    }
+
+    [Fact]
+    public async Task AddMessageAsync_WhenDisputeResolved_ReturnsFailure()
+    {
+        // Arrange — resolve the dispute first
+        var dispute = new DisputeEntity(_transactionId, _userId, "Test dispute");
+        dispute.Resolve(Guid.NewGuid(), "Resolved", null);
+        _disputeCtx.Disputes.Add(dispute);
+        await _disputeCtx.SaveChangesAsync();
+
+        // Act
+        var result = await _service.AddMessageAsync(
+            new AddMessageCommand(dispute.Id, _userId, "Can I still message?"));
+
+        // Assert
+        Assert.True(result.IsFailure);
+        Assert.Contains("resolved or dismissed", result.Error);
+    }
+
+    [Fact]
+    public async Task AddMessageAsync_WhenDisputeDismissed_ReturnsFailure()
+    {
+        // Arrange — dismiss the dispute first
+        var dispute = new DisputeEntity(_transactionId, _userId, "Test dispute");
+        dispute.Dismiss(Guid.NewGuid(), "No evidence", null);
+        _disputeCtx.Disputes.Add(dispute);
+        await _disputeCtx.SaveChangesAsync();
+
+        // Act
+        var result = await _service.AddMessageAsync(
+            new AddMessageCommand(dispute.Id, _userId, "Can I still message?"));
+
+        // Assert
+        Assert.True(result.IsFailure);
+        Assert.Contains("resolved or dismissed", result.Error);
+    }
+
+    [Fact]
+    public async Task GetMessagesAsync_ReturnsAllMessagesInOrder()
+    {
+        // Arrange — seed a dispute and add messages
+        var dispute = SeedOpenDispute();
+        var msg1 = new PayGuard.Dispute.Domain.DisputeMessage(dispute.Id, _userId, "First message");
+        var msg2 = new PayGuard.Dispute.Domain.DisputeMessage(dispute.Id, _otherUserId, "Second message");
+        var msg3 = new PayGuard.Dispute.Domain.DisputeMessage(dispute.Id, _userId, "Third message", isAdminMessage: true);
+        _disputeCtx.DisputeMessages.AddRange(msg1, msg2, msg3);
+        await _disputeCtx.SaveChangesAsync();
+
+        // Act
+        var result = await _service.GetMessagesAsync(dispute.Id);
+
+        // Assert — messages returned in chronological order
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(result.Value);
+        Assert.Equal(3, result.Value!.Count);
+        Assert.Equal("First message", result.Value[0].Message);
+        Assert.Equal("Second message", result.Value[1].Message);
+        Assert.Equal("Third message", result.Value[2].Message);
+        Assert.True(result.Value[2].IsAdminMessage);
+    }
+
+    [Fact]
+    public async Task GetMessagesAsync_WithNonexistentDispute_ReturnsFailure()
+    {
+        // Act
+        var result = await _service.GetMessagesAsync(Guid.NewGuid());
+
+        // Assert
+        Assert.True(result.IsFailure);
+        Assert.Equal("Dispute not found", result.Error);
+    }
+
+    [Fact]
+    public async Task GetMessagesAsync_WhenNoMessages_ReturnsEmptyList()
+    {
+        // Arrange
+        var dispute = SeedOpenDispute();
+
+        // Act
+        var result = await _service.GetMessagesAsync(dispute.Id);
+
+        // Assert
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(result.Value);
+        Assert.Empty(result.Value!);
+    }
+
+    [Fact]
+    public async Task AddMessageThenGetMessages_RoundTrip_Works()
+    {
+        // Arrange
+        var dispute = SeedOpenDispute();
+
+        // Act — add a message, then retrieve
+        await _service.AddMessageAsync(
+            new AddMessageCommand(dispute.Id, _userId, "Hello from the buyer"));
+        var messages = await _service.GetMessagesAsync(dispute.Id);
+
+        // Assert
+        Assert.True(messages.IsSuccess);
+        Assert.Single(messages.Value!);
+        Assert.Equal("Hello from the buyer", messages.Value![0].Message);
+        Assert.Equal(_userId, messages.Value[0].SenderId);
+        Assert.False(messages.Value[0].IsAdminMessage);
+    }
+
+    #endregion
+
     // ── Helpers ──────────────────────────────────────────────────────────────
 
     /// <summary>Seeds an open dispute into the InMemory database and returns it.</summary>
