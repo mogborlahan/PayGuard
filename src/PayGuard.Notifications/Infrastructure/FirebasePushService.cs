@@ -54,6 +54,8 @@ public class FirebasePushService
 
         try
         {
+            // Firebase Admin SDK standard initialization pattern (see: https://firebase.google.com/docs/admin/setup)
+#pragma warning disable CS0618 // GoogleCredential.FromJson/FromFile are the documented Firebase init methods; CredentialFactory alternatives require async init flows incompatible with FirebaseApp.Create
             GoogleCredential credential;
             if (!string.IsNullOrWhiteSpace(_options.CredentialJson))
             {
@@ -63,6 +65,7 @@ public class FirebasePushService
             {
                 credential = GoogleCredential.FromFile(_options.CredentialFilePath!);
             }
+#pragma warning restore CS0618
 
             FirebaseApp.Create(new AppOptions
             {
@@ -98,6 +101,7 @@ public class FirebasePushService
         {
             try
             {
+#pragma warning disable CS0618 // Message.Token is the standard FCM targeting API; Fid requires Firebase Installation ID setup which is not configured
                 var message = new Message
                 {
                     Token = deviceToken.Token,
@@ -107,6 +111,7 @@ public class FirebasePushService
                         Body = body,
                     },
                 };
+#pragma warning restore CS0618
 
                 var response = await FirebaseMessaging.DefaultInstance.SendAsync(message);
                 deviceToken.MarkUsed();
@@ -145,11 +150,13 @@ public class FirebasePushService
         {
             try
             {
+#pragma warning disable CS0618 // Message.Token is the standard FCM targeting API; Fid requires Firebase Installation ID setup which is not configured
                 var message = new Message
                 {
                     Token = deviceToken.Token,
                     Data = new Dictionary<string, string>(data),
                 };
+#pragma warning restore CS0618
 
                 await FirebaseMessaging.DefaultInstance.SendAsync(message);
                 deviceToken.MarkUsed();
