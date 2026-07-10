@@ -6,13 +6,9 @@ obj/
 TestResults/
 coverage*/
 
-# Reports
-*.html
-*.htm
-
-# Coverage
-*.cobertura.xml
-*.opencover.xml
+# Coverage Reports
+coverage.cobertura.xml
+coverage.opencover.xml
 *.user
 *.suo
 *.sln.docstates
