@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using PayGuard.Admin.Infrastructure;
@@ -31,6 +32,16 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Test");
+
+        // ── 0.1. Override configuration for test environment ──────────────
+        builder.ConfigureAppConfiguration((context, config) =>
+        {
+            config.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Paystack:SecretKey"] = "test_secret_key_paystack_hmac_2024",
+                ["Paystack:PublicKey"] = "test_public_key"
+            });
+        });
 
         builder.ConfigureTestServices(services =>
         {
@@ -102,7 +113,7 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
                 options.DefaultChallengeScheme = TestAuthHandler.SchemeName;
             });
 
-            // ── 7. Register concrete types the controllers depend on ──
+            // ── 8. Register concrete types the controllers depend on ──
             // Several controllers (AuthController, AdminController) take concrete
             // service types rather than interfaces. We need explicit registrations
             // or forwards so DI can resolve them at runtime.
@@ -177,8 +188,11 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
         foreach (var descriptor in toRemove)
             services.Remove(descriptor);
 
+        // Capture the database name outside the lambda so all DbContext
+        // instances from this factory share the same in-memory database.
+        var databaseName = $"Test-{dbName}-{Guid.NewGuid():N}";
         services.AddDbContext<T>(options =>
-            options.UseInMemoryDatabase($"Test-{dbName}-{Guid.NewGuid():N}"));
+            options.UseInMemoryDatabase(databaseName));
     }
 
     /// <summary>
