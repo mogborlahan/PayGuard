@@ -365,7 +365,9 @@ builder.Services.AddHealthChecks()
             return Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckResult.Unhealthy($"PostgreSQL: {ex.Message}");
         }
     })
-    .AddCheck<PayGuard.Web.HealthChecks.RedisHealthCheck>("redis");
+    .AddCheck<PayGuard.Web.HealthChecks.RedisHealthCheck>("redis")
+    .AddCheck<PayGuard.Web.HealthChecks.RabbitMQHealthCheck>("rabbitmq")
+    .AddCheck<PayGuard.Web.HealthChecks.MinIOHealthCheck>("minio");
 
 builder.Services.AddEscrowModule(builder.Configuration);
 builder.Services.AddIdentityModule(builder.Configuration);
