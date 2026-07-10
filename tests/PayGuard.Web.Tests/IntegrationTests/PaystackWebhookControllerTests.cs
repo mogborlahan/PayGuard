@@ -9,7 +9,6 @@ using PayGuard.Payments.Application;
 using PayGuard.Payments.Domain;
 using PayGuard.Payments.Infrastructure;
 using PayGuard.Shared.Enums;
-using PayGuard.Wallet.Domain;
 using PayGuard.Wallet.Infrastructure;
 using PayGuard.Web.DTOs;
 
