@@ -160,9 +160,40 @@ public class DisputeService
         return Result.Success(Map(dispute));
     }
 
+    public async Task<Result<DisputeMessageResult>> AddMessageAsync(AddMessageCommand command)
+    {
+        var dispute = await _repository.GetByIdAsync(command.DisputeId);
+        if (dispute is null)
+            return Result.Failure<DisputeMessageResult>("Dispute not found");
+
+        if (dispute.Status is DisputeStatus.Resolved or DisputeStatus.Dismissed)
+            return Result.Failure<DisputeMessageResult>("Cannot add messages to a resolved or dismissed dispute");
+
+        var message = new Domain.DisputeMessage(
+            command.DisputeId, command.SenderId, command.Message, command.IsAdminMessage);
+        await _repository.AddMessageAsync(message);
+
+        return Result.Success(new DisputeMessageResult(
+            message.Id, message.SenderId, message.Message, message.IsAdminMessage, message.CreatedAt));
+    }
+
+    public async Task<Result<IReadOnlyList<DisputeMessageResult>>> GetMessagesAsync(Guid disputeId)
+    {
+        var dispute = await _repository.GetByIdAsync(disputeId);
+        if (dispute is null)
+            return Result.Failure<IReadOnlyList<DisputeMessageResult>>("Dispute not found");
+
+        var messages = await _repository.GetMessagesAsync(disputeId);
+        return Result.Success<IReadOnlyList<DisputeMessageResult>>(
+            messages.Select(m => new DisputeMessageResult(
+                m.Id, m.SenderId, m.Message, m.IsAdminMessage, m.CreatedAt)).ToList());
+    }
+
     private static DisputeResult Map(Domain.Dispute d) => new(
         d.Id, d.TransactionId, d.Status.ToString(), d.Reason, d.OpenedBy, d.CreatedAt,
         d.ResolvedBy, d.ResolvedAt, d.Resolution, d.AdminNotes,
         d.Evidence.Select(e => new DisputeEvidenceResult(
-            e.Id, e.UploadedBy, e.FileUrl, e.Description, e.CreatedAt)).ToList());
+            e.Id, e.UploadedBy, e.FileUrl, e.Description, e.CreatedAt)).ToList(),
+        d.Messages.Select(m => new DisputeMessageResult(
+            m.Id, m.SenderId, m.Message, m.IsAdminMessage, m.CreatedAt)).ToList());
 }

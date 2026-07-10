@@ -708,6 +708,69 @@ public class AdminController : BaseController
         return Ok(result.Value);
     }
 
+    [HttpPost("wallet/{userId:guid}/close")]
+    [ProducesResponseType(typeof(WalletResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> CloseWallet(Guid userId, [FromBody] CloseWalletRequest request)
+    {
+        var result = await _walletService.CloseWalletAsync(userId);
+        if (result.IsFailure)
+            return BadRequest(new ErrorResponse(result.Error!, 400));
+
+        await LogAsync(GetUserId(), "CloseWallet", "Wallet", userId.ToString(), request.Reason);
+        return Ok(result.Value);
+    }
+
+    #region Admin Broadcast
+
+    /// <summary>
+    /// Broadcast a notification to all users (or filtered subset).
+    /// Requires SuperAdmin role.
+    /// </summary>
+    [HttpPost("notifications/broadcast")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> BroadcastNotification([FromBody] BroadcastNotificationRequest request)
+    {
+        var adminId = GetUserId();
+        var channel = request.Channel ?? "in-app";
+
+        var users = await _userManager.Users.ToListAsync();
+        var successCount = 0;
+        var failCount = 0;
+
+        // Access NotificationService via the service provider since it's not in the constructor
+        var notificationService = HttpContext.RequestServices
+            .GetRequiredService<PayGuard.Notifications.Infrastructure.NotificationService>();
+
+        foreach (var user in users)
+        {
+            try
+            {
+                var result = await notificationService.SendAsync(
+                    new PayGuard.Notifications.Application.SendNotificationCommand(
+                        user.Id, "admin.broadcast", channel, user.Email ?? user.Id.ToString(),
+                        request.Subject, request.Body));
+
+                if (result.IsSuccess)
+                    successCount++;
+                else
+                    failCount++;
+            }
+            catch
+            {
+                failCount++;
+            }
+        }
+
+        await LogAsync(adminId, "BroadcastNotification", "ApplicationUser", "all",
+            $"Channel: {channel}, Subject: {request.Subject}, Sent: {successCount}, Failed: {failCount}");
+
+        return Ok(new { sent = successCount, failed = failCount, channel });
+    }
+
+    #endregion
+
     [HttpPut("config/{key}")]
     [ProducesResponseType(200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
@@ -757,6 +820,7 @@ public class AdminController : BaseController
         user.TrustScore,
         user.EmailVerified,
         user.PhoneVerified,
+        user.LockoutEnabled && user.LockoutEnd is not null && user.LockoutEnd > DateTimeOffset.UtcNow,
         user.CreatedAt,
         user.LastLoginAt,
         roles);

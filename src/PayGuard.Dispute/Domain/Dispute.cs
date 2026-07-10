@@ -17,6 +17,9 @@ public class Dispute : BaseEntity
     private readonly List<DisputeEvidence> _evidence = [];
     public IReadOnlyCollection<DisputeEvidence> Evidence => _evidence.AsReadOnly();
 
+    private readonly List<DisputeMessage> _messages = [];
+    public IReadOnlyCollection<DisputeMessage> Messages => _messages.AsReadOnly();
+
     private Dispute()
     {
         Reason = string.Empty;

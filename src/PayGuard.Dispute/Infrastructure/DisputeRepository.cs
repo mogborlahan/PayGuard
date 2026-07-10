@@ -18,11 +18,13 @@ public class DisputeRepository
     public async Task<Dispute?> GetByIdAsync(Guid id) =>
         await _context.Disputes
             .Include(d => d.Evidence)
+            .Include(d => d.Messages)
             .FirstOrDefaultAsync(d => d.Id == id);
 
     public async Task<IReadOnlyList<Dispute>> GetByUserAsync(Guid userId) =>
         await _context.Disputes
             .Include(d => d.Evidence)
+            .Include(d => d.Messages)
             .Where(d => d.OpenedBy == userId)
             .OrderByDescending(d => d.CreatedAt)
             .ToListAsync();
@@ -30,6 +32,7 @@ public class DisputeRepository
     public async Task<IReadOnlyList<Dispute>> GetByTransactionAsync(Guid transactionId) =>
         await _context.Disputes
             .Include(d => d.Evidence)
+            .Include(d => d.Messages)
             .Where(d => d.TransactionId == transactionId)
             .OrderByDescending(d => d.CreatedAt)
             .ToListAsync();
@@ -37,6 +40,7 @@ public class DisputeRepository
     public virtual async Task<IReadOnlyList<Dispute>> GetByStatusAsync(DisputeStatus status) =>
         await _context.Disputes
             .Include(d => d.Evidence)
+            .Include(d => d.Messages)
             .Where(d => d.Status == status)
             .OrderByDescending(d => d.CreatedAt)
             .ToListAsync();
@@ -44,6 +48,20 @@ public class DisputeRepository
     public async Task AddAsync(Dispute dispute)
     {
         await _context.Disputes.AddAsync(dispute);
+        await _context.SaveChangesAsync();
+    }
+
+    public async Task<IReadOnlyList<DisputeMessage>> GetMessagesAsync(Guid disputeId)
+    {
+        return await _context.DisputeMessages
+            .Where(m => m.DisputeId == disputeId)
+            .OrderBy(m => m.CreatedAt)
+            .ToListAsync();
+    }
+
+    public async Task AddMessageAsync(DisputeMessage message)
+    {
+        await _context.DisputeMessages.AddAsync(message);
         await _context.SaveChangesAsync();
     }
 

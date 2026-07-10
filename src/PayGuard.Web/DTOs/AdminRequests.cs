@@ -14,6 +14,7 @@ public record AdminUserDto(
     decimal TrustScore,
     bool EmailVerified,
     bool PhoneVerified,
+    bool IsDisabled,
     DateTime CreatedAt,
     DateTime? LastLoginAt,
     IReadOnlyList<string> Roles);
@@ -60,3 +61,11 @@ public record FreezeWalletRequest(
 
 public record UnfreezeWalletRequest(
     [StringLength(1000)] string? Reason);
+
+public record CloseWalletRequest(
+    [StringLength(1000)] string? Reason);
+
+public record BroadcastNotificationRequest(
+    [Required, StringLength(500)] string Subject,
+    [Required, StringLength(5000)] string Body,
+    [StringLength(20)] string? Channel);

@@ -203,6 +203,60 @@ public class DisputeController : BaseController
         return Ok(result.Value);
     }
 
+    #region Dispute Messages
+
+    /// <summary>
+    /// Add a message to a dispute thread.
+    /// Available to dispute participants (buyer/seller) and admins.
+    /// </summary>
+    [HttpPost("{id:guid}/messages")]
+    [ProducesResponseType(typeof(DisputeMessageResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
+    public async Task<IActionResult> AddMessage(Guid id, [FromBody] AddDisputeMessageRequest request)
+    {
+        var userId = GetUserId();
+
+        var dispute = await _disputeService.GetDisputeAsync(id);
+        if (dispute.IsFailure)
+            return NotFound(new ErrorResponse(dispute.Error!, 404));
+
+        if (!await CanAccessTransactionAsync(userId, dispute.Value!.TransactionId))
+            return Forbid();
+
+        var command = new AddMessageCommand(id, userId, request.Message);
+        var result = await _disputeService.AddMessageAsync(command);
+
+        if (result.IsFailure)
+            return BadRequest(new ErrorResponse(result.Error!, 400));
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>
+    /// Get all messages in a dispute thread, ordered chronologically.
+    /// Available to dispute participants and admins.
+    /// </summary>
+    [HttpGet("{id:guid}/messages")]
+    [ProducesResponseType(typeof(IReadOnlyList<DisputeMessageResult>), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
+    public async Task<IActionResult> GetMessages(Guid id)
+    {
+        var userId = GetUserId();
+
+        var dispute = await _disputeService.GetDisputeAsync(id);
+        if (dispute.IsFailure)
+            return NotFound(new ErrorResponse(dispute.Error!, 404));
+
+        if (!await CanAccessTransactionAsync(userId, dispute.Value!.TransactionId))
+            return Forbid();
+
+        var result = await _disputeService.GetMessagesAsync(id);
+        return Ok(result.Value ?? []);
+    }
+
+    #endregion
+
     [HttpGet("pending")]
     [Authorize(Policy = "AdminDispute")]
     [ProducesResponseType(typeof(IReadOnlyList<DisputeResult>), 200)]

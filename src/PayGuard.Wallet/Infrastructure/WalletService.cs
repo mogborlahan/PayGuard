@@ -220,6 +220,32 @@ public class WalletService : IWalletService
         return Result.Success(Map(wallet));
     }
 
+    public async Task<Result<WalletResult>> CloseWalletAsync(Guid userId)
+    {
+        await using var handle = await _lockService.AcquireLockAsync(LockKey(userId), LockTimeout);
+        if (handle is null)
+            return Result.Failure<WalletResult>("Unable to process wallet operation right now due to high concurrency. Please try again.");
+
+        var wallet = await _repository.GetByUserIdAsync(userId);
+        if (wallet is null)
+            return Result.Failure<WalletResult>("Wallet not found");
+
+        if (wallet.Status == WalletStatus.Closed)
+            return Result.Failure<WalletResult>("Wallet is already closed");
+
+        try
+        {
+            wallet.Close();
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Result.Failure<WalletResult>(ex.Message);
+        }
+
+        await _repository.UpdateAsync(wallet);
+        return Result.Success(Map(wallet));
+    }
+
     private async Task<Result<Domain.Wallet>> GetOrCreateWallet(Guid userId, string currency)
     {
         var existing = await _repository.GetByUserIdAsync(userId);

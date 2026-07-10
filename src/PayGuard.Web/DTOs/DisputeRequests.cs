@@ -18,6 +18,12 @@ public record DismissDisputeRequest(
     [StringLength(2000)] string? AdminNotes);
 
 /// <summary>
+/// Request DTO for adding a message to a dispute thread.
+/// </summary>
+public record AddDisputeMessageRequest(
+    [Required, StringLength(5000, ErrorMessage = "Message must not exceed 5000 characters")] string Message);
+
+/// <summary>
 /// Request DTO for uploading dispute evidence via multipart form data.
 /// The file is uploaded to MinIO before the evidence record is created.
 /// </summary>

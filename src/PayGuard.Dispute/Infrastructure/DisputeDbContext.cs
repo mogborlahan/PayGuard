@@ -10,6 +10,7 @@ public class DisputeDbContext : DbContext
 {
     public DbSet<Dispute> Disputes => Set<Dispute>();
     public DbSet<DisputeEvidence> DisputeEvidence => Set<DisputeEvidence>();
+    public DbSet<DisputeMessage> DisputeMessages => Set<DisputeMessage>();
 
     public DisputeDbContext(DbContextOptions<DisputeDbContext> options) : base(options) { }
 
@@ -34,6 +35,21 @@ public class DisputeDbContext : DbContext
                   .WithOne()
                   .HasForeignKey(e => e.DisputeId)
                   .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasMany(d => d.Messages)
+                  .WithOne()
+                  .HasForeignKey(m => m.DisputeId)
+                  .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<DisputeMessage>(entity =>
+        {
+            entity.ToTable("dispute_messages");
+
+            entity.HasKey(m => m.Id);
+            entity.Property(m => m.Message).HasMaxLength(5000).IsRequired();
+            entity.HasIndex(m => m.DisputeId);
+            entity.HasIndex(m => m.SenderId);
         });
 
         builder.Entity<DisputeEvidence>(entity =>

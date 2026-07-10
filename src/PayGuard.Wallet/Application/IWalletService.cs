@@ -13,4 +13,5 @@ public interface IWalletService
     Task<Result<IReadOnlyList<WalletTransactionResult>>> GetTransactionsAsync(Guid userId, int page = 1, int pageSize = 20);
     Task<Result<WalletResult>> FreezeWalletAsync(Guid userId);
     Task<Result<WalletResult>> UnfreezeWalletAsync(Guid userId);
+    Task<Result<WalletResult>> CloseWalletAsync(Guid userId);
 }
