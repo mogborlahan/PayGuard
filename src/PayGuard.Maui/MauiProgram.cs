@@ -32,6 +32,14 @@ public static class MauiProgram
 
         builder.Services.AddScoped<ApiClient>();
 
+        // Domain services
+        builder.Services.AddScoped<IEscrowService, EscrowService>();
+        builder.Services.AddScoped<IWalletService, WalletService>();
+        builder.Services.AddScoped<IKycService, KycService>();
+        builder.Services.AddScoped<IDisputeService, DisputeService>();
+        builder.Services.AddScoped<INotificationService, NotificationService>();
+        builder.Services.AddScoped<IPaymentLinkService, PaymentLinkService>();
+
 #if DEBUG
         builder.Services.AddBlazorWebViewDeveloperTools();
         builder.Logging.AddDebug();

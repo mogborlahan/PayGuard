@@ -1,0 +1,155 @@
+@page "/payment-links/create"
+@using PayGuard.Maui.Services
+@using PayGuard.Shared.DTOs
+@inject IPaymentLinkService PaymentLinkService
+@inject IAuthService AuthService
+@inject NavigationManager Nav
+@inject IJSRuntime JSRuntime
+
+<div class="pg-container">
+    <a class="pg-btn pg-btn-outline pg-btn-sm" style="display:inline-block;margin-bottom:1rem" href="/payment-links">← Back to Payment Links</a>
+
+    <div class="pg-card">
+        <h2 style="margin:0 0 1.5rem">Create Payment Link</h2>
+
+        @if (_error != null)
+        {
+            <div class="pg-alert pg-alert-danger">@_error</div>
+        }
+
+        @if (_created)
+        {
+            <div class="pg-card" style="background:#f0fdf4;border:1px solid #86efac;margin-bottom:1.5rem;padding:1.5rem">
+                <p style="margin:0 0 0.5rem;font-weight:600">Payment link created successfully!</p>
+                <div class="pg-row" style="align-items:center;gap:0.5rem;margin-top:0.5rem">
+                    <code class="pg-mono pg-text-sm" style="word-break:break-all;flex:1">@_createdUrl</code>
+                    <button class="pg-btn pg-btn-sm pg-btn-primary" @onclick="CopyCreatedUrl">Copy</button>
+                </div>
+                <a class="pg-btn pg-btn-outline" style="display:inline-block;margin-top:1rem" href="/payment-links">View All Links</a>
+            </div>
+        }
+        else
+        {
+            <form class="pg-form" @onsubmit="HandleSubmit" @onsubmit:preventDefault>
+                <div class="pg-field">
+                    <label class="pg-label" for="description">Description</label>
+                    <input class="pg-input" id="description" type="text" @bind="_model.Description" required />
+                </div>
+
+                <div class="pg-field">
+                    <label class="pg-label" for="quantity">Quantity</label>
+                    <input class="pg-input" id="quantity" type="number" min="1" @bind="_model.Quantity" />
+                </div>
+
+                <div class="pg-field">
+                    <label class="pg-label" for="unitPrice">Unit Price</label>
+                    <input class="pg-input" id="unitPrice" type="number" step="0.01" min="0" @bind="_model.UnitPrice" />
+                </div>
+
+                <div class="pg-field">
+                    <label class="pg-label" for="currency">Currency</label>
+                    <select class="pg-input" id="currency" @bind="_model.Currency">
+                        <option value="NGN">NGN</option>
+                        <option value="USD">USD</option>
+                        <option value="GBP">GBP</option>
+                    </select>
+                </div>
+
+                <div class="pg-field">
+                    <label class="pg-label" for="expiryDays">Expiry Days</label>
+                    <input class="pg-input" id="expiryDays" type="number" min="1" max="365" @bind="_model.ExpiryDays" />
+                </div>
+
+                <div class="pg-card pg-stat-grid" style="margin:1.5rem 0;background:#f8fafc">
+                    <div class="pg-stat-card">
+                        <div class="pg-stat-label">Subtotal</div>
+                        <div class="pg-stat-value">@(_model.Quantity * _model.UnitPrice).ToString("N2")</div>
+                    </div>
+                    <div class="pg-stat-card">
+                        <div class="pg-stat-label">Buyer Fee (1%)</div>
+                        <div class="pg-stat-value">@((_model.Quantity * _model.UnitPrice) * 0.01m).ToString("N2")</div>
+                    </div>
+                    <div class="pg-stat-card">
+                        <div class="pg-stat-label">Total Price</div>
+                        <div class="pg-stat-value">@((_model.Quantity * _model.UnitPrice) * 1.01m).ToString("N2") @(_model.Currency)</div>
+                    </div>
+                </div>
+
+                <button class="pg-btn pg-btn-primary pg-btn-full" type="submit" disabled="@_submitting">
+                    @if (_submitting)
+                    {
+                        <span class="pg-spinner"></span>
+                    }
+                    else
+                    {
+                        <text>Create Link</text>
+                    }
+                </button>
+            </form>
+        }
+    </div>
+</div>
+
+@code {
+    private CreateLinkModel _model = new();
+    private bool _submitting;
+    private string? _error;
+    private bool _created;
+    private string? _createdUrl;
+
+    private decimal Subtotal => _model.Quantity * _model.UnitPrice;
+    private decimal BuyerFee => Subtotal * 0.01m;
+    private decimal TotalPrice => Subtotal + BuyerFee;
+
+    public class CreateLinkModel
+    {
+        public string Description { get; set; } = "";
+        public int Quantity { get; set; } = 1;
+        public decimal UnitPrice { get; set; }
+        public string Currency { get; set; } = "NGN";
+        public int ExpiryDays { get; set; } = 7;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = AuthService.CurrentUser;
+        if (user == null)
+        {
+            Nav.NavigateTo("/login");
+        }
+    }
+
+    private async Task HandleSubmit()
+    {
+        _submitting = true;
+        _error = null;
+        StateHasChanged();
+
+        try
+        {
+            var request = new CreatePaymentLinkRequest(
+                _model.Description,
+                _model.Quantity,
+                _model.UnitPrice,
+                _model.Currency,
+                DateTime.UtcNow.AddDays(_model.ExpiryDays));
+
+            var result = await PaymentLinkService.CreateAsync(request);
+            _createdUrl = result?.ShareUrl;
+            _created = true;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _submitting = false;
+        }
+    }
+
+    private async Task CopyCreatedUrl()
+    {
+        await JSRuntime.InvokeVoidAsync("navigator.clipboard.writeText", _createdUrl);
+    }
+}

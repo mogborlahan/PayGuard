@@ -1,0 +1,110 @@
+@page "/disputes"
+@using PayGuard.Maui.Services
+@using PayGuard.Shared.DTOs
+@inject IDisputeService DisputeService
+@inject IAuthService AuthService
+@inject NavigationManager Nav
+
+@if (!AuthService.IsLoggedIn)
+{
+    Nav.NavigateTo("/login");
+    return;
+}
+
+<div class="pg-container">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
+        <h2 style="margin:0;">Disputes</h2>
+        <button class="pg-btn pg-btn-sm pg-btn-outline" @onclick="LoadDisputes" disabled="@_loading">
+            @if (_loading)
+            {
+                <span class="pg-spinner" style="width:14px; height:14px;"></span>
+            }
+            else
+            {
+                @:Refresh
+            }
+        </button>
+    </div>
+
+    <div style="display:flex; gap:0.5rem; margin-bottom:1rem; flex-wrap:wrap;">
+        <button class="pg-btn pg-btn-sm @(FilterBtnClass("all"))" @onclick='() => SetFilter("all")'>All</button>
+        <button class="pg-btn pg-btn-sm @(FilterBtnClass("open"))" @onclick='() => SetFilter("open")'>Open</button>
+        <button class="pg-btn pg-btn-sm @(FilterBtnClass("resolved"))" @onclick='() => SetFilter("resolved")'>Resolved</button>
+        <button class="pg-btn pg-btn-sm @(FilterBtnClass("dismissed"))" @onclick='() => SetFilter("dismissed")'>Dismissed</button>
+    </div>
+
+    @if (_loading && _disputes == null)
+    {
+        <div class="pg-spinner-container">
+            <div class="pg-spinner"></div>
+        </div>
+    }
+    else if (_filteredDisputes == null || !_filteredDisputes.Any())
+    {
+        <div class="pg-card" style="text-align:center; padding:2rem;">
+            <p class="pg-text-secondary">No disputes found</p>
+        </div>
+    }
+    else
+    {
+        @foreach (var dispute in _filteredDisputes)
+        {
+            <div class="pg-card" style="margin-bottom:0.75rem; cursor:pointer;" @onclick="@(() => Nav.NavigateTo($"/disputes/{dispute.Id}"))">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:0.5rem;">
+                    <span class="pg-mono pg-text-sm">@dispute.Id.ToString().Substring(0, 8)...</span>
+                    <span class="pg-badge @GetStatusClass(dispute.Status)">@dispute.Status</span>
+                </div>
+                <p style="margin:0 0 0.5rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">@dispute.Reason</p>
+                <span class="pg-text-muted pg-text-sm">Opened @dispute.CreatedAt.ToString("MMM dd, yyyy")</span>
+            </div>
+        }
+    }
+</div>
+
+@code {
+    private List<DisputeResult>? _disputes;
+    private string _filter = "all";
+    private bool _loading;
+
+    private IEnumerable<DisputeResult>? _filteredDisputes => _disputes?.Where(d =>
+        _filter == "all" ||
+        (_filter == "open" && d.Status == "Open") ||
+        (_filter == "resolved" && d.Status == "Resolved") ||
+        (_filter == "dismissed" && d.Status == "Dismissed"));
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!AuthService.IsLoggedIn) return;
+        await LoadDisputes();
+    }
+
+    private async Task LoadDisputes()
+    {
+        _loading = true;
+        StateHasChanged();
+        try
+        {
+            _disputes = (await DisputeService.ListAsync()).ToList();
+        }
+        finally
+        {
+            _loading = false;
+            StateHasChanged();
+        }
+    }
+
+    private void SetFilter(string filter)
+    {
+        _filter = filter;
+    }
+
+    private string FilterBtnClass(string filter) => _filter == filter ? "pg-btn-primary" : "pg-btn-outline";
+
+    private string GetStatusClass(string status) => status switch
+    {
+        "Open" => "badge-amber",
+        "Resolved" => "badge-green",
+        "Dismissed" => "badge-red",
+        _ => ""
+    };
+}

@@ -1,0 +1,92 @@
+@page "/transactions/{Id:guid}/fund"
+@using PayGuard.Maui.Services
+@using PayGuard.Maui.Models
+@inject IEscrowService EscrowService
+@inject IAuthService AuthService
+@inject NavigationManager Nav
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private TransactionDetailResult? transaction;
+    private bool isLoading;
+    private bool isFunding;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!AuthService.IsLoggedIn)
+        {
+            Nav.NavigateTo("/login");
+            return;
+        }
+
+        try
+        {
+            isLoading = true;
+            transaction = await EscrowService.GetDetailAsync(Id);
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task HandleFund()
+    {
+        error = null;
+        isFunding = true;
+
+        try
+        {
+            await EscrowService.FundAsync(Id);
+            Nav.NavigateTo($"/transactions/{Id}");
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            isFunding = false;
+        }
+    }
+}
+
+<div class="pg-container">
+    <a href="/transactions/@Id" class="pg-text-secondary">← Back to Transaction</a>
+
+    <h2>Fund Transaction</h2>
+
+    @if (!string.IsNullOrEmpty(error))
+    {
+        <div class="pg-alert pg-alert-danger">@error</div>
+    }
+
+    @if (isLoading)
+    {
+        <p>Loading transaction details...</p>
+    }
+    else if (transaction is not null)
+    {
+        <div class="pg-card">
+            <p><strong>Amount:</strong> @transaction.Currency @transaction.Amount</p>
+            <p><strong>Description:</strong> @transaction.Description</p>
+        </div>
+
+        <button class="pg-btn pg-btn-primary pg-btn-full" @onclick="HandleFund" disabled="@isFunding">
+            @if (isFunding)
+            {
+                <span>Processing...</span>
+            }
+            else
+            {
+                <span>Fund with Paystack</span>
+            }
+        </button>
+    }
+</div>

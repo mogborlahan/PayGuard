@@ -1,0 +1,277 @@
+@page "/transactions/{Id:guid}"
+@using PayGuard.Maui.Services
+@using PayGuard.Shared.DTOs
+@inject IEscrowService EscrowService
+@inject IAuthService AuthService
+@inject NavigationManager Nav
+
+<div class="pg-container">
+    <a href="/transactions" class="pg-link">← Back to Transactions</a>
+
+    <h2 style="margin-top:12px;">Transaction Detail</h2>
+
+    @if (_loading)
+    {
+        <div class="pg-spinner-container"><div class="pg-spinner"></div></div>
+    }
+    else if (_detail is null)
+    {
+        <p class="pg-text-secondary" style="text-align:center;margin-top:2rem;">Transaction not found.</p>
+    }
+    else
+    {
+        <div class="pg-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span style="font-family:monospace;">@_detail.Reference</span>
+                <span style="font-size:.75rem;padding:2px 8px;border-radius:9999px;color:#fff;background:@StatusColor(_detail.Status);">
+                    @_detail.Status
+                </span>
+            </div>
+
+            <div style="margin-top:8px;">
+                <strong>@_detail.Amount @_detail.Currency</strong>
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(_detail.Description))
+            {
+                <p style="margin-top:6px;">@_detail.Description</p>
+            }
+
+            <div class="pg-divider"></div>
+
+            <div class="pg-stat-grid">
+                <div class="pg-stat-card">
+                    <div class="pg-stat-label">Timeline</div>
+                    <div class="pg-stat-value">@_detail.TimelineDays days</div>
+                </div>
+            </div>
+
+            <div class="pg-detail-row">
+                <span class="pg-detail-label">Buyer</span>
+                <span class="pg-detail-value" style="font-family:monospace;">@TruncateId(_detail.BuyerId)</span>
+            </div>
+            <div class="pg-detail-row">
+                <span class="pg-detail-label">Seller</span>
+                <span class="pg-detail-value" style="font-family:monospace;">@TruncateId(_detail.SellerId)</span>
+            </div>
+
+            <div class="pg-divider"></div>
+
+            <div class="pg-detail-row">
+                <span class="pg-detail-label">Created</span>
+                <span class="pg-detail-value">@_detail.CreatedAt.ToString("g")</span>
+            </div>
+            @if (_detail.FundedAt.HasValue)
+            {
+                <div class="pg-detail-row">
+                    <span class="pg-detail-label">Funded</span>
+                    <span class="pg-detail-value">@_detail.FundedAt.Value.ToString("g")</span>
+                </div>
+            }
+            @if (_detail.DeliveredAt.HasValue)
+            {
+                <div class="pg-detail-row">
+                    <span class="pg-detail-label">Delivered</span>
+                    <span class="pg-detail-value">@_detail.DeliveredAt.Value.ToString("g")</span>
+                </div>
+            }
+            @if (_detail.ReleasedAt.HasValue)
+            {
+                <div class="pg-detail-row">
+                    <span class="pg-detail-label">Released</span>
+                    <span class="pg-detail-value">@_detail.ReleasedAt.Value.ToString("g")</span>
+                </div>
+            }
+        </div>
+
+        @if (_detail.Events != null && _detail.Events.Any())
+        {
+            <h3 style="margin-top:16px;">Event Timeline</h3>
+            @foreach (var e in _detail.Events.OrderByDescending(x => x.CreatedAt))
+            {
+                <div class="pg-card" style="margin-bottom:6px;">
+                    <div style="display:flex;justify-content:space-between;">
+                        <span><strong>@e.FromStatus</strong> → <strong>@e.ToStatus</strong></span>
+                        <span class="pg-text-muted pg-text-sm">@e.CreatedAt.ToString("g")</span>
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(e.Reason))
+                    {
+                        <div class="pg-text-muted pg-text-sm" style="margin-top:4px;">Reason: @e.Reason</div>
+                    }
+                </div>
+            }
+        }
+
+        <div class="pg-divider"></div>
+
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px;">
+            @if (_detail.Status == "Pending")
+            {
+                <button class="pg-btn pg-btn-primary pg-btn-full"
+                        disabled="@_busy" @onclick="FundAsync">
+                    @(_busy ? "Processing…" : "Fund Transaction")
+                </button>
+            }
+
+            @if (_detail.Status == "Funded" && IsSeller)
+            {
+                <button class="pg-btn pg-btn-primary pg-btn-full"
+                        disabled="@_busy" @onclick="StartDeliveryAsync">
+                    @(_busy ? "Processing…" : "Start Delivery")
+                </button>
+            }
+
+            @if (_detail.Status == "InProgress" && IsBuyer)
+            {
+                <button class="pg-btn pg-btn-primary pg-btn-full"
+                        disabled="@_busy" @onclick="ConfirmDeliveryAsync">
+                    @(_busy ? "Processing…" : "Confirm Delivery")
+                </button>
+            }
+
+            @if (_detail.Status == "Delivered")
+            {
+                <div class="pg-field">
+                    <label class="pg-label">Settlement Reference</label>
+                    <input class="pg-input" @bind="_settlementRef" placeholder="Settlement ref…" />
+                </div>
+                <button class="pg-btn pg-btn-primary pg-btn-full"
+                        disabled="@(_busy || string.IsNullOrWhiteSpace(_settlementRef))" @onclick="ReleaseAsync">
+                    @(_busy ? "Processing…" : "Release Funds")
+                </button>
+                <button class="pg-btn pg-btn-danger pg-btn-full"
+                        disabled="@_busy" @onclick="DisputeAsync">
+                    @(_busy ? "Processing…" : "Dispute")
+                </button>
+            }
+
+            @if (_detail.Status == "Pending" || _detail.Status == "Funded")
+            {
+                <div class="pg-field">
+                    <label class="pg-label">Cancel Reason</label>
+                    <input class="pg-input" @bind="_cancelReason" placeholder="Reason…" />
+                </div>
+                <button class="pg-btn pg-btn-danger pg-btn-full"
+                        disabled="@(_busy || string.IsNullOrWhiteSpace(_cancelReason))" @onclick="CancelAsync">
+                    @(_busy ? "Processing…" : "Cancel Transaction")
+                </button>
+            }
+        </div>
+
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <div class="pg-alert pg-alert-danger" style="margin-top:12px;">@_error</div>
+        }
+    }
+</div>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private TransactionDetailResult? _detail;
+    private bool _loading = true;
+    private bool _busy;
+    private string _error = string.Empty;
+    private string _settlementRef = string.Empty;
+    private string _cancelReason = string.Empty;
+
+    private bool IsBuyer => AuthService.CurrentUser?.UserId == _detail?.BuyerId;
+    private bool IsSeller => AuthService.CurrentUser?.UserId == _detail?.SellerId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!AuthService.IsLoggedIn)
+        {
+            Nav.NavigateTo("/login");
+            return;
+        }
+        await LoadDetailAsync();
+    }
+
+    private async Task LoadDetailAsync()
+    {
+        _loading = true;
+        StateHasChanged();
+
+        try
+        {
+            _detail = await EscrowService.GetDetailAsync(Id);
+        }
+        catch
+        {
+            _detail = null;
+        }
+
+        _loading = false;
+    }
+
+    private async Task FundAsync()
+    {
+        _busy = true; _error = string.Empty; StateHasChanged();
+        try { await EscrowService.FundAsync(Id); await LoadDetailAsync(); }
+        catch (Exception ex) { _error = ex.Message; }
+        _busy = false;
+    }
+
+    private async Task StartDeliveryAsync()
+    {
+        _busy = true; _error = string.Empty; StateHasChanged();
+        try { await EscrowService.StartDeliveryAsync(Id); await LoadDetailAsync(); }
+        catch (Exception ex) { _error = ex.Message; }
+        _busy = false;
+    }
+
+    private async Task ConfirmDeliveryAsync()
+    {
+        _busy = true; _error = string.Empty; StateHasChanged();
+        try { await EscrowService.ConfirmDeliveryAsync(Id); await LoadDetailAsync(); }
+        catch (Exception ex) { _error = ex.Message; }
+        _busy = false;
+    }
+
+    private async Task ReleaseAsync()
+    {
+        _busy = true; _error = string.Empty; StateHasChanged();
+        try
+        {
+            await EscrowService.ReleaseAsync(Id, new ReleaseFundsRequest(_settlementRef));
+            _settlementRef = string.Empty;
+            await LoadDetailAsync();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        _busy = false;
+    }
+
+    private async Task DisputeAsync()
+    {
+        _busy = true; _error = string.Empty; StateHasChanged();
+        try { await EscrowService.DisputeAsync(Id); await LoadDetailAsync(); }
+        catch (Exception ex) { _error = ex.Message; }
+        _busy = false;
+    }
+
+    private async Task CancelAsync()
+    {
+        _busy = true; _error = string.Empty; StateHasChanged();
+        try
+        {
+            await EscrowService.CancelAsync(Id, new CancelTransactionRequest(_cancelReason));
+            _cancelReason = string.Empty;
+            await LoadDetailAsync();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        _busy = false;
+    }
+
+    private static string StatusColor(string status) => status switch
+    {
+        "Funded" => "#6366f1",
+        "Delivered" => "#f59e0b",
+        "Released" => "#22c55e",
+        "Cancelled" => "#ef4444",
+        _ => "#6b7280"
+    };
+
+    private static string TruncateId(Guid? id) =>
+        id.HasValue ? id.Value.ToString()[..8] + "…" : "—";
+}

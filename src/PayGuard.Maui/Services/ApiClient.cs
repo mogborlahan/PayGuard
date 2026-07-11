@@ -34,6 +34,34 @@ public class ApiClient
         return await HandleResponseAsync<T>(response);
     }
 
+    public async Task<T?> UploadAsync<T>(string endpoint, MultipartFormDataContent content)
+    {
+        var token = await _authService.GetAccessTokenAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
+        if (!string.IsNullOrEmpty(token))
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        request.Content = content;
+
+        var response = await _http.SendAsync(request);
+
+        if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized && await _authService.HasRefreshTokenAsync())
+        {
+            var refreshed = await _authService.RefreshTokenAsync();
+            if (refreshed)
+            {
+                token = await _authService.GetAccessTokenAsync();
+                using var retry = new HttpRequestMessage(HttpMethod.Post, endpoint);
+                if (!string.IsNullOrEmpty(token))
+                    retry.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+                retry.Content = content;
+                response = await _http.SendAsync(retry);
+            }
+            else await _authService.LogoutAsync();
+        }
+
+        return await HandleResponseAsync<T>(response);
+    }
+
     public async Task<T?> PutAsync<T>(string endpoint, object? body = null)
     {
         var response = await SendWithAuthAsync(HttpMethod.Put, endpoint, body);

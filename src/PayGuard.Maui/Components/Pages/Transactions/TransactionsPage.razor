@@ -1,0 +1,130 @@
+@page "/transactions"
+@using PayGuard.Maui.Services
+@using PayGuard.Shared.DTOs
+@inject IEscrowService EscrowService
+@inject IAuthService AuthService
+@inject NavigationManager Nav
+
+<div class="pg-container">
+    <h2>Transactions</h2>
+
+    <input class="pg-input" placeholder="Search by reference or description…"
+           @bind="_search" @bind:event="oninput" />
+
+    <div style="display:flex;gap:6px;overflow-x:auto;margin:12px 0;">
+        @foreach (var tab in _tabs)
+        {
+            <button class="pg-btn pg-btn-sm @(TabButtonClass(tab))"
+                    @onclick="() => SetTab(tab)">
+                @tab
+            </button>
+        }
+    </div>
+
+    @if (_loading)
+    {
+        <div class="pg-spinner-container"><div class="pg-spinner"></div></div>
+    }
+    else if (!_filtered.Any())
+    {
+        <p class="pg-text-secondary" style="text-align:center;margin-top:2rem;">No transactions found.</p>
+    }
+    else
+    {
+        @foreach (var t in _filtered)
+        {
+            <div class="pg-card" style="cursor:pointer;" @onclick="@(() => Nav.NavigateTo($"/transactions/{t.Id}"))">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <span style="font-family:monospace;">@t.Reference</span>
+                    <span style="font-size:.75rem;padding:2px 8px;border-radius:9999px;color:#fff;background:@StatusColor(t.Status);">
+                        @t.Status
+                    </span>
+                </div>
+                <div style="margin-top:6px;">
+                    <strong>@t.Amount @t.Currency</strong>
+                </div>
+                <div class="pg-text-muted pg-text-sm">@t.CreatedAt.ToString("g")</div>
+            </div>
+        }
+    }
+
+    <button class="pg-btn pg-btn-outline pg-btn-full" style="margin-top:12px;" @onclick="LoadAsync">
+        Refresh
+    </button>
+</div>
+
+@code {
+    private List<TransactionResult> _all = new();
+    private List<TransactionResult> _filtered = new();
+    private bool _loading = true;
+    private string _search = string.Empty;
+    private string _activeTab = "All";
+
+    private readonly string[] _tabs = new[]
+    {
+        "All", "Pending", "Funded", "InProgress", "Delivered", "Released", "Cancelled"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!AuthService.IsLoggedIn)
+        {
+            Nav.NavigateTo("/login");
+            return;
+        }
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        StateHasChanged();
+
+        try
+        {
+            _all = (await EscrowService.ListAsync()).ToList();
+        }
+        catch
+        {
+            _all = new List<TransactionResult>();
+        }
+
+        ApplyFilter();
+        _loading = false;
+    }
+
+    private void SetTab(string tab)
+    {
+        _activeTab = tab;
+        ApplyFilter();
+    }
+
+    private void ApplyFilter()
+    {
+        IEnumerable<TransactionResult> q = _all;
+
+        if (_activeTab != "All")
+            q = q.Where(t => t.Status == _activeTab);
+
+        if (!string.IsNullOrWhiteSpace(_search))
+        {
+            var s = _search.ToLowerInvariant();
+            q = q.Where(t =>
+                (t.Reference != null && t.Reference.ToLowerInvariant().Contains(s)) ||
+                (t.Description != null && t.Description.ToLowerInvariant().Contains(s)));
+        }
+
+        _filtered = q.ToList();
+    }
+
+    private string TabButtonClass(string tab) => tab == _activeTab ? "pg-btn-primary" : "pg-btn-outline";
+
+    private static string StatusColor(string status) => status switch
+    {
+        "Funded" => "#6366f1",
+        "Delivered" => "#f59e0b",
+        "Released" => "#22c55e",
+        "Cancelled" => "#ef4444",
+        _ => "#6b7280"
+    };
+}
