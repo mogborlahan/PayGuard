@@ -1,0 +1,55 @@
+@page "/profile"
+@using PayGuard.Maui.Services
+@inject IAuthService AuthService
+@inject NavigationManager Nav
+
+@if (!AuthService.IsLoggedIn)
+{
+    Nav.NavigateTo("/login");
+}
+else
+{
+    <div class="pg-container">
+        <div class="pg-card">
+            <h2>Profile</h2>
+
+            <div class="pg-profile-info">
+                <div class="pg-avatar">
+                    @(AuthService.CurrentUser?.FirstName?.FirstOrDefault())@(AuthService.CurrentUser?.LastName?.FirstOrDefault())
+                </div>
+                <h3>@AuthService.CurrentUser?.FirstName @AuthService.CurrentUser?.LastName</h3>
+                <p class="pg-text-secondary">@AuthService.CurrentUser?.Email</p>
+            </div>
+
+            <div class="pg-divider"></div>
+
+            <div class="pg-detail-row">
+                <span class="pg-detail-label">Account ID</span>
+                <span class="pg-detail-value pg-mono">@AuthService.CurrentUser?.UserId</span>
+            </div>
+            <div class="pg-detail-row">
+                <span class="pg-detail-label">Token expires</span>
+                <span class="pg-detail-value">@AuthService.CurrentUser?.ExpiresAt.ToString("g")</span>
+            </div>
+
+            <div class="pg-divider"></div>
+
+            <button class="pg-btn pg-btn-danger pg-btn-full" @onclick="HandleLogout">
+                Sign Out
+            </button>
+        </div>
+    </div>
+}
+
+@code {
+    protected override void OnInitialized()
+    {
+        AuthService.AuthStateChanged += StateHasChanged;
+    }
+
+    private async Task HandleLogout()
+    {
+        await AuthService.LogoutAsync();
+        Nav.NavigateTo("/login");
+    }
+}

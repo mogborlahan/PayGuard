@@ -1,0 +1,58 @@
+﻿@inherits LayoutComponentBase
+@using PayGuard.Maui.Services
+@inject IAuthService AuthService
+@inject NavigationManager Nav
+
+<div class="pg-app">
+    @if (AuthService.IsLoggedIn)
+    {
+        <header class="pg-header">
+            <div class="pg-header-left">
+                <button class="pg-btn-icon" @onclick="ToggleNav">
+                    <span class="pg-hamburger">&#9776;</span>
+                </button>
+                <span class="pg-brand pg-brand-sm">PayGuard</span>
+            </div>
+            <div class="pg-header-right">
+                <span class="pg-text-secondary pg-text-sm">@AuthService.CurrentUser?.FirstName</span>
+            </div>
+        </header>
+    }
+
+    <main class="pg-main">
+        @Body
+    </main>
+
+    @if (AuthService.IsLoggedIn && _navOpen)
+    {
+        <div class="pg-nav-overlay" @onclick="ToggleNav"></div>
+        <nav class="pg-nav-flyout">
+            <div class="pg-nav-header">
+                <span class="pg-brand">PayGuard</span>
+            </div>
+            <a href="/" class="pg-nav-item" @onclick="CloseNav">Home</a>
+            <a href="/profile" class="pg-nav-item" @onclick="CloseNav">Profile</a>
+            <div class="pg-nav-divider"></div>
+            <button class="pg-nav-item pg-nav-danger" @onclick="HandleLogout">Sign Out</button>
+        </nav>
+    }
+</div>
+
+@code {
+    private bool _navOpen;
+
+    private void ToggleNav() => _navOpen = !_navOpen;
+    private void CloseNav() => _navOpen = false;
+
+    protected override void OnInitialized()
+    {
+        AuthService.AuthStateChanged += StateHasChanged;
+    }
+
+    private async Task HandleLogout()
+    {
+        CloseNav();
+        await AuthService.LogoutAsync();
+        Nav.NavigateTo("/login");
+    }
+}

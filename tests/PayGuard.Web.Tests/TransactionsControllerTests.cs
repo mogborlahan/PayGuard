@@ -8,6 +8,7 @@ using PayGuard.Escrow.Application;
 using PayGuard.Escrow.Infrastructure;
 using PayGuard.Notifications.Infrastructure;
 using PayGuard.Shared.Abstractions;
+using PayGuard.Shared.DTOs;
 using PayGuard.Shared.Extensions;
 using PayGuard.Wallet.Application;
 using PayGuard.Wallet.Infrastructure;

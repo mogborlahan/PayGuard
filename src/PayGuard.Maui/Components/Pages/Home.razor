@@ -1,0 +1,36 @@
+﻿@page "/"
+@using PayGuard.Maui.Services
+@inject IAuthService AuthService
+@inject NavigationManager Nav
+
+@if (!AuthService.IsLoggedIn)
+{
+    Nav.NavigateTo("/login");
+}
+else
+{
+    <div class="pg-container">
+        <div class="pg-card">
+            <h1>Welcome back, @AuthService.CurrentUser?.FirstName</h1>
+            <p class="pg-text-secondary">Your escrow payment platform</p>
+
+            <div class="pg-stat-grid">
+                <div class="pg-stat-card">
+                    <span class="pg-stat-label">Account</span>
+                    <span class="pg-stat-value">Active</span>
+                </div>
+                <div class="pg-stat-card">
+                    <span class="pg-stat-label">Member since</span>
+                    <span class="pg-stat-value">@AuthService.CurrentUser?.ExpiresAt.ToString("MMM yyyy")</span>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    protected override void OnInitialized()
+    {
+        AuthService.AuthStateChanged += StateHasChanged;
+    }
+}

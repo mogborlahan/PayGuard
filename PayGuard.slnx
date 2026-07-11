@@ -5,6 +5,7 @@
     <Project Path="src/PayGuard.Escrow/PayGuard.Escrow.csproj" />
     <Project Path="src/PayGuard.Identity/PayGuard.Identity.csproj" />
     <Project Path="src/PayGuard.KYC/PayGuard.KYC.csproj" />
+    <Project Path="src/PayGuard.Maui/PayGuard.Maui.csproj" />
     <Project Path="src/PayGuard.Notifications/PayGuard.Notifications.csproj" />
     <Project Path="src/PayGuard.Payments/PayGuard.Payments.csproj" />
     <Project Path="src/PayGuard.Shared/PayGuard.Shared.csproj" />

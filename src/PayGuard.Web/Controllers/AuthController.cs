@@ -6,6 +6,7 @@ using PayGuard.Identity.Infrastructure;
 using PayGuard.Shared.Extensions;
 using PayGuard.Wallet.Application;
 using PayGuard.Wallet.Infrastructure;
+using PayGuard.Shared.DTOs;
 using PayGuard.Web.DTOs;
 using PayGuard.Web.Infrastructure;
 using PayGuard.Web.Middleware;

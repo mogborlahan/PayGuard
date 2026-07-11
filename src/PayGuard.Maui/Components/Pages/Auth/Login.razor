@@ -1,0 +1,67 @@
+@page "/login"
+@using PayGuard.Maui.Services
+@using PayGuard.Shared.DTOs
+@inject IAuthService AuthService
+@inject NavigationManager Nav
+
+<div class="pg-container pg-center">
+    <div class="pg-card pg-card-auth">
+        <div class="pg-logo">
+            <h1 class="pg-brand">PayGuard</h1>
+            <p class="pg-text-secondary">Secure Escrow Payments</p>
+        </div>
+
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <div class="pg-alert pg-alert-danger">@_error</div>
+        }
+
+        <EditForm Model="_model" OnValidSubmit="HandleLogin" class="pg-form">
+            <div class="pg-field">
+                <label class="pg-label">Email</label>
+                <InputText @bind-Value="_model.Email" class="pg-input" placeholder="you@example.com" />
+            </div>
+            <div class="pg-field">
+                <label class="pg-label">Password</label>
+                <InputText @bind-Value="_model.Password" type="password" class="pg-input" placeholder="Enter password" />
+            </div>
+            <button type="submit" class="pg-btn pg-btn-primary pg-btn-full" disabled="@_loading">
+                @(_loading ? "Signing in..." : "Sign In")
+            </button>
+        </EditForm>
+
+        <div class="pg-links">
+            <a href="/register" class="pg-link">Create an account</a>
+            <a href="/forgot-password" class="pg-link">Forgot password?</a>
+        </div>
+    </div>
+</div>
+
+@code {
+    private LoginModel _model = new();
+    private bool _loading;
+    private string? _error;
+
+    private async Task HandleLogin()
+    {
+        _loading = true;
+        _error = null;
+        StateHasChanged();
+
+        var result = await AuthService.LoginAsync(_model.Email, _model.Password);
+
+        if (result is not null)
+            Nav.NavigateTo("/");
+        else
+            _error = "Invalid email or password. Please try again.";
+
+        _loading = false;
+        StateHasChanged();
+    }
+
+    public class LoginModel
+    {
+        public string Email { get; set; } = "";
+        public string Password { get; set; } = "";
+    }
+}

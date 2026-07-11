@@ -1,12 +1,5 @@
+using PayGuard.Shared.DTOs;
+
 namespace PayGuard.Web.DTOs;
 
-public record AuthResponse(
-    string AccessToken,
-    string RefreshToken,
-    DateTime ExpiresAt,
-    Guid UserId,
-    string Email,
-    string FirstName,
-    string LastName);
-
-public record ErrorResponse(string Error, int StatusCode);
+// Auth DTOs moved to PayGuard.Shared.DTOs.

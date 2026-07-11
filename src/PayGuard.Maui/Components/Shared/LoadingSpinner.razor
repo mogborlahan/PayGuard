@@ -1,0 +1,27 @@
+@if (Loading)
+{
+    <div class="pg-spinner-container">
+        <div class="pg-spinner"></div>
+        @if (!string.IsNullOrEmpty(Message))
+        {
+            <p class="pg-text-secondary pg-mt-sm">@Message</p>
+        }
+    </div>
+}
+else if (Error is not null)
+{
+    <div class="pg-alert pg-alert-danger">
+        <p>@Error</p>
+        @if (OnRetry.HasDelegate)
+        {
+            <button class="pg-btn pg-btn-sm pg-btn-outline" @onclick="OnRetry">Retry</button>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public bool Loading { get; set; }
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public string? Message { get; set; }
+    [Parameter] public EventCallback OnRetry { get; set; }
+}

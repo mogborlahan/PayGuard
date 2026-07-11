@@ -1,0 +1,84 @@
+@page "/register"
+@using PayGuard.Maui.Services
+@using PayGuard.Shared.DTOs
+@inject IAuthService AuthService
+@inject NavigationManager Nav
+
+<div class="pg-container pg-center">
+    <div class="pg-card pg-card-auth">
+        <div class="pg-logo">
+            <h1 class="pg-brand">PayGuard</h1>
+            <p class="pg-text-secondary">Create your account</p>
+        </div>
+
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <div class="pg-alert pg-alert-danger">@_error</div>
+        }
+
+        <EditForm Model="_model" OnValidSubmit="HandleRegister" class="pg-form">
+            <div class="pg-row">
+                <div class="pg-field">
+                    <label class="pg-label">First Name</label>
+                    <InputText @bind-Value="_model.FirstName" class="pg-input" placeholder="First" />
+                </div>
+                <div class="pg-field">
+                    <label class="pg-label">Last Name</label>
+                    <InputText @bind-Value="_model.LastName" class="pg-input" placeholder="Last" />
+                </div>
+            </div>
+            <div class="pg-field">
+                <label class="pg-label">Email</label>
+                <InputText @bind-Value="_model.Email" class="pg-input" placeholder="you@example.com" />
+            </div>
+            <div class="pg-field">
+                <label class="pg-label">Phone</label>
+                <InputText @bind-Value="_model.Phone" class="pg-input" placeholder="+234..." />
+            </div>
+            <div class="pg-field">
+                <label class="pg-label">Password</label>
+                <InputText @bind-Value="_model.Password" type="password" class="pg-input" placeholder="Min 8 characters" />
+            </div>
+            <button type="submit" class="pg-btn pg-btn-primary pg-btn-full" disabled="@_loading">
+                @(_loading ? "Creating account..." : "Create Account")
+            </button>
+        </EditForm>
+
+        <div class="pg-links">
+            <a href="/login" class="pg-link">Already have an account? Sign in</a>
+        </div>
+    </div>
+</div>
+
+@code {
+    private RegisterModel _model = new();
+    private bool _loading;
+    private string? _error;
+
+    private async Task HandleRegister()
+    {
+        _loading = true;
+        _error = null;
+        StateHasChanged();
+
+        var request = new RegisterRequest(_model.Email, _model.Phone, _model.Password, _model.FirstName, _model.LastName);
+        var result = await AuthService.RegisterAsync(request);
+
+        if (result is not null)
+            Nav.NavigateTo("/");
+        else
+            _error = "Registration failed. Please check your details and try again.";
+
+        _loading = false;
+        StateHasChanged();
+    }
+
+    public class RegisterModel
+    {
+        public string FirstName { get; set; } = "";
+        public string LastName { get; set; } = "";
+        public string Email { get; set; } = "";
+        public string Phone { get; set; } = "";
+        public string Password { get; set; } = "";
+    }
+}

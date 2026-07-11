@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Primitives;
 using Moq;
+using PayGuard.Shared.DTOs;
 using PayGuard.Web.DTOs;
 using PayGuard.Web.Middleware;
 

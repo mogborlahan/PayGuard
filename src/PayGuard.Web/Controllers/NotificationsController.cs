@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using PayGuard.Notifications.Application;
 using PayGuard.Notifications.Infrastructure;
 using PayGuard.Shared.Extensions;
+using PayGuard.Shared.DTOs;
 using PayGuard.Web.DTOs;
 
 namespace PayGuard.Web.Controllers;

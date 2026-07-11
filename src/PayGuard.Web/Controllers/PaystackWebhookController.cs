@@ -5,6 +5,7 @@ using PayGuard.Escrow.Infrastructure;
 using PayGuard.Payments.Application;
 using PayGuard.Payments.Infrastructure;
 using PayGuard.Shared.Extensions;
+using PayGuard.Shared.DTOs;
 using PayGuard.Web.DTOs;
 using PayGuard.Web.Middleware;
 using PayGuard.Wallet.Application;

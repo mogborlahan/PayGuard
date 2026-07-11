@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using PayGuard.Web.Infrastructure;
-using PayGuard.Web.DTOs;
+using PayGuard.Shared.DTOs;
 
 namespace PayGuard.Web.Middleware;
 

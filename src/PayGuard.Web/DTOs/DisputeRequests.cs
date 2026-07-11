@@ -1,27 +1,11 @@
 using System.ComponentModel.DataAnnotations;
+using PayGuard.Shared.DTOs;
 
 namespace PayGuard.Web.DTOs;
 
-public record OpenDisputeRequest(
-    [Required, StringLength(2000)] string Reason);
-
-public record AddEvidenceRequest(
-    [Required, Url(ErrorMessage = "File URL must be a valid absolute URL")] string FileUrl,
-    [StringLength(1000)] string? Description);
-
-public record ResolveDisputeRequest(
-    [Required, StringLength(500)] string Resolution,
-    [StringLength(2000)] string? AdminNotes);
-
-public record DismissDisputeRequest(
-    [Required, StringLength(1000)] string Reason,
-    [StringLength(2000)] string? AdminNotes);
-
-/// <summary>
-/// Request DTO for adding a message to a dispute thread.
-/// </summary>
-public record AddDisputeMessageRequest(
-    [Required, StringLength(5000, ErrorMessage = "Message must not exceed 5000 characters")] string Message);
+// OpenDisputeRequest, AddEvidenceRequest, ResolveDisputeRequest,
+// DismissDisputeRequest, AddDisputeMessageRequest moved to PayGuard.Shared.DTOs.
+// UploadDisputeEvidenceRequest stays here — depends on IFormFile (ASP.NET Core).
 
 /// <summary>
 /// Request DTO for uploading dispute evidence via multipart form data.

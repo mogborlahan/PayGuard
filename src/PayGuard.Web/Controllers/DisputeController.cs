@@ -7,6 +7,7 @@ using PayGuard.Escrow.Infrastructure;
 using PayGuard.KYC.Infrastructure;
 using PayGuard.Shared.Enums;
 using PayGuard.Shared.Extensions;
+using PayGuard.Shared.DTOs;
 using PayGuard.Web.DTOs;
 
 namespace PayGuard.Web.Controllers;

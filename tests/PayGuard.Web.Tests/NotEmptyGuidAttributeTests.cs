@@ -1,5 +1,5 @@
 using System.ComponentModel.DataAnnotations;
-using PayGuard.Web.Validation;
+using PayGuard.Shared.Validation;
 
 namespace PayGuard.Web.Tests;
 

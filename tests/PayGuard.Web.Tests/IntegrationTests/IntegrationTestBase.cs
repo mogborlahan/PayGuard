@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using PayGuard.Shared.DTOs;
 using PayGuard.Shared.Extensions;
 using PayGuard.Web.DTOs;
 
