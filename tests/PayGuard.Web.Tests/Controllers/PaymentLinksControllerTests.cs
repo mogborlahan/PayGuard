@@ -80,7 +80,8 @@ public class PaymentLinksControllerTests
     private static PaymentLinkResult MakeLinkResult(PaymentLinkStatus status = PaymentLinkStatus.Active)
     {
         return new PaymentLinkResult(
-            Guid.NewGuid(), SellerUserId, "Test Item", 1, 1000m,
+            Guid.NewGuid(), SellerUserId, "Test Item", "Detailed description for test item", "Electronics", 48,
+            1, 1000m,
             1000m, 10m, 1010m, 10m, 990m, 20m,
             "NGN", status.ToString(), "/pay/testtoken123", 0,
             DateTime.UtcNow, DateTime.UtcNow.AddDays(7), null, null, null);
@@ -97,7 +98,7 @@ public class PaymentLinksControllerTests
             .ReturnsAsync(Result.Success(linkResult));
 
         var request = new CreatePaymentLinkRequest(
-            "Test Item", 1, 1000m, "NGN", null);
+            "Test Item", "Detailed description for test item", "Electronics", 1, 1000m, "NGN", null, 48);
 
         // Act
         var response = await _controller.CreateLink(request);
@@ -116,7 +117,7 @@ public class PaymentLinksControllerTests
         _paymentLinkService.Setup(s => s.CreateLinkAsync(It.IsAny<CreatePaymentLinkCommand>()))
             .ReturnsAsync(Result.Failure<PaymentLinkResult>("Quantity must be greater than zero"));
 
-        var request = new CreatePaymentLinkRequest("Test", 0, 1000m, "NGN", null);
+        var request = new CreatePaymentLinkRequest("Test", "Detailed description for test", "Electronics", 0, 1000m, "NGN", null, 48);
 
         // Act
         var response = await _controller.CreateLink(request);
@@ -252,9 +253,9 @@ public class PaymentLinksControllerTests
         // Arrange
         var links = new List<PaymentLinkListItemResult>
         {
-            new(Guid.NewGuid(), "Link1", 1010m, "NGN", "Active", 0,
+            new(Guid.NewGuid(), "Link1", "Electronics", 1010m, "NGN", "Active", 0,
                 DateTime.UtcNow, DateTime.UtcNow.AddDays(7), null, null, "/pay/token1"),
-            new(Guid.NewGuid(), "Link2", 2020m, "NGN", "Active", 5,
+            new(Guid.NewGuid(), "Link2", "Fashion", 2020m, "NGN", "Active", 5,
                 DateTime.UtcNow, DateTime.UtcNow.AddDays(14), null, null, "/pay/token2"),
         };
 
@@ -367,7 +368,7 @@ public class PaymentLinksControllerTests
         // Arrange
         var links = new List<PaymentLinkListItemResult>
         {
-            new(Guid.NewGuid(), "Item", 1010m, "NGN", "Active", 3,
+            new(Guid.NewGuid(), "Item", "Electronics", 1010m, "NGN", "Active", 3,
                 DateTime.UtcNow, DateTime.UtcNow.AddDays(7), null, null, "/pay/tok"),
         };
         var analytics = new PaymentLinkAnalyticsResult(1, 1, 0, 0, 3, 0, 0, 0m, 0m);

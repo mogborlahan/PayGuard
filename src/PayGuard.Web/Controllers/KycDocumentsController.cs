@@ -89,12 +89,13 @@ public class KycDocumentsController : BaseController
     /// <summary>
     /// Resubmit a previously rejected or expired KYC document with a new file.
     /// Accepts multipart form data. The original document is preserved for audit trail.
+    /// Route includes "upload" to distinguish from KYCController's JSON-only resubmit.
     /// </summary>
-    [HttpPost("{documentId:guid}/resubmit")]
+    [HttpPost("{documentId:guid}/resubmit-file")]
     [Consumes("multipart/form-data")]
     [ProducesResponseType(typeof(KycDocumentResult), 200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
-    public async Task<IActionResult> ResubmitDocument(
+    public async Task<IActionResult> ResubmitDocumentWithFile(
         Guid documentId,
         [FromForm] UploadKycDocumentRequest request)
     {

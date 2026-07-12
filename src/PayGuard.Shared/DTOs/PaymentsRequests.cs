@@ -21,10 +21,13 @@ public record AssignVirtualAccountRequest(
 
 public record CreatePaymentLinkRequest(
     [Required, StringLength(200)] string Description,
+    [Required, StringLength(2000, MinimumLength = 10, ErrorMessage = "Detailed description must be at least 10 characters")] string DetailedDescription,
+    [Required, RegularExpression("^(Electronics|Fashion|Services|Vehicles|RealEstate|Collectibles|Art|Food|Health|Sports|Books|Music|Toys|Home|Office|Other)$", ErrorMessage = "Invalid category")] string Category,
     [Range(1, 999999)] int Quantity,
     [Range(0.01, 100_000_000)] decimal UnitPrice,
     [StringLength(3, MinimumLength = 3)] string? Currency,
-    DateTime? ExpiresAt);
+    DateTime? ExpiresAt,
+    [Range(1, 720)] int InspectionWindowHours = 48);
 
 public record ExtendPaymentLinkRequest(
     [Range(1, 365)] int? ExtensionDays);

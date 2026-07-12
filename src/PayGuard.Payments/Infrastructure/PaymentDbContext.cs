@@ -52,6 +52,9 @@ public class PaymentDbContext : DbContext
 
             entity.HasKey(p => p.Id);
             entity.Property(p => p.Description).HasMaxLength(500).IsRequired();
+            entity.Property(p => p.DetailedDescription).HasMaxLength(2000).IsRequired();
+            entity.Property(p => p.Category).HasMaxLength(50).IsRequired();
+            entity.Property(p => p.InspectionWindowHours).IsRequired();
             entity.Property(p => p.Quantity).IsRequired();
             entity.Property(p => p.UnitPrice).HasPrecision(18, 2).IsRequired();
             entity.Property(p => p.TotalPrice).HasPrecision(18, 2).IsRequired();

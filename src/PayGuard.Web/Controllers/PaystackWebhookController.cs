@@ -31,6 +31,7 @@ namespace PayGuard.Web.Controllers;
 [Route("api/payments")]
 [EnableRateLimiting("Webhook")]
 [SkipSanitization]
+[ApiExplorerSettings(IgnoreApi = true)]
 public class PaystackWebhookController : ControllerBase
 {
     private readonly PaymentService _paymentService;

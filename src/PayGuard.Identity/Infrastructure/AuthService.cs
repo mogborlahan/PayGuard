@@ -99,7 +99,8 @@ public class AuthService
 
         return Result.Success(new AuthResult(
             accessToken, refreshToken, expiresAt,
-            user.Id, user.Email!, user.FirstName, user.LastName));
+            user.Id, user.Email!, user.FirstName, user.LastName,
+            ["Buyer"]));
     }
 
     private async Task SendEmailOtpAsync(string email, string otp)
@@ -195,7 +196,8 @@ public class AuthService
 
         return Result.Success(new AuthResult(
             accessToken, refreshToken, expiresAt,
-            user.Id, user.Email!, user.FirstName, user.LastName));
+            user.Id, user.Email!, user.FirstName, user.LastName,
+            roles.ToList()));
     }
 
     public async Task<Result<AuthResult>> RefreshTokenAsync(RefreshTokenCommand command)
@@ -224,7 +226,8 @@ public class AuthService
 
         return Result.Success(new AuthResult(
             accessToken, newRefreshToken, expiresAt,
-            user.Id, user.Email!, user.FirstName, user.LastName));
+            user.Id, user.Email!, user.FirstName, user.LastName,
+            roles.ToList()));
     }
 
     public async Task<Result> VerifyEmailAsync(VerifyEmailCommand command)

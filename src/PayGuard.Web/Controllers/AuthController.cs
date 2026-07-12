@@ -3,12 +3,12 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PayGuard.Identity.Application;
 using PayGuard.Identity.Infrastructure;
+using PayGuard.Shared.Abstractions;
 using PayGuard.Shared.Extensions;
 using PayGuard.Wallet.Application;
 using PayGuard.Wallet.Infrastructure;
 using PayGuard.Shared.DTOs;
 using PayGuard.Web.DTOs;
-using PayGuard.Web.Infrastructure;
 using PayGuard.Web.Middleware;
 
 namespace PayGuard.Web.Controllers;
@@ -24,13 +24,13 @@ namespace PayGuard.Web.Controllers;
 public class AuthController : BaseController
 {
     private readonly AuthService _authService;
-    private readonly RedisStepUpService _stepUpService;
+    private readonly IStepUpService _stepUpService;
     private readonly WalletService _walletService;
     private readonly ILogger<AuthController> _logger;
 
     public AuthController(
         AuthService authService,
-        RedisStepUpService stepUpService,
+        IStepUpService stepUpService,
         WalletService walletService,
         ILogger<AuthController> logger)
     {
@@ -238,5 +238,6 @@ public class AuthController : BaseController
         result.UserId,
         result.Email,
         result.FirstName,
-        result.LastName);
+        result.LastName,
+        result.Roles);
 }

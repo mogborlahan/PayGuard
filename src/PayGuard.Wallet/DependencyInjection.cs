@@ -18,6 +18,7 @@ public static class DependencyInjection
 
         services.AddScoped<IWalletRepository, WalletRepository>();
         services.AddScoped<IWalletService, WalletService>();
+        services.AddScoped<WalletService>(); // Concrete type for controllers
 
         return services;
     }

@@ -96,4 +96,45 @@ public class EscrowRepository
 
         return amounts.Count > 0 ? amounts.Average() : 0m;
     }
+
+    /// <summary>
+    /// Returns transactions that have been flagged by fraud detection.
+    /// A transaction is considered flagged when any of its events has
+    /// a FraudScore >= 50 (High/Critical risk level).
+    /// </summary>
+    public virtual async Task<IReadOnlyList<Transaction>> GetFraudFlaggedAsync(
+        int skip = 0, int take = 50, int minimumScore = 50)
+    {
+        // Find transaction IDs that have events with fraud scores >= minimumScore
+        var flaggedIds = await _context.TransactionEvents
+            .Where(e => e.FraudScore >= minimumScore)
+            .Select(e => e.TransactionId)
+            .Distinct()
+            .Skip(skip)
+            .Take(take)
+            .ToListAsync();
+
+        if (flaggedIds.Count == 0)
+            return [];
+
+        return await _context.Transactions
+            .Include(t => t.Events)
+            .Where(t => flaggedIds.Contains(t.Id))
+            .OrderByDescending(t => t.CreatedAt)
+            .ToListAsync();
+    }
+
+    /// <summary>
+    /// Returns the total count of fraud-flagged transactions.
+    /// </summary>
+    public virtual async Task<int> GetFraudFlaggedCountAsync(int minimumScore = 50)
+    {
+        var flaggedIds = await _context.TransactionEvents
+            .Where(e => e.FraudScore >= minimumScore)
+            .Select(e => e.TransactionId)
+            .Distinct()
+            .CountAsync();
+
+        return flaggedIds;
+    }
 }

@@ -1,0 +1,254 @@
+@page "/admin/kyc"
+@using PayGuard.Maui.Services
+@using PayGuard.Maui.Models
+@using PayGuard.Shared.DTOs
+@inject IAdminService AdminService
+@inject IAuthService AuthService
+@inject IToastService ToastService
+@inject NavigationManager Nav
+
+@if (_loading)
+{
+    <div class="pg-spinner-container">
+        <div class="pg-spinner"></div>
+    </div>
+}
+else if (_accessDenied)
+{
+    <div class="pg-container">
+        <div class="pg-card">
+            <div class="pg-alert pg-alert-danger">Access Denied.</div>
+        </div>
+    </div>
+}
+else if (_error is not null)
+{
+    <div class="pg-container">
+        <div class="pg-card">
+            <div class="pg-alert pg-alert-danger">@_error</div>
+        </div>
+    </div>
+}
+else
+{
+    <div class="pg-container">
+        <a class="pg-back" href="/admin">← Back to Dashboard</a>
+        <div class="pg-page-header">
+            <h1 class="pg-page-title">KYC Reviews</h1>
+        </div>
+
+        <div class="pg-card" style="margin-bottom: 1rem;">
+            <div class="pg-stat-label">Pending Reviews</div>
+            <div class="pg-stat-value">@(_documents?.Count ?? 0)</div>
+        </div>
+
+        @if (_operating)
+        {
+            <div class="pg-spinner-container">
+                <div class="pg-spinner"></div>
+            </div>
+        }
+
+        @if (_documents is null || !_documents.Any())
+        {
+            <div class="pg-card">
+                <div class="pg-empty">No pending KYC reviews.</div>
+            </div>
+        }
+        else
+        {
+            @foreach (var doc in _documents)
+            {
+                <div class="pg-card" style="margin-bottom: 1rem;">
+                    <div class="pg-detail-row">
+                        <span class="pg-detail-label">Document Type</span>
+                        <span class="pg-detail-value">@doc.DocumentType</span>
+                    </div>
+                    <div class="pg-detail-row">
+                        <span class="pg-detail-label">Status</span>
+                        <span class="pg-detail-value">
+                            <span class="@GetKycStatusBadge(doc.Status)">@doc.Status</span>
+                        </span>
+                    </div>
+                    <div class="pg-detail-row">
+                        <span class="pg-detail-label">User ID</span>
+                        <span class="pg-detail-value" style="font-family: monospace;">@doc.UserId.ToString()[..8]...</span>
+                    </div>
+                    <div class="pg-detail-row">
+                        <span class="pg-detail-label">Uploaded</span>
+                        <span class="pg-detail-value pg-text-sm">@doc.UploadedAt.ToString("dd MMM yyyy HH:mm")</span>
+                    </div>
+                    @if (!string.IsNullOrEmpty(doc.FileUrl))
+                    {
+                        <div class="pg-detail-row">
+                            <span class="pg-detail-label">File</span>
+                            <span class="pg-detail-value">
+                                <a href="@doc.FileUrl" target="_blank" class="pg-btn pg-btn-outline pg-btn-sm">View Document</a>
+                            </span>
+                        </div>
+                    }
+
+                    <div class="pg-divider" style="margin: 1rem 0;"></div>
+
+                    @if (_processingId == doc.Id)
+                    {
+                        <div class="pg-spinner-container" style="padding: 0.5rem;">
+                            <div class="pg-spinner"></div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="pg-row">
+                            <button class="pg-btn pg-btn-primary" @onclick="() => Approve(doc.Id)">Approve</button>
+                            <button class="pg-btn pg-btn-danger" @onclick="() => StartReject(doc.Id)">Reject</button>
+                        </div>
+                    }
+
+                    @if (_rejectingId == doc.Id)
+                    {
+                        <div class="pg-form" style="margin-top: 1rem;">
+                            <div class="pg-field">
+                                <label class="pg-label">Rejection Reason</label>
+                                <input class="pg-input" @bind="_rejectReason" placeholder="Enter rejection reason..." />
+                            </div>
+                            <div class="pg-row">
+                                <button class="pg-btn pg-btn-danger" @onclick="() => ConfirmReject(doc.Id)" disabled="@_operating">Confirm Reject</button>
+                                <button class="pg-btn pg-btn-outline" @onclick="CancelReject">Cancel</button>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        }
+    </div>
+}
+
+@code {
+    private bool _loading = true;
+    private bool _accessDenied = false;
+    private bool _operating = false;
+    private string? _error;
+    private IReadOnlyList<KycDocumentResult>? _documents;
+    private Guid? _processingId;
+    private Guid? _rejectingId;
+    private string _rejectReason = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!AuthService.IsLoggedIn)
+        {
+            Nav.NavigateTo("/login");
+            return;
+        }
+
+        var roles = AuthService.CurrentUser?.Roles;
+        if (roles is null || (!roles.Contains("Admin") && !roles.Contains("SuperAdmin") && !roles.Contains("SupportAgent")))
+        {
+            _accessDenied = true;
+            _loading = false;
+            return;
+        }
+
+        await LoadDocuments();
+    }
+
+    private async Task LoadDocuments()
+    {
+        _loading = true;
+        StateHasChanged();
+
+        try
+        {
+            _documents = await AdminService.GetPendingKycAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = $"Failed to load KYC documents: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task Approve(Guid docId)
+    {
+        _processingId = docId;
+        _operating = true;
+        StateHasChanged();
+
+        try
+        {
+            await AdminService.ApproveKycAsync(docId);
+            ToastService.ShowSuccess("KYC document approved.");
+            await LoadDocuments();
+        }
+        catch (Exception ex)
+        {
+            ToastService.ShowError($"Failed to approve: {ex.Message}");
+        }
+        finally
+        {
+            _processingId = null;
+            _operating = false;
+            StateHasChanged();
+        }
+    }
+
+    private void StartReject(Guid docId)
+    {
+        _rejectingId = docId;
+        _rejectReason = string.Empty;
+    }
+
+    private void CancelReject()
+    {
+        _rejectingId = null;
+        _rejectReason = string.Empty;
+    }
+
+    private async Task ConfirmReject(Guid docId)
+    {
+        if (string.IsNullOrWhiteSpace(_rejectReason))
+        {
+            ToastService.ShowError("Please provide a rejection reason.");
+            return;
+        }
+
+        _processingId = docId;
+        _operating = true;
+        StateHasChanged();
+
+        try
+        {
+            await AdminService.RejectKycAsync(docId, new ReviewDocumentRequest
+            {
+                Approved = false,
+                RejectionReason = _rejectReason,
+                Notes = null
+            });
+            ToastService.ShowSuccess("KYC document rejected.");
+            _rejectingId = null;
+            await LoadDocuments();
+        }
+        catch (Exception ex)
+        {
+            ToastService.ShowError($"Failed to reject: {ex.Message}");
+        }
+        finally
+        {
+            _processingId = null;
+            _operating = false;
+            StateHasChanged();
+        }
+    }
+
+    private string GetKycStatusBadge(string status) => status switch
+    {
+        "Pending" => "pg-badge pg-badge-warning",
+        "Approved" => "pg-badge pg-badge-success",
+        "Rejected" => "pg-badge pg-badge-danger",
+        _ => "pg-badge"
+    };
+}

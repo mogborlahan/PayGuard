@@ -349,6 +349,15 @@ public class AdminController : BaseController
         return Ok(result.Value ?? []);
     }
 
+    [HttpGet("transactions/fraud-flagged")]
+    [ProducesResponseType(typeof(IReadOnlyList<TransactionDetailResult>), 200)]
+    public async Task<IActionResult> GetFraudFlaggedTransactions(
+        [FromQuery] int page = 1, [FromQuery] int pageSize = 50)
+    {
+        var result = await _escrowService.GetFraudFlaggedTransactionsAsync(page, pageSize);
+        return Ok(result.Value ?? []);
+    }
+
     [HttpGet("transactions/{id:guid}")]
     [ProducesResponseType(typeof(TransactionDetailResult), 200)]
     [ProducesResponseType(typeof(ErrorResponse), 404)]

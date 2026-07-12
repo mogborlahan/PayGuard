@@ -5,7 +5,7 @@ namespace PayGuard.Shared.DTOs;
 public record RegisterRequest(
     [Required, EmailAddress, StringLength(256)] string Email,
     [Required, RegularExpression(@"^\+?[\d\s\-()]{7,20}$", ErrorMessage = "A valid phone number is required (7-20 digits)")] string Phone,
-    [Required, StringLength(128, MinimumLength = 8)] [RegularExpression(@"^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)", ErrorMessage = "Password must contain at least one uppercase letter, one lowercase letter, and one digit")]
+    [Required, StringLength(128, MinimumLength = 8), RegularExpression(@"^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)(?=.*[^\da-zA-Z]).*$", ErrorMessage = "Password must contain at least one uppercase letter, one lowercase letter, one digit, and one special character")]
     string Password,
     [Required, StringLength(100)] string FirstName,
     [Required, StringLength(100)] string LastName);
@@ -31,7 +31,7 @@ public record ForgotPasswordRequest(
 public record ResetPasswordRequest(
     [Required, EmailAddress] string Email,
     [Required] string ResetCode,
-    [Required, StringLength(128, MinimumLength = 8)] [RegularExpression(@"^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)", ErrorMessage = "Password must contain at least one uppercase letter, one lowercase letter, and one digit")]
+    [Required, StringLength(128, MinimumLength = 8), RegularExpression(@"^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)(?=.*[^\da-zA-Z]).*$", ErrorMessage = "Password must contain at least one uppercase letter, one lowercase letter, one digit, and one special character")]
     string NewPassword);
 
 public record SendVoiceOtpRequest(

@@ -24,8 +24,10 @@ public static class DependencyInjection
         services.AddScoped<FraudDetectionService>();
 
         // RabbitMQ event bus — connection and bus are singletons.
-        // RabbitMQ.Client 7.x is async-only; GetAwaiter().GetResult() is safe here
-        // because DI factory lambdas run on a thread-pool thread with no SynchronizationContext.
+        // RabbitMQ.Client 7.x is async-only.
+        // Resilient connection: retries with exponential backoff on startup,
+        // then returns a connection with AutomaticRecoveryEnabled so transient
+        // failures after startup are handled by the client library automatically.
         services.AddSingleton<IConnection>(sp =>
         {
             var config = configuration.GetConnectionString("RabbitMQ");
@@ -39,6 +41,29 @@ public static class DependencyInjection
                 NetworkRecoveryInterval = TimeSpan.FromSeconds(10)
             };
 
+            // Retry up to 5 times with exponential backoff (1s, 2s, 4s, 8s).
+            // The first 4 failures are caught and retried; the 5th lets the exception propagate.
+            var loggerFactory = sp.GetRequiredService<ILoggerFactory>();
+            var logger = loggerFactory.CreateLogger("PayGuard.Escrow.RabbitMQ");
+
+            for (int attempt = 1; attempt <= 4; attempt++)
+            {
+                try
+                {
+                    return factory.CreateConnectionAsync()
+                        .GetAwaiter().GetResult();
+                }
+                catch (Exception ex)
+                {
+                    var delay = TimeSpan.FromSeconds(Math.Pow(2, attempt - 1));
+                    logger.LogWarning(ex,
+                        "RabbitMQ connection attempt {Attempt}/5 failed. Retrying in {Delay}s...",
+                        attempt, delay.TotalSeconds);
+                    Thread.Sleep(delay);
+                }
+            }
+
+            // Final attempt — let it throw if truly unreachable
             return factory.CreateConnectionAsync()
                 .GetAwaiter().GetResult();
         });

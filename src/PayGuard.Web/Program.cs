@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using PayGuard.Admin;
 using PayGuard.Dispute;
@@ -84,6 +85,32 @@ builder.Services.AddSwaggerGen(options =>
             Name = "PayGuard Support",
             Email = "support@payguard.com"
         }
+    });
+
+    // Add server URL for Postman import compatibility
+    options.AddServer(new Microsoft.OpenApi.OpenApiServer
+    {
+        Url = "http://localhost:5001",
+        Description = "Local development"
+    });
+
+    // Add JWT Bearer auth definition so Swagger UI shows the Authorize button.
+    // Users click 'Authorize' and paste their token to authenticate all requests.
+    options.AddSecurityDefinition("Bearer", new Microsoft.OpenApi.OpenApiSecurityScheme
+    {
+        Name = "Authorization",
+        In = Microsoft.OpenApi.ParameterLocation.Header,
+        Type = Microsoft.OpenApi.SecuritySchemeType.Http,
+        Scheme = "bearer",
+        BearerFormat = "JWT",
+        Description = "Enter your JWT token from login/register"
+    });
+
+    // Global security requirement — shows lock icons on all endpoints that need auth.
+    // Uses a factory function as required by Swashbuckle 10.x / Microsoft.OpenApi v2 API.
+    options.AddSecurityRequirement(doc => new Microsoft.OpenApi.OpenApiSecurityRequirement
+    {
+        { new Microsoft.OpenApi.OpenApiSecuritySchemeReference("Bearer"), new List<string>() }
     });
 });
 
@@ -382,12 +409,74 @@ builder.Services.AddPaymentsModule(builder.Configuration);
 builder.Services.AddNotificationsModule(builder.Configuration);
 builder.Services.AddScoped<DashboardService>();
 
+// Re-instate JWT Bearer as the default scheme (AddIdentity() overrides it to cookies).
+// This must come AFTER AddIdentityModule() to fix the override.
+builder.Services.AddAuthentication(options =>
+{
+    options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+    options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
+});
+
 var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())
 {
     var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
     await SeedRolesAsync(roleManager);
+
+    // Create any missing tables that were added in pending migrations.
+    // Uses CREATE TABLE IF NOT EXISTS so it's safe on every startup — handles
+    // stale migration history, fresh databases, and normal states equally.
+    // Wrapped in try-catch because tests use InMemory provider (no relational DB).
+    try
+    {
+        var notifCtx = scope.ServiceProvider.GetRequiredService<PayGuard.Notifications.Infrastructure.NotificationDbContext>();
+        await notifCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE TABLE IF NOT EXISTS notifications.device_tokens (
+                ""Id"" uuid NOT NULL,
+                ""UserId"" uuid NOT NULL,
+                ""Token"" character varying(512) NOT NULL,
+                ""Platform"" character varying(20) NOT NULL,
+                ""IsActive"" boolean NOT NULL DEFAULT true,
+                ""LastUsedAt"" timestamp with time zone,
+                ""CreatedAt"" timestamp with time zone NOT NULL,
+                ""UpdatedAt"" timestamp with time zone NOT NULL,
+                PRIMARY KEY (""Id"")
+            )");
+        await notifCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE INDEX IF NOT EXISTS IX_device_tokens_Token ON notifications.device_tokens (""Token"")");
+        await notifCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE INDEX IF NOT EXISTS IX_device_tokens_UserId ON notifications.device_tokens (""UserId"")");
+        await notifCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE INDEX IF NOT EXISTS IX_device_tokens_UserId_IsActive ON notifications.device_tokens (""UserId"", ""IsActive"")");
+
+        var disputeCtx = scope.ServiceProvider.GetRequiredService<PayGuard.Dispute.Infrastructure.DisputeDbContext>();
+        await disputeCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE TABLE IF NOT EXISTS dispute.dispute_messages (
+                ""Id"" uuid NOT NULL,
+                ""DisputeId"" uuid NOT NULL,
+                ""SenderId"" uuid NOT NULL,
+                ""Message"" character varying(5000) NOT NULL,
+                ""IsAdminMessage"" boolean NOT NULL DEFAULT false,
+                ""CreatedAt"" timestamp with time zone NOT NULL,
+                ""UpdatedAt"" timestamp with time zone NOT NULL,
+                PRIMARY KEY (""Id""),
+                CONSTRAINT FK_dispute_messages_disputes_DisputeId
+                    FOREIGN KEY (""DisputeId"")
+                    REFERENCES dispute.disputes(""Id"")
+                    ON DELETE CASCADE
+            )");
+        await disputeCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE INDEX IF NOT EXISTS IX_dispute_messages_DisputeId ON dispute.dispute_messages (""DisputeId"")");
+        await disputeCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE INDEX IF NOT EXISTS IX_dispute_messages_SenderId ON dispute.dispute_messages (""SenderId"")");
+    }
+    catch (Exception ex)
+    {
+        // Expected when using InMemory provider (tests), or if schemas are missing.
+        // Tables will be created by EF migrations or test setup instead.
+        Log.Warning(ex, "Could not bootstrap missing database tables (expected in test environment)");
+    }
 }
 
 app.UseMiddleware<ApiVersioningMiddleware>();
@@ -399,11 +488,11 @@ app.UseMiddleware<AdminHostRestrictionMiddleware>();
 // VPN/proxy detection — placed before auth so X-VPN-Detected header is available for step-up
 app.UseMiddleware<VpnDetectionMiddleware>();
 
-if (app.Environment.IsDevelopment())
-{
-    app.UseSwagger();
-    app.UseSwaggerUI();
-}
+// Swagger is enabled in all environments for API exploration.
+// All protected endpoints still require JWT Bearer authentication.
+// To disable in production, wrap this block in an environment check or config flag.
+app.UseSwagger();
+app.UseSwaggerUI();
 
 app.UseRateLimiter();
 app.UseCors("PayGuardCors");

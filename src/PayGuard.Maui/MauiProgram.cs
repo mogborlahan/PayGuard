@@ -26,7 +26,7 @@ public static class MauiProgram
         // HttpClient — BaseUrl configurable via Preferences
         builder.Services.AddSingleton(sp =>
         {
-            var baseUrl = Preferences.Get("api_base_url", "https://localhost:5000");
+            var baseUrl = Preferences.Get("api_base_url", "https://localhost:5001");
             return new HttpClient { BaseAddress = new Uri(baseUrl), Timeout = TimeSpan.FromSeconds(30) };
         });
 
@@ -39,6 +39,14 @@ public static class MauiProgram
         builder.Services.AddScoped<IDisputeService, DisputeService>();
         builder.Services.AddScoped<INotificationService, NotificationService>();
         builder.Services.AddScoped<IPaymentLinkService, PaymentLinkService>();
+
+        // Admin + Real-time + UI services
+        builder.Services.AddScoped<IAdminService, AdminService>();
+        builder.Services.AddSingleton<IToastService, ToastService>();
+        builder.Services.AddSingleton<ISignalRService>(sp =>
+        {
+            return new SignalRService(() => Preferences.Get("api_base_url", "https://localhost:5001"));
+        });
 
 #if DEBUG
         builder.Services.AddBlazorWebViewDeveloperTools();

@@ -34,13 +34,13 @@ public class PaymentLinkServiceTests
     // ── Helpers ────────────────────────────────────────────────────────────
 
     private static CreatePaymentLinkCommand MakeCreateCommand() => new(
-        SellerUserId, Description, Quantity, UnitPrice, Currency, null);
+        SellerUserId, Description, "Detailed item description for testing", "Electronics", Quantity, UnitPrice, Currency, null, 48);
 
     private static PaymentLink MakeActiveLink()
     {
-        var link = new PaymentLink(SellerUserId, Description, Quantity, UnitPrice, Currency,
-            DateTime.UtcNow.AddDays(7));
-        // Simulate the token being set by the constructor
+        var link = new PaymentLink(SellerUserId, Description, "Brand new premium widget with warranty", "Electronics",
+            Quantity, UnitPrice, Currency,
+            DateTime.UtcNow.AddDays(7), 48);
         return link;
     }
 
@@ -50,7 +50,7 @@ public class PaymentLinkServiceTests
     public async Task CreateLink_WhenQuantityZero_ReturnsFailure()
     {
         // Arrange
-        var cmd = new CreatePaymentLinkCommand(SellerUserId, Description, 0, UnitPrice, Currency, null);
+        var cmd = new CreatePaymentLinkCommand(SellerUserId, Description, "Detailed desc", "Electronics", 0, UnitPrice, Currency, null, 48);
 
         // Act
         var result = await _service.CreateLinkAsync(cmd);
@@ -65,7 +65,7 @@ public class PaymentLinkServiceTests
     public async Task CreateLink_WhenUnitPriceZero_ReturnsFailure()
     {
         // Arrange
-        var cmd = new CreatePaymentLinkCommand(SellerUserId, Description, Quantity, 0, Currency, null);
+        var cmd = new CreatePaymentLinkCommand(SellerUserId, Description, "Detailed desc", "Electronics", Quantity, 0, Currency, null, 48);
 
         // Act
         var result = await _service.CreateLinkAsync(cmd);
@@ -80,8 +80,8 @@ public class PaymentLinkServiceTests
     public async Task CreateLink_WhenExpiryInPast_ReturnsFailure()
     {
         // Arrange
-        var cmd = new CreatePaymentLinkCommand(SellerUserId, Description, Quantity, UnitPrice, Currency,
-            DateTime.UtcNow.AddDays(-1));
+        var cmd = new CreatePaymentLinkCommand(SellerUserId, Description, "Detailed desc", "Electronics", Quantity, UnitPrice, Currency,
+            DateTime.UtcNow.AddDays(-1), 48);
 
         // Act
         var result = await _service.CreateLinkAsync(cmd);
@@ -130,7 +130,7 @@ public class PaymentLinkServiceTests
     public async Task CreateLink_FeeCalculation_IsCorrect()
     {
         // Arrange — test with different values
-        var cmd = new CreatePaymentLinkCommand(SellerUserId, "Test", 3, 1000m, "NGN", null);
+        var cmd = new CreatePaymentLinkCommand(SellerUserId, "Test", "Test detailed description", "Electronics", 3, 1000m, "NGN", null, 48);
 
         // Act
         var result = await _service.CreateLinkAsync(cmd);
@@ -235,8 +235,8 @@ public class PaymentLinkServiceTests
     public async Task RedeemLink_WhenExpired_ReturnsFailure()
     {
         // Arrange
-        var link = new PaymentLink(SellerUserId, Description, Quantity, UnitPrice, Currency,
-            DateTime.UtcNow.AddDays(-1)); // expired — past expiry
+        var link = new PaymentLink(SellerUserId, Description, "Detailed desc for expired", "Other", Quantity, UnitPrice, Currency,
+            DateTime.UtcNow.AddDays(-1), 48); // expired — past expiry
         var token = GetToken(link);
 
         _repository.Setup(r => r.GetByTokenAsync(token))
@@ -460,10 +460,10 @@ public class PaymentLinkServiceTests
         // Arrange
         var links = new List<PaymentLink>
         {
-            new(SellerUserId, "ActiveLink", 1, 1000m, "NGN", DateTime.UtcNow.AddDays(7)),
-            new(SellerUserId, "ActiveLink2", 1, 2000m, "NGN", DateTime.UtcNow.AddDays(7)),
-            new(SellerUserId, "UsedLink", 1, 3000m, "NGN", DateTime.UtcNow.AddDays(7)),
-            new(SellerUserId, "ExpiredLink", 1, 4000m, "NGN", DateTime.UtcNow.AddDays(-1)),
+            new(SellerUserId, "ActiveLink", "Active item description", "Electronics", 1, 1000m, "NGN", DateTime.UtcNow.AddDays(7), 48),
+            new(SellerUserId, "ActiveLink2", "Another active item", "Fashion", 1, 2000m, "NGN", DateTime.UtcNow.AddDays(7), 48),
+            new(SellerUserId, "UsedLink", "A used item", "Services", 1, 3000m, "NGN", DateTime.UtcNow.AddDays(7), 48),
+            new(SellerUserId, "ExpiredLink", "An expired item", "Other", 1, 4000m, "NGN", DateTime.UtcNow.AddDays(-1), 48),
         };
 
         // Mark one as used
@@ -505,8 +505,8 @@ public class PaymentLinkServiceTests
         // Arrange
         var links = new List<PaymentLink>
         {
-            new(SellerUserId, "Link1", 1, 1000m, "NGN", DateTime.UtcNow.AddDays(7)),
-            new(SellerUserId, "Link2", 2, 500m, "NGN", DateTime.UtcNow.AddDays(14)),
+            new(SellerUserId, "Link1", "Link1 detailed desc", "Electronics", 1, 1000m, "NGN", DateTime.UtcNow.AddDays(7), 48),
+            new(SellerUserId, "Link2", "Link2 detailed desc", "Fashion", 2, 500m, "NGN", DateTime.UtcNow.AddDays(14), 48),
         };
 
         _repository.Setup(r => r.GetBySellerAsync(SellerUserId, null))
@@ -740,6 +740,200 @@ public class PaymentLinkServiceTests
             $"Timestamp {msg.Timestamp:O} should be <= now");
     }
 
+    // ── FeePreview ────────────────────────────────────────────────────────
+
+    [Fact]
+    public void GetFeePreview_CalculatesCorrectly()
+    {
+        // Arrange
+        var unitPrice = 5000m;
+        var quantity = 2;
+        var currency = "NGN";
+
+        // Act
+        var result = PaymentLinkService.GetFeePreview(unitPrice, quantity, currency);
+
+        // Assert
+        Assert.Equal(10000m, result.EscrowAmount);   // 5000 * 2
+        Assert.Equal(100m, result.BuyerFee);          // 10000 * 0.01
+        Assert.Equal(10100m, result.TotalPrice);      // 10000 * 1.01
+        Assert.Equal(100m, result.SellerFee);         // 10000 * 0.01
+        Assert.Equal(9900m, result.SellerPayout);     // 10000 * 0.99
+        Assert.Equal(200m, result.TotalFee);          // 100 + 100
+        Assert.Equal("NGN", result.Currency);
+    }
+
+    [Fact]
+    public void GetFeePreview_WithSingleItem_CalculatesCorrectly()
+    {
+        // Arrange
+        var unitPrice = 100000m;
+        var quantity = 1;
+
+        // Act
+        var result = PaymentLinkService.GetFeePreview(unitPrice, quantity, "NGN");
+
+        // Assert
+        Assert.Equal(100000m, result.EscrowAmount);
+        Assert.Equal(1000m, result.BuyerFee);
+        Assert.Equal(101000m, result.TotalPrice);
+        Assert.Equal(1000m, result.SellerFee);
+        Assert.Equal(99000m, result.SellerPayout);
+        Assert.Equal(2000m, result.TotalFee);
+    }
+
+    // ── Contract Creator: Category Validation ──────────────────────────────
+
+    [Fact]
+    public void PaymentLink_InvalidCategory_FallsBackToOther()
+    {
+        // Arrange & Act — create with a made-up category
+        var link = new PaymentLink(SellerUserId, "Test", "Detailed description here", "InvalidCategory", 1, 1000m, "NGN",
+            DateTime.UtcNow.AddDays(7), 48);
+
+        // Assert — falls back to "Other"
+        Assert.Equal("Other", link.Category);
+    }
+
+    [Fact]
+    public void PaymentLink_ValidCategory_AcceptedAsProvided()
+    {
+        // Arrange & Act
+        var link = new PaymentLink(SellerUserId, "Test", "Detailed description", "Electronics", 1, 1000m, "NGN",
+            DateTime.UtcNow.AddDays(7), 48);
+
+        // Assert
+        Assert.Equal("Electronics", link.Category);
+    }
+
+    [Fact]
+    public void PaymentLink_AllValidCategories_Accepted()
+    {
+        // Arrange
+        var categories = new[] { "Electronics", "Fashion", "Services", "Vehicles",
+            "RealEstate", "Collectibles", "Art", "Food",
+            "Health", "Sports", "Books", "Music", "Toys",
+            "Home", "Office", "Other" };
+
+        foreach (var category in categories)
+        {
+            // Act
+            var link = new PaymentLink(SellerUserId, "Test", "Detailed description", category, 1, 1000m, "NGN",
+                DateTime.UtcNow.AddDays(7), 48);
+
+            // Assert
+            Assert.Equal(category, link.Category);
+        }
+    }
+
+    [Fact]
+    public void PaymentLink_CaseInsensitiveCategory_Accepted()
+    {
+        // Arrange & Act
+        var link = new PaymentLink(SellerUserId, "Test", "Detailed description", "electronics", 1, 1000m, "NGN",
+            DateTime.UtcNow.AddDays(7), 48);
+
+        // Assert — category should be set as provided (ValidateCategory is case-insensitive)
+        Assert.Equal("electronics", link.Category);
+    }
+
+    [Fact]
+    public void PaymentLink_EmptyCategory_FallsBackToOther()
+    {
+        // Arrange & Act
+        var link = new PaymentLink(SellerUserId, "Test", "Detailed description", "", 1, 1000m, "NGN",
+            DateTime.UtcNow.AddDays(7), 48);
+
+        // Assert — empty string is not in the valid set, falls back to "Other"
+        Assert.Equal("Other", link.Category);
+    }
+
+    // ── Contract Creator: DetailedDescription Validation ──────────────────
+
+    [Fact]
+    public async Task CreateLink_WhenDetailedDescriptionTooShort_ReturnsFailure()
+    {
+        // Arrange — detailed description is only 5 chars (below 10 minimum)
+        var cmd = new CreatePaymentLinkCommand(SellerUserId, Description, "Short", "Electronics", Quantity, UnitPrice, Currency, null, 48);
+
+        // Act
+        var result = await _service.CreateLinkAsync(cmd);
+
+        // Assert
+        Assert.True(result.IsFailure);
+        Assert.Contains("Detailed description", result.Error);
+        _repository.Verify(r => r.AddAsync(It.IsAny<PaymentLink>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateLink_WhenDetailedDescriptionNull_ReturnsFailure()
+    {
+        // Arrange
+        var cmd = new CreatePaymentLinkCommand(SellerUserId, Description, null!, "Electronics", Quantity, UnitPrice, Currency, null, 48);
+
+        // Act
+        var result = await _service.CreateLinkAsync(cmd);
+
+        // Assert
+        Assert.True(result.IsFailure);
+        Assert.Contains("Detailed description", result.Error);
+    }
+
+    // ── Contract Creator: InspectionWindowHours ────────────────────────────
+
+    [Fact]
+    public void PaymentLink_InspectionWindow_ClampedToMinimum()
+    {
+        // Arrange & Act — 0 hours should be clamped to 1
+        var link = new PaymentLink(SellerUserId, "Test", "Detailed description", "Electronics", 1, 1000m, "NGN",
+            DateTime.UtcNow.AddDays(7), 0);
+
+        // Assert
+        Assert.Equal(1, link.InspectionWindowHours);
+    }
+
+    [Fact]
+    public void PaymentLink_InspectionWindow_ClampedToMaximum()
+    {
+        // Arrange & Act — 1000 hours should be clamped to 720 (30 days)
+        var link = new PaymentLink(SellerUserId, "Test", "Detailed description", "Electronics", 1, 1000m, "NGN",
+            DateTime.UtcNow.AddDays(7), 1000);
+
+        // Assert
+        Assert.Equal(720, link.InspectionWindowHours);
+    }
+
+    [Fact]
+    public void PaymentLink_InspectionWindow_DefaultIs48()
+    {
+        // Arrange & Act — use default parameter
+        var link = new PaymentLink(SellerUserId, "Test", "Detailed description", "Electronics", 1, 1000m, "NGN",
+            DateTime.UtcNow.AddDays(7));
+
+        // Assert
+        Assert.Equal(48, link.InspectionWindowHours);
+    }
+
+    // ── Contract Creator: New Fields in Mapped Result ──────────────────────
+
+    [Fact]
+    public async Task CreateLink_MappedResult_ContainsCategoryAndDetailedDescription()
+    {
+        // Arrange
+        var cmd = new CreatePaymentLinkCommand(SellerUserId, "iPhone", "Brand new iPhone 14 Pro Max 256GB Deep Purple", "Electronics",
+            1, 1200000m, "NGN", null, 72);
+
+        // Act
+        var result = await _service.CreateLinkAsync(cmd);
+
+        // Assert
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(result.Value);
+        Assert.Equal("Electronics", result.Value.Category);
+        Assert.Equal("Brand new iPhone 14 Pro Max 256GB Deep Purple", result.Value.DetailedDescription);
+        Assert.Equal(72, result.Value.InspectionWindowHours);
+    }
+
     // ── ProcessExpiredLinksAsync ──────────────────────────────────────────
 
     [Fact]
@@ -760,8 +954,8 @@ public class PaymentLinkServiceTests
     public async Task ProcessExpiredLinks_WhenExpiredFound_MarksThem()
     {
         // Arrange
-        var link1 = new PaymentLink(SellerUserId, "Old1", 1, 100m, "NGN", DateTime.UtcNow.AddDays(-1));
-        var link2 = new PaymentLink(SellerUserId, "Old2", 1, 200m, "NGN", DateTime.UtcNow.AddDays(-2));
+        var link1 = new PaymentLink(SellerUserId, "Old1", "Old item desc", "Other", 1, 100m, "NGN", DateTime.UtcNow.AddDays(-1), 48);
+        var link2 = new PaymentLink(SellerUserId, "Old2", "Old item desc 2", "Other", 1, 200m, "NGN", DateTime.UtcNow.AddDays(-2), 48);
 
         _repository.Setup(r => r.GetExpiredLinksAsync())
             .ReturnsAsync(new List<PaymentLink> { link1, link2 });

@@ -37,7 +37,8 @@ public record AuthResult(
     Guid UserId,
     string Email,
     string FirstName,
-    string LastName);
+    string LastName,
+    IReadOnlyList<string> Roles);
 
 public record UserProfileResult(
     Guid Id,

@@ -224,7 +224,7 @@ export default function () {
   // Step 8: Get Wallet Balance
   // ═══════════════════════════════════════════════════════════════════════
   group('08_wallet', function () {
-    const res = http.get(`${BASE_URL}/api/v1/wallet`, { headers: authHeaders(token), tags: { name: 'wallet' } });
+    const res = http.get(`${BASE_URL}/api/v1/wallet/balance`, { headers: authHeaders(token), tags: { name: 'wallet' } });
     allPassed = checkAndCount('Get wallet', res, {
       'status is 200': (r) => r.status === 200,
     }) && allPassed;
@@ -240,7 +240,7 @@ export default function () {
   // Step 9: Get Notifications (read/unread count)
   // ═══════════════════════════════════════════════════════════════════════
   group('09_notifications', function () {
-    const res = http.get(`${BASE_URL}/api/notifications`, { headers: authHeaders(token), tags: { name: 'notifications' } });
+    const res = http.get(`${BASE_URL}/api/v1/notifications`, { headers: authHeaders(token), tags: { name: 'notifications' } });
     allPassed = checkAndCount('List notifications', res, { 'status is 200': (r) => r.status === 200 }) && allPassed;
     if (res.status === 200) {
       try {
@@ -254,7 +254,7 @@ export default function () {
   // Step 10: Get Unread Notification Count
   // ═══════════════════════════════════════════════════════════════════════
   group('10_notification_count', function () {
-    const res = http.get(`${BASE_URL}/api/notifications/unread-count`, { headers: authHeaders(token), tags: { name: 'notif_count' } });
+    const res = http.get(`${BASE_URL}/api/v1/notifications/unread-count`, { headers: authHeaders(token), tags: { name: 'notif_count' } });
     allPassed = checkAndCount('Unread count', res, { 'status is 200': (r) => r.status === 200 }) && allPassed;
     if (res.status === 200) {
       try {
@@ -268,7 +268,7 @@ export default function () {
   // Step 11: Get KYC Status
   // ═══════════════════════════════════════════════════════════════════════
   group('11_kyc_status', function () {
-    const res = http.get(`${BASE_URL}/api/kyc/status`, { headers: authHeaders(token), tags: { name: 'kyc_status' } });
+    const res = http.get(`${BASE_URL}/api/v1/kyc/status`, { headers: authHeaders(token), tags: { name: 'kyc_status' } });
     allPassed = checkAndCount('KYC status', res, { 'status is 200': (r) => r.status === 200 }) && allPassed;
   });
 
@@ -276,7 +276,7 @@ export default function () {
   // Step 12: Get Notification Preferences
   // ═══════════════════════════════════════════════════════════════════════
   group('12_notification_preferences', function () {
-    const res = http.get(`${BASE_URL}/api/notifications/preferences`, { headers: authHeaders(token), tags: { name: 'notif_prefs' } });
+    const res = http.get(`${BASE_URL}/api/v1/notifications/preferences`, { headers: authHeaders(token), tags: { name: 'notif_prefs' } });
     allPassed = checkAndCount('Get preferences', res, { 'status is 200': (r) => r.status === 200 }) && allPassed;
   });
 
@@ -288,7 +288,7 @@ export default function () {
       token: `smoke-test-device-${RUN_ID}`,
       platform: 'web',
     });
-    const res = http.post(`${BASE_URL}/api/notifications/devices`, payload, { headers: authHeaders(token), tags: { name: 'register_device' } });
+    const res = http.post(`${BASE_URL}/api/v1/notifications/devices`, payload, { headers: authHeaders(token), tags: { name: 'register_device' } });
     allPassed = checkAndCount('Register device', res, { 'status is 200': (r) => r.status === 200 }) && allPassed;
   });
 
@@ -296,17 +296,16 @@ export default function () {
   // Step 14: Unregister Device Token (cleanup)
   // ═══════════════════════════════════════════════════════════════════════
   group('14_unregister_device', function () {
-    const res = http.del(`${BASE_URL}/api/notifications/devices/smoke-test-device-${RUN_ID}`, null, { headers: authHeaders(token), tags: { name: 'unregister_device' } });
+    const res = http.del(`${BASE_URL}/api/v1/notifications/devices/smoke-test-device-${RUN_ID}`, null, { headers: authHeaders(token), tags: { name: 'unregister_device' } });
     allPassed = checkAndCount('Unregister device', res, { 'status is 200': (r) => r.status === 200 }) && allPassed;
   });
 
   // ═══════════════════════════════════════════════════════════════════════
-  // Step 15: Check admin health endpoints (no auth required)
+  // Step 15: Check admin dashboard endpoint (requires admin auth)
   // ═══════════════════════════════════════════════════════════════════════
   group('15_admin_health', function () {
-    // Health endpoints don't require auth
-    const res = http.get(`${BASE_URL}/api/admin/dashboard`, { headers: headers(), tags: { name: 'admin_health' } });
-    // Might return 401 if auth required, that's OK — just check it responds
+    // Admin dashboard requires admin auth — expect 403/401 with buyer token, that's fine
+    const res = http.get(`${BASE_URL}/api/v1/admin/dashboard`, { headers: authHeaders(token), tags: { name: 'admin_health' } });
     check(res, { 'admin responds (any status)': (r) => r.status > 0 });
     log('INFO', `Admin dashboard: status=${res.status}`);
   });
@@ -315,7 +314,7 @@ export default function () {
   // Step 16: List disputes (no disputes expected, just verify endpoint works)
   // ═══════════════════════════════════════════════════════════════════════
   group('16_list_disputes', function () {
-    const res = http.get(`${BASE_URL}/api/disputes`, { headers: authHeaders(token), tags: { name: 'list_disputes' } });
+    const res = http.get(`${BASE_URL}/api/v1/dispute`, { headers: authHeaders(token), tags: { name: 'list_disputes' } });
     allPassed = checkAndCount('List disputes', res, { 'status is 200': (r) => r.status === 200 }) && allPassed;
   });
 

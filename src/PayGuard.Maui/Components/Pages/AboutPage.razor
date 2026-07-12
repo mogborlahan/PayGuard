@@ -1,0 +1,55 @@
+@page "/about"
+@using PayGuard.Maui.Services
+@inject IAuthService AuthService
+@inject NavigationManager Nav
+
+<div class="pg-container">
+    <a href="/" class="pg-back">&larr; Back</a>
+    
+    <div class="pg-card">
+        <div class="pg-profile-info">
+            <div class="pg-avatar">PG</div>
+            <h2>PayGuard</h2>
+            <p class="pg-text-secondary">Secure Escrow Payments</p>
+        </div>
+
+        <div class="pg-divider"></div>
+
+        <div class="pg-detail-row">
+            <span class="pg-detail-label">Version</span>
+            <span class="pg-detail-value">1.0.0</span>
+        </div>
+        <div class="pg-detail-row">
+            <span class="pg-detail-label">API Endpoint</span>
+            <span class="pg-detail-value pg-mono" style="font-size:12px">localhost:5000</span>
+        </div>
+        <div class="pg-detail-row">
+            <span class="pg-detail-label">Build</span>
+            <span class="pg-detail-value">.NET 10 MAUI Blazor</span>
+        </div>
+
+        <div class="pg-divider"></div>
+
+        <h3 class="pg-section-title">Support</h3>
+        <div class="pg-detail-row">
+            <span class="pg-detail-label">Email</span>
+            <span class="pg-detail-value">support@payguard.app</span>
+        </div>
+        <div class="pg-detail-row">
+            <span class="pg-detail-label">Documentation</span>
+            <span class="pg-detail-value pg-text-secondary">docs.payguard.app</span>
+        </div>
+
+        <div class="pg-divider"></div>
+
+        <h3 class="pg-section-title">Legal</h3>
+        <div class="pg-detail-row">
+            <span class="pg-detail-label">Terms of Service</span>
+            <span class="pg-detail-value pg-text-secondary">payguard.app/terms</span>
+        </div>
+        <div class="pg-detail-row">
+            <span class="pg-detail-label">Privacy Policy</span>
+            <span class="pg-detail-value pg-text-secondary">payguard.app/privacy</span>
+        </div>
+    </div>
+</div>

@@ -62,12 +62,12 @@
         StateHasChanged();
 
         var request = new RegisterRequest(_model.Email, _model.Phone, _model.Password, _model.FirstName, _model.LastName);
-        var result = await AuthService.RegisterAsync(request);
+        var (auth, error) = await AuthService.RegisterAsync(request);
 
-        if (result is not null)
+        if (auth is not null)
             Nav.NavigateTo("/");
         else
-            _error = "Registration failed. Please check your details and try again.";
+            _error = error ?? "Registration failed. Please check your details and try again.";
 
         _loading = false;
         StateHasChanged();

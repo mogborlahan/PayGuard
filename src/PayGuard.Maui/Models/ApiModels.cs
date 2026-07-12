@@ -57,8 +57,9 @@ public record NotificationResult(
 
 // Payment Link DTOs
 public record PaymentLinkResult(
-    Guid Id, Guid SellerUserId, string Description, int Quantity,
-    decimal UnitPrice, decimal EscrowAmount, decimal BuyerFee,
+    Guid Id, Guid SellerUserId, string Description,
+    string DetailedDescription, string Category, int InspectionWindowHours,
+    int Quantity, decimal UnitPrice, decimal EscrowAmount, decimal BuyerFee,
     decimal TotalPrice, decimal SellerFee, decimal SellerPayout,
     decimal TotalFee, string Currency, string Status, string ShareUrl,
     int ViewCount, DateTime CreatedAt, DateTime ExpiresAt,
@@ -70,6 +71,12 @@ public record PaymentLinkAnalyticsResult(
     decimal TotalVolume, decimal TotalFees);
 
 public record PaymentLinkListItemResult(
-    Guid Id, string Description, decimal TotalPrice, string Currency,
-    string Status, int ViewCount, DateTime CreatedAt, DateTime ExpiresAt,
-    Guid? TransactionId, DateTime? PaidAt, string ShareUrl);
+    Guid Id, string Description, string Category, decimal TotalPrice,
+    string Currency, string Status, int ViewCount, DateTime CreatedAt,
+    DateTime ExpiresAt, Guid? TransactionId, DateTime? PaidAt, string ShareUrl);
+
+/// <summary>Fee preview — computed breakdown shown to the seller before generating a link.</summary>
+public record FeePreviewResult(
+    decimal EscrowAmount, decimal BuyerFee, decimal TotalPrice,
+    decimal SellerFee, decimal SellerPayout, decimal TotalFee,
+    string Currency);

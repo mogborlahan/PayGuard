@@ -1,0 +1,147 @@
+@page "/admin"
+@using PayGuard.Maui.Services
+@using PayGuard.Maui.Models
+@using PayGuard.Shared.DTOs
+@inject IAdminService AdminService
+@inject IAuthService AuthService
+@inject NavigationManager Nav
+
+@if (_loading)
+{
+    <div class="pg-spinner-container">
+        <div class="pg-spinner"></div>
+    </div>
+}
+else if (_accessDenied)
+{
+    <div class="pg-container">
+        <div class="pg-card">
+            <div class="pg-alert pg-alert-danger">
+                Access Denied. You do not have permission to view this page.
+            </div>
+        </div>
+    </div>
+}
+else if (_error is not null)
+{
+    <div class="pg-container">
+        <div class="pg-card">
+            <div class="pg-alert pg-alert-danger">@_error</div>
+        </div>
+    </div>
+}
+else
+{
+    <div class="pg-container">
+        <div class="pg-page-header">
+            <h1 class="pg-page-title">Admin Dashboard</h1>
+        </div>
+
+        @if (_dashboard is not null)
+        {
+            <div class="pg-stat-grid">
+                <div class="pg-stat-card">
+                    <div class="pg-stat-label">Total Users</div>
+                    <div class="pg-stat-value">@_dashboard.TotalUsers</div>
+                </div>
+                <div class="pg-stat-card">
+                    <div class="pg-stat-label">Active Users</div>
+                    <div class="pg-stat-value">@_dashboard.ActiveUsers</div>
+                </div>
+                <div class="pg-stat-card">
+                    <div class="pg-stat-label">Total Transactions</div>
+                    <div class="pg-stat-value">@_dashboard.TotalTransactions</div>
+                </div>
+                <div class="pg-stat-card">
+                    <div class="pg-stat-label">Completed Transactions</div>
+                    <div class="pg-stat-value">@_dashboard.CompletedTransactions</div>
+                </div>
+            </div>
+
+            <div class="pg-stat-grid">
+                <div class="pg-stat-card">
+                    <div class="pg-stat-label">Active Disputes</div>
+                    <div class="pg-stat-value">@_dashboard.ActiveDisputes</div>
+                </div>
+                <div class="pg-stat-card">
+                    <div class="pg-stat-label">Pending KYC Reviews</div>
+                    <div class="pg-stat-value">@_dashboard.PendingKycReviews</div>
+                </div>
+                <div class="pg-stat-card">
+                    <div class="pg-stat-label">Platform Revenue</div>
+                    <div class="pg-stat-value pg-amount">₦@_dashboard.PlatformRevenue.ToString("N2")</div>
+                </div>
+                <div class="pg-stat-card">
+                    <div class="pg-stat-label">Total Escrow Volume</div>
+                    <div class="pg-stat-value pg-amount">₦@_dashboard.TotalEscrowVolume.ToString("N2")</div>
+                </div>
+            </div>
+        }
+
+        @if (_sla is not null)
+        {
+            <div class="pg-card" style="margin-top: 1.5rem;">
+                <h2 class="pg-page-title" style="font-size: 1.1rem;">SLA Status</h2>
+                <div class="pg-stat-grid">
+                    <div class="pg-stat-card">
+                        <div class="pg-stat-label">KYC Compliance Rate</div>
+                        <div class="pg-stat-value">@_kycComplianceRate%</div>
+                        <div class="pg-text-muted pg-text-sm">Pending: @_sla.KycPendingCount | Breached: @_sla.KycBreachedCount</div>
+                    </div>
+                    <div class="pg-stat-card">
+                        <div class="pg-stat-label">Dispute Compliance Rate</div>
+                        <div class="pg-stat-value">@_disputeComplianceRate%</div>
+                        <div class="pg-text-muted pg-text-sm">Open: @_sla.DisputeOpenCount | Breached: @_sla.DisputeBreachedCount</div>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private bool _loading = true;
+    private bool _accessDenied = false;
+    private string? _error;
+    private DashboardMetricsResult? _dashboard;
+    private SlaStatusResult? _sla;
+    private double _kycComplianceRate;
+    private double _disputeComplianceRate;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!AuthService.IsLoggedIn)
+        {
+            Nav.NavigateTo("/login");
+            return;
+        }
+
+        var roles = AuthService.CurrentUser?.Roles;
+        if (roles is null || (!roles.Contains("Admin") && !roles.Contains("SuperAdmin") && !roles.Contains("SupportAgent")))
+        {
+            _accessDenied = true;
+            _loading = false;
+            return;
+        }
+
+        try
+        {
+            _dashboard = await AdminService.GetDashboardAsync();
+            _sla = await AdminService.GetDashboardSlaAsync();
+
+            if (_sla?.KyConfig is not null)
+                _kycComplianceRate = _sla.KyConfig.ComplianceRate;
+
+            if (_sla?.DisputeConfig is not null)
+                _disputeComplianceRate = _sla.DisputeConfig.ComplianceRate;
+        }
+        catch (Exception ex)
+        {
+            _error = $"Failed to load dashboard: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+}

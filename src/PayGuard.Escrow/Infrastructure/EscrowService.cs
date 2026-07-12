@@ -100,6 +100,19 @@ public class EscrowService
                 {
                     _logger.LogWarning(ex, "Failed to send fraud flag notification to user {UserId}", actorId);
                 }
+
+                // Notify all admins about the flagged transaction
+                try
+                {
+                    var adminMsg = $"Transaction flagged by fraud detection: User={actorId}, Score={result.Score}, Level={result.Level}, Action={result.RecommendedAction}";
+                    await _notificationService.SendAsync(new SendNotificationCommand(
+                        Guid.Empty, "fraud.admin.alert", "in-app", "admin-broadcast",
+                        "Fraud Alert — Action Required", adminMsg));
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to send admin fraud alert");
+                }
             }
 
             return result;
@@ -162,6 +175,21 @@ public class EscrowService
         var safePageSize = Math.Clamp(pageSize, 1, 200);
         var skip = (Math.Max(page, 1) - 1) * safePageSize;
         var transactions = await _repository.GetAllAsync(skip, safePageSize, status, search);
+
+        return Result.Success<IReadOnlyList<TransactionDetailResult>>(
+            transactions.Select(MapDetail).ToList());
+    }
+
+    /// <summary>
+    /// Returns transactions that have been flagged by fraud detection (FraudScore >= 50 on any event).
+    /// Used by admin to review potentially fraudulent activity.
+    /// </summary>
+    public async Task<Result<IReadOnlyList<TransactionDetailResult>>> GetFraudFlaggedTransactionsAsync(
+        int page = 1, int pageSize = 50)
+    {
+        var safePageSize = Math.Clamp(pageSize, 1, 200);
+        var skip = (Math.Max(page, 1) - 1) * safePageSize;
+        var transactions = await _repository.GetFraudFlaggedAsync(skip, safePageSize);
 
         return Result.Success<IReadOnlyList<TransactionDetailResult>>(
             transactions.Select(MapDetail).ToList());

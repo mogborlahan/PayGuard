@@ -18,7 +18,7 @@ namespace PayGuard.Dispute.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("dispute")
-                .HasAnnotation("ProductVersion", "10.0.8")
+                .HasAnnotation("ProductVersion", "10.0.9")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -108,6 +108,41 @@ namespace PayGuard.Dispute.Migrations
                     b.ToTable("dispute_evidence", "dispute");
                 });
 
+            modelBuilder.Entity("PayGuard.Dispute.Domain.DisputeMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DisputeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsAdminMessage")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(5000)
+                        .HasColumnType("character varying(5000)");
+
+                    b.Property<Guid>("SenderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DisputeId");
+
+                    b.HasIndex("SenderId");
+
+                    b.ToTable("dispute_messages", "dispute");
+                });
+
             modelBuilder.Entity("PayGuard.Dispute.Domain.DisputeEvidence", b =>
                 {
                     b.HasOne("PayGuard.Dispute.Domain.Dispute", null)
@@ -117,9 +152,20 @@ namespace PayGuard.Dispute.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("PayGuard.Dispute.Domain.DisputeMessage", b =>
+                {
+                    b.HasOne("PayGuard.Dispute.Domain.Dispute", null)
+                        .WithMany("Messages")
+                        .HasForeignKey("DisputeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("PayGuard.Dispute.Domain.Dispute", b =>
                 {
                     b.Navigation("Evidence");
+
+                    b.Navigation("Messages");
                 });
 #pragma warning restore 612, 618
         }

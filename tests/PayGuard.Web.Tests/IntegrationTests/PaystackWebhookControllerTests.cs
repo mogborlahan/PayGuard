@@ -51,8 +51,9 @@ public class PaystackWebhookControllerTests : IntegrationTestBase
             var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
 
             var link = new PaymentLink(
-                SellerUserId, "Webhook integration test", 1, 5000m, "NGN",
-                DateTime.UtcNow.AddDays(7));
+                SellerUserId, "Webhook integration test", "Webhook detailed desc", "Electronics",
+                1, 5000m, "NGN",
+                DateTime.UtcNow.AddDays(7), 48);
             link.MarkRedeemed(BuyerUserId, transactionId);
             db.PaymentLinks.Add(link);
             await db.SaveChangesAsync();
@@ -106,8 +107,9 @@ public class PaystackWebhookControllerTests : IntegrationTestBase
             var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
 
             var link = new PaymentLink(
-                SellerUserId, "Not redeemed webhook test", 1, 3000m, "NGN",
-                DateTime.UtcNow.AddDays(7));
+                SellerUserId, "Not redeemed webhook test", "Not redeemed detailed desc", "Other",
+                1, 3000m, "NGN",
+                DateTime.UtcNow.AddDays(7), 48);
             // Do NOT call MarkRedeemed — link stays Active, TransactionId = null
             db.PaymentLinks.Add(link);
             await db.SaveChangesAsync();
@@ -185,8 +187,9 @@ public class PaystackWebhookControllerTests : IntegrationTestBase
             var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
 
             var link = new PaymentLink(
-                SellerUserId, "Expired item", 2, 2500m, "NGN",
-                DateTime.UtcNow.AddDays(-1)); // expired yesterday
+                SellerUserId, "Expired item", "Expired item detailed desc", "Other",
+                2, 2500m, "NGN",
+                DateTime.UtcNow.AddDays(-1), 48); // expired yesterday
             db.PaymentLinks.Add(link);
             await db.SaveChangesAsync();
             linkId = link.Id;
@@ -224,8 +227,9 @@ public class PaystackWebhookControllerTests : IntegrationTestBase
             var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
 
             var link = new PaymentLink(
-                SellerUserId, "Still valid item", 1, 1000m, "NGN",
-                DateTime.UtcNow.AddDays(30)); // valid for 30 more days
+                SellerUserId, "Still valid item", "Still valid detailed desc", "Electronics",
+                1, 1000m, "NGN",
+                DateTime.UtcNow.AddDays(30), 48); // valid for 30 more days
             db.PaymentLinks.Add(link);
             await db.SaveChangesAsync();
             linkId = link.Id;

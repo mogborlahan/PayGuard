@@ -1,0 +1,32 @@
+@implements IDisposable
+
+@if (!_isConnected)
+{
+    <div class="pg-alert pg-alert-warning pg-banner">
+        <span>You are offline. Some features may be unavailable.</span>
+    </div>
+}
+
+@code {
+    private bool _isConnected = true;
+    private System.Threading.Timer? _timer;
+
+    protected override void OnInitialized()
+    {
+        _isConnected = Connectivity.Current.NetworkAccess == NetworkAccess.Internet;
+        _timer = new System.Threading.Timer(_ =>
+        {
+            var connected = Connectivity.Current.NetworkAccess == NetworkAccess.Internet;
+            if (connected != _isConnected)
+            {
+                _isConnected = connected;
+                InvokeAsync(StateHasChanged);
+            }
+        }, null, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3));
+    }
+
+    public void Dispose()
+    {
+        _timer?.Dispose();
+    }
+}

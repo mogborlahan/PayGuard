@@ -26,7 +26,11 @@ public static class DependencyInjection
             options.Password.RequireNonAlphanumeric = true;
 
             // Sign-in settings
-            options.SignIn.RequireConfirmedEmail = true;
+            // Allow login without email confirmation — email/phone verification
+            // via OTP is still available as an optional security step.
+            options.SignIn.RequireConfirmedEmail = false;
+            options.SignIn.RequireConfirmedPhoneNumber = false;
+            options.SignIn.RequireConfirmedAccount = false;
 
             // Lockout settings: 5 failed attempts → 15 min lockout
             options.Lockout.MaxFailedAccessAttempts = 5;

@@ -1,4 +1,4 @@
-@PayGuard_HostAddress = http://localhost:5105
+@PayGuard_HostAddress = http://localhost:5001
 @AuthToken = <replace-with-actual-jwt-token>
 
 ### ── Health ─────────────────────────────────────────────────────────────────

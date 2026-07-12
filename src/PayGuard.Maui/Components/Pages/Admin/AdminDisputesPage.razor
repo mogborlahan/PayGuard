@@ -1,0 +1,317 @@
+@page "/admin/disputes"
+@using PayGuard.Maui.Services
+@using PayGuard.Maui.Models
+@using PayGuard.Shared.DTOs
+@inject IAdminService AdminService
+@inject IAuthService AuthService
+@inject IToastService ToastService
+@inject NavigationManager Nav
+
+@if (_loading)
+{
+    <div class="pg-spinner-container">
+        <div class="pg-spinner"></div>
+    </div>
+}
+else if (_accessDenied)
+{
+    <div class="pg-container">
+        <div class="pg-card">
+            <div class="pg-alert pg-alert-danger">Access Denied.</div>
+        </div>
+    </div>
+}
+else if (_error is not null)
+{
+    <div class="pg-container">
+        <div class="pg-card">
+            <div class="pg-alert pg-alert-danger">@_error</div>
+        </div>
+    </div>
+}
+else
+{
+    <div class="pg-container">
+        <a class="pg-back" href="/admin">← Back to Dashboard</a>
+        <div class="pg-page-header">
+            <h1 class="pg-page-title">Dispute Resolution</h1>
+        </div>
+
+        <div class="pg-card" style="margin-bottom: 1rem;">
+            <div class="pg-stat-label">Pending Disputes</div>
+            <div class="pg-stat-value">@(_disputes?.Count ?? 0)</div>
+        </div>
+
+        @if (_operating)
+        {
+            <div class="pg-spinner-container">
+                <div class="pg-spinner"></div>
+            </div>
+        }
+
+        @if (_disputes is null || !_disputes.Any())
+        {
+            <div class="pg-card">
+                <div class="pg-empty">No pending disputes.</div>
+            </div>
+        }
+        else
+        {
+            @foreach (var dispute in _disputes)
+            {
+                <div class="pg-card" style="margin-bottom: 1rem;">
+                    <div class="pg-detail-row">
+                        <span class="pg-detail-label">Transaction ID</span>
+                        <span class="pg-detail-value" style="font-family: monospace;">@dispute.TransactionId.ToString()[..8]...</span>
+                    </div>
+                    <div class="pg-detail-row">
+                        <span class="pg-detail-label">Status</span>
+                        <span class="pg-detail-value">
+                            <span class="@GetDisputeStatusBadge(dispute.Status)">@dispute.Status</span>
+                        </span>
+                    </div>
+                    <div class="pg-detail-row">
+                        <span class="pg-detail-label">Reason</span>
+                        <span class="pg-detail-value">@dispute.Reason</span>
+                    </div>
+                    <div class="pg-detail-row">
+                        <span class="pg-detail-label">Opened By</span>
+                        <span class="pg-detail-value" style="font-family: monospace;">@dispute.OpenedBy.ToString()[..8]...</span>
+                    </div>
+                    <div class="pg-detail-row">
+                        <span class="pg-detail-label">Opened</span>
+                        <span class="pg-detail-value pg-text-sm">@dispute.CreatedAt.ToString("dd MMM yyyy HH:mm")</span>
+                    </div>
+
+                    <button class="pg-btn pg-btn-outline pg-btn-sm" style="margin-top: 0.5rem;" @onclick="() => ToggleDetail(dispute.Id)">
+                        @(_expandedId == dispute.Id ? "Hide Details" : "Show Details")
+                    </button>
+
+                    @if (_expandedId == dispute.Id)
+                    {
+                        <div class="pg-divider" style="margin: 1rem 0;"></div>
+
+                        <div class="pg-detail-row">
+                            <span class="pg-detail-label">Dispute ID</span>
+                            <span class="pg-detail-value" style="font-family: monospace;">@dispute.Id</span>
+                        </div>
+                    }
+
+                    <div class="pg-divider" style="margin: 1rem 0;"></div>
+
+                    @if (_processingId == dispute.Id)
+                    {
+                        <div class="pg-spinner-container" style="padding: 0.5rem;">
+                            <div class="pg-spinner"></div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="pg-row">
+                            <button class="pg-btn pg-btn-primary" @onclick="() => StartResolve(dispute.Id)">Resolve</button>
+                            <button class="pg-btn pg-btn-danger" @onclick="() => StartDismiss(dispute.Id)">Dismiss</button>
+                        </div>
+                    }
+
+                    @if (_resolvingId == dispute.Id)
+                    {
+                        <div class="pg-form" style="margin-top: 1rem;">
+                            <div class="pg-field">
+                                <label class="pg-label">Resolution</label>
+                                <input class="pg-input" @bind="_resolutionText" placeholder="Describe the resolution..." />
+                            </div>
+                            <div class="pg-field">
+                                <label class="pg-label">Admin Notes (optional)</label>
+                                <input class="pg-input" @bind="_adminNotes" placeholder="Internal notes..." />
+                            </div>
+                            <div class="pg-row">
+                                <button class="pg-btn pg-btn-primary" @onclick="() => ConfirmResolve(dispute.Id)" disabled="@_operating">Confirm Resolve</button>
+                                <button class="pg-btn pg-btn-outline" @onclick="CancelAction">Cancel</button>
+                            </div>
+                        </div>
+                    }
+
+                    @if (_dismissingId == dispute.Id)
+                    {
+                        <div class="pg-form" style="margin-top: 1rem;">
+                            <div class="pg-field">
+                                <label class="pg-label">Dismiss Reason</label>
+                                <input class="pg-input" @bind="_dismissReason" placeholder="Why is this dispute being dismissed?" />
+                            </div>
+                            <div class="pg-field">
+                                <label class="pg-label">Admin Notes (optional)</label>
+                                <input class="pg-input" @bind="_dismissAdminNotes" placeholder="Internal notes..." />
+                            </div>
+                            <div class="pg-row">
+                                <button class="pg-btn pg-btn-danger" @onclick="() => ConfirmDismiss(dispute.Id)" disabled="@_operating">Confirm Dismiss</button>
+                                <button class="pg-btn pg-btn-outline" @onclick="CancelAction">Cancel</button>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        }
+    </div>
+}
+
+@code {
+    private bool _loading = true;
+    private bool _accessDenied = false;
+    private bool _operating = false;
+    private string? _error;
+    private IReadOnlyList<DisputeResult>? _disputes;
+    private Guid? _processingId;
+    private Guid? _expandedId;
+    private Guid? _resolvingId;
+    private Guid? _dismissingId;
+
+    private string _resolutionText = string.Empty;
+    private string _adminNotes = string.Empty;
+    private string _dismissReason = string.Empty;
+    private string _dismissAdminNotes = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!AuthService.IsLoggedIn)
+        {
+            Nav.NavigateTo("/login");
+            return;
+        }
+
+        var roles = AuthService.CurrentUser?.Roles;
+        if (roles is null || (!roles.Contains("Admin") && !roles.Contains("SuperAdmin") && !roles.Contains("SupportAgent")))
+        {
+            _accessDenied = true;
+            _loading = false;
+            return;
+        }
+
+        await LoadDisputes();
+    }
+
+    private async Task LoadDisputes()
+    {
+        _loading = true;
+        StateHasChanged();
+
+        try
+        {
+            _disputes = await AdminService.GetPendingDisputesAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = $"Failed to load disputes: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+            StateHasChanged();
+        }
+    }
+
+    private void ToggleDetail(Guid disputeId)
+    {
+        _expandedId = _expandedId == disputeId ? null : disputeId;
+    }
+
+    private void StartResolve(Guid disputeId)
+    {
+        CancelAction();
+        _resolvingId = disputeId;
+        _resolutionText = string.Empty;
+        _adminNotes = string.Empty;
+    }
+
+    private void StartDismiss(Guid disputeId)
+    {
+        CancelAction();
+        _dismissingId = disputeId;
+        _dismissReason = string.Empty;
+        _dismissAdminNotes = string.Empty;
+    }
+
+    private void CancelAction()
+    {
+        _resolvingId = null;
+        _dismissingId = null;
+        _resolutionText = string.Empty;
+        _adminNotes = string.Empty;
+        _dismissReason = string.Empty;
+        _dismissAdminNotes = string.Empty;
+    }
+
+    private async Task ConfirmResolve(Guid disputeId)
+    {
+        if (string.IsNullOrWhiteSpace(_resolutionText))
+        {
+            ToastService.ShowError("Please provide a resolution.");
+            return;
+        }
+
+        _processingId = disputeId;
+        _operating = true;
+        StateHasChanged();
+
+        try
+        {
+            await AdminService.ResolveDisputeAsync(disputeId, new ResolveDisputeRequest(
+                _resolutionText,
+                string.IsNullOrWhiteSpace(_adminNotes) ? null : _adminNotes));
+            ToastService.ShowSuccess("Dispute resolved.");
+            CancelAction();
+            await LoadDisputes();
+        }
+        catch (Exception ex)
+        {
+            ToastService.ShowError($"Failed to resolve: {ex.Message}");
+        }
+        finally
+        {
+            _processingId = null;
+            _operating = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task ConfirmDismiss(Guid disputeId)
+    {
+        if (string.IsNullOrWhiteSpace(_dismissReason))
+        {
+            ToastService.ShowError("Please provide a reason.");
+            return;
+        }
+
+        _processingId = disputeId;
+        _operating = true;
+        StateHasChanged();
+
+        try
+        {
+            await AdminService.DismissDisputeAsync(disputeId, new DismissDisputeRequest(
+                _dismissReason,
+                string.IsNullOrWhiteSpace(_dismissAdminNotes) ? null : _dismissAdminNotes));
+            ToastService.ShowSuccess("Dispute dismissed.");
+            CancelAction();
+            await LoadDisputes();
+        }
+        catch (Exception ex)
+        {
+            ToastService.ShowError($"Failed to dismiss: {ex.Message}");
+        }
+        finally
+        {
+            _processingId = null;
+            _operating = false;
+            StateHasChanged();
+        }
+    }
+
+    private string GetDisputeStatusBadge(string status) => status switch
+    {
+        "Open" => "pg-badge pg-badge-warning",
+        "InProgress" => "pg-badge pg-badge-info",
+        "Resolved" => "pg-badge pg-badge-success",
+        "Dismissed" => "pg-badge pg-badge-danger",
+        _ => "pg-badge"
+    };
+}

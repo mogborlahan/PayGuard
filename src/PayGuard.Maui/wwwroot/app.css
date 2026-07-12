@@ -361,4 +361,136 @@ textarea.pg-input {
 /* ── Back Link ──────────────────────────────────────────────────── */
 .pg-back {
     display: inline-block; margin-bottom: 16px; font-size: 14px;
+    color: var(--pg-primary); text-decoration: none;
+}
+.pg-back:hover { text-decoration: underline; }
+
+/* ── Dark / Light Mode ──────────────────────────────────────────── */
+[data-theme="light"] {
+    --pg-bg: #FFFFFF;
+    --pg-surface: #F9FAFB;
+    --pg-text: #111827;
+    --pg-text-secondary: #4B5563;
+    --pg-text-muted: #6B7280;
+    --pg-border: #E5E7EB;
+    --pg-border-light: #D1D5DB;
+    --pg-shadow: 0 4px 24px rgba(0, 0, 0, 0.08);
+}
+[data-theme="light"] .pg-card {
+    background: rgba(255, 255, 255, 0.85);
+}
+[data-theme="light"] .pg-header {
+    background: rgba(255, 255, 255, 0.9);
+    border-bottom-color: var(--pg-border);
+}
+[data-theme="light"] .pg-nav-flyout {
+    background: var(--pg-surface);
+}
+[data-theme="light"] .pg-input {
+    background: #FFFFFF;
+}
+[data-theme="light"] .pg-list-item {
+    background: rgba(255, 255, 255, 0.85);
+}
+[data-theme="light"] .pg-tab {
+    background: var(--pg-surface);
+}
+[data-theme="light"] .pg-message {
+    background: var(--pg-surface);
+}
+[data-theme="light"] .pg-notification-unread {
+    border-left-color: var(--pg-primary);
+}
+[data-theme="light"] .pg-upload-area {
+    background: var(--pg-surface);
+}
+
+/* ── Toast Notifications ────────────────────────────────────────── */
+.pg-toast-container {
+    position: fixed; bottom: 80px; left: 50%; transform: translateX(-50%);
+    z-index: 500; display: flex; flex-direction: column; gap: 8px;
+    max-width: 400px; width: calc(100% - 32px);
+}
+.pg-toast {
+    padding: 12px 16px; border-radius: var(--pg-radius-sm);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-size: 14px; font-weight: 500;
+    animation: pg-toast-in 0.3s ease;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+}
+.pg-toast-info { background: rgba(99, 102, 241, 0.9); color: #fff; }
+.pg-toast-success { background: rgba(16, 185, 129, 0.9); color: #fff; }
+.pg-toast-warning { background: rgba(245, 158, 11, 0.9); color: #fff; }
+.pg-toast-error { background: rgba(239, 68, 68, 0.9); color: #fff; }
+.pg-toast-text { flex: 1; }
+.pg-toast-close {
+    background: none; border: none; color: inherit; font-size: 18px;
+    cursor: pointer; opacity: 0.7; padding: 0 4px;
+}
+.pg-toast-close:hover { opacity: 1; }
+
+@keyframes pg-toast-in {
+    from { opacity: 0; transform: translateY(16px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* ── Admin Tables ───────────────────────────────────────────────── */
+.pg-admin-table {
+    width: 100%; border-collapse: collapse;
+}
+.pg-admin-table th {
+    text-align: left; padding: 10px 12px; font-size: 12px;
+    color: var(--pg-text-muted); text-transform: uppercase;
+    letter-spacing: 0.5px; border-bottom: 1px solid var(--pg-border);
+}
+.pg-admin-table td {
+    padding: 12px; font-size: 14px;
+    border-bottom: 1px solid var(--pg-border);
+}
+.pg-admin-table tr:hover td {
+    background: var(--pg-primary-light);
+}
+.pg-admin-cell { font-size: 14px; }
+.pg-admin-header { font-size: 12px; color: var(--pg-text-muted); text-transform: uppercase; letter-spacing: 0.5px; }
+
+/* ── Pagination ─────────────────────────────────────────────────── */
+.pg-pagination {
+    display: flex; align-items: center; justify-content: center;
+    gap: 12px; margin-top: 16px;
+}
+.pg-pagination-info { font-size: 14px; color: var(--pg-text-muted); }
+
+/* ── Animations / Transitions ───────────────────────────────────── */
+.pg-fade-in { animation: pg-fade 0.3s ease; }
+@keyframes pg-fade {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+.pg-btn { transition: all 0.2s ease; }
+.pg-btn:active:not(:disabled) { transform: scale(0.97); }
+.pg-card { transition: border-color 0.2s ease; }
+.pg-list-item { transition: border-color 0.2s, background 0.2s; }
+
+/* ── Notification Badge ─────────────────────────────────────────── */
+.pg-badge-count {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 18px; height: 18px; border-radius: 9px;
+    background: var(--pg-danger); color: #fff;
+    font-size: 11px; font-weight: 700; padding: 0 5px;
+    line-height: 1;
+}
+
+/* ── Theme Toggle ───────────────────────────────────────────────── */
+.pg-theme-toggle {
+    background: none; border: none; color: var(--pg-text);
+    font-size: 18px; cursor: pointer; padding: 4px;
+    transition: transform 0.3s;
+}
+.pg-theme-toggle:hover { transform: rotate(30deg); }
+
+/* ── Admin Role Indicator ───────────────────────────────────────── */
+.pg-admin-indicator {
+    font-size: 11px; font-weight: 700; text-transform: uppercase;
+    color: var(--pg-primary); letter-spacing: 0.5px;
 }

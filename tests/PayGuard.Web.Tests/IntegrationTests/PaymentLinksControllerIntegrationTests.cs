@@ -65,7 +65,16 @@ public class PaymentLinksControllerIntegrationTests : IntegrationTestBase
     public async Task CreateLink_AsSeller_CreatesLink()
     {
         // Arrange
-        var request = new { description = "Premium Widget", quantity = 2, unitPrice = 5000m, currency = "NGN" };
+        var request = new
+        {
+            description = "Premium Widget",
+            detailedDescription = "Brand new premium widget with 1-year warranty and all accessories",
+            category = "Electronics",
+            quantity = 2,
+            unitPrice = 5000m,
+            currency = "NGN",
+            inspectionWindowHours = 48
+        };
 
         // Act
         var response = await SellerClient.PostAsync("/api/v1/payment-links", ToJson(request));
@@ -75,6 +84,9 @@ public class PaymentLinksControllerIntegrationTests : IntegrationTestBase
         var link = await ReadAsAsync<PaymentLinkResult>(response);
         Assert.NotNull(link);
         Assert.Equal("Premium Widget", link!.Description);
+        Assert.Equal("Brand new premium widget with 1-year warranty and all accessories", link.DetailedDescription);
+        Assert.Equal("Electronics", link.Category);
+        Assert.Equal(48, link.InspectionWindowHours);
         Assert.Equal(2, link.Quantity);
         Assert.Equal(5000m, link.UnitPrice);
         Assert.Equal(10000m, link.EscrowAmount);
@@ -83,6 +95,67 @@ public class PaymentLinksControllerIntegrationTests : IntegrationTestBase
         Assert.Equal("Active", link.Status);
         Assert.NotNull(link.ShareUrl);
         Assert.StartsWith("/pay/", link.ShareUrl);
+    }
+
+    // ── Fee Preview (seller only) ─────────────────────────────────────
+
+    [Fact]
+    public async Task GetFeePreview_WithoutAuth_ReturnsUnauthorized()
+    {
+        // Act
+        var response = await AnonymousClient.GetAsync("/api/v1/payment-links/fee-preview?unitPrice=5000&quantity=2");
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetFeePreview_AsBuyer_ReturnsForbidden()
+    {
+        // Act
+        var response = await BuyerClient.GetAsync("/api/v1/payment-links/fee-preview?unitPrice=5000&quantity=2");
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetFeePreview_AsSeller_ReturnsFeeBreakdown()
+    {
+        // Act
+        var response = await SellerClient.GetAsync("/api/v1/payment-links/fee-preview?unitPrice=5000&quantity=2&currency=NGN");
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var preview = await ReadAsAsync<FeePreviewResult>(response);
+        Assert.NotNull(preview);
+        Assert.Equal(10000m, preview!.EscrowAmount);   // 5000 * 2
+        Assert.Equal(100m, preview.BuyerFee);           // 10000 * 0.01
+        Assert.Equal(10100m, preview.TotalPrice);       // 10000 * 1.01
+        Assert.Equal(100m, preview.SellerFee);          // 10000 * 0.01
+        Assert.Equal(9900m, preview.SellerPayout);      // 10000 * 0.99
+        Assert.Equal(200m, preview.TotalFee);           // 100 + 100
+        Assert.Equal("NGN", preview.Currency);
+    }
+
+    [Fact]
+    public async Task GetFeePreview_AsSeller_WithZeroUnitPrice_ReturnsBadRequest()
+    {
+        // Act
+        var response = await SellerClient.GetAsync("/api/v1/payment-links/fee-preview?unitPrice=0&quantity=1");
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetFeePreview_AsSeller_WithZeroQuantity_ReturnsBadRequest()
+    {
+        // Act
+        var response = await SellerClient.GetAsync("/api/v1/payment-links/fee-preview?unitPrice=1000&quantity=0");
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
     // ── Get Payment Link (public) ──────────────────────────────────────
@@ -119,6 +192,52 @@ public class PaymentLinksControllerIntegrationTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var links = await ReadAsAsync<List<PaymentLinkListItemResult>>(response);
         Assert.NotNull(links);
+    }
+
+    // ── Create Link — Contract Creator Validation ───────────────────────
+
+    [Fact]
+    public async Task CreateLink_WithShortDetailedDescription_ReturnsBadRequest()
+    {
+        // Arrange — detailedDescription too short (< 10 chars)
+        var request = new
+        {
+            description = "Test",
+            detailedDescription = "Short",
+            category = "Electronics",
+            quantity = 1,
+            unitPrice = 1000m,
+            currency = "NGN",
+            inspectionWindowHours = 48
+        };
+
+        // Act
+        var response = await SellerClient.PostAsync("/api/v1/payment-links", ToJson(request));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task CreateLink_WithInvalidCategory_ReturnsBadRequest()
+    {
+        // Arrange — category must be one of the valid enum values
+        var request = new
+        {
+            description = "Test Item",
+            detailedDescription = "A valid detailed description here",
+            category = "InvalidCategory",
+            quantity = 1,
+            unitPrice = 1000m,
+            currency = "NGN",
+            inspectionWindowHours = 48
+        };
+
+        // Act
+        var response = await SellerClient.PostAsync("/api/v1/payment-links", ToJson(request));
+
+        // Assert — the regex validation on the shared DTO will reject invalid categories
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
     // ── Analytics (seller only) ────────────────────────────────────────

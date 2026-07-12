@@ -10,8 +10,8 @@ public interface IAuthService
     bool IsLoggedIn { get; }
     AuthResponse? CurrentUser { get; }
     event Action? AuthStateChanged;
-    Task<AuthResponse?> LoginAsync(string email, string password);
-    Task<AuthResponse?> RegisterAsync(RegisterRequest request);
+    Task<(AuthResponse? Response, string? Error)> LoginAsync(string email, string password);
+    Task<(AuthResponse? Response, string? Error)> RegisterAsync(RegisterRequest request);
     Task<bool> RefreshTokenAsync();
     Task LogoutAsync();
     Task<string?> GetAccessTokenAsync();
@@ -37,41 +37,71 @@ public class AuthService : IAuthService
         _secureStorage = secureStorage;
     }
 
-    public async Task<AuthResponse?> LoginAsync(string email, string password)
+    public async Task<(AuthResponse? Response, string? Error)> LoginAsync(string email, string password)
     {
         try
         {
             var response = await _http.PostAsJsonAsync("api/v1/auth/login",
                 new LoginRequest(email, password), _json);
 
-            if (!response.IsSuccessStatusCode) return null;
+            if (!response.IsSuccessStatusCode)
+            {
+                var error = await ParseErrorAsync(response);
+                return (null, error);
+            }
 
             var auth = await response.Content.ReadFromJsonAsync<AuthResponse>(_json);
             if (auth is not null) await SetSessionAsync(auth);
-            return auth;
+            return (auth, null);
         }
         catch
         {
-            return null;
+            return (null, "Unable to connect to server. Please check your connection.");
         }
     }
 
-    public async Task<AuthResponse?> RegisterAsync(RegisterRequest request)
+    public async Task<(AuthResponse? Response, string? Error)> RegisterAsync(RegisterRequest request)
     {
         try
         {
             var response = await _http.PostAsJsonAsync("api/v1/auth/register", request, _json);
 
-            if (!response.IsSuccessStatusCode) return null;
+            if (!response.IsSuccessStatusCode)
+            {
+                var error = await ParseErrorAsync(response);
+                return (null, error);
+            }
 
             var auth = await response.Content.ReadFromJsonAsync<AuthResponse>(_json);
             if (auth is not null) await SetSessionAsync(auth);
-            return auth;
+            return (auth, null);
         }
         catch
         {
-            return null;
+            return (null, "Unable to connect to server. Please check your connection.");
         }
+    }
+
+    private static async Task<string?> ParseErrorAsync(HttpResponseMessage response)
+    {
+        try
+        {
+            var body = await response.Content.ReadAsStringAsync();
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.TryGetProperty("message", out var msg))
+                return msg.GetString();
+            if (doc.RootElement.TryGetProperty("error", out var err))
+                return err.GetString();
+            if (doc.RootElement.TryGetProperty("title", out var title))
+                return title.GetString();
+        }
+        catch { }
+        return response.StatusCode switch
+        {
+            System.Net.HttpStatusCode.TooManyRequests => "Too many attempts. Please wait a moment and try again.",
+            System.Net.HttpStatusCode.Unauthorized => "Invalid email or password.",
+            _ => "Registration failed. Please check your details and try again."
+        };
     }
 
     public async Task<bool> RefreshTokenAsync()
@@ -139,12 +169,14 @@ public class AuthService : IAuthService
             if (jwt.ValidTo > DateTime.UtcNow)
             {
                 _accessToken = token;
+                var roles = jwt.Claims.Where(c => c.Type == "role").Select(c => c.Value).ToList();
                 _currentUser = new AuthResponse(
                     token, refreshToken, jwt.ValidTo,
                     Guid.Parse(jwt.Claims.First(c => c.Type == "sub").Value),
                     jwt.Claims.FirstOrDefault(c => c.Type == "email")?.Value ?? "",
                     jwt.Claims.FirstOrDefault(c => c.Type == "name")?.Value?.Split(' ').FirstOrDefault() ?? "",
-                    jwt.Claims.FirstOrDefault(c => c.Type == "name")?.Value?.Split(' ').Skip(1).FirstOrDefault() ?? "");
+                    jwt.Claims.FirstOrDefault(c => c.Type == "name")?.Value?.Split(' ').Skip(1).FirstOrDefault() ?? "",
+                    roles);
                 AuthStateChanged?.Invoke();
                 return;
             }

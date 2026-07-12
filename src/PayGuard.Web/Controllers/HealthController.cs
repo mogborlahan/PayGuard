@@ -14,6 +14,7 @@ namespace PayGuard.Web.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/[controller]")]
+[ApiExplorerSettings(IgnoreApi = true)]
 public class HealthController : ControllerBase
 {
     /// <summary>

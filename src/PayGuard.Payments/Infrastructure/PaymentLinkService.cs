@@ -33,6 +33,9 @@ public class PaymentLinkService
         if (command.UnitPrice <= 0)
             return Result.Failure<PaymentLinkResult>("Unit price must be greater than zero");
 
+        if (string.IsNullOrWhiteSpace(command.DetailedDescription) || command.DetailedDescription.Length < 10)
+            return Result.Failure<PaymentLinkResult>("Detailed description must be at least 10 characters describing the item");
+
         var expiry = command.ExpiresAt ?? DateTime.UtcNow.Add(DefaultExpiry);
         if (expiry <= DateTime.UtcNow)
             return Result.Failure<PaymentLinkResult>("Expiry must be in the future");
@@ -40,10 +43,13 @@ public class PaymentLinkService
         var link = new PaymentLink(
             command.SellerUserId,
             command.Description,
+            command.DetailedDescription,
+            command.Category,
             command.Quantity,
             command.UnitPrice,
             command.Currency,
-            expiry);
+            expiry,
+            command.InspectionWindowHours);
 
         await _repository.AddAsync(link);
 
@@ -169,6 +175,21 @@ public class PaymentLinkService
     }
 
     /// <summary>
+    /// Returns a fee preview — seller's payout calculation without creating a link.
+    /// </summary>
+    public static FeePreviewResult GetFeePreview(decimal unitPrice, int quantity, string currency)
+    {
+        var escrowAmount = unitPrice * quantity;
+        var buyerFee = escrowAmount * 0.01m;
+        var totalPrice = escrowAmount + buyerFee;
+        var sellerFee = escrowAmount * 0.01m;
+        var sellerPayout = escrowAmount - sellerFee;
+        var totalFee = buyerFee + sellerFee;
+
+        return new FeePreviewResult(escrowAmount, buyerFee, totalPrice, sellerFee, sellerPayout, totalFee, currency);
+    }
+
+    /// <summary>
     /// Marks a payment link as paid after its associated escrow transaction is funded via webhook.
     /// Looks up the link by the escrow transaction ID.
     /// </summary>
@@ -235,7 +256,8 @@ public class PaymentLinkService
     }
 
     private static PaymentLinkResult Map(PaymentLink l) => new(
-        l.Id, l.SellerUserId, l.Description, l.Quantity, l.UnitPrice,
+        l.Id, l.SellerUserId, l.Description, l.DetailedDescription, l.Category,
+        l.InspectionWindowHours, l.Quantity, l.UnitPrice,
         l.EscrowAmount, l.BuyerFee, l.TotalPrice,
         l.SellerFee, l.SellerPayout, l.TotalFee,
         l.Currency, l.Status.ToString(),
@@ -244,7 +266,7 @@ public class PaymentLinkService
         l.BuyerUserId, l.TransactionId, l.PaidAt);
 
     private static PaymentLinkListItemResult MapListItem(PaymentLink l) => new(
-        l.Id, l.Description, l.TotalPrice, l.Currency,
+        l.Id, l.Description, l.Category, l.TotalPrice, l.Currency,
         l.Status.ToString(), l.ViewCount,
         l.CreatedAt, l.ExpiresAt,
         l.TransactionId, l.PaidAt,

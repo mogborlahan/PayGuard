@@ -48,12 +48,12 @@
         _error = null;
         StateHasChanged();
 
-        var result = await AuthService.LoginAsync(_model.Email, _model.Password);
+        var (auth, error) = await AuthService.LoginAsync(_model.Email, _model.Password);
 
-        if (result is not null)
+        if (auth is not null)
             Nav.NavigateTo("/");
         else
-            _error = "Invalid email or password. Please try again.";
+            _error = error ?? "Invalid email or password. Please try again.";
 
         _loading = false;
         StateHasChanged();

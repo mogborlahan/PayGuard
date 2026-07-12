@@ -36,6 +36,27 @@ public class PaymentLinksController : BaseController
         _logger = logger;
     }
 
+    /// <summary>
+    /// Returns a fee preview — seller-side payout calculation without creating a link.
+    /// Useful for showing real-time fee breakdown as the seller types.
+    /// </summary>
+    [HttpGet("fee-preview")]
+    [Authorize(Roles = "Seller,SuperAdmin,SupportAgent,Admin")]
+    [ProducesResponseType(typeof(FeePreviewResult), 200)]
+    public IActionResult GetFeePreview(
+        [FromQuery] decimal unitPrice,
+        [FromQuery] int quantity = 1,
+        [FromQuery] string currency = "NGN")
+    {
+        if (unitPrice <= 0)
+            return BadRequest(new ErrorResponse("Unit price must be greater than zero", 400));
+        if (quantity <= 0)
+            return BadRequest(new ErrorResponse("Quantity must be greater than zero", 400));
+
+        var preview = PaymentLinkService.GetFeePreview(unitPrice, quantity, currency.ToUpperInvariant());
+        return Ok(preview);
+    }
+
     /// <summary>Creates a new payment link (seller action).</summary>
     [HttpPost]
     [Authorize(Roles = "Seller,SuperAdmin,SupportAgent,Admin")]
@@ -45,8 +66,9 @@ public class PaymentLinksController : BaseController
     {
         var userId = GetUserId();
         var command = new CreatePaymentLinkCommand(
-            userId, request.Description, request.Quantity,
-            request.UnitPrice, request.Currency ?? "NGN", request.ExpiresAt);
+            userId, request.Description, request.DetailedDescription, request.Category,
+            request.Quantity, request.UnitPrice, request.Currency ?? "NGN",
+            request.ExpiresAt, request.InspectionWindowHours);
 
         var result = await _paymentLinkService.CreateLinkAsync(command);
         if (result.IsFailure)
@@ -104,8 +126,10 @@ public class PaymentLinksController : BaseController
             SellerId: linkData.SellerUserId,
             Amount: linkData.EscrowAmount,
             Currency: linkData.Currency,
-            Description: linkData.Description,
-            TimelineDays: 7);
+            Description: $"[{linkData.Category}] {linkData.Description} — {linkData.DetailedDescription}",
+            TimelineDays: linkData.InspectionWindowHours > 0
+                ? Math.Max(1, linkData.InspectionWindowHours / 24)
+                : 7);
 
         var txnResult = await _escrowService.CreateTransactionAsync(createCmd);
         if (txnResult.IsFailure)

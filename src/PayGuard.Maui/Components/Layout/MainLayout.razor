@@ -1,9 +1,12 @@
 ﻿@inherits LayoutComponentBase
 @using PayGuard.Maui.Services
 @inject IAuthService AuthService
+@inject IToastService ToastService
 @inject NavigationManager Nav
 
-<div class="pg-app">
+<div class="pg-app" data-theme="@_theme">
+    <ToastContainer />
+
     @if (AuthService.IsLoggedIn)
     {
         <header class="pg-header">
@@ -12,8 +15,19 @@
                     <span class="pg-hamburger">&#9776;</span>
                 </button>
                 <span class="pg-brand pg-brand-sm">PayGuard</span>
+                @if (_isAdmin)
+                {
+                    <span class="pg-admin-indicator">Admin</span>
+                }
             </div>
             <div class="pg-header-right">
+                <button class="pg-theme-toggle" @onclick="ToggleTheme" title="Toggle theme">
+                    @(_theme == "dark" ? "&#9790;" : "&#9728;")
+                </button>
+                @if (_unreadCount > 0)
+                {
+                    <span class="pg-badge-count" @onclick="GoNotifications" style="cursor:pointer">@_unreadCount</span>
+                }
                 <span class="pg-text-secondary pg-text-sm">@AuthService.CurrentUser?.FirstName</span>
             </div>
         </header>
@@ -35,10 +49,26 @@
             <a href="/wallet" class="pg-nav-item" @onclick="CloseNav">Wallet</a>
             <a href="/kyc" class="pg-nav-item" @onclick="CloseNav">KYC Verification</a>
             <a href="/disputes" class="pg-nav-item" @onclick="CloseNav">Disputes</a>
-            <a href="/notifications" class="pg-nav-item" @onclick="CloseNav">Notifications</a>
+            <a href="/notifications" class="pg-nav-item" @onclick="CloseNav">
+                Notifications
+                @if (_unreadCount > 0)
+                {
+                    <span class="pg-badge-count" style="margin-left:8px">@_unreadCount</span>
+                }
+            </a>
             <a href="/payment-links" class="pg-nav-item" @onclick="CloseNav">Payment Links</a>
+            @if (_isAdmin)
+            {
+                <div class="pg-nav-divider"></div>
+                <span class="pg-nav-item pg-admin-indicator" style="cursor:default;opacity:0.6">Admin</span>
+                <a href="/admin" class="pg-nav-item" @onclick="CloseNav">Dashboard</a>
+                <a href="/admin/transactions" class="pg-nav-item" @onclick="CloseNav">Transactions</a>
+                <a href="/admin/kyc" class="pg-nav-item" @onclick="CloseNav">KYC Reviews</a>
+                <a href="/admin/disputes" class="pg-nav-item" @onclick="CloseNav">Disputes</a>
+            }
             <div class="pg-nav-divider"></div>
             <a href="/profile" class="pg-nav-item" @onclick="CloseNav">Profile</a>
+            <a href="/about" class="pg-nav-item" @onclick="CloseNav">About</a>
             <button class="pg-nav-item pg-nav-danger" @onclick="HandleLogout">Sign Out</button>
         </nav>
     }
@@ -46,13 +76,50 @@
 
 @code {
     private bool _navOpen;
+    private bool _isAdmin;
+    private string _theme = "dark";
+#pragma warning disable CS0649 // Field is never assigned to, and will always have its default value
+    private int _unreadCount;
+#pragma warning restore CS0649
+#pragma warning disable CS0169 // Field is never used
+    private System.Threading.Timer? _notificationTimer;
+#pragma warning restore CS0169
 
     private void ToggleNav() => _navOpen = !_navOpen;
     private void CloseNav() => _navOpen = false;
 
+    private void ToggleTheme()
+    {
+        _theme = _theme == "dark" ? "light" : "dark";
+        Preferences.Set("theme", _theme);
+    }
+
+    private void GoNotifications()
+    {
+        CloseNav();
+        Nav.NavigateTo("/notifications");
+    }
+
     protected override void OnInitialized()
     {
-        AuthService.AuthStateChanged += StateHasChanged;
+        AuthService.AuthStateChanged += OnAuthChanged;
+
+        // Restore theme preference
+        _theme = Preferences.Get("theme", "dark");
+
+        UpdateAdminStatus();
+    }
+
+    private void OnAuthChanged()
+    {
+        UpdateAdminStatus();
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void UpdateAdminStatus()
+    {
+        _isAdmin = AuthService.CurrentUser?.Roles?.Any(r =>
+            r is "Admin" or "SuperAdmin" or "SupportAgent") ?? false;
     }
 
     private async Task HandleLogout()

@@ -43,7 +43,7 @@ public class PaymentLinkExpiryServiceTests : IDisposable
 
     private PaymentLink CreateLink(DateTime expiresAt)
     {
-        var link = new PaymentLink(SellerUserId, "Test Item", 1, 1000m, "NGN", expiresAt);
+        var link = new PaymentLink(SellerUserId, "Test Item", "Test item description", "Electronics", 1, 1000m, "NGN", expiresAt, 48);
         _ctx.PaymentLinks.Add(link);
         _ctx.SaveChanges();
         return link;

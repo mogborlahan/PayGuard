@@ -1,6 +1,11 @@
 ﻿@page "/"
 @using PayGuard.Maui.Services
+@using PayGuard.Maui.Models
+@using PayGuard.Shared.DTOs
 @inject IAuthService AuthService
+@inject IWalletService WalletService
+@inject IAdminService AdminService
+@inject IToastService ToastService
 @inject NavigationManager Nav
 
 @if (!AuthService.IsLoggedIn)
@@ -13,24 +18,95 @@ else
         <div class="pg-card">
             <h1>Welcome back, @AuthService.CurrentUser?.FirstName</h1>
             <p class="pg-text-secondary">Your escrow payment platform</p>
+        </div>
 
-            <div class="pg-stat-grid">
-                <div class="pg-stat-card">
-                    <span class="pg-stat-label">Account</span>
-                    <span class="pg-stat-value">Active</span>
+        @if (_isAdmin && _dashboard is not null)
+        {
+            <div class="pg-card">
+                <h3 class="pg-section-title">Dashboard</h3>
+                <div class="pg-stat-grid">
+                    <div class="pg-stat-card">
+                        <span class="pg-stat-label">Users</span>
+                        <span class="pg-stat-value">@_dashboard.TotalUsers</span>
+                    </div>
+                    <div class="pg-stat-card">
+                        <span class="pg-stat-label">Transactions</span>
+                        <span class="pg-stat-value">@_dashboard.TotalTransactions</span>
+                    </div>
+                    <div class="pg-stat-card">
+                        <span class="pg-stat-label">Revenue</span>
+                        <span class="pg-stat-value">₦@_dashboard.PlatformRevenue.ToString("N2")</span>
+                    </div>
+                    <div class="pg-stat-card">
+                        <span class="pg-stat-label">Open Disputes</span>
+                        <span class="pg-stat-value">@_dashboard.ActiveDisputes</span>
+                    </div>
                 </div>
-                <div class="pg-stat-card">
-                    <span class="pg-stat-label">Member since</span>
-                    <span class="pg-stat-value">@AuthService.CurrentUser?.ExpiresAt.ToString("MMM yyyy")</span>
+            </div>
+        }
+
+        @if (_wallet is not null)
+        {
+            <div class="pg-card">
+                <h3 class="pg-section-title">Wallet</h3>
+                <div style="text-align:center; padding: 16px 0;">
+                    <span class="pg-amount pg-amount-lg">@_wallet.Balance.ToString("N2")</span>
+                    <span class="pg-amount-currency">@_wallet.Currency</span>
                 </div>
+                <a href="/wallet" class="pg-btn pg-btn-outline pg-btn-full">View Wallet</a>
+            </div>
+        }
+
+        <div class="pg-card">
+            <h3 class="pg-section-title">Quick Actions</h3>
+            <div class="pg-list">
+                <a href="/transactions/create" class="pg-list-item">
+                    <div class="pg-list-header">
+                        <span class="pg-list-title">Create Escrow</span>
+                        <span class="pg-badge pg-badge-info">&rarr;</span>
+                    </div>
+                    <span class="pg-list-subtitle">Start a new escrow transaction</span>
+                </a>
+                <a href="/transactions" class="pg-list-item">
+                    <div class="pg-list-header">
+                        <span class="pg-list-title">My Transactions</span>
+                        <span class="pg-badge pg-badge-info">&rarr;</span>
+                    </div>
+                    <span class="pg-list-subtitle">View and manage escrows</span>
+                </a>
+                <a href="/payment-links" class="pg-list-item">
+                    <div class="pg-list-header">
+                        <span class="pg-list-title">Payment Links</span>
+                        <span class="pg-badge pg-badge-info">&rarr;</span>
+                    </div>
+                    <span class="pg-list-subtitle">Create and manage payment links</span>
+                </a>
             </div>
         </div>
     </div>
 }
 
 @code {
-    protected override void OnInitialized()
+    private bool _isAdmin;
+    private DashboardMetricsResult? _dashboard;
+    private WalletResult? _wallet;
+
+    protected override async Task OnInitializedAsync()
     {
         AuthService.AuthStateChanged += StateHasChanged;
+
+        if (AuthService.CurrentUser?.Roles is not null)
+        {
+            _isAdmin = AuthService.CurrentUser.Roles.Any(r =>
+                r is "Admin" or "SuperAdmin" or "SupportAgent");
+        }
+
+        try
+        {
+            if (_isAdmin)
+                _dashboard = await AdminService.GetDashboardAsync();
+            _wallet = await WalletService.GetBalanceAsync();
+        }
+        catch { /* non-critical */ }
     }
 }
