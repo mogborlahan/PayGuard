@@ -121,7 +121,7 @@ public class MockIdentityAdapter : IIdentityVendorAdapter
         return Task.FromResult(new BankAccountVerificationResult(
             IsVerified: true,
             AccountNumber: accountNumber,
-            AccountName: "Mock Account Holder",
+            AccountName: "Mock User",
             BankCode: bankCode,
             VerificationReference: $"MOCK-BANK-{Guid.NewGuid():N}",
             ErrorMessage: null));

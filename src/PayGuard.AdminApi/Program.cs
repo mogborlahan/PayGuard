@@ -595,6 +595,11 @@ using (var scope = app.Services.CreateScope())
         // Add ActorType column if upgrading from an older schema
         await adminCtx.Database.ExecuteSqlRawAsync(
             "ALTER TABLE admin.audit_logs ADD COLUMN IF NOT EXISTS \"ActorType\" character varying(10) NOT NULL DEFAULT 'Admin'");
+        // Add hash chaining columns for tamper detection (added in later migration)
+        await adminCtx.Database.ExecuteSqlRawAsync(
+            "ALTER TABLE admin.audit_logs ADD COLUMN IF NOT EXISTS \"PreviousHash\" character varying(64)");
+        await adminCtx.Database.ExecuteSqlRawAsync(
+            "ALTER TABLE admin.audit_logs ADD COLUMN IF NOT EXISTS \"RecordHash\" character varying(64) NOT NULL DEFAULT ''");
         await adminCtx.Database.ExecuteSqlRawAsync(
             "CREATE INDEX IF NOT EXISTS IX_audit_logs_ActorType ON admin.audit_logs (\"ActorType\")");
         await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_audit_logs_AdminId ON admin.audit_logs (""AdminId"")");
