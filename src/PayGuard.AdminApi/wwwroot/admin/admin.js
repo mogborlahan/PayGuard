@@ -1717,14 +1717,10 @@ async function loadTeams() {
     const main = document.getElementById('mainContent');
     main.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
 
-    const res = await apiGet('/users?page=1&pageSize=100');
+    const res = await apiGet('/users?role=team');
     if (!res) { main.innerHTML = '<p>Failed to load team members</p>'; return; }
 
-    // Filter to admin team members (users with admin roles)
-    const adminRoles = ['SuperAdmin', 'Admin', 'SupportAgent', 'Viewer', 'Auditor', 'ComplianceOfficer'];
-    const adminMembers = res.items.filter(u =>
-        u.roles && u.roles.some(r => adminRoles.includes(r))
-    );
+    const adminMembers = res.items || [];
 
     const rows = adminMembers.map(m => `
         <tr>
@@ -1806,27 +1802,49 @@ async function showTeamMemberDetail(id) {
     modal.addEventListener('click', function(e) { if (e.target === modal) modal.remove(); });
 }
 
+async function inviteTeamMember() {
+    var email = document.getElementById('inviteEmail').value.trim();
+    var role = document.getElementById('inviteRole').value;
+    var statusEl = document.getElementById('inviteStatus');
+    if (!email) { toast('Email is required', 'error'); return; }
+    statusEl.style.display = 'block';
+    statusEl.innerHTML = '<div class="loading" style="padding:12px"><div class="spinner"></div></div>';
+    var res = await apiPost('/users/invite', { email: email, role: role });
+    if (res) {
+        toast('Invitation sent to ' + email, 'success');
+        document.querySelector('.modal-overlay').remove();
+        loadTeams();
+    } else {
+        statusEl.innerHTML = '<div class="alert alert-danger">Failed to send invitation. Please try again.</div>';
+    }
+}
+
 async function showInviteTeamMember() {
     var modal = document.createElement('div');
     modal.className = 'modal-overlay';
     modal.innerHTML =
         '<div class="modal" style="max-width:520px">' +
-        '<h3>Add Team Member</h3>' +
-        '<p class="section-subtitle" style="margin-bottom:16px">To add a new admin team member, create their account through the standard registration flow. After registration, update their role in the user settings to grant admin access.</p>' +
-        '<div class="card" style="margin-bottom:16px;padding:14px">' +
-        '<h4 style="margin-bottom:8px;font-size:14px">Quick Steps</h4>' +
-        '<ol style="font-size:13px;color:var(--text-muted);margin-left:16px;line-height:1.8">' +
-        '<li>Have the new admin sign up at the login page</li>' +
-        '<li>Find their user account in <strong>App Users</strong></li>' +
-        '<li>Click <strong>Manage Roles</strong> and grant the appropriate admin role</li>' +
-        '</ol>' +
+        '<h3>Invite Team Member</h3>' +
+        '<p class="section-subtitle" style="margin-bottom:16px">Grant admin access to an existing user or send an invitation. If the user already exists, they will receive the selected role immediately.</p>' +
+        '<div class="form-group">' +
+        '<label>Email Address</label>' +
+        '<input type="email" id="inviteEmail" placeholder="admin@example.com" style="width:100%;padding:9px 12px;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);font-size:13px;font-family:inherit">' +
         '</div>' +
-        '<div class="alert alert-info">' +
-        'Admin roles available: <strong>SuperAdmin</strong> (full access), <strong>Admin</strong> (management), <strong>SupportAgent</strong> (support), <strong>Viewer</strong> (read-only), <strong>Auditor</strong> (audit), <strong>ComplianceOfficer</strong> (KYC/KYB).' +
+        '<div class="form-group">' +
+        '<label>Admin Role</label>' +
+        '<select id="inviteRole" style="width:100%;padding:9px 12px;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);font-size:13px;font-family:inherit">' +
+        '<option value="Admin">Admin</option>' +
+        '<option value="SupportAgent">Support Agent</option>' +
+        '<option value="Viewer">Viewer</option>' +
+        '<option value="Auditor">Auditor</option>' +
+        '<option value="ComplianceOfficer">Compliance Officer</option>' +
+        '</select>' +
         '</div>' +
         '<div class="modal-actions">' +
-        '<button class="btn btn-primary" onclick="this.closest(\'.modal-overlay\').remove()">Got it</button>' +
+        '<button class="btn btn-outline" onclick="this.closest(\'.modal-overlay\').remove()">Cancel</button>' +
+        '<button class="btn btn-primary" onclick="inviteTeamMember()">Send Invitation</button>' +
         '</div>' +
+        '<div id="inviteStatus" style="margin-top:12px;display:none"></div>' +
         '</div>';
     document.body.appendChild(modal);
     modal.addEventListener('click', function(e) { if (e.target === modal) modal.remove(); });

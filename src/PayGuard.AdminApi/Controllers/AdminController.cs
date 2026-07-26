@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using PayGuard.Admin.Application;
+using PayGuard.Admin.Domain;
 using PayGuard.Admin.Infrastructure;
 using PayGuard.AdminApi.Authorization;
 using PayGuard.AdminApi.Infrastructure;
@@ -10,6 +11,7 @@ using PayGuard.Dispute.Application;
 using PayGuard.Dispute.Infrastructure;
 using PayGuard.Escrow.Application;
 using PayGuard.Escrow.Infrastructure;
+using PayGuard.Escrow.Services;
 using PayGuard.Identity.Domain;
 using PayGuard.KYC.Application;
 using PayGuard.KYC.Infrastructure;
@@ -40,6 +42,8 @@ namespace PayGuard.AdminApi.Controllers;
 public class AdminController : AdminBaseController
 {
     private readonly AdminService _adminService;
+    private readonly ConfigurationService _configService;
+    private readonly ApprovalService _approvalService;
     private readonly DashboardService _dashboard;
     private readonly EscrowService _escrowService;
     private readonly KYCService _kycService;
@@ -49,9 +53,14 @@ public class AdminController : AdminBaseController
     private readonly RedisTokenBlacklistService _tokenBlacklist;
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly RoleManager<IdentityRole<Guid>> _roleManager;
+    private readonly EscrowDbContext _escrowDb;
+    private readonly PaymentDbContext _paymentDb;
+    private readonly ILogger<AdminController> _logger;
 
     public AdminController(
         AdminService adminService,
+        ConfigurationService configService,
+        ApprovalService approvalService,
         DashboardService dashboard,
         EscrowService escrowService,
         KYCService kycService,
@@ -60,9 +69,14 @@ public class AdminController : AdminBaseController
         WalletService walletService,
         RedisTokenBlacklistService tokenBlacklist,
         UserManager<ApplicationUser> userManager,
-        RoleManager<IdentityRole<Guid>> roleManager)
+        RoleManager<IdentityRole<Guid>> roleManager,
+        EscrowDbContext escrowDb,
+        PaymentDbContext paymentDb,
+        ILogger<AdminController> logger)
     {
         _adminService = adminService;
+        _configService = configService;
+        _approvalService = approvalService;
         _dashboard = dashboard;
         _escrowService = escrowService;
         _kycService = kycService;
@@ -72,6 +86,9 @@ public class AdminController : AdminBaseController
         _tokenBlacklist = tokenBlacklist;
         _userManager = userManager;
         _roleManager = roleManager;
+        _escrowDb = escrowDb;
+        _paymentDb = paymentDb;
+        _logger = logger;
     }
 
     // ── Dashboard ─────────────────────────────────────────────────
@@ -83,6 +100,16 @@ public class AdminController : AdminBaseController
     {
         var metrics = await _dashboard.GetMetricsAsync();
         return Ok(metrics);
+    }
+
+    [HttpGet("dashboard/delivery-stats")]
+    [Authorize(Policy = Permissions.DashboardView)]
+    [ProducesResponseType(typeof(DeliveryStatsResult), 200)]
+    [ProducesResponseType(200)]
+    public async Task<IActionResult> GetDashboardDeliveryStats()
+    {
+        var stats = await _dashboard.GetDeliveryStatsAsync();
+        return Ok(stats);
     }
 
     [HttpGet("dashboard/trends")]
@@ -112,6 +139,36 @@ public class AdminController : AdminBaseController
         return Ok(counts);
     }
 
+    [HttpGet("dashboard/telephony-costs")]
+    [Authorize(Policy = Permissions.DashboardView)]
+    [ProducesResponseType(200)]
+    public async Task<IActionResult> GetTelephonyCosts([FromQuery] int days = 30)
+    {
+        var safeDays = Math.Clamp(days, 1, 365);
+        var startDate = DateTime.UtcNow.AddDays(-safeDays);
+
+        try
+        {
+            var costs = await _escrowDb.TelephonyCostLogs
+                .Where(c => c.CreatedAt >= startDate)
+                .GroupBy(c => c.Provider)
+                .Select(g => new TelephonyCostByProviderResult(
+                    g.Key,
+                    g.Count(),
+                    g.Sum(c => c.CallDurationMs),
+                    g.Sum(c => (decimal?)(c.ActualCost ?? c.EstimatedCost)) ?? 0))
+                .OrderByDescending(r => r.TotalCost)
+                .ToListAsync();
+
+            return Ok(new { items = costs, days = safeDays, totalCost = costs.Sum(c => c.TotalCost) });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to load telephony costs");
+            return Ok(new { items = Array.Empty<object>(), days = safeDays, totalCost = 0 });
+        }
+    }
+
     // ── User Management ────────────────────────────────────────────
 
     [HttpGet("users")]
@@ -121,7 +178,8 @@ public class AdminController : AdminBaseController
     public async Task<IActionResult> GetUsers(
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 50,
-        [FromQuery] string? search = null)
+        [FromQuery] string? search = null,
+        [FromQuery] string? role = null)
     {
         var safePageSize = Math.Clamp(pageSize, 1, 200);
         var skip = (Math.Max(page, 1) - 1) * safePageSize;
@@ -140,12 +198,46 @@ public class AdminController : AdminBaseController
                 u.LastName.Contains(normalizedSearch));
         }
 
-        var total = await query.CountAsync();
-        var users = await query.Skip(skip).Take(safePageSize).ToListAsync();
-        var items = new List<AdminUserDto>();
+        var allUsers = await query.Take(10000).ToListAsync();
+        var filteredUsers = new List<ApplicationUser>();
 
-        foreach (var user in users)
-            items.Add(MapUser(user, (await _userManager.GetRolesAsync(user)).ToList()));
+        foreach (var user in allUsers)
+        {
+            var roles = await _userManager.GetRolesAsync(user);
+            var isAdmin = roles.Any(r => r.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase)
+                                      || r.Equals("Admin", StringComparison.OrdinalIgnoreCase));
+
+            if (string.IsNullOrWhiteSpace(role))
+            {
+                // No filter — include all users
+                filteredUsers.Add(user);
+            }
+            else if (role.Equals("team", StringComparison.OrdinalIgnoreCase))
+            {
+                // Team members = admin users only
+                if (isAdmin) filteredUsers.Add(user);
+            }
+            else if (role.Equals("app", StringComparison.OrdinalIgnoreCase))
+            {
+                // App users = non-admin users only
+                if (!isAdmin) filteredUsers.Add(user);
+            }
+            else
+            {
+                filteredUsers.Add(user);
+            }
+        }
+
+        var total = filteredUsers.Count;
+        var pagedUsers = filteredUsers.Skip(skip).Take(safePageSize).ToList();
+        var items = pagedUsers.Select(u => MapUser(u, (Array.Empty<string>()))).ToList();
+
+        // Populate roles for display
+        for (var i = 0; i < items.Count; i++)
+        {
+            var u = pagedUsers[i];
+            items[i] = MapUser(u, (await _userManager.GetRolesAsync(u)).ToList());
+        }
 
         return Ok(new AdminPagedResponse<AdminUserDto>(Math.Max(page, 1), safePageSize, total, items));
     }
@@ -266,6 +358,85 @@ public class AdminController : AdminBaseController
         return Ok(new { message = $"All tokens revoked for user {id}" });
     }
 
+    [HttpPost("users/{id:guid}/clear-device")]
+    [Authorize(Policy = Permissions.UsersRevokeTokens)]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
+    public async Task<IActionResult> ClearDeviceBinding(Guid id)
+    {
+        var user = await _userManager.FindByIdAsync(id.ToString());
+        if (user is null)
+            return NotFound(new ErrorResponse("User not found", 404));
+
+        user.DeviceId = null;
+        var identityResult = await _userManager.UpdateAsync(user);
+        if (!identityResult.Succeeded)
+            return BadRequest(new ErrorResponse(string.Join("; ", identityResult.Errors.Select(e => e.Description)), 400));
+
+        await _tokenBlacklist.RevokeAllUserTokensAsync(id);
+        await LogAsync(GetUserId(), "ClearDeviceBinding", "ApplicationUser", id.ToString(), "Device binding cleared");
+
+        return Ok(new { message = $"Device binding cleared for user {id}" });
+    }
+
+    [HttpDelete("users/{id:guid}")]
+    [Authorize(Policy = Permissions.UsersSuspend)]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
+    public async Task<IActionResult> DeleteUser(Guid id)
+    {
+        var user = await _userManager.FindByIdAsync(id.ToString());
+        if (user is null)
+            return NotFound(new ErrorResponse("User not found", 404));
+
+        var email = user.Email ?? id.ToString();
+
+        // Revoke all tokens before deletion
+        await _tokenBlacklist.RevokeAllUserTokensAsync(id);
+
+        // Try hard delete; if FK constraints prevent it, fall back to soft-delete (disable + anonymize)
+        try
+        {
+            var identityResult = await _userManager.DeleteAsync(user);
+            if (!identityResult.Succeeded)
+            {
+                // If delete fails due to FK constraints, fall back to soft-delete
+                user.LockoutEnabled = true;
+                user.LockoutEnd = DateTimeOffset.MaxValue;
+                user.Email = $"deleted-{id:N}"[..Math.Min(50, $"deleted-{id:N}".Length)] + "@deleted";
+                user.UserName = user.Email;
+                user.PhoneNumber = null;
+                user.FirstName = "Deleted";
+                user.LastName = "User";
+                await _userManager.UpdateAsync(user);
+
+                await LogAsync(GetUserId(), "DeleteUser", "ApplicationUser", id.ToString(), $"Soft-delete user {email} (FK constraints prevented hard delete)");
+                return Ok(new { message = $"User {email} has been disabled and anonymized (hard delete blocked by existing references)" });
+            }
+        }
+        catch (Exception ex)
+        {
+            // FK constraint or other error - soft delete instead
+            _logger.LogWarning(ex, "Hard delete failed for user {UserId}, falling back to soft-delete", id);
+            user.LockoutEnabled = true;
+            user.LockoutEnd = DateTimeOffset.MaxValue;
+            user.Email = $"deleted-{id:N}"[..Math.Min(50, $"deleted-{id:N}".Length)] + "@deleted";
+            user.UserName = user.Email;
+            user.PhoneNumber = null;
+            user.FirstName = "Deleted";
+            user.LastName = "User";
+            await _userManager.UpdateAsync(user);
+
+            await LogAsync(GetUserId(), "DeleteUser", "ApplicationUser", id.ToString(), $"Soft-delete user {email} (hard delete failed: {ex.Message})");
+            return Ok(new { message = $"User {email} has been disabled and anonymized (hard delete unavailable)" });
+        }
+
+        await LogAsync(GetUserId(), "DeleteUser", "ApplicationUser", id.ToString(), $"Permanent delete of user {email}");
+
+        return Ok(new { message = $"User {email} has been permanently deleted" });
+    }
+
     [HttpPost("users/{id:guid}/disable")]
     [Authorize(Policy = Permissions.UsersSuspend)]
     [ProducesResponseType(200)]
@@ -340,6 +511,82 @@ public class AdminController : AdminBaseController
 
         await LogAsync(GetUserId(), "RemoveUserRole", "ApplicationUser", id.ToString(), $"Removed role {role}");
         return Ok(MapUser(user, (await _userManager.GetRolesAsync(user)).ToList()));
+    }
+
+    [HttpPost("users/invite")]
+    [Authorize(Policy = Permissions.UsersManageRoles)]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> InviteAdmin([FromBody] InviteAdminRequest request)
+    {
+        var adminId = GetUserId();
+        var normalizedEmail = request.Email.Trim().ToLowerInvariant();
+
+        // Check if user already exists
+        var existingUser = await _userManager.FindByEmailAsync(normalizedEmail);
+        if (existingUser is not null)
+        {
+            var existingRoles = await _userManager.GetRolesAsync(existingUser);
+            var isAlreadyAdmin = existingRoles.Any(r => r.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase)
+                                                     || r.Equals("Admin", StringComparison.OrdinalIgnoreCase));
+            if (isAlreadyAdmin)
+                return BadRequest(new ErrorResponse("This user is already an admin team member", 400));
+
+            // User exists but isn't admin - add the requested role
+            if (!await _roleManager.RoleExistsAsync(request.Role))
+            {
+                await _roleManager.CreateAsync(new IdentityRole<Guid>
+                {
+                    Id = Guid.NewGuid(),
+                    Name = request.Role,
+                    NormalizedName = request.Role.ToUpperInvariant(),
+                    ConcurrencyStamp = Guid.NewGuid().ToString("N")
+                });
+            }
+
+            var addResult = await _userManager.AddToRoleAsync(existingUser, request.Role);
+            if (!addResult.Succeeded)
+                return BadRequest(new ErrorResponse(string.Join("; ", addResult.Errors.Select(e => e.Description)), 400));
+
+            await LogAsync(adminId, "InviteAdmin", "ApplicationUser", existingUser.Id.ToString(),
+                $"Granted {request.Role} role to existing user {normalizedEmail}");
+
+            // Send notification about new role
+            try
+            {
+                var notificationService = HttpContext.RequestServices.GetRequiredService<NotificationService>();
+                await notificationService.SendAsync(new SendNotificationCommand(
+                    existingUser.Id, "admin.role_granted", "in-app", normalizedEmail,
+                    "Admin Team Access Granted",
+                    $"You have been granted the {request.Role} role in the PayGuard Admin Portal. You can now sign in at the admin login page."));
+            }
+            catch { /* notification is best-effort */ }
+
+            return Ok(new { message = $"Admin role '{request.Role}' has been granted to {normalizedEmail}" });
+        }
+
+        // User doesn't exist — store a pending invite via config and log
+        var emailHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(normalizedEmail)));
+        var inviteKey = $"admin_invite_{emailHash}";
+        await _configService.SetConfigurationAsync(new SetConfigurationCommand(
+            inviteKey,
+            $"{{\"email\":\"{normalizedEmail}\",\"role\":\"{request.Role}\",\"invitedBy\":\"{adminId}\",\"timestamp\":\"{DateTime.UtcNow:O}\"}}",
+            $"Admin invite for {normalizedEmail}", adminId)
+        {
+            Tier = (int)ConfigTier.Standard,
+            IsSecret = false
+        });
+
+        await LogAsync(adminId, "InviteAdmin", "PendingInvite", normalizedEmail,
+            $"Invited {normalizedEmail} with role {request.Role} (user does not exist yet, invite stored in config)");
+
+        return Ok(new
+        {
+            message = $"Invitation recorded for {normalizedEmail}. When they sign up, grant them the {request.Role} role from the user management panel.",
+            email = normalizedEmail,
+            role = request.Role
+        });
     }
 
     // ── Transaction Management ─────────────────────────────────────
@@ -462,6 +709,22 @@ public class AdminController : AdminBaseController
         return Ok(result.Value);
     }
 
+    [HttpPost("transactions/{id:guid}/still-waiting")]
+    [Authorize(Policy = Permissions.TransactionsView)]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> PingStillWaiting(Guid id)
+    {
+        var adminId = GetUserId();
+        var deliveryService = HttpContext.RequestServices.GetRequiredService<DeliveryService>();
+        var result = await deliveryService.PingStillWaitingAsync(new PingStillWaitingCommand(id, adminId));
+        if (result.IsFailure)
+            return BadRequest(new ErrorResponse(result.Error!, 400));
+
+        await LogAsync(adminId, "PingStillWaiting", "Transaction", id.ToString(), "Admins pinged still-waiting on behalf of buyer");
+        return Ok(result.Value);
+    }
+
     // ── Dispute Resolution ─────────────────────────────────────────
 
     [HttpPost("transactions/{id:guid}/disputes/{disputeId:guid}/resolve-seller")]
@@ -478,7 +741,7 @@ public class AdminController : AdminBaseController
             return BadRequest(new ErrorResponse(escrowResult.Error!, 400));
 
         var disputeResult = await _disputeService.ResolveDisputeAsync(
-            new ResolveDisputeCommand(disputeId, adminId, "Released to seller", $"Settlement reference: {request.SettlementRef}"));
+            new ResolveDisputeCommand(disputeId, adminId, "Released to seller", request.Severity, request.FaultParty, $"Settlement reference: {request.SettlementRef}"));
 
         if (disputeResult.IsFailure)
             return BadRequest(new ErrorResponse(disputeResult.Error!, 400));
@@ -510,7 +773,7 @@ public class AdminController : AdminBaseController
             return BadRequest(new ErrorResponse(escrowResult.Error!, 400));
 
         var disputeResult = await _disputeService.ResolveDisputeAsync(
-            new ResolveDisputeCommand(disputeId, adminId, "Refunded to buyer", request.Reason));
+            new ResolveDisputeCommand(disputeId, adminId, "Refunded to buyer", request.Severity, request.FaultParty, request.Reason));
 
         if (disputeResult.IsFailure)
             return BadRequest(new ErrorResponse(disputeResult.Error!, 400));
@@ -628,7 +891,7 @@ public class AdminController : AdminBaseController
     {
         var adminId = GetUserId();
         var result = await _disputeService.ResolveDisputeAsync(new ResolveDisputeCommand(
-            id, adminId, request.Resolution, request.AdminNotes));
+            id, adminId, request.Resolution, request.Severity, request.FaultParty, request.AdminNotes));
 
         if (result.IsFailure)
             return BadRequest(new ErrorResponse(result.Error!, 400));
@@ -731,46 +994,102 @@ public class AdminController : AdminBaseController
         return Ok(result.Value ?? []);
     }
 
-    // ── Configuration ──────────────────────────────────────────────
+    // ── Configuration Governance (§13) ─────────────────────────────────────
 
-    [HttpGet("config")]
-    [Authorize(Policy = Permissions.ConfigView)]
-    [ProducesResponseType(200)]
-    public async Task<IActionResult> GetConfigurations()
+    [HttpGet("config/governance")]
+    [Authorize(Policy = Permissions.SystemConfigView)]
+    [ProducesResponseType(typeof(IReadOnlyList<ConfigurationDetailResult>), 200)]
+    public async Task<IActionResult> GetConfigurationsGovernance([FromQuery] int? tier = null)
     {
-        var result = await _adminService.GetAllConfigurationsAsync();
+        var tierFilter = tier.HasValue ? (ConfigTier)tier.Value : (ConfigTier?)null;
+        var result = await _configService.GetAllConfigurationsAsync(tierFilter);
         return Ok(result.Value ?? []);
     }
 
-    [HttpGet("config/{key}")]
-    [Authorize(Policy = Permissions.ConfigView)]
-    [ProducesResponseType(200)]
+    [HttpGet("config/governance/{key}")]
+    [Authorize(Policy = Permissions.SystemConfigView)]
+    [ProducesResponseType(typeof(ConfigurationDetailResult), 200)]
     [ProducesResponseType(typeof(ErrorResponse), 404)]
-    public async Task<IActionResult> GetConfiguration(string key)
+    public async Task<IActionResult> GetConfigurationGovernance(string key)
     {
-        var result = await _adminService.GetConfigurationAsync(key);
-
+        var result = await _configService.GetConfigurationAsync(key);
         if (result.IsFailure)
             return NotFound(new ErrorResponse(result.Error!, 404));
+        return Ok(result.Value);
+    }
+
+    [HttpGet("config/governance/{key}/history")]
+    [Authorize(Policy = Permissions.SystemConfigView)]
+    [ProducesResponseType(typeof(IReadOnlyList<ConfigHistoryResult>), 200)]
+    public async Task<IActionResult> GetConfigurationHistory(string key, [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
+    {
+        var result = await _configService.GetConfigurationHistoryAsync(key, page, pageSize);
+        return Ok(result.Value ?? []);
+    }
+
+    [HttpPut("config/governance/{key}")]
+    [Authorize(Policy = Permissions.SystemConfigEdit)]
+    [ProducesResponseType(typeof(ConfigurationChangeResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> SetConfigurationGovernance(string key, [FromBody] SetConfigApiRequest request)
+    {
+        var adminId = GetUserId();
+        var command = new SetConfigurationCommand(key, request.Value, request.Reason, adminId)
+        {
+            ExpectedVersion = request.ExpectedVersion ?? 1,
+            Tier = request.Tier ?? 1,
+            IsSecret = request.IsSecret ?? false
+        };
+
+        var result = await _configService.SetConfigurationAsync(command);
+        if (result.IsFailure)
+            return BadRequest(new ErrorResponse(result.Error!, 400));
+
+        await _adminService.LogAdminActionAsync(new LogAdminActionCommand(
+            adminId, "UpdateConfig", "SystemConfiguration", key,
+            $"Set {key} = {request.Value} (reason: {request.Reason ?? "none"})"));
 
         return Ok(result.Value);
     }
 
-    [HttpPut("config/{key}")]
-    [Authorize(Policy = Permissions.ConfigEdit)]
-    [ProducesResponseType(200)]
+    [HttpPost("config/governance/{key}/rollback")]
+    [Authorize(Policy = Permissions.SystemConfigEdit)]
+    [ProducesResponseType(typeof(ConfigurationChangeResult), 200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
-    public async Task<IActionResult> SetConfiguration(string key, [FromBody] SetConfigRequest request)
+    public async Task<IActionResult> RollbackConfiguration(string key, [FromBody] RollbackConfigRequest request)
     {
         var adminId = GetUserId();
-        var command = new SetConfigurationCommand(key, request.Value, request.Description, adminId);
-        var result = await _adminService.SetConfigurationAsync(command);
+        var result = await _configService.RollbackAsync(key, request.TargetVersion, adminId, request.Reason);
+        if (result.IsFailure)
+            return BadRequest(new ErrorResponse(result.Error!, 400));
+
+        await _adminService.LogAdminActionAsync(new LogAdminActionCommand(
+            adminId, "RollbackConfig", "SystemConfiguration", key,
+            $"Rolled back {key} to version {request.TargetVersion}: {request.Reason}"));
+
+        return Ok(result.Value);
+    }
+
+    [HttpPost("config/approvals/{approvalId:guid}/review")]
+    [Authorize(Policy = Permissions.SystemConfigTier2Approve)]
+    [ProducesResponseType(typeof(ApprovalRequestResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> ReviewConfigApproval(Guid approvalId, [FromBody] RejectApprovalRequest request)
+    {
+        var reviewerId = GetUserId();
+        var approve = string.Equals(request.Reason?.Trim(), "approve", StringComparison.OrdinalIgnoreCase);
+
+        var result = approve
+            ? await _approvalService.ApproveRequestAsync(approvalId, reviewerId)
+            : await _approvalService.RejectRequestAsync(approvalId, reviewerId, request.Reason ?? "Rejected");
 
         if (result.IsFailure)
             return BadRequest(new ErrorResponse(result.Error!, 400));
 
         await _adminService.LogAdminActionAsync(new LogAdminActionCommand(
-            adminId, "UpdateConfig", "SystemConfiguration", key, $"Set {key} = {request.Value}"));
+            reviewerId, approve ? "ApproveConfigChange" : "RejectConfigChange",
+            "ApprovalRequest", approvalId.ToString(),
+            $"Config change approval: {request.Reason}"));
 
         return Ok(result.Value);
     }
@@ -863,6 +1182,156 @@ public class AdminController : AdminBaseController
         return Ok(new { sent = successCount, failed = failCount, channel });
     }
 
+    // ── Rider Management ───────────────────────────────────────────
+
+    [HttpGet("riders")]
+    [Authorize(Policy = Permissions.DashboardView)]
+    [ProducesResponseType(200)]
+    public async Task<IActionResult> GetRiders()
+    {
+        try
+        {
+            var riders = await _escrowDb.RiderReputations
+                .OrderByDescending(r => r.TotalDeliveriesCount)
+                .Take(50)
+                .Select(r => new
+                {
+                    id = r.Id,
+                    phone = r.PhoneNumber,
+                    totalDeliveries = r.TotalDeliveriesCount,
+                    disputedDeliveries = r.DisputedDeliveriesCount,
+                    lastUsed = r.LastUsedAt,
+                    firstSeen = r.FirstSeenAt
+                })
+                .ToListAsync();
+
+            if (riders.Count == 0)
+                return Ok(new { items = Array.Empty<object>(), totalCount = 0 });
+
+            return Ok(new { items = riders, totalCount = riders.Count });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to load riders — table may not exist");
+            return Ok(new { items = Array.Empty<object>(), totalCount = 0, error = ex.Message });
+        }
+    }
+
+    // ── KYB Threshold Sellers ──────────────────────────────────────
+
+    [HttpGet("kyb/threshold-sellers")]
+    [Authorize(Policy = Permissions.DashboardView)]
+    [ProducesResponseType(200)]
+    public async Task<IActionResult> GetKybThresholdSellers()
+    {
+        try
+        {
+            var thresholdSellers = await _dashboard.GetKybThresholdSellersAsync();
+            return Ok(thresholdSellers);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to load KYB threshold sellers");
+            return Ok(Array.Empty<object>());
+        }
+    }
+
+    // ── Payment Links ───────────────────────────────────────────────
+
+    [HttpGet("payment-links")]
+    [Authorize(Policy = Permissions.PaymentsView)]
+    [ProducesResponseType(200)]
+    public async Task<IActionResult> GetPaymentLinks([FromQuery] int page = 1, [FromQuery] int pageSize = 50)
+    {
+        try
+        {
+            var safePageSize = Math.Clamp(pageSize, 1, 200);
+            var skip = (Math.Max(page, 1) - 1) * safePageSize;
+
+            var totalCount = await _paymentDb.PaymentLinks.CountAsync();
+            var items = await _paymentDb.PaymentLinks
+                .OrderByDescending(p => p.CreatedAt)
+                .Skip(skip)
+                .Take(safePageSize)
+                .Select(p => new
+                {
+                    id = p.Id,
+                    description = p.Description,
+                    amount = p.TotalPrice,
+                    currency = p.Currency,
+                    status = p.Status.ToString(),
+                    viewCount = p.ViewCount,
+                    createdAt = p.CreatedAt,
+                    expiresAt = p.ExpiresAt
+                })
+                .ToListAsync();
+
+            return Ok(new { items, totalCount });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to load payment links");
+            return Ok(new { items = Array.Empty<object>(), totalCount = 0 });
+        }
+    }
+
+    [HttpGet("payment-links/analytics")]
+    [Authorize(Policy = Permissions.PaymentsView)]
+    [ProducesResponseType(200)]
+    public async Task<IActionResult> GetPaymentLinkAnalytics()
+    {
+        try
+        {
+            var totalLinks = await _paymentDb.PaymentLinks.CountAsync();
+            var activeLinks = await _paymentDb.PaymentLinks
+                .CountAsync(p => p.Status == PaymentLinkStatus.Active);
+            var totalViews = await _paymentDb.PaymentLinks.SumAsync(p => (long?)p.ViewCount) ?? 0;
+            var totalConversions = await _paymentDb.PaymentLinks
+                .CountAsync(p => p.Status == PaymentLinkStatus.Used);
+            var totalVolume = await _paymentDb.PaymentLinks
+                .Where(p => p.Status == PaymentLinkStatus.Used)
+                .SumAsync(p => (decimal?)p.TotalPrice) ?? 0;
+
+            return Ok(new
+            {
+                totalLinks,
+                activeLinks,
+                totalViews,
+                totalConversions,
+                conversionRate = totalViews > 0 ? Math.Round((double)totalConversions / totalViews * 100, 1) : 0.0,
+                totalVolume
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to load payment link analytics");
+            return Ok(new { totalLinks = 0, activeLinks = 0, conversionRate = 0.0, totalVolume = 0.0 });
+        }
+    }
+
+    // ── Pending Approvals ──────────────────────────────────────────
+
+    [HttpGet("approvals")]
+    [Authorize(Policy = Permissions.MakerCheckerApprove)]
+    [ProducesResponseType(200)]
+    public async Task<IActionResult> GetPendingApprovals([FromQuery] string? status = null)
+    {
+        try
+        {
+            var pendingStatus = string.IsNullOrWhiteSpace(status)
+                ? PayGuard.Admin.Domain.ApprovalStatus.Pending
+                : Enum.Parse<PayGuard.Admin.Domain.ApprovalStatus>(status, true);
+
+            var items = await _adminService.GetPendingApprovalsAsync(pendingStatus);
+            return Ok(new { items, totalCount = items.Count });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to load pending approvals");
+            return Ok(new { items = Array.Empty<object>(), totalCount = 0 });
+        }
+    }
+
     // ── Private Helpers ────────────────────────────────────────────
 
     private async Task UpdateUserKycAfterReview(Guid userId, KYCStatus status)
@@ -899,5 +1368,13 @@ public class AdminController : AdminBaseController
         user.LockoutEnabled && user.LockoutEnd is not null && user.LockoutEnd > DateTimeOffset.UtcNow,
         user.CreatedAt,
         user.LastLoginAt,
-        roles);
+        roles,
+        NinVerified: user.NinVerified,
+        BvnVerified: user.BvnVerified,
+        FaceMatched: user.FaceMatched,
+        NinVerifiedOptimized: user.NinVerifiedOptimized,
+        BvnVerifiedOptimized: user.BvnVerifiedOptimized,
+        EscrowId: user.EscrowId,
+        BuyerEscrowId: user.BuyerEscrowId,
+        BuyerTrustScore: user.BuyerTrustScore);
 }
