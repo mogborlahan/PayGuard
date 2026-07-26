@@ -18,7 +18,6 @@ src/PayGuard.AdminApi/      → Admin REST API + SPA admin portal (port 5002)
 src/PayGuard.Shared/        → Cross-cutting: enums, DTOs, abstractions, result types
 src/PayGuard.Identity/      → Auth, sessions, JWT, roles, trust score engine
 src/PayGuard.Escrow/        → Escrow state machine, delivery, IVR, rider reputation
-src/PayGuard.Wallet/        → Wallet balances, transactions, holds
 src/PayGuard.Payments/      → Paystack integration, payment links, virtual accounts, adapter providers
 src/PayGuard.KYC/           → Prembly identity verification, document upload
 src/PayGuard.Dispute/       → Dispute lifecycle, fault links, evidence, messages
@@ -75,7 +74,6 @@ src/FSharp/PayGuard.Fraud/        → F# risk evaluation engine
 ### 2.5 Other Schemas
 
 - `payments.*` — Payment transactions, payment links, virtual accounts
-- `wallet.*` — Wallet balances, holds, transaction history
 - `dispute.*` — Disputes, dispute messages, dispute evidence, dispute fault links
 - `kyc.*` — KYC documents, verification status
 - `notifications.*` — Device tokens, notification preferences, notifications
@@ -146,7 +144,6 @@ Payment → PaystackInitialized → PaystackWebhook (charge.success)
 - One Paystack authorization per transaction
 - One webhook handler per authorization (`charge.success`)
 - Escrow release requires explicit confirmation (automatic or manual)
-- Wallet credit is a single transfer per release
 - Disputed releases are routed through admin review
 
 **Potential gap:** If the Paystack webhook is received twice (Paystack retries with same reference), the idempotency key (`payment.TransactionReference`) prevents double-crediting. Verified in `PaystackWebhookHandler.cs`.

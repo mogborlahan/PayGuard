@@ -1,37 +1,57 @@
-# .NET
+# ── .NET ──────────────────────────────────────────────────
 bin/
 obj/
-
-# Build / Test Output
-TestResults/
-
-# Coverage Reports
-coverage.cobertura.xml
-coverage.opencover.xml
+[Bb]in/
+[Oo]bj/
+*.exe
+*.dll
+*.pdb
+*.msi
+*.nupkg
+*.log
+*.svg
+*.DotSettings.user
 *.user
 *.suo
 *.sln.docstates
-*.swp
-.DS_Store
-logs/
 
-# Environment
+# ── Build / Test Output ──────────────────────────────────
+TestResults/
+coverage.cobertura.xml
+coverage.opencover.xml
+coveragereport/
+coveragereport-consolidated/
+coveragereport-payments/
+artifacts/
+packages/
+
+# ── Node.js / React Native ───────────────────────────────
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.yarn/
+.metro-health-check*
+*.jsbundle
+*.hbc
+
+# ── Environment & Secrets ────────────────────────────────
 .env
-*.env.local
-
-# Credentials / secrets (never commit)
-database/connection_string.txt
+.env.*
+!.env.example
 *.pfx
 *.p12
+database/connection_string.txt
+credentials.json
+service-account*.json
 
-# Generated HTML documentation (can be regenerated from .md via scripts/generate-html-docs.py)
+# ── Generated Documentation ──────────────────────────────
 docs/*.html
-# Keep hand-crafted HTML reports that have no .md source
+# Keep hand-crafted HTML reports
 !docs/COMPLETION_DASHBOARD.html
 !docs/FULL_DOCUMENTATION.html
-!docs/PAYGUARD_REPORT.html
 
-# Build / debug artifacts
+# ── Build / Debug artifacts ─────────────────────────────
 *output*.txt
 *-final*.txt
 *-v4.txt
@@ -39,20 +59,38 @@ reg_output.json
 response.txt
 edit_*.txt
 edit_*.py
+build_output.txt
+output.txt
 
-# Log files
+# ── Log files ────────────────────────────────────────────
 *.log
 *.startup.log
 swagger-debug.log
+logs/
 
-# Windows junk
-NUL
+# ── OS files ─────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*~
 
-# IDE
+# ── IDE ──────────────────────────────────────────────────
 .vs/
 .vscode/
 .idea/
 *.sublime-*
+*.sublime-workspace
+*.pid
+*.seed
 
-# OS
-Thumbs.db
+# ── F# ───────────────────────────────────────────────────
+.fake/
+.ionide/
+*.fsx.lock
+
+# ── Python ───────────────────────────────────────────────
+__pycache__/
+*.pyc
+*.pyo

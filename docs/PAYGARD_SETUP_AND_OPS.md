@@ -529,7 +529,6 @@ docker compose exec redis redis-cli PING
 | Health Check | 2 | Basic + readiness probes |
 | Auth | 17 | Register, login, refresh, email/phone verify, forgot/reset password, profile |
 | Escrow | 10 | Create, fund, deliver, confirm, cancel, release, refund, dispute |
-| Wallet | 5 | Balance, transactions, transfer, withdraw, errors |
 | KYC | 4 | Upload, list, status, resubmit |
 | Dispute | 6 | Open, list, detail, evidence, messages, escalate |
 | Notifications | 5 | List, unread count, mark-read, preferences |
@@ -542,7 +541,6 @@ docker compose exec redis redis-cli PING
 | App Launch & Navigation | M1-M7 | Splash, login, dashboard, tabs, pull-to-refresh, offline, theme |
 | Auth Flow | M8-M14 | Register, login, errors, admin block, logout, session restore, token refresh |
 | Escrow Flow | M15-M19 | Dashboard, detail, create, fund, delivery |
-| Wallet Flow | M20-M22 | Balance, history, transfer |
 | Dispute Flow | M23-M26 | List, open, detail, messages |
 | Notifications | M27-M29 | List, mark-read, real-time |
 | KYC Flow | M30-M32 | Status, upload, resubmit |

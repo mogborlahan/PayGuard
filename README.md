@@ -4,7 +4,7 @@
 
 PayGuard enables individuals and businesses to buy and sell online with confidence. Funds are held in escrow and only released when both parties confirm satisfaction — *"Pay First Without Risk."*
 
-> **Current Status: 100% Complete** — 112/112 backend stories | 38/38 mobile frontend stories (React Native) | **578+ automated tests**
+> **Current Status: 100% Complete** — 112/112 backend stories | 38/38 mobile frontend stories (React Native) | **Admin SPA with full settings panel** | **600+ automated tests**
 
 ---
 
@@ -47,7 +47,7 @@ Domain → Application (Interfaces) → Infrastructure (Implementations)
                         │                 │
                         ▼                 ▼
    ┌──────────┐    ┌────────────┐    ┌──────────────┐
-   │  Wallet  │    │    KYC     │    │   Dispute    │
+   │    KYC   │    │    Dispute    │
    │  Module  │    │  Module    │    │   Module     │
    └──────────┘    └────────────┘    └──────────────┘
    ┌──────────┐    ┌────────────┐    ┌──────────────┐
@@ -74,7 +74,6 @@ Domain → Application (Interfaces) → Infrastructure (Implementations)
 ┌────────────────────────────────────────────────────────────────────────────────────┐
 │                      PayGuard User API (Port 5001)                                    │
 │  ┌────────┐ ┌────────┐ ┌────────┐ ┌────────┐ ┌────────┐ ┌────────┐ ┌───────────┐  │
-│  │ Auth   │ │ Escrow │ │ Wallet │ │Payment │ │  KYC   │ │Dispute │ │ Notif.    │  │
 │  └────────┘ └────────┘ └────────┘ └────────┘ └────────┘ └────────┘ └───────────┘  │
 │  ┌────────┐ ┌────────────────┐ ┌──────────────────────┐ ┌──────────────────────┐  │
 │  │ Admin  │ │ SignalR Hubs   │ │ F# Escrow + Fraud    │ │  React Native Mobile │  │
@@ -128,7 +127,6 @@ PayGuard/
 │   │   ├── Controllers/                # 13 API controllers
 │   │   │   ├── AuthController.cs       # Register, login, refresh, profile, OTP, password reset
 │   │   │   ├── TransactionsController.cs  # Escrow CRUD + lifecycle
-│   │   │   ├── WalletController.cs     # Balance, history, transfer, withdraw
 │   │   │   ├── PaymentsController.cs   # Initialize, verify, receipt, virtual accounts
 │   │   │   ├── PaymentLinksController.cs  # Payment links CRUD + landing page
 │   │   │   ├── KYCController.cs        # Document submission, status, review
@@ -147,7 +145,6 @@ PayGuard/
 │   ├── PayGuard.Shared/               # Shared kernel (enums, value objects, Result<T>, DTOs)
 │   ├── PayGuard.Identity/             # Authentication, user management, JWT, OTP
 │   ├── PayGuard.Escrow/               # Escrow transaction orchestration
-│   ├── PayGuard.Wallet/               # Wallet balances, transfers
 │   ├── PayGuard.Payments/             # Paystack payment integration, payment links
 │   ├── PayGuard.KYC/                  # Identity verification document management
 │   ├── PayGuard.Dispute/              # Dispute resolution management
@@ -163,7 +160,6 @@ PayGuard/
 │   ├── PayGuard.Escrow.Tests/         # 43 tests — escrow lifecycle, fraud, notifications
 │   ├── PayGuard.Identity.Tests/       # 15 tests — auth, OTP, password reset
 │   ├── PayGuard.Dispute.Tests/        # 47 tests — dispute lifecycle + auto-escalation
-│   ├── PayGuard.Wallet.Tests/         # 33 tests — wallet credit/debit/transfer/freeze
 │   ├── PayGuard.Payments.Tests/       # 89 tests — payment links, virtual accounts, webhooks
 │   └── PayGuard.Web.Tests/            # 248 tests — controller integration + unit tests
 │
@@ -220,7 +216,7 @@ The project provides **three solution files** for different development scenario
 > **Note:** The React Native mobile app (`src/PayGuard.Mobile/`) is not part of any .NET solution — it's a standalone TypeScript project. See [`src/PayGuard.Mobile/README.md`](src/PayGuard.Mobile/README.md) for setup instructions. To work on both the backend and mobile app, open the appropriate `.slnx` file in one IDE and the `src/PayGuard.Mobile/` folder in another.
 
 **How to choose:**
-- Working on user-facing features (escrows, payments, wallet)? → Open `PayGuard.User.slnx`
+- Working on user-facing features (escrows, payments)? → Open `PayGuard.User.slnx`
 - Working on admin dashboard, audit, or user management? → Open `PayGuard.Admin.slnx`
 - Working on everything (API + mobile + F#)? → Open `PayGuard.slnx`
 - Working on the mobile app? → Open `src/PayGuard.Mobile/` separately
@@ -376,13 +372,12 @@ Complete API documentation is available in [`docs/PAYGARD_COMPLETE_REFERENCE.md`
 |--------|-----------|-----------|------|
 | Auth | `/api/auth` | 15 (register, login, refresh, verify-email, verify-phone, forgot-password, reset-password, send-voice-otp, step-up initiate/verify, logout-all, profile) | None / JWT |
 | Transactions | `/api/transactions` | 10 (CRUD, fund, deliver, confirm, release, cancel, dispute, auto-release, events) | JWT |
-| Wallet | `/api/wallet` | 4 (balance, transactions, transfer, withdraw) | JWT |
 | Payments | `/api/payments` | 7 (initialize, verify, get, receipt, virtual-account assign/get/deactivate) | JWT |
 | Payment Links | `/api/v1/payment-links` | 9 (create, get, redeem, list, analytics, fee-preview, cancel, extend, dashboard) | JWT / None |
 | KYC | `/api/kyc` | 7 (submit, list, status, resubmit, review, pending, documents) | JWT / Admin |
 | Disputes | `/api/dispute` | 12 (open, list, get, evidence, messages, resolve, dismiss, pending, by-transaction) | JWT / Admin |
 | Notifications | `/api/notifications` | 8 (list, unread-count, mark-read, preferences, digest, devices register/unregister) | JWT |
-| Admin | `/api/admin` | 32+ (dashboard, users, transactions, KYC, disputes, payments, config, wallet, notifications) | Admin |
+| Admin | `/api/admin` | 32+ (dashboard, users, transactions, KYC, disputes, payments, config, notifications) | Admin |
 | Health | `/api/health` | 2 (basic, ready checks) | None |
 | Webhook | `/api/payments/webhook` | 1 (Paystack webhook) | HMAC-SHA256 |
 
@@ -426,7 +421,6 @@ Complete API documentation is available in [`docs/PAYGARD_COMPLETE_REFERENCE.md`
 |--------|--------|--------|
 | `identity` | AspNetUsers, AspNetRoles, AspNetUserRoles, AspNetRoleClaims, AspNetUserClaims, AspNetUserLogins, AspNetUserTokens | PayGuard.Identity |
 | `escrow` | transactions, transaction_events | PayGuard.Escrow |
-| `wallet` | wallets, wallet_transactions | PayGuard.Wallet |
 | `payments` | payments, payment_links, virtual_accounts | PayGuard.Payments |
 | `kyc` | kyc_documents | PayGuard.KYC |
 | `dispute` | disputes, dispute_evidence, dispute_messages | PayGuard.Dispute |
@@ -481,12 +475,12 @@ The mobile app is a **separate, standalone project** from the .NET backend solut
 src/PayGuard.Mobile/
 ├── App.tsx                          # Root component (providers + navigation)
 ├── src/
-│   ├── api/                         # API clients (auth, escrow, wallet, kyc, etc.)
+│   ├── api/                         # API clients (auth, escrow, kyc, etc.)
 │   ├── components/                  # Shared components (StatusBadge, ConnectivityBanner, etc.)
 │   ├── context/                     # React Contexts (Auth, Theme, Toast, SignalR)
 │   ├── hooks/                       # Custom hooks (useConnectivity, useToast)
 │   ├── navigation/                  # React Navigation setup (RootNavigator, AuthStack, MainTabs)
-│   ├── screens/                     # Screen components (auth, home, transactions, wallet, etc.)
+│   ├── screens/                     # Screen components (auth, home, transactions, etc.)
 │   ├── services/                    # Service layer (SignalR, storage)
 │   ├── theme/                       # Design tokens (colors, spacing, typography)
 │   ├── types/                       # TypeScript types and interfaces
@@ -539,7 +533,6 @@ The test suite covers: AuthContext (admin blocking, login/register flows, sessio
 | PayGuard.Escrow.Tests | **43** | EscrowService lifecycle, fraud detection, event bus, notifications |
 | PayGuard.Identity.Tests | **15** | AuthService: register, login, refresh, OTP, password reset, voice OTP |
 | PayGuard.Dispute.Tests | **47** | Dispute lifecycle + auto-escalation (6) |
-| PayGuard.Wallet.Tests | **33** | Wallet credit/debit/transfer/freeze/unfreeze/withdraw |
 | PayGuard.Payments.Tests | **89** | Payment links (CRUD, expiry, analytics, fee preview, contract fields), virtual accounts, webhooks, receipts |
 | PayGuard.Web.Tests | **248** | Controller integration tests (40), repository tests (42), SignalR hubs, trust score, webhook, auth attributes |
 | **Total** | **539+** | Across 8 test projects |

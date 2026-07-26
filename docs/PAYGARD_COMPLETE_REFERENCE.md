@@ -70,7 +70,6 @@ PayGuard/
 │   ├── PayGuard.Identity/       # Auth module (register, login, JWT, OTP, password reset)
 │   ├── PayGuard.Escrow/         # Escrow engine (transaction lifecycle)
 │   ├── PayGuard.EscrowEngine/   # F# state machine (pure transition logic)
-│   ├── PayGuard.Wallet/         # Wallet module (balance, transfer, freeze)
 │   ├── PayGuard.Payments/       # Payments module (Paystack, virtual accounts, webhooks)
 │   ├── PayGuard.KYC/            # KYC module (document submission, review, expiry)
 │   ├── PayGuard.Dispute/        # Dispute module (resolution, evidence, messages)
@@ -86,7 +85,6 @@ PayGuard/
 │   ├── PayGuard.Escrow.Tests/       # 43 tests
 │   ├── PayGuard.Identity.Tests/     # 15 tests
 │   ├── PayGuard.Dispute.Tests/      # 55 tests
-│   ├── PayGuard.Wallet.Tests/       # 33 tests
 │   ├── PayGuard.Payments.Tests/     # 89 tests
 │   ├── PayGuard.Web.Tests/          # 248 tests
 │   ├── PayGuard.AdminApi.Tests/     # 28 tests
@@ -120,7 +118,6 @@ PayGuard follows a **modular monolith** architecture — a single .NET 10 ASP.NE
 │  └───────────────────────────────────────────────────────────────┘  │
 │                                                                     │
 │  ┌────────┐ ┌────────┐ ┌────────┐ ┌────────┐ ┌────────┐ ┌──────┐  │
-│  │ Auth   │ │ Escrow │ │ Wallet │ │Payment │ │  KYC   │ │Disp. │  │
 │  │Module  │ │Module  │ │Module  │ │Module  │ │Module  │ │Module│  │
 │  └────────┘ └────────┘ └────────┘ └────────┘ └────────┘ └──────┘  │
 │  ┌────────┐ ┌────────────────┐ ┌──────────────────┐               │
@@ -181,8 +178,6 @@ builder.Services.AddEscrowModule(builder.Configuration);
 |--------|--------|------|------------|
 | Identity | `identity` | Users, roles, JWT, OTP | None |
 | Escrow | `escrow` | Transactions, events | Identity, F# EscrowEngine |
-| Wallet | `wallet` | Balances, transfers | Identity |
-| Payments | `payments` | Payments, payment links, virtual accounts | Escrow, Wallet |
 | KYC | `kyc` | KYC documents | Identity, MinIO |
 | Dispute | `dispute` | Disputes, evidence, messages | Escrow, KYC, MinIO |
 | Notifications | `notifications` | Notifications, preferences, devices | Identity |
@@ -285,17 +280,12 @@ Created → AwaitingFunding → Funded → InProgress → Delivered → Released
 5. Buyer confirms satisfaction OR auto-release (Delivered → Released)
 6. Seller receives funds (Released → Payout via Paystack Transfer)
 
-### 3.3 Wallet Module
 
-**Purpose:** User wallet management — balances, transfers, and transaction history.
 
 **Key Components:**
-- `WalletService` — Credit, debit, transfer, freeze, unfreeze, close, withdraw
-- `WalletRepository` — Wallet and transaction persistence
 - `RedisDistributedLockService` — Prevents concurrent debit/transfer operations
 
 **Design Decisions:**
-- Auto-creates wallet on user registration (NGN default)
 - Currency validation on all operations
 - Distributed locks prevent race conditions on financial operations
 - Admin freeze/unfreeze for compliance
@@ -458,7 +448,6 @@ Authorization: Bearer eyJhbGciOiJIUzI1NiIs...
 |------|-----------|-----------|---------------|
 | Auth | AuthController | Register (NIN-only), Set-Email, Verify-Email, Setup-Credentials, Login (username/email), Refresh, Verify-Phone, Forgot/Reset Password, Profile, Logout | Varies |
 | Escrow | TransactionsController | Create, List, Get, Fund, Deliver, Confirm, Release, Cancel, Dispute | Yes |
-| Wallet | WalletController | Get Balance, List Transactions, Transfer, Withdraw | Yes |
 | Payments | PaymentsController | Initialize, Verify, Get, Webhook | Yes (except webhook) |
 | Payment Links | PaymentLinkController | Create, List, Get, Redeem, Delete, Analytics, Fee Preview | Varies |
 | KYC | KYCController | Submit Document, List Documents, Status, Verify-NIN, Verify-BVN, Verify-Face, Bank Account, Verification Status | Yes |
@@ -658,7 +647,6 @@ See `API.md` for the complete reference of all endpoints, request/response schem
 | 1 | Foundation & Core Infrastructure | 14 | **100%** |
 | 2 | Identity & Auth | 10 | **100%** |
 | 3 | Escrow Engine & Transactions | 9 | **100%** |
-| 4 | Payments, Wallet & Release | 12 | **100%** |
 | 4b | Payment Links & Fee Model | 10 | **100%** |
 | 5 | KYC, Trust & Fraud | 20 | **100%** |
 | 6 | Disputes, Notifications & Real-time | 14 | **100%** |
@@ -750,7 +738,6 @@ Events are published to a `payguard.events` topic exchange with the routing key 
 ### Idempotency
 
 - **Webhooks:** Redis key `webhook:{eventId}` with 24h TTL prevents duplicate processing
-- **Distributed Locks:** Redis lock on transaction/wallet operations prevents concurrent mutations
 - **Payment Verification:** Redis cache prevents re-verification of already verified payments
 
 ---
