@@ -19,6 +19,7 @@ using PayGuard.Payments;
 using PayGuard.Shared.Enums;
 using PayGuard.Wallet;
 using PayGuard.Shared.Abstractions;
+using PayGuard.Shared.Middleware;
 using PayGuard.Admin.Application;
 using PayGuard.Admin.Infrastructure;
 using PayGuard.AdminApi.Authorization;
@@ -55,6 +56,13 @@ if (!string.IsNullOrEmpty(seqUrl))
 }
 Log.Logger = loggerConfiguration.CreateLogger();
 builder.Host.UseSerilog();
+
+// Validate production credentials before booting
+if (!ProductionCredentialValidator.Validate(builder.Configuration, builder.Environment.EnvironmentName))
+{
+    Log.CloseAndFlush();
+    Environment.Exit(1);
+}
 
 // Add database-backed configuration provider
 var dbConnString = builder.Configuration.GetConnectionString("Default");
@@ -691,6 +699,7 @@ using (var scope = app.Services.CreateScope())
 // Middleware pipeline
 app.UseDefaultFiles();
 app.UseStaticFiles();
+app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseMiddleware<ApiVersioningMiddleware>();
 app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseMiddleware<ExceptionHandlingMiddleware>();

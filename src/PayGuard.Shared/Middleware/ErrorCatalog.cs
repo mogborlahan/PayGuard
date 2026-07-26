@@ -1,0 +1,74 @@
+namespace PayGuard.Shared.Middleware;
+
+/// <summary>
+/// Central error message catalog.
+/// Every error code the application can emit has a corresponding catalog entry.
+/// This ensures consistent tone, pairs "what happened" with "what to do next",
+/// and makes future translation possible.
+/// Follows the PayGuard Error Handling Architecture spec (§4).
+/// </summary>
+public static class ErrorCatalog
+{
+    /// <summary>
+    /// Gets the error entry for a given error code.
+    /// </summary>
+    public static ErrorCatalogEntry GetEntry(string errorCode) =>
+        Entries.TryGetValue(errorCode, out var entry) ? entry : UnknownError;
+
+    /// <summary>
+    /// Gets the error entry for a given exception type name.
+    /// </summary>
+    public static ErrorCatalogEntry GetEntryForException(string exceptionTypeName) =>
+        ExceptionMap.TryGetValue(exceptionTypeName, out var code) ? GetEntry(code) : UnknownError;
+
+    private static readonly Dictionary<string, ErrorCatalogEntry> Entries = new()
+    {
+        ["VALIDATION_ERROR"] = new("One or more fields are invalid.", false, "REVIEW_INPUT"),
+        ["NOT_FOUND"] = new("The requested resource was not found.", false, "CONTACT_SUPPORT"),
+        ["UNAUTHORIZED"] = new("You are not authorized to perform this action.", false, "NONE"),
+        ["FORBIDDEN"] = new("You don't have permission to access this resource.", false, "NONE"),
+        ["CONFLICT"] = new("This action conflicts with the current state of the resource.", false, "REVIEW_INPUT"),
+        ["SERVICE_TIMEOUT"] = new("The request timed out. Please try again.", true, "RETRY"),
+        ["EXTERNAL_DOWN"] = new("An external service is temporarily unavailable. Please try again later.", true, "RETRY"),
+        ["RATE_LIMITED"] = new("Too many requests. Please wait before trying again.", true, "RETRY"),
+        ["INTERNAL_ERROR"] = new("An unexpected error occurred. Our team has been notified.", false, "CONTACT_SUPPORT"),
+        ["PAYMENT_FAILED"] = new("The payment could not be processed. Please check your payment method and try again.", false, "RETRY"),
+        ["PAYOUT_FAILED"] = new("Your release is being processed and may take longer than usual. You'll be notified the moment it completes.", false, "NONE"),
+        ["IDENTITY_UNAVAILABLE"] = new("Identity verification is temporarily unavailable. We'll email you the moment it's back.", true, "NONE"),
+        ["UPLOAD_FAILED"] = new("Your upload didn't go through. Please try again. Your session has not been affected.", true, "RETRY"),
+        ["TRANSACTION_LOCKED"] = new("This transaction is reserved for a different account.", false, "CONTACT_SUPPORT"),
+        ["DISPUTE_CLOSED"] = new("This dispute has already been resolved or dismissed.", false, "NONE"),
+        ["SESSION_EXPIRED"] = new("Your session has expired. Please log in again.", false, "RETRY"),
+        ["INSUFFICIENT_FUNDS"] = new("Insufficient funds to complete this transaction.", false, "REVIEW_INPUT"),
+        ["MAINTENANCE_MODE"] = new("The platform is undergoing maintenance. Please try again shortly.", true, "NONE"),
+    };
+
+    private static readonly Dictionary<string, string> ExceptionMap = new()
+    {
+        ["ArgumentException"] = "VALIDATION_ERROR",
+        ["ArgumentNullException"] = "VALIDATION_ERROR",
+        ["ArgumentOutOfRangeException"] = "VALIDATION_ERROR",
+        ["KeyNotFoundException"] = "NOT_FOUND",
+        ["UnauthorizedAccessException"] = "UNAUTHORIZED",
+        ["InvalidOperationException"] = "CONFLICT",
+        ["TimeoutException"] = "SERVICE_TIMEOUT",
+        ["HttpRequestException"] = "EXTERNAL_DOWN",
+        ["TaskCanceledException"] = "SERVICE_TIMEOUT",
+        ["OperationCanceledException"] = "SERVICE_TIMEOUT",
+    };
+
+    private static readonly ErrorCatalogEntry UnknownError = new(
+        "Something unexpected happened. If this persists, please contact support.",
+        false, "CONTACT_SUPPORT");
+}
+
+/// <summary>
+/// A single entry in the error catalog.
+/// </summary>
+/// <param name="Message">User-facing message describing what happened and what to do.</param>
+/// <param name="Retryable">Whether the user can safely retry the operation.</param>
+/// <param name="NextAction">Recommended next action for the user or UI.</param>
+public record ErrorCatalogEntry(string Message, bool Retryable, string NextAction)
+{
+    public string NextAction { get; init; } = NextAction ?? "CONTACT_SUPPORT";
+}

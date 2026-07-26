@@ -20,6 +20,7 @@ using PayGuard.Payments;
 using PayGuard.Shared.Enums;
 using PayGuard.Wallet;
 using PayGuard.Shared.Abstractions;
+using PayGuard.Shared.Middleware;
 using PayGuard.Web.Hubs;
 using PayGuard.Web.Infrastructure;
 using PayGuard.Web.Middleware;
@@ -53,6 +54,13 @@ if (!string.IsNullOrEmpty(seqUrl))
 }
 Log.Logger = loggerConfiguration.CreateLogger();
 builder.Host.UseSerilog();
+
+// Validate production credentials before booting
+if (!ProductionCredentialValidator.Validate(builder.Configuration, builder.Environment.EnvironmentName))
+{
+    Log.CloseAndFlush();
+    Environment.Exit(1);
+}
 
 builder.Services.AddControllersWithViews(options =>
 {
@@ -622,6 +630,7 @@ using (var scope = app.Services.CreateScope())
     catch (Exception ex) { Log.Warning(ex, "Could not bootstrap mock mode config (expected in test environment)"); }
 }
 
+app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseMiddleware<ApiVersioningMiddleware>();
 app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
