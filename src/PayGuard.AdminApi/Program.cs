@@ -10,6 +10,7 @@ using Npgsql;
 using PayGuard.Admin;
 using PayGuard.Dispute;
 using PayGuard.Escrow;
+using PayGuard.Escrow.Services;
 using PayGuard.Identity;
 using PayGuard.Identity.Domain;
 using PayGuard.KYC;
@@ -18,6 +19,8 @@ using PayGuard.Payments;
 using PayGuard.Shared.Enums;
 using PayGuard.Wallet;
 using PayGuard.Shared.Abstractions;
+using PayGuard.Admin.Application;
+using PayGuard.Admin.Infrastructure;
 using PayGuard.AdminApi.Authorization;
 using PayGuard.AdminApi.Hubs;
 using PayGuard.AdminApi.Infrastructure;
@@ -32,18 +35,15 @@ using StackExchange.Redis;
 var envFile = new[] { ".env", Path.Combine("..", ".env") }
     .Select(p => Path.GetFullPath(p))
     .FirstOrDefault(File.Exists);
-
 if (envFile is not null)
     DotNetEnv.Env.Load(envFile);
 
 var builder = WebApplication.CreateBuilder(args);
-
 var loggerConfiguration = new LoggerConfiguration()
     .ReadFrom.Configuration(builder.Configuration)
     .Enrich.FromLogContext()
     .Enrich.WithProperty("Application", "PayGuard.AdminApi")
     .Enrich.WithProperty("Environment", builder.Environment.EnvironmentName);
-
 var seqUrl = builder.Configuration["Seq:ServerUrl"];
 if (!string.IsNullOrEmpty(seqUrl))
 {
@@ -53,235 +53,163 @@ if (!string.IsNullOrEmpty(seqUrl))
         restrictedToMinimumLevel: Serilog.Events.LogEventLevel.Information,
         period: TimeSpan.FromSeconds(2));
 }
-
 Log.Logger = loggerConfiguration.CreateLogger();
 builder.Host.UseSerilog();
 
-// ── Controllers ────────────────────────────────────────────────────
-builder.Services.AddControllers(options =>
+// Add database-backed configuration provider
+var dbConnString = builder.Configuration.GetConnectionString("Default");
+if (!string.IsNullOrEmpty(dbConnString))
+    ((Microsoft.Extensions.Configuration.IConfigurationBuilder)builder.Configuration)
+        .Add(new AdminDbConfigurationSource(dbConnString));
+
+builder.Services.Configure<HostOptions>(options =>
 {
-    options.Conventions.Add(new VersionPrefixConvention());
+    options.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.Ignore;
 });
+
+builder.Services.AddControllers(options => { options.Conventions.Add(new VersionPrefixConvention()); });
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
     options.SwaggerDoc("v1", new()
     {
-        Title = "PayGuard Admin API",
-        Version = "v1",
-        Description = "Internal admin API for PayGuard escrow platform — dashboard, user management, transactions, KYC, disputes, and audit.",
-        Contact = new()
-        {
-            Name = "PayGuard Admin",
-            Email = "admin@payguard.com"
-        }
+        Title = "PayGuard Admin API", Version = "v1",
+        Description = "Internal admin API for PayGuard escrow platform",
+        Contact = new() { Name = "PayGuard Admin", Email = "admin@payguard.com" }
     });
-
-    options.AddServer(new Microsoft.OpenApi.OpenApiServer
-    {
-        Url = "http://localhost:5002",
-        Description = "Local development"
-    });
-
+    options.AddServer(new Microsoft.OpenApi.OpenApiServer { Url = "http://localhost:5002", Description = "Local development" });
     options.AddSecurityDefinition("Bearer", new Microsoft.OpenApi.OpenApiSecurityScheme
     {
-        Name = "Authorization",
-        In = Microsoft.OpenApi.ParameterLocation.Header,
-        Type = Microsoft.OpenApi.SecuritySchemeType.Http,
-        Scheme = "bearer",
+        Name = "Authorization", In = Microsoft.OpenApi.ParameterLocation.Header,
+        Type = Microsoft.OpenApi.SecuritySchemeType.Http, Scheme = "bearer",
         BearerFormat = "JWT",
         Description = "Enter your admin JWT token from /api/admin/auth/login"
     });
-
     options.AddSecurityRequirement(doc => new Microsoft.OpenApi.OpenApiSecurityRequirement
     {
         { new Microsoft.OpenApi.OpenApiSecuritySchemeReference("Bearer"), new List<string>() }
     });
 });
 
-// ── JWT (separate issuer/secret for admin tokens) ──────────────────
 var jwtSecret = builder.Configuration["Jwt:Secret"]!;
 if (string.IsNullOrEmpty(jwtSecret) || jwtSecret.Length < 32)
-{
     Log.Warning("JWT Secret is missing or too short. Set Jwt:Secret in configuration.");
-}
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
         options.TokenValidationParameters = new TokenValidationParameters
         {
-            ValidateIssuer = true,
-            ValidateAudience = true,
-            ValidateLifetime = true,
+            ValidateIssuer = true, ValidateAudience = true, ValidateLifetime = true,
             ValidateIssuerSigningKey = true,
             ValidIssuer = builder.Configuration["Jwt:Issuer"],
             ValidAudience = builder.Configuration["Jwt:Audience"],
-            IssuerSigningKey = new SymmetricSecurityKey(
-                Encoding.UTF8.GetBytes(jwtSecret))
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecret))
         };
-
-        // Check JWT blacklist on every authenticated request
         options.Events = new JwtBearerEvents
         {
             OnTokenValidated = async context =>
             {
                 var jti = context.Principal?.FindFirst(JwtRegisteredClaimNames.Jti)?.Value;
-                if (string.IsNullOrEmpty(jti))
-                {
-                    context.Fail("Token missing required jti claim");
-                    return;
-                }
-
-                var blacklistService = context.HttpContext.RequestServices
-                    .GetRequiredService<ITokenBlacklistService>();
-
-                if (await blacklistService.IsJwtBlacklistedAsync(jti))
-                {
-                    context.Fail("Token has been revoked");
-                    return;
-                }
-
+                if (string.IsNullOrEmpty(jti)) { context.Fail("Token missing required jti claim"); return; }
+                var blacklistService = context.HttpContext.RequestServices.GetRequiredService<ITokenBlacklistService>();
+                if (await blacklistService.IsJwtBlacklistedAsync(jti)) { context.Fail("Token has been revoked"); return; }
                 var subClaim = context.Principal?.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
                 if (!string.IsNullOrEmpty(subClaim) && Guid.TryParse(subClaim, out var userId))
                 {
                     if (await blacklistService.IsUserBlacklistedAsync(userId))
-                    {
                         context.Fail("User tokens have been revoked. Please log in again.");
+                    try
+                    {
+                        var sessionCache = context.HttpContext.RequestServices
+                            .GetRequiredService<PayGuard.Identity.Infrastructure.RedisSessionCacheService>();
+                        var sessionEntry = await sessionCache.GetSessionByJtiAsync(jti);
+                        if (sessionEntry is null || !sessionEntry.IsValid)
+                            context.Fail("Session has been terminated. Please log in again.");
+                    }
+                    catch (Exception ex)
+                    {
+                        var logger = context.HttpContext.RequestServices.GetRequiredService<ILogger<Program>>();
+                        logger.LogWarning(ex, "Session validation skipped (non-critical)");
                     }
                 }
             }
         };
     });
 
-// ── Permission-based authorization ──────────────────────────────
-// Each permission maps to roles that grant it via <see cref="RolePermissions"/>.
-// Controllers use [RequirePermission(Permissions.XXX)] to enforce access.
-// The legacy "AdminOnly" policy is kept for backward-compatible SignalR hub auth.
 builder.Services.AddAuthorization(options =>
 {
-    options.AddPolicy("AdminOnly", policy =>
-        policy.RequireRole("SuperAdmin", "SupportAgent", "Admin"));
-
-    // Register granular permission policies
+    options.AddPolicy("AdminOnly", policy => policy.RequireRole("SuperAdmin", "SupportAgent", "Admin"));
     options.AddAdminPermissionPolicies();
 });
 
-// ── Redis ─────────────────────────────────────────────────────────
 builder.Services.AddSingleton<IConnectionMultiplexer>(sp =>
 {
     var config = builder.Configuration.GetConnectionString("Redis");
     return ConnectionMultiplexer.Connect(config!);
 });
-
 builder.Services.AddScoped<ITokenBlacklistService, RedisTokenBlacklistService>();
+builder.Services.AddScoped<RedisTokenBlacklistService>();
 builder.Services.AddScoped<IDistributedLockService, RedisDistributedLockService>();
-
-// ── SignalR ───────────────────────────────────────────────────────
 builder.Services.AddSignalR();
 
-// ── OpenTelemetry ─────────────────────────────────────────────────
 var otlpEndpoint = builder.Configuration["Otlp:Endpoint"];
 var useOtlp = !string.IsNullOrEmpty(otlpEndpoint);
-
 builder.Services.AddOpenTelemetry()
-    .ConfigureResource(resource => resource
-        .AddService("PayGuard.AdminApi", serviceVersion: "1.0.0"))
+    .ConfigureResource(resource => resource.AddService("PayGuard.AdminApi", serviceVersion: "1.0.0"))
     .WithMetrics(metrics =>
     {
-        metrics.AddAspNetCoreInstrumentation()
-               .AddHttpClientInstrumentation()
-               .AddRuntimeInstrumentation()
-               .AddMeter("Microsoft.AspNetCore.Hosting", "Microsoft.AspNetCore.Server.Kestrel");
-
-        if (useOtlp)
-            metrics.AddOtlpExporter(options => options.Endpoint = new Uri(otlpEndpoint!));
-        else if (builder.Environment.IsDevelopment())
-            metrics.AddConsoleExporter();
+        metrics.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddRuntimeInstrumentation()
+            .AddMeter("Microsoft.AspNetCore.Hosting", "Microsoft.AspNetCore.Server.Kestrel");
+        if (useOtlp) metrics.AddOtlpExporter(options => options.Endpoint = new Uri(otlpEndpoint!));
+        else if (builder.Environment.IsDevelopment()) metrics.AddConsoleExporter();
     })
     .WithTracing(tracing =>
     {
-        tracing.AddAspNetCoreInstrumentation()
-               .AddHttpClientInstrumentation()
-               .AddEntityFrameworkCoreInstrumentation();
-
-        if (useOtlp)
-            tracing.AddOtlpExporter(options => options.Endpoint = new Uri(otlpEndpoint!));
-        else if (builder.Environment.IsDevelopment())
-            tracing.AddConsoleExporter();
+        tracing.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddEntityFrameworkCoreInstrumentation();
+        if (useOtlp) tracing.AddOtlpExporter(options => options.Endpoint = new Uri(otlpEndpoint!));
+        else if (builder.Environment.IsDevelopment()) tracing.AddConsoleExporter();
     });
 
-// ── CORS (admin portal access from browser) ───────────────────────
-var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
-    ?? ["*"];
-
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? ["*"];
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AdminApiCors", policy =>
     {
         if (allowedOrigins.Length == 1 && allowedOrigins[0] == "*")
-        {
-            policy.AllowAnyOrigin()
-                  .AllowAnyMethod()
-                  .AllowAnyHeader();
-        }
+            policy.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader();
         else
-        {
-            policy.WithOrigins(allowedOrigins)
-                  .AllowAnyMethod()
-                  .AllowAnyHeader()
-                  .AllowCredentials();
-        }
+            policy.WithOrigins(allowedOrigins).AllowAnyMethod().AllowAnyHeader().AllowCredentials();
     });
 });
 
-// ── Rate Limiting ────────────────────────────────────────────────
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = 429;
-
-    options.AddFixedWindowLimiter("Global", opt =>
-    {
-        opt.PermitLimit = 300;
-        opt.Window = TimeSpan.FromMinutes(1);
-        opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-        opt.QueueLimit = 0;
-    });
-
-    options.AddFixedWindowLimiter("AdminLogin", opt =>
-    {
-        opt.PermitLimit = 10;
-        opt.Window = TimeSpan.FromMinutes(1);
-        opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-        opt.QueueLimit = 0;
-    });
+    options.AddFixedWindowLimiter("Global", opt => { opt.PermitLimit = 300; opt.Window = TimeSpan.FromMinutes(1); opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
+    options.AddFixedWindowLimiter("AdminLogin", opt => { opt.PermitLimit = 10; opt.Window = TimeSpan.FromMinutes(1); opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
 });
 
-// ── Module registrations (shared business logic) ─────────────────
 var connectionString = builder.Configuration.GetConnectionString("Default")!;
 builder.Services.AddHealthChecks()
     .AddAsyncCheck("postgres", async ct =>
     {
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeoutCts.CancelAfter(TimeSpan.FromSeconds(5));
-        var timeoutToken = timeoutCts.Token;
         try
         {
             await using var conn = new NpgsqlConnection(connectionString);
-            await conn.OpenAsync(timeoutToken);
+            await conn.OpenAsync(timeoutCts.Token);
             await using var cmd = conn.CreateCommand();
             cmd.CommandText = "SELECT 1";
-            await cmd.ExecuteScalarAsync(timeoutToken);
+            await cmd.ExecuteScalarAsync(timeoutCts.Token);
             return Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckResult.Healthy("PostgreSQL is reachable");
         }
         catch (OperationCanceledException)
         {
-            return Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckResult.Unhealthy("PostgreSQL health check timed out after 5 seconds");
+            return Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckResult.Unhealthy("PostgreSQL health check timed out");
         }
-        catch (Exception ex)
-        {
-            return Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckResult.Unhealthy($"PostgreSQL: {ex.Message}");
-        }
+        catch (Exception ex) { return Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckResult.Unhealthy($"PostgreSQL: {ex.Message}"); }
     });
 
 builder.Services.AddEscrowModule(builder.Configuration);
@@ -293,8 +221,66 @@ builder.Services.AddAdminModule(builder.Configuration);
 builder.Services.AddPaymentsModule(builder.Configuration);
 builder.Services.AddNotificationsModule(builder.Configuration);
 builder.Services.AddScoped<DashboardService>();
+builder.Services.AddScoped<ImmuDbAuditService>();
+builder.Services.AddScoped<TrustScoreEventService>();
+builder.Services.AddSingleton<UserConnectionTracker>();
+builder.Services.AddSingleton<ConfigChangeNotifier>();
+builder.Services.AddHostedService<ConfigChangeListenerService>();
+builder.Services.AddHostedService<AdminSessionRevocationListener>();
+builder.Services.AddHostedService<PayGuard.Identity.Infrastructure.SessionExpiryService>();
 
-// Re-instate JWT Bearer as the default scheme
+// Adapter selectors with write delegates
+builder.Services.AddScoped<IAdapterSelector<IPaymentProviderAdapter>>(sp =>
+{
+    var adapters = sp.GetRequiredService<IEnumerable<IPaymentProviderAdapter>>();
+    var configProvider = sp.GetRequiredService<AdapterConfigurationProvider>();
+    var logger = sp.GetRequiredService<ILogger<ConfigDrivenAdapterSelector<IPaymentProviderAdapter>>>();
+    var configService = sp.GetRequiredService<ConfigurationService>();
+    return new ConfigDrivenAdapterSelector<IPaymentProviderAdapter>(
+        adapters, a => a.ProviderName,
+        async a => { var h = await a.GetHealthStatusAsync(); return h.IsHealthy; },
+        configProvider, logger, configPrefix: "payment", defaultProvider: "paystack",
+        writeConfig: async (key, value) =>
+        {
+            var result = await configService.SetConfigurationAsync(new SetConfigurationCommand(key, value, $"Adapter config change: {key}", Guid.Empty));
+            if (result.IsFailure) logger.LogWarning("Failed to persist adapter config {Key}: {Error}", key, result.Error);
+        });
+});
+
+builder.Services.AddScoped<IAdapterSelector<IIdentityVendorAdapter>>(sp =>
+{
+    var adapters = sp.GetRequiredService<IEnumerable<IIdentityVendorAdapter>>();
+    var configProvider = sp.GetRequiredService<AdapterConfigurationProvider>();
+    var logger = sp.GetRequiredService<ILogger<ConfigDrivenAdapterSelector<IIdentityVendorAdapter>>>();
+    var configService = sp.GetRequiredService<ConfigurationService>();
+    return new ConfigDrivenAdapterSelector<IIdentityVendorAdapter>(
+        adapters, a => a.VendorName,
+        async a => { try { return await a.CheckHealthAsync(); } catch { return false; } },
+        configProvider, logger, configPrefix: "identity", defaultProvider: "Prembly",
+        writeConfig: async (key, value) =>
+        {
+            var result = await configService.SetConfigurationAsync(new SetConfigurationCommand(key, value, $"Identity adapter config change: {key}", Guid.Empty));
+            if (result.IsFailure) logger.LogWarning("Failed to persist identity adapter config {Key}: {Error}", key, result.Error);
+        });
+});
+
+builder.Services.AddScoped<IAdapterSelector<IIvrGateway>>(sp =>
+{
+    var adapters = sp.GetRequiredService<IEnumerable<IIvrGateway>>();
+    var configProvider = sp.GetRequiredService<AdapterConfigurationProvider>();
+    var logger = sp.GetRequiredService<ILogger<ConfigDrivenAdapterSelector<IIvrGateway>>>();
+    var configService = sp.GetRequiredService<ConfigurationService>();
+    return new ConfigDrivenAdapterSelector<IIvrGateway>(
+        adapters, a => a switch { AfricaTalkingVoiceGateway => "africastalking", TwilioVoiceGateway => "twilio", _ => "mock" },
+        async a => { try { return true; } catch { return false; } },
+        configProvider, logger, configPrefix: "ivr", defaultProvider: "africastalking",
+        writeConfig: async (key, value) =>
+        {
+            var result = await configService.SetConfigurationAsync(new SetConfigurationCommand(key, value, $"IVR adapter config change: {key}", Guid.Empty));
+            if (result.IsFailure) logger.LogWarning("Failed to persist IVR adapter config {Key}: {Error}", key, result.Error);
+        });
+});
+
 builder.Services.AddAuthentication(options =>
 {
     options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -306,50 +292,481 @@ var app = builder.Build();
 using (var scope = app.Services.CreateScope())
 {
     var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
+
+    // Bootstrap UserType column first
+    try
+    {
+        var identityCtx = scope.ServiceProvider.GetRequiredService<PayGuard.Identity.Infrastructure.IdentityDbContext>();
+        await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"UserType\" integer NOT NULL DEFAULT 0");
+        Log.Information("UserType column bootstrapped on AspNetUsers");
+        try
+        {
+            await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"DeviceId\" text");
+            await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"Username\" text");
+            await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"NinVerified\" boolean NOT NULL DEFAULT false");
+            await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"BvnVerified\" boolean NOT NULL DEFAULT false");
+            await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"FaceMatched\" boolean NOT NULL DEFAULT false");
+            await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"NinNumber\" text");
+            await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"BankName\" text");
+            await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"BankAccountNumber\" text");
+            await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"BankAccountName\" text");
+            await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"BuyerEscrowId\" character varying(9)");
+            await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"KybVerified\" boolean NOT NULL DEFAULT false");
+            Log.Information("KYC component columns bootstrapped on AspNetUsers");
+        }
+        catch (Exception ex) { Log.Warning(ex, "Could not bootstrap KYC component columns"); }
+    }
+    catch (Exception ex) { Log.Warning(ex, "Could not bootstrap UserType column"); }
+
+    // Bootstrap Delivery/Return/Rider tables
+    try
+    {
+        var escrowCtx = scope.ServiceProvider.GetRequiredService<PayGuard.Escrow.Infrastructure.EscrowDbContext>();
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE TABLE IF NOT EXISTS escrow.delivery_records (
+                ""Id"" uuid NOT NULL, ""TransactionId"" uuid NOT NULL, ""Status"" integer NOT NULL,
+                ""DispatchType"" integer NOT NULL, ""RiderOrBusName"" character varying(200) NOT NULL,
+                ""RiderOrBusPhone"" character varying(30) NOT NULL, ""PickupStationName"" character varying(200),
+                ""PickupStationAddress"" character varying(300), ""FormalCourierName"" character varying(200),
+                ""FormalCourierTrackingCode"" character varying(100), ""DeliveryPin"" character varying(6) NOT NULL,
+                ""HandoffPhotoUrl"" character varying(1000), ""HandoffPhotoTakenAt"" timestamp with time zone,
+                ""DispatchedAt"" timestamp with time zone NOT NULL, ""ConfirmedAt"" timestamp with time zone,
+                ""TransactionAmount"" numeric(18,2) NOT NULL, ""PinAttemptCount"" integer NOT NULL DEFAULT 0,
+                ""FlaggedForReview"" boolean NOT NULL DEFAULT false,
+                ""CreatedAt"" timestamp with time zone NOT NULL, ""UpdatedAt"" timestamp with time zone NOT NULL,
+                PRIMARY KEY (""Id""),
+                CONSTRAINT FK_delivery_records_transactions_TransactionId FOREIGN KEY (""TransactionId"") REFERENCES escrow.transactions(""Id"") ON DELETE CASCADE)");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"CREATE UNIQUE INDEX IF NOT EXISTS IX_delivery_records_TransactionId ON escrow.delivery_records (""TransactionId"")");
+
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE TABLE IF NOT EXISTS escrow.return_records (
+                ""Id"" uuid NOT NULL, ""TransactionId"" uuid NOT NULL, ""DisputeId"" uuid NOT NULL,
+                ""Status"" integer NOT NULL, ""FaultParty"" integer NOT NULL, ""CostResponsibility"" integer NOT NULL,
+                ""ReturnDeadline"" timestamp with time zone NOT NULL,
+                ""RiderOrBusName"" character varying(200) NOT NULL, ""RiderOrBusPhone"" character varying(30) NOT NULL,
+                ""ReturnPin"" character varying(6) NOT NULL, ""HandoffPhotoUrl"" character varying(1000) NOT NULL,
+                ""DispatchedAt"" timestamp with time zone, ""ConfirmedAt"" timestamp with time zone,
+                ""CreatedAt"" timestamp with time zone NOT NULL, ""UpdatedAt"" timestamp with time zone NOT NULL,
+                PRIMARY KEY (""Id""),
+                CONSTRAINT FK_return_records_transactions_TransactionId FOREIGN KEY (""TransactionId"") REFERENCES escrow.transactions(""Id"") ON DELETE CASCADE)");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"CREATE UNIQUE INDEX IF NOT EXISTS IX_return_records_TransactionId ON escrow.return_records (""TransactionId"")");
+
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE TABLE IF NOT EXISTS escrow.rider_reputation (
+                ""Id"" uuid NOT NULL, ""PhoneNumber"" character varying(30) NOT NULL,
+                ""TotalDeliveriesCount"" integer NOT NULL DEFAULT 0, ""DisputedDeliveriesCount"" integer NOT NULL DEFAULT 0,
+                ""LastUsedAt"" timestamp with time zone, ""FirstSeenAt"" timestamp with time zone NOT NULL,
+                ""CreatedAt"" timestamp with time zone NOT NULL, ""UpdatedAt"" timestamp with time zone NOT NULL,
+                PRIMARY KEY (""Id""))");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"CREATE UNIQUE INDEX IF NOT EXISTS IX_rider_reputation_PhoneNumber ON escrow.rider_reputation (""PhoneNumber"")");
+        Log.Information("Delivery/Return/Rider tables bootstrapped on escrow schema");
+    }
+    catch (Exception ex) { Log.Warning(ex, "Could not bootstrap Delivery/Return/Rider tables"); }
+
+    // IVR columns on delivery_records
+    try
+    {
+        var escrowCtx = scope.ServiceProvider.GetRequiredService<PayGuard.Escrow.Infrastructure.EscrowDbContext>();
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE escrow.delivery_records ADD COLUMN IF NOT EXISTS ""FullCodeHash"" character varying(64)");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE escrow.delivery_records ADD COLUMN IF NOT EXISTS ""SellerPin"" character varying(4)");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE escrow.delivery_records ADD COLUMN IF NOT EXISTS ""BuyerPin"" character varying(4)");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE escrow.delivery_records ADD COLUMN IF NOT EXISTS ""DispatchAttemptCount"" integer NOT NULL DEFAULT 0");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE escrow.delivery_records ADD COLUMN IF NOT EXISTS ""DeliveryAttemptCount"" integer NOT NULL DEFAULT 0");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE escrow.delivery_records ADD COLUMN IF NOT EXISTS ""DispatchCallSid"" character varying(100)");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE escrow.delivery_records ADD COLUMN IF NOT EXISTS ""DeliveryCallSid"" character varying(100)");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE escrow.delivery_records ADD COLUMN IF NOT EXISTS ""DispatchCallRecordingUrl"" character varying(1000)");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE escrow.delivery_records ADD COLUMN IF NOT EXISTS ""DeliveryCallRecordingUrl"" character varying(1000)");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE escrow.delivery_records ADD COLUMN IF NOT EXISTS ""DispatchConfirmedAt"" timestamp with time zone");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE escrow.delivery_records ADD COLUMN IF NOT EXISTS ""LockedReason"" character varying(200)");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE escrow.delivery_records ADD COLUMN IF NOT EXISTS ""ReissuedFromId"" uuid");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE escrow.delivery_records ADD COLUMN IF NOT EXISTS ""ReissueCount"" integer NOT NULL DEFAULT 0");
+        Log.Information("IVR columns bootstrapped on delivery_records");
+    }
+    catch (Exception ex) { Log.Warning(ex, "Could not bootstrap IVR columns on delivery_records"); }
+
+    // IVR call log table
+    try
+    {
+        var escrowCtx = scope.ServiceProvider.GetRequiredService<PayGuard.Escrow.Infrastructure.EscrowDbContext>();
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE TABLE IF NOT EXISTS escrow.ivr_call_logs (
+                ""Id"" uuid NOT NULL, ""DeliveryRecordId"" uuid NOT NULL, ""Leg"" integer NOT NULL,
+                ""Direction"" integer NOT NULL, ""FromNumber"" character varying(30) NOT NULL,
+                ""ToNumber"" character varying(30) NOT NULL, ""DtmfEnteredHash"" character varying(64),
+                ""Result"" integer NOT NULL, ""CallDurationMs"" integer, ""ProviderCallSid"" character varying(100),
+                ""RecordingUrl"" character varying(1000), ""Notes"" character varying(500),
+                ""CreatedAt"" timestamp with time zone NOT NULL,
+                PRIMARY KEY (""Id""),
+                CONSTRAINT FK_ivr_call_logs_delivery_records_DeliveryRecordId FOREIGN KEY (""DeliveryRecordId"") REFERENCES escrow.delivery_records(""Id"") ON DELETE CASCADE)");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_ivr_call_logs_DeliveryRecordId ON escrow.ivr_call_logs (""DeliveryRecordId"")");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_ivr_call_logs_ProviderCallSid ON escrow.ivr_call_logs (""ProviderCallSid"")");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_ivr_call_logs_CreatedAt ON escrow.ivr_call_logs (""CreatedAt"")");
+        Log.Information("IVR call log table bootstrapped");
+    }
+    catch (Exception ex) { Log.Warning(ex, "Could not bootstrap IVR call log table"); }
+
+    // IVR rate limit counters
+    try
+    {
+        var escrowCtx = scope.ServiceProvider.GetRequiredService<PayGuard.Escrow.Infrastructure.EscrowDbContext>();
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE TABLE IF NOT EXISTS escrow.ivr_rate_limit_counters (
+                ""Id"" uuid NOT NULL, ""WindowStart"" timestamp with time zone NOT NULL,
+                ""WindowType"" integer NOT NULL, ""CallCount"" integer NOT NULL DEFAULT 0,
+                ""MismatchCount"" integer NOT NULL DEFAULT 0,
+                ""CreatedAt"" timestamp with time zone NOT NULL, ""UpdatedAt"" timestamp with time zone NOT NULL,
+                PRIMARY KEY (""Id""))");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_ivr_rate_limit_counters_WindowStart_WindowType ON escrow.ivr_rate_limit_counters (""WindowStart"", ""WindowType"")");
+        Log.Information("IVR rate limit counter table bootstrapped");
+    }
+    catch (Exception ex) { Log.Warning(ex, "Could not bootstrap IVR rate limit counter table"); }
+
+    // Telephony cost logs
+    try
+    {
+        var escrowCtx = scope.ServiceProvider.GetRequiredService<PayGuard.Escrow.Infrastructure.EscrowDbContext>();
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE TABLE IF NOT EXISTS escrow.telephony_cost_logs (
+                ""Id"" uuid NOT NULL, ""DeliveryRecordId"" uuid NOT NULL, ""CallSid"" character varying(100) NOT NULL,
+                ""Provider"" character varying(50) NOT NULL, ""Leg"" integer NOT NULL,
+                ""CallDurationMs"" integer NOT NULL DEFAULT 0, ""EstimatedCost"" numeric(18,4) NOT NULL,
+                ""ActualCost"" numeric(18,4), ""Currency"" character varying(3) NOT NULL DEFAULT 'NGN',
+                ""RatePerMinute"" numeric(18,4) NOT NULL DEFAULT 0, ""Status"" integer NOT NULL DEFAULT 0,
+                ""Notes"" character varying(500),
+                ""CreatedAt"" timestamp with time zone NOT NULL, ""UpdatedAt"" timestamp with time zone NOT NULL,
+                PRIMARY KEY (""Id""),
+                CONSTRAINT FK_telephony_cost_logs_delivery_records_DeliveryRecordId FOREIGN KEY (""DeliveryRecordId"") REFERENCES escrow.delivery_records(""Id"") ON DELETE CASCADE)");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_telephony_cost_logs_DeliveryRecordId ON escrow.telephony_cost_logs (""DeliveryRecordId"")");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_telephony_cost_logs_CallSid ON escrow.telephony_cost_logs (""CallSid"")");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_telephony_cost_logs_Provider ON escrow.telephony_cost_logs (""Provider"")");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_telephony_cost_logs_CreatedAt ON escrow.telephony_cost_logs (""CreatedAt"")");
+        Log.Information("Telephony cost logs table bootstrapped");
+    }
+    catch (Exception ex) { Log.Warning(ex, "Could not bootstrap telephony cost logs table"); }
+
+    // Session Management Tables
+    try
+    {
+        var identityCtx = scope.ServiceProvider.GetRequiredService<PayGuard.Identity.Infrastructure.IdentityDbContext>();
+        await identityCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE TABLE IF NOT EXISTS identity.user_sessions (
+                ""Id"" uuid NOT NULL, ""UserId"" uuid NOT NULL, ""Status"" character varying(30) NOT NULL,
+                ""DeviceLabel"" character varying(200), ""IpAddress"" character varying(50),
+                ""UserAgent"" character varying(500),
+                ""CreatedAt"" timestamp with time zone NOT NULL, ""LastActivityAt"" timestamp with time zone NOT NULL,
+                ""IdleExpiresAt"" timestamp with time zone, ""AbsoluteExpiresAt"" timestamp with time zone,
+                ""RevokedAt"" timestamp with time zone, ""RevokedBy"" character varying(50),
+                ""RevocationReason"" character varying(500), ""RefreshTokenFamilyId"" character varying(64),
+                ""RefreshTokenVersion"" integer NOT NULL DEFAULT 1, ""RefreshTokenHash"" character varying(128),
+                ""CurrentJti"" character varying(64), ""DeviceFingerprintHash"" character varying(64),
+                PRIMARY KEY (""Id""),
+                CONSTRAINT FK_user_sessions_users_UserId FOREIGN KEY (""UserId"") REFERENCES identity.""AspNetUsers""(""Id"") ON DELETE CASCADE)");
+        await identityCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE identity.user_sessions ADD COLUMN IF NOT EXISTS ""DeviceFingerprintHash"" character varying(64)");
+        await identityCtx.Database.ExecuteSqlRawAsync(@"CREATE UNIQUE INDEX IF NOT EXISTS IX_user_sessions_user_id_active ON identity.user_sessions (""UserId"") WHERE ""Status"" = 'Active'");
+        await identityCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_user_sessions_UserId ON identity.user_sessions (""UserId"")");
+        await identityCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_user_sessions_Status ON identity.user_sessions (""Status"")");
+
+        await identityCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE TABLE IF NOT EXISTS identity.session_event_logs (
+                ""Id"" uuid NOT NULL, ""SessionId"" uuid NOT NULL, ""UserId"" uuid NOT NULL,
+                ""EventType"" character varying(40) NOT NULL, ""Metadata"" character varying(2000),
+                ""CreatedAt"" timestamp with time zone NOT NULL, PRIMARY KEY (""Id""))");
+        await identityCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_session_event_logs_SessionId ON identity.session_event_logs (""SessionId"")");
+        await identityCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_session_event_logs_UserId ON identity.session_event_logs (""UserId"")");
+        await identityCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_session_event_logs_CreatedAt ON identity.session_event_logs (""CreatedAt"")");
+
+        await identityCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE TABLE IF NOT EXISTS identity.refresh_token_usage_log (
+                ""Id"" uuid NOT NULL, ""SessionId"" uuid, ""TokenFamilyId"" character varying(64) NOT NULL,
+                ""Jti"" character varying(64), ""UsedAt"" timestamp with time zone NOT NULL,
+                ""IpAddress"" character varying(50), ""Result"" integer NOT NULL DEFAULT 0, PRIMARY KEY (""Id""))");
+        await identityCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_refresh_token_usage_log_SessionId ON identity.refresh_token_usage_log (""SessionId"")");
+        await identityCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_refresh_token_usage_log_TokenFamilyId ON identity.refresh_token_usage_log (""TokenFamilyId"")");
+        await identityCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_refresh_token_usage_log_UsedAt ON identity.refresh_token_usage_log (""UsedAt"")");
+        Log.Information("Session management tables bootstrapped");
+    }
+    catch (Exception ex) { Log.Warning(ex, "Could not bootstrap session management tables"); }
+
+    // Trust Score Tables
+    try
+    {
+        var scoringCtx = scope.ServiceProvider.GetRequiredService<PayGuard.Identity.Infrastructure.IdentityDbContext>();
+        await scoringCtx.Database.ExecuteSqlRawAsync(@"CREATE SCHEMA IF NOT EXISTS scoring");
+        await scoringCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE TABLE IF NOT EXISTS scoring.trust_score_snapshots (
+                ""UserId"" uuid NOT NULL, ""StandingScore"" integer NOT NULL, ""StandingTier"" integer NOT NULL,
+                ""DisplayedStandingTier"" integer NOT NULL, ""ExperienceLevel"" integer NOT NULL,
+                ""TotalCompletedTransactions"" integer NOT NULL DEFAULT 0, ""AccountAgeDays"" integer NOT NULL DEFAULT 0,
+                ""Trend"" integer NOT NULL DEFAULT 0, ""LastComputedAt"" timestamp with time zone NOT NULL,
+                ""ScoringConfigVersionId"" uuid NOT NULL,
+                PRIMARY KEY (""UserId""),
+                CONSTRAINT FK_trust_score_snapshots_users_UserId FOREIGN KEY (""UserId"") REFERENCES identity.""AspNetUsers""(""Id"") ON DELETE CASCADE)");
+        await scoringCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE TABLE IF NOT EXISTS scoring.trust_score_event_ledger (
+                ""Id"" uuid NOT NULL, ""UserId"" uuid NOT NULL, ""EventType"" integer NOT NULL,
+                ""RawScoreDelta"" numeric(8,2) NOT NULL, ""AppliedScoreDelta"" numeric(8,2) NOT NULL,
+                ""RunningStandingScoreAfter"" integer NOT NULL, ""RunningDisplayedTierAfter"" integer NOT NULL,
+                ""DisputeSeverity"" integer, ""RelatedTransactionId"" uuid, ""RelatedDisputeId"" uuid,
+                ""ScoringConfigVersionId"" uuid NOT NULL, ""AdminActorId"" uuid,
+                ""ReasonText"" character varying(500) NOT NULL, ""CreatedAt"" timestamp with time zone NOT NULL,
+                PRIMARY KEY (""Id""),
+                CONSTRAINT FK_trust_score_event_ledger_users_UserId FOREIGN KEY (""UserId"") REFERENCES identity.""AspNetUsers""(""Id"") ON DELETE CASCADE)");
+        await scoringCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_trust_score_event_ledger_UserId ON scoring.trust_score_event_ledger (""UserId"")");
+        await scoringCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_trust_score_event_ledger_CreatedAt ON scoring.trust_score_event_ledger (""CreatedAt"")");
+        await scoringCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_trust_score_event_ledger_EventType ON scoring.trust_score_event_ledger (""EventType"")");
+
+        await scoringCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE TABLE IF NOT EXISTS scoring.scoring_config_versions (
+                ""Id"" uuid NOT NULL, ""VersionLabel"" character varying(100) NOT NULL,
+                ""DefaultNewUserScore"" integer NOT NULL DEFAULT 50, ""RollingWindowTransactionCount"" integer NOT NULL DEFAULT 30,
+                ""RollingWindowDays"" integer NOT NULL DEFAULT 90, ""VolumeModifierMax"" numeric(5,2) NOT NULL DEFAULT 0.50,
+                ""DisputeMaxPenalty"" integer NOT NULL DEFAULT 60, ""DisputeCurveK"" numeric(5,3) NOT NULL DEFAULT 0.500,
+                ""SeverityMinorQualityComplaint"" numeric(5,2) NOT NULL DEFAULT 0.50,
+                ""SeverityItemNotAsDescribed"" numeric(5,2) NOT NULL DEFAULT 1.00,
+                ""SeverityNonDeliveryConfirmed"" numeric(5,2) NOT NULL DEFAULT 1.75,
+                ""SeverityConfirmedFraud"" numeric(5,2) NOT NULL DEFAULT 3.00,
+                ""ExperienceDampeningFloor"" numeric(5,2) NOT NULL DEFAULT 0.70,
+                ""ExperienceDampeningDecayRate"" numeric(5,2) NOT NULL DEFAULT 0.15,
+                ""KycBoostValue"" integer NOT NULL DEFAULT 10,
+                ""TierPoorMax"" integer NOT NULL DEFAULT 29, ""TierFairMax"" integer NOT NULL DEFAULT 54,
+                ""TierGoodMax"" integer NOT NULL DEFAULT 74, ""TierStrongMax"" integer NOT NULL DEFAULT 89,
+                ""HysteresisBand"" integer NOT NULL DEFAULT 2, ""MaxTierDropPerSingleEvent"" integer NOT NULL DEFAULT 1,
+                ""ExperienceNewMax"" integer NOT NULL DEFAULT 4, ""ExperienceDevelopingMax"" integer NOT NULL DEFAULT 49,
+                ""ExperienceExperiencedMax"" integer NOT NULL DEFAULT 499,
+                ""EffectiveFrom"" timestamp with time zone NOT NULL, ""EffectiveTo"" timestamp with time zone,
+                ""CreatedBy"" uuid NOT NULL, ""ApprovedBy"" uuid, ""CreatedAt"" timestamp with time zone NOT NULL,
+                PRIMARY KEY (""Id""))");
+        await scoringCtx.Database.ExecuteSqlRawAsync(@"CREATE UNIQUE INDEX IF NOT EXISTS IX_scoring_config_versions_VersionLabel ON scoring.scoring_config_versions (""VersionLabel"")");
+        await scoringCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_scoring_config_versions_EffectiveFrom ON scoring.scoring_config_versions (""EffectiveFrom"")");
+        await scoringCtx.Database.ExecuteSqlRawAsync(@"
+                INSERT INTO scoring.scoring_config_versions (
+                    ""Id"", ""VersionLabel"", ""DefaultNewUserScore"", ""RollingWindowTransactionCount"", ""RollingWindowDays"",
+                    ""VolumeModifierMax"", ""DisputeMaxPenalty"", ""DisputeCurveK"",
+                    ""SeverityMinorQualityComplaint"", ""SeverityItemNotAsDescribed"", ""SeverityNonDeliveryConfirmed"", ""SeverityConfirmedFraud"",
+                    ""ExperienceDampeningFloor"", ""ExperienceDampeningDecayRate"", ""KycBoostValue"",
+                    ""TierPoorMax"", ""TierFairMax"", ""TierGoodMax"", ""TierStrongMax"", ""HysteresisBand"", ""MaxTierDropPerSingleEvent"",
+                    ""ExperienceNewMax"", ""ExperienceDevelopingMax"", ""ExperienceExperiencedMax"",
+                    ""EffectiveFrom"", ""CreatedBy"", ""ApprovedBy"", ""CreatedAt""
+                ) VALUES (
+                    '00000000-0000-0000-0000-000000000000', 'v1.0-initial', 50, 30, 90,
+                    0.50, 60, 0.500, 0.50, 1.00, 1.75, 3.00, 0.70, 0.15, 10,
+                    29, 54, 74, 89, 2, 1, 4, 49, 499,
+                    '2026-01-01 00:00:00+00', '00000000-0000-0000-0000-000000000000',
+                    '00000000-0000-0000-0000-000000000000', NOW()
+                ) ON CONFLICT (""VersionLabel"") DO NOTHING");
+
+        await scoringCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE TABLE IF NOT EXISTS scoring.score_appeals (
+                ""Id"" uuid NOT NULL, ""UserId"" uuid NOT NULL, ""RelatedEventId"" uuid NOT NULL,
+                ""Status"" integer NOT NULL DEFAULT 0, ""UserStatement"" character varying(2000) NOT NULL,
+                ""AdminNotes"" character varying(1000), ""ResolvedBy"" uuid,
+                ""CreatedAt"" timestamp with time zone NOT NULL, ""ResolvedAt"" timestamp with time zone,
+                PRIMARY KEY (""Id""),
+                CONSTRAINT FK_score_appeals_users_UserId FOREIGN KEY (""UserId"") REFERENCES identity.""AspNetUsers""(""Id"") ON DELETE CASCADE,
+                CONSTRAINT FK_score_appeals_ledger_RelatedEventId FOREIGN KEY (""RelatedEventId"") REFERENCES scoring.trust_score_event_ledger(""Id"") ON DELETE CASCADE)");
+        await scoringCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_score_appeals_UserId ON scoring.score_appeals (""UserId"")");
+        await scoringCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_score_appeals_Status ON scoring.score_appeals (""Status"")");
+        await scoringCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_score_appeals_RelatedEventId ON scoring.score_appeals (""RelatedEventId"")");
+        Log.Information("Trust score tables bootstrapped");
+    }
+    catch (Exception ex) { Log.Warning(ex, "Could not bootstrap trust score tables"); }
+
+    // Admin Tables Bootstrap
+    try
+    {
+        var adminCtx = scope.ServiceProvider.GetRequiredService<PayGuard.Admin.Infrastructure.AdminDbContext>();
+        await adminCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE TABLE IF NOT EXISTS admin.audit_logs (
+                ""Id"" uuid NOT NULL, ""AdminId"" uuid NOT NULL, ""Action"" character varying(100) NOT NULL,
+                ""EntityType"" character varying(50) NOT NULL, ""EntityId"" character varying(100) NOT NULL,
+                ""Details"" character varying(2000), ""CreatedAt"" timestamp with time zone NOT NULL,
+                PRIMARY KEY (""Id""),
+                CONSTRAINT FK_audit_logs_users_AdminId FOREIGN KEY (""AdminId"") REFERENCES identity.""AspNetUsers""(""Id"") ON DELETE CASCADE)");
+        await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_audit_logs_AdminId ON admin.audit_logs (""AdminId"")");
+        await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_audit_logs_Action ON admin.audit_logs (""Action"")");
+        await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_audit_logs_CreatedAt ON admin.audit_logs (""CreatedAt"")");
+
+        await adminCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE TABLE IF NOT EXISTS admin.system_configuration_history (
+                ""Id"" uuid NOT NULL, ""SystemConfigurationId"" uuid NOT NULL,
+                ""Key"" character varying(100) NOT NULL, ""OldValue"" text, ""NewValue"" text NOT NULL,
+                ""ChangedBy"" uuid NOT NULL, ""ChangeReason"" character varying(500),
+                ""ApprovalStatus"" integer NOT NULL DEFAULT 0, ""ApprovedBy"" uuid, ""ApprovedAt"" timestamp with time zone,
+                ""CreatedAt"" timestamp with time zone NOT NULL,
+                PRIMARY KEY (""Id""),
+                CONSTRAINT FK_config_history_configs_SystemConfigurationId FOREIGN KEY (""SystemConfigurationId"") REFERENCES admin.system_configurations(""Id"") ON DELETE CASCADE)");
+        await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_system_configuration_history_Key ON admin.system_configuration_history (""Key"")");
+        await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_system_configuration_history_CreatedAt ON admin.system_configuration_history (""CreatedAt"")");
+        await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_system_configuration_history_ApprovalStatus ON admin.system_configuration_history (""ApprovalStatus"")");
+
+        await adminCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE TABLE IF NOT EXISTS admin.approval_requests (
+                ""Id"" uuid NOT NULL, ""RequestType"" integer NOT NULL, ""TransactionId"" uuid,
+                ""Amount"" numeric(18,2) NOT NULL, ""RequestedBy"" uuid NOT NULL, ""Reason"" character varying(500),
+                ""Status"" integer NOT NULL DEFAULT 0, ""ReviewedBy"" uuid, ""ReviewedAt"" timestamp with time zone,
+                ""CreatedAt"" timestamp with time zone NOT NULL, PRIMARY KEY (""Id""))");
+        await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_approval_requests_Status ON admin.approval_requests (""Status"")");
+        await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_approval_requests_RequestedBy ON admin.approval_requests (""RequestedBy"")");
+        Log.Information("Admin tables bootstrapped");
+    }
+    catch (Exception ex) { Log.Warning(ex, "Could not bootstrap admin tables"); }
+
+    // Mock Mode Config Bootstrap
+    try
+    {
+        var adminCtx = scope.ServiceProvider.GetRequiredService<PayGuard.Admin.Infrastructure.AdminDbContext>();
+        await adminCtx.Database.ExecuteSqlRawAsync(@"
+            INSERT INTO admin.system_configurations (""Id"", ""Key"", ""Value"", ""Description"", ""CreatedAt"", ""UpdatedAt"")
+            VALUES (gen_random_uuid(), 'mock.enabled', 'true',
+                'Global mock mode toggle: when enabled, all external services auto-approve',
+                NOW(), NOW()) ON CONFLICT (""Key"") DO NOTHING");
+        Log.Information("Mock mode config bootstrapped (mock.enabled = true)");
+
+        var mockDefaults = new[]
+        {
+            ("mock.default_buyer_email", "alice@test.com", "Default buyer email for mock e2e escrow flow"),
+            ("mock.default_seller_email", "bob@test.com", "Default seller email for mock e2e escrow flow"),
+            ("mock.default_amount", "50000", "Default transaction amount (NGN) for mock e2e escrow flow"),
+            ("mock.default_description", "Mock Item — iPhone 14 Pro Max 256GB", "Default item description"),
+            ("mock.default_rider_name", "Emeka Nwosu (Mock Rider)", "Default rider name"),
+            ("mock.default_rider_phone", "08051234569", "Default rider phone"),
+            ("mock.step_delay_ms", "0", "Delay (ms) between each step of the mock e2e flow"),
+            ("mock.auto_refresh", "true", "Auto-refresh dashboard after mock e2e flow completes"),
+        };
+        foreach (var (key, value, description) in mockDefaults)
+        {
+            await adminCtx.Database.ExecuteSqlRawAsync(
+                "INSERT INTO admin.system_configurations (\"Id\", \"Key\", \"Value\", \"Description\", \"CreatedAt\", \"UpdatedAt\") " +
+                "VALUES (gen_random_uuid(), {0}, {1}, {2}, NOW(), NOW()) " +
+                "ON CONFLICT (\"Key\") DO NOTHING", key, value, description);
+        }
+        Log.Information("Mock E2E default config values bootstrapped (8 keys)");
+    }
+    catch (Exception ex) { Log.Warning(ex, "Could not bootstrap mock mode config"); }
+
+    // Rule Definitions Seed
+    try
+    {
+        var escrowCtx2 = scope.ServiceProvider.GetRequiredService<PayGuard.Escrow.Infrastructure.EscrowDbContext>();
+        var defaultRules = new[]
+        {
+            ("Create -> AwaitFunding (fund)", 0, "fund", 2, "Buyer funds the escrow transaction"),
+            ("Funded -> InProgress (start_delivery)", 2, "start_delivery", 3, "Seller marks item as shipped"),
+            ("InProgress -> Delivered (confirm_delivery)", 3, "confirm_delivery", 4, "Buyer confirms receipt"),
+            ("Delivered -> Released (release)", 4, "release", 7, "Funds released to seller"),
+            ("Created -> Cancelled (cancel)", 0, "cancel", 9, "Buyer cancels before funding"),
+            ("Funded -> Refunded (refund)", 2, "refund", 8, "Buyer requests refund"),
+            ("InProgress -> Refunded (refund)", 3, "refund", 8, "Buyer requests refund during delivery"),
+            ("Funded -> Disputed (dispute)", 2, "dispute", 5, "Buyer opens dispute"),
+            ("InProgress -> Disputed (dispute)", 3, "dispute", 5, "Buyer opens dispute during delivery"),
+            ("Delivered -> Released (resolve_seller)", 4, "resolve_seller", 7, "Dispute resolved for seller"),
+            ("Delivered -> Refunded (resolve_buyer)", 4, "resolve_buyer", 8, "Dispute resolved for buyer"),
+        };
+        foreach (var (label, fromCode, transition, toCode, note) in defaultRules)
+        {
+            var existing = await escrowCtx2.RuleDefinitions
+                .Where(r => r.FromStatusCode == fromCode && r.TransitionName == transition)
+                .FirstOrDefaultAsync();
+            if (existing is null)
+                escrowCtx2.RuleDefinitions.Add(new PayGuard.Escrow.Domain.RuleDefinition(
+                    label, fromCode, transition, toCode, isEnabled: false, isOverride: false, note, Guid.Empty));
+        }
+        await escrowCtx2.SaveChangesAsync();
+        Log.Information("Default escrow rule definitions seeded ({Count} rules)", defaultRules.Length);
+    }
+    catch (Exception ex) { Log.Warning(ex, "Could not seed default rule definitions"); }
+
     await SeedRolesAsync(roleManager);
+
+    var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+    await SeedDefaultAdminAsync(userManager, roleManager);
 }
 
-// ── Middleware pipeline ──────────────────────────────────────────
+// Middleware pipeline
 app.UseDefaultFiles();
 app.UseStaticFiles();
-
 app.UseMiddleware<ApiVersioningMiddleware>();
 app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseMiddleware<RequestLoggingMiddleware>();
-// Blocks admin routes from non-local/VPN IPs (defense-in-depth)
 app.UseMiddleware<AdminHostRestrictionMiddleware>();
-
 app.UseSwagger();
 app.UseSwaggerUI();
-
 app.UseRateLimiter();
 app.UseCors("AdminApiCors");
 app.UseAuthentication();
 app.UseAuthorization();
-
-// Auto-audit logging: placed after auth/authorization
 app.UseMiddleware<AuditLoggingMiddleware>();
-
+app.UseMiddleware<LockdownMiddleware>();
 app.MapControllers();
 app.MapHub<AdminHub>("/hubs/admin");
 app.MapHealthChecks("/api/health/ready");
+app.MapFallbackToFile("admin/index.html");
 
 static async Task SeedRolesAsync(RoleManager<IdentityRole<Guid>> roleManager)
 {
     foreach (var role in Enum.GetNames<UserRole>())
     {
         if (!await roleManager.RoleExistsAsync(role))
-        {
-            await roleManager.CreateAsync(new IdentityRole<Guid>
-            {
-                Id = Guid.NewGuid(),
-                Name = role,
-                NormalizedName = role.ToUpperInvariant(),
-                ConcurrencyStamp = Guid.NewGuid().ToString("N")
-            });
-        }
+            await roleManager.CreateAsync(new IdentityRole<Guid> { Id = Guid.NewGuid(), Name = role, NormalizedName = role.ToUpperInvariant(), ConcurrencyStamp = Guid.NewGuid().ToString("N") });
     }
+}
+
+static async Task SeedDefaultAdminAsync(UserManager<ApplicationUser> userManager, RoleManager<IdentityRole<Guid>> roleManager)
+{
+    const string adminEmail = "admin@payguard.com";
+    const string adminPassword = "Admin@123";
+
+    if (!await roleManager.RoleExistsAsync("SuperAdmin"))
+        await roleManager.CreateAsync(new IdentityRole<Guid> { Id = Guid.NewGuid(), Name = "SuperAdmin", NormalizedName = "SUPERADMIN", ConcurrencyStamp = Guid.NewGuid().ToString("N") });
+
+    var existingUser = await userManager.FindByEmailAsync(adminEmail);
+    if (existingUser is not null)
+    {
+        if (existingUser.UserType != UserType.Backend)
+        {
+            existingUser.UserType = UserType.Backend;
+            await userManager.UpdateAsync(existingUser);
+        }
+        var existingRoles = await userManager.GetRolesAsync(existingUser);
+        if (existingRoles.Any(r => r is "SuperAdmin" or "Admin"))
+        {
+            Log.Information("SuperAdmin already exists, skipping seed");
+            return;
+        }
+        await userManager.AddToRoleAsync(existingUser, "SuperAdmin");
+        existingUser.KYCStatus = KYCStatus.Verified;
+        existingUser.TrustScore = Math.Max(existingUser.TrustScore, 100);
+        existingUser.EmailVerified = true;
+        existingUser.PhoneVerified = existingUser.PhoneVerified || !string.IsNullOrEmpty(existingUser.PhoneNumber);
+        existingUser.UserType = UserType.Backend;
+        await userManager.UpdateAsync(existingUser);
+        Log.Warning("Existing user '{Email}' promoted to SuperAdmin. Use the password you registered with to log in.", adminEmail);
+        return;
+    }
+
+    var existingAdmins = await userManager.GetUsersInRoleAsync("SuperAdmin");
+    if (existingAdmins.Count > 0)
+    {
+        Log.Information("Another SuperAdmin already exists, skipping default seed");
+        return;
+    }
+
+    var adminUser = new ApplicationUser
+    {
+        UserName = adminEmail, Email = adminEmail, FirstName = "Super", LastName = "Admin",
+        PhoneNumber = "08000000000", EmailVerified = true, PhoneVerified = true,
+        KYCStatus = KYCStatus.Verified, TrustScore = 100, CreatedAt = DateTime.UtcNow,
+        UserType = UserType.Backend
+    };
+    var result = await userManager.CreateAsync(adminUser, adminPassword);
+    if (!result.Succeeded)
+    {
+        Log.Warning("Failed to seed default admin: {Errors}", string.Join("; ", result.Errors.Select(e => e.Description)));
+        return;
+    }
+    await userManager.AddToRoleAsync(adminUser, "SuperAdmin");
+    Log.Warning("Default SuperAdmin created: {Email} / {Password}. CHANGE PASSWORD AFTER FIRST LOGIN.", adminEmail, adminPassword);
 }
 
 try
@@ -357,11 +774,5 @@ try
     Log.Information("PayGuard AdminApi starting up");
     app.Run();
 }
-catch (Exception ex)
-{
-    Log.Fatal(ex, "PayGuard AdminApi failed to start");
-}
-finally
-{
-    Log.CloseAndFlush();
-}
+catch (Exception ex) { Log.Fatal(ex, "PayGuard AdminApi failed to start"); }
+finally { Log.CloseAndFlush(); }

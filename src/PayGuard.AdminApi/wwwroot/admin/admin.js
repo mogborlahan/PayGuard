@@ -154,6 +154,8 @@ function renderSidebar() {
         { id: 'adapters', label: 'Adapters', icon: '<path d="M4 9V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4"/><path d="M2 9h20v6H2z"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>' },
         { id: 'rules', label: 'Escrow Rules', icon: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="15" x2="15" y2="15"/>' },
         { id: 'audit', label: 'Audit Logs', icon: '<path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>' },
+        { id: 'lockdown', label: 'Lockdown', icon: '<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>' },
+        { id: 'mock', label: 'Mock Mode', icon: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>' },
     ];
 
     // Save sidebar scroll position before re-render
@@ -210,6 +212,8 @@ function switchView(view) {
         case 'approvals': loadApprovals(); break;
         case 'adapters': loadAdapters(); break;
         case 'audit': loadAuditLogs(); break;
+        case 'lockdown': loadLockdown(); break;
+        case 'mock': loadMockMode(); break;
     }
 }
 
@@ -258,6 +262,8 @@ function refreshView() {
         case 'adapters': loadAdapters(); break;
         case 'rules': loadRules(); break;
         case 'audit': loadAuditLogs(); break;
+        case 'lockdown': loadLockdown(); break;
+        case 'mock': loadMockMode(); break;
     }
 }
 
@@ -693,28 +699,49 @@ async function loadUsers() {
 }
 
 async function showUserDetail(id) {
-    const user = await apiGet(`/users/${id}`);
+    const user = await apiGet('/users/' + id);
     if (!user) return;
-    const modal = document.createElement('div');
+    var modal = document.createElement('div');
     modal.className = 'modal-overlay';
-    modal.innerHTML = `
-        <div class="modal">
-            <h3>${escapeHtml(user.firstName)} ${escapeHtml(user.lastName)}</h3>
-            <div class="stats-grid" style="margin-bottom:16px">
-                <div class="stat-card"><div class="stat-label">Email</div>${escapeHtml(user.email)}</div>
-                <div class="stat-card"><div class="stat-label">Phone</div>${escapeHtml(user.phoneNumber || '-')}</div>
-                <div class="stat-card"><div class="stat-label">KYC</div>${user.kycStatus}</div>
-                <div class="stat-card"><div class="stat-label">Trust Score</div>${user.trustScore}</div>
-            </div>
-            <div class="modal-actions">
-                <button class="btn btn-outline" onclick="this.closest('.modal-overlay').remove()">Close</button>
-                ${!user.isDisabled ? `<button class="btn btn-danger" onclick="disableUser('${user.id}');this.closest('.modal-overlay').remove()">Disable User</button>` : ''}
-            </div>
-        </div>`;
+    var currentRoles = (user.roles || []).join(', ');
+    modal.innerHTML =
+        '<div class="modal" style="max-width:700px">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">' +
+        '<div>' +
+        '<h3 style="margin-bottom:4px">' + escapeHtml(user.firstName) + ' ' + escapeHtml(user.lastName) + '</h3>' +
+        '<span class="badge badge-' + (user.isDisabled ? 'red' : 'green') + '">' + (user.isDisabled ? 'Disabled' : 'Active') + '</span>' +
+        '<span class="badge badge-blue" style="margin-left:4px">' + currentRoles + '</span>' +
+        '</div>' +
+        '</div>' +
+        '<div class="stats-grid" style="margin-bottom:16px;grid-template-columns:repeat(auto-fill,minmax(150px,1fr))">' +
+        '<div class="stat-card"><div class="stat-label">Email</div>' + escapeHtml(user.email) + '</div>' +
+        '<div class="stat-card"><div class="stat-label">Phone</div>' + escapeHtml(user.phoneNumber || '-') + '</div>' +
+        '<div class="stat-card"><div class="stat-label">KYC Status</div>' + (user.kycStatus || 'Unverified') + '</div>' +
+        '<div class="stat-card"><div class="stat-label">Trust Score</div>' + (user.trustScore ?? 'N/A') + '</div>' +
+        '<div class="stat-card"><div class="stat-label">Joined</div>' + (user.createdAt ? new Date(user.createdAt).toLocaleDateString() : '-') + '</div>' +
+        '<div class="stat-card"><div class="stat-label">User ID</div><code style="font-size:11px">' + user.id + '</code></div>' +
+        '</div>' +
+        '<div style="border-top:1px solid var(--border);padding-top:16px;margin-bottom:16px">' +
+        '<h4 style="margin-bottom:8px">Account Actions</h4>' +
+        '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
+        (user.isDisabled
+            ? '<button class="btn btn-sm btn-primary" onclick="enableUser(\'' + user.id + '\');this.closest(\'.modal-overlay\').remove()">Enable User</button>'
+            : '<button class="btn btn-sm btn-danger" onclick="disableUser(\'' + user.id + '\');this.closest(\'.modal-overlay\').remove()">Disable User</button>') +
+        '<button class="btn btn-sm btn-warning" onclick="updateUserKycStatus(\'' + user.id + '\')">Update KYC Status</button>' +
+        '<button class="btn btn-sm btn-warning" onclick="updateUserTrustScore(\'' + user.id + '\')">Update Trust Score</button>' +
+        '<button class="btn btn-sm btn-outline" onclick="manageUserRoles(\'' + user.id + '\', \'' + escapeHtml(currentRoles) + '\')">Manage Roles</button>' +
+        '<button class="btn btn-sm btn-danger" onclick="revokeUserTokens(\'' + user.id + '\')">Revoke Tokens</button>' +
+        '<button class="btn btn-sm btn-danger" onclick="clearUserDevice(\'' + user.id + '\')">Clear Device</button>' +
+        '<button class="btn btn-sm btn-danger" onclick="deleteUser(\'' + user.id + '\')">Delete User</button>' +
+        '</div>' +
+        '</div>' +
+        '<div class="modal-actions">' +
+        '<button class="btn btn-outline" onclick="this.closest(\'.modal-overlay\').remove()">Close</button>' +
+        '</div>' +
+        '</div>';
     document.body.appendChild(modal);
-    modal.addEventListener('click', e => { if (e.target === modal) modal.remove(); });
+    modal.addEventListener('click', function(e) { if (e.target === modal) modal.remove(); });
 }
-
 async function disableUser(id) {
     if (!confirm('Disable this user?')) return;
     await apiPost(`/users/${id}/disable`, { reason: 'Disabled by admin' });
@@ -1616,4 +1643,251 @@ async function loadApprovals() {
                 <tbody>${rows}</tbody>
             </table>
         </div>`;
+}
+
+
+// ── User Management Helpers ─────────────────────────────────
+async function updateUserKycStatus(id) {
+    const statuses = ['Unverified', 'Pending', 'Verified', 'Rejected'];
+    var current = prompt('Enter new KYC status (' + statuses.join(', ') + '):', 'Verified');
+    if (!current || statuses.indexOf(current) === -1) { toast('Invalid KYC status', 'error'); return; }
+    var res = await apiPut('/users/' + id + '/kyc-status', { kycStatus: current });
+    if (res) { toast('KYC status updated', 'success'); var m = document.querySelector('.modal-overlay'); if (m) m.remove(); showUserDetail(id); }
+}
+
+async function updateUserTrustScore(id) {
+    var score = prompt('Enter new trust score (0-100):', '50');
+    if (!score) return;
+    var num = parseInt(score, 10);
+    if (isNaN(num) || num < 0 || num > 100) { toast('Trust score must be 0-100', 'error'); return; }
+    var res = await apiPut('/users/' + id + '/trust-score', { trustScore: num });
+    if (res) { toast('Trust score updated', 'success'); var m = document.querySelector('.modal-overlay'); if (m) m.remove(); showUserDetail(id); }
+}
+
+async function manageUserRoles(id, currentRoles) {
+    var newRole = prompt('Enter role to add (SuperAdmin, Admin, SupportAgent, FraudAnalyst, Viewer, Auditor, User):', '');
+    if (!newRole) return;
+    var res = await apiPost('/users/' + id + '/roles', { role: newRole });
+    if (res) { toast('Role added', 'success'); var m = document.querySelector('.modal-overlay'); if (m) m.remove(); showUserDetail(id); }
+}
+
+async function revokeUserTokens(id) {
+    if (!confirm('Revoke ALL tokens for this user? They will be logged out everywhere.')) return;
+    var res = await apiPost('/users/' + id + '/revoke-tokens');
+    if (res) { toast('All tokens revoked', 'success'); }
+}
+
+async function clearUserDevice(id) {
+    if (!confirm('Clear all registered devices for this user?')) return;
+    var res = await apiPost('/users/' + id + '/clear-device');
+    if (res) { toast('Device(s) cleared', 'success'); }
+}
+
+async function deleteUser(id) {
+    var reason = prompt('Reason for deleting this user? This is a soft-delete that disables the account.');
+    if (!reason) return;
+    if (!confirm('Are you SURE you want to delete this user? This action can be reversed by re-enabling the account.')) return;
+    var res = await apiDel('/users/' + id);
+    if (res) { toast('User deleted (soft)', 'success'); var m = document.querySelector('.modal-overlay'); if (m) m.remove(); loadUsers(); }
+}
+
+// ── Lockdown Mode ─────────────────────────────────────────
+async function loadLockdown() {
+    var main = document.getElementById('mainContent');
+    main.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+    var status = await apiGet('/lockdown/status');
+    if (!status) { main.innerHTML = '<p>Failed to load lockdown status</p>'; return; }
+    var aspects = ['global', 'registration', 'transactions', 'withdrawals', 'releases', 'disputes'];
+    var labels = {
+        global: 'Global Lockdown',
+        registration: 'User Registration',
+        transactions: 'New Transactions',
+        withdrawals: 'Withdrawals',
+        releases: 'Fund Releases',
+        disputes: 'New Disputes'
+    };
+    var icons = {
+        global: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+        registration: '<path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/>',
+        transactions: '<path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>',
+        withdrawals: '<path d="M21 12a9 9 0 1 1-9-9"/><polyline points="21 3 12 12 15 12 21 3"/>',
+        releases: '<polyline points="23 18 13 18 16 13"/><polyline points="1 6 11 6 8 11"/>',
+        disputes: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>'
+    };
+    var cards = aspects.map(function(a) {
+        var aspect = status.aspects ? status.aspects[a] : null;
+        var isActive = aspect ? aspect.enabled : false;
+        var isGlobal = a === 'global';
+        var disabled = isGlobal ? false : status.globalActive;
+        var bgCls = isActive ? 'red' : 'green';
+        var bgColor = isActive ? 'var(--danger)' : 'var(--success)';
+        var statusText = isActive ? 'ACTIVE' : 'Inactive';
+        var checkedAttr = isActive ? 'checked' : '';
+        var disabledAttr = disabled ? 'disabled' : '';
+        var note = '';
+        if (isGlobal && status.globalActive) {
+            note = '<p style="font-size:12px;color:var(--danger);margin-top:4px">Global lockdown active - all aspects frozen</p>';
+        } else if (!isGlobal && disabled) {
+            note = '<p style="font-size:12px;color:var(--text-muted);margin-top:4px">Global lockdown overrides individual toggles</p>';
+        } else if (aspect && aspect.updatedAt) {
+            note = '<p style="font-size:11px;color:var(--text-muted);margin-top:4px">Updated: ' + new Date(aspect.updatedAt).toLocaleString() + '</p>';
+        }
+        return '<div class="stat-card" style="border-left:4px solid ' + bgColor + '">' +
+            '<div class="dash-card-header">' +
+            '<div class="stat-icon ' + bgCls + '" style="width:32px;height:32px"><svg viewBox="0 0 24 24" style="width:16px;height:16px">' + icons[a] + '</svg></div>' +
+            '<span class="stat-label">' + labels[a] + '</span></div>' +
+            '<div style="margin:12px 0;display:flex;align-items:center;justify-content:space-between">' +
+            '<span class="badge badge-' + bgCls + '" style="font-size:14px">' + (isActive ? 'ACTIVE' : 'Inactive') + '</span>' +
+            '<label class="switch"><input type="checkbox" ' + checkedAttr + ' ' + disabledAttr + ' onchange="toggleLockdown(\'' + a + '\', this.checked)"><span class="slider"></span></label>' +
+            '</div>' + note + '</div>';
+    }).join('');
+    main.innerHTML = '<div class="section-header">' +
+        '<h2>System Lockdown</h2>' +
+        '<p class="section-subtitle">Freeze specific platform capabilities during fraud/security incidents. ' +
+        (status.globalActive ? '<span style="color:var(--danger)">GLOBAL LOCKDOWN ACTIVE</span>' :
+         status.activeAspects > 0 ? '<span style="color:var(--warning)">' + status.activeAspects + ' aspect(s) locked</span>' :
+         '<span style="color:var(--success)">All systems normal</span>') +
+        '</p></div>' +
+        '<p style="margin-bottom:16px;font-size:13px">' + (status.message || '') + '</p>' +
+        '<div class="stats-grid">' + cards + '</div>' +
+        '<div style="margin-top:16px;padding:16px;background:var(--bg-card);border-radius:12px">' +
+        '<h4>Emergency Override</h4>' +
+        '<p style="font-size:13px;color:var(--text-muted);margin-bottom:8px">SuperAdmins can bypass lockdown by sending requests with X-Lockdown-Override header.</p>' +
+        '<div style="display:flex;gap:8px;align-items:center">' +
+        '<input type="text" id="lockdownBypassToken" placeholder="Enter bypass token..." style="flex:1">' +
+        '<button class="btn btn-sm btn-outline" onclick="setLockdownBypassToken()">Save Token</button>' +
+        '<button class="btn btn-sm btn-danger" onclick="clearLockdownBypassToken()">Clear</button>' +
+        '</div></div>';
+}
+
+async function toggleLockdown(aspect, enable) {
+    var reason = prompt('Reason for ' + (enable ? 'enabling' : 'disabling') + ' lockdown on \'' + aspect + '\':');
+    if (reason === null) { loadLockdown(); return; }
+    var res = await apiPost('/lockdown/toggle', { aspect: aspect, enable: enable, reason: reason || 'Toggle via admin panel' });
+    if (res) { toast(res.message || 'Lockdown ' + (enable ? 'activated' : 'deactivated'), enable ? 'error' : 'success'); loadLockdown(); }
+}
+
+async function setLockdownBypassToken() {
+    var el = document.getElementById('lockdownBypassToken');
+    var token = el ? el.value : null;
+    if (!token || !token.trim()) { toast('Enter a bypass token', 'error'); return; }
+    var res = await apiPost('/config', { key: 'lockdown.bypass_token', value: token.trim(), description: 'Emergency lockdown bypass token' });
+    if (res) { toast('Bypass token saved', 'success'); }
+}
+
+async function clearLockdownBypassToken() {
+    if (!confirm('Clear the lockdown bypass token?')) return;
+    var res = await apiPost('/config', { key: 'lockdown.bypass_token', value: '', description: 'Emergency lockdown bypass token (cleared)' });
+    if (res) { toast('Bypass token cleared', 'success'); }
+}
+
+// ── Mock Mode ────────────────────────────────────────────
+async function loadMockMode() {
+    var main = document.getElementById('mainContent');
+    main.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+    var status = await apiGet('/mock/status');
+    if (!status) { main.innerHTML = '<p>Failed to load mock mode status</p>'; return; }
+    var isEnabled = status.mockEnabled;
+    var configEntries = [
+        { key: 'mock.enabled', label: 'Mock Mode Enabled', type: 'toggle' },
+        { key: 'mock.default_buyer_email', label: 'Default Buyer Email', type: 'text' },
+        { key: 'mock.default_seller_email', label: 'Default Seller Email', type: 'text' },
+        { key: 'mock.default_amount', label: 'Default Amount (NGN)', type: 'number' },
+        { key: 'mock.default_description', label: 'Default Description', type: 'text' },
+        { key: 'mock.default_rider_name', label: 'Default Rider Name', type: 'text' },
+        { key: 'mock.default_rider_phone', label: 'Default Rider Phone', type: 'text' },
+        { key: 'mock.step_delay_ms', label: 'Step Delay (ms)', type: 'number' },
+        { key: 'mock.auto_refresh', label: 'Auto Refresh Dashboard', type: 'toggle' },
+    ];
+    var configCards = configEntries.map(function(c) {
+        var val = status.config ? status.config[c.key] : undefined;
+        var displayVal = val !== undefined && val !== null ? String(val) : '';
+        var cfgId = 'cfg-' + c.key.replace(/[.]/g, '-');
+        var toggleChecked = displayVal === 'true' ? 'checked' : '';
+        return '<div class="stat-card" style="padding:12px">' +
+            '<div class="stat-label" style="margin-bottom:4px">' + c.label + '</div>' +
+            (c.type === 'toggle'
+                ? '<label class="switch" style="margin-top:4px"><input type="checkbox" ' + toggleChecked + ' onchange="updateMockConfig(\'' + c.key + '\', this.checked ? \'true\' : \'false\')"><span class="slider"></span></label>'
+                : '<div style="display:flex;gap:6px;margin-top:4px"><input type="' + c.type + '" id="' + cfgId + '" value="' + escapeHtml(displayVal) + '" style="flex:1;font-size:13px">' +
+                  '<button class="btn btn-xs btn-primary" onclick="updateMockConfig(\'' + c.key + '\', document.getElementById(\'' + cfgId + '\').value)">Save</button></div>') +
+            '</div>';
+    }).join('');
+    var mockTxnCount = status.mockTransactionCount || 0;
+    var mockRiders = status.riders || [];
+    var testData = status.testData || {};
+    main.innerHTML = '<div class="section-header"><h2>Mock Mode</h2>' +
+        '<p class="section-subtitle">Simulate complete escrow flows without real payment, IVR, or identity checks. ' +
+        '<span class="badge badge-' + (isEnabled ? 'green' : 'gray') + '" style="margin-left:8px">' + (isEnabled ? 'Enabled' : 'Disabled') + '</span></p></div>' +
+        '<div class="section-header" style="margin-top:16px"><h3>Configuration</h3></div>' +
+        '<div class="stats-grid" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr))">' + configCards + '</div>' +
+        '<div class="section-header" style="margin-top:20px"><h3>Run E2E Mock Escrow</h3></div>' +
+        '<div class="card" style="padding:20px;margin-bottom:20px">' +
+        '<div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:8px">' +
+        '<div style="flex:1;min-width:150px"><label class="form-label-compact">Buyer Email</label><input type="email" id="mockBuyerEmail" placeholder="' + (status.config ? status.config['mock.default_buyer_email'] || 'alice@test.com' : 'alice@test.com') + '" style="width:100%;font-size:13px;padding:8px"></div>' +
+        '<div style="flex:1;min-width:150px"><label class="form-label-compact">Seller Email</label><input type="email" id="mockSellerEmail" placeholder="' + (status.config ? status.config['mock.default_seller_email'] || 'bob@test.com' : 'bob@test.com') + '" style="width:100%;font-size:13px;padding:8px"></div>' +
+        '<div style="flex:1;min-width:120px"><label class="form-label-compact">Amount (NGN)</label><input type="number" id="mockAmount" placeholder="' + (status.config ? status.config['mock.default_amount'] || '50000' : '50000') + '" style="width:100%;font-size:13px;padding:8px"><div style="flex:2;min-width:200px"><label class="form-label-compact">Description</label><input type="text" id="mockDescription" placeholder="Mock Item" style="width:100%;font-size:13px;padding:8px"></div><div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:12px"><div style="flex:1;min-width:200px"><label class="form-label-compact">Rider</label><select id="mockRider" style="width:100%;font-size:13px;padding:8px"><option value="">-- Select a mock rider --</option>' + (mockRiders.length > 0 ? mockRiders.map(function(r) { return '<option value=\\"'+escapeHtml(r.name)+'|'+escapeHtml(r.phone)+'\\">'+escapeHtml(r.name)+' ('+escapeHtml(r.phone)+')</option>'; }).join('') : '<option value=\\"Emeka Nwosu|08051234569\\">Emeka Nwosu (08051234569)</option>') + '</select></div></div></div>' +
+        '</div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+        '<button class="btn btn-primary" onclick="runMockEscrow()">Run Full Escrow Flow</button>' +
+        '<button class="btn btn-outline" onclick="runMockStep(\'fund\')">Fund Only</button>' +
+        '<button class="btn btn-outline" onclick="runMockStep(\'dispatch\')">Dispatch Only</button>' +
+        '<button class="btn btn-outline" onclick="runMockStep(\'deliver\')">Confirm Delivery</button>' +
+        '<button class="btn btn-danger" onclick="resetMockData()">Reset All Mock Data</button>' +
+        '</div>' +
+        '<div id="mockProgress" style="margin-top:12px"></div>' +
+        '</div>' +
+        (mockTxnCount > 0
+            ? '<div class="section-header" style="margin-top:8px"><h3>Statistics</h3></div><div class="stats-grid"><div class="stat-card"><div class="stat-label">Mock Transactions</div><div class="stat-value">' + mockTxnCount + '</div></div><div class="stat-card"><div class="stat-label">Mock Riders</div><div class="stat-value">' + mockRiders.length + '</div></div></div>'
+            : '') +
+        (Object.keys(testData).length > 0
+            ? '<div class="section-header" style="margin-top:16px"><h3>Test Credentials</h3></div><div class="card" style="padding:16px"><pre style="font-size:12px;background:var(--bg);padding:12px;border-radius:8px;overflow-x:auto">' + escapeHtml(JSON.stringify(testData, null, 2)) + '</pre></div>'
+            : '');
+}
+
+async function updateMockConfig(key, value) {
+    var res = await apiPost('/config', { key: key, value: value, description: 'Mock mode config: ' + key });
+    if (res) { toast('Config updated', 'success'); }
+}
+
+async function runMockEscrow() {
+    var buyerEl = document.getElementById('mockBuyerEmail');
+    var sellerEl = document.getElementById('mockSellerEmail');
+    var amtEl = document.getElementById('mockAmount');
+    var buyer = buyerEl ? buyerEl.value || undefined : undefined;
+    var seller = sellerEl ? sellerEl.value || undefined : undefined;
+    var amount = amtEl ? amtEl.value || undefined : undefined;
+    var progressEl = document.getElementById('mockProgress');
+    if (progressEl) progressEl.innerHTML = '<div class="spinner" style="width:20px;height:20px;margin:8px auto"></div><p style="font-size:13px;text-align:center">Running full e2e mock escrow flow...</p>';
+    var res = await apiPost('/mock/run-escrow', {
+        buyerEmail: buyer || undefined,
+        sellerEmail: seller || undefined,
+        amount: amount ? parseFloat(amount) : undefined
+    });
+    if (progressEl) {
+        if (res) {
+            progressEl.innerHTML = '<p style="font-size:13px;color:var(--success);text-align:center">Mock escrow completed successfully!</p>' +
+                (res.reference ? '<p style="font-size:12px;text-align:center;margin-top:4px">Reference: ' + res.reference + '</p>' : '');
+            toast('Mock escrow completed', 'success');
+        } else {
+            progressEl.innerHTML = '<p style="font-size:13px;color:var(--danger);text-align:center">Mock escrow failed. Check server logs.</p>';
+        }
+    }
+}
+
+async function runMockStep(step) {
+    var labels = { fund: 'Funding', dispatch: 'Dispatching', deliver: 'Confirming Delivery' };
+    var endpoints = { fund: 'fund-escrow', dispatch: 'dispatch-rider', deliver: 'confirm-delivery' };
+    var progressEl = document.getElementById('mockProgress');
+    if (progressEl) progressEl.innerHTML = '<p style="font-size:13px;text-align:center">' + (labels[step] || step) + '...</p>';
+    var res = await apiPost('/mock/' + (endpoints[step] || step));
+    if (progressEl) {
+        progressEl.innerHTML = '<p style="font-size:13px;color:var(--' + (res ? 'success' : 'danger') + ');text-align:center">' +
+            (res ? 'Completed ' : 'Failed ') + (labels[step] || step) + '</p>';
+    }
+}
+
+async function resetMockData() {
+    if (!confirm('Delete ALL mock transactions and reset mock mode to defaults? This cannot be undone.')) return;
+    var res = await apiPost('/mock/reset');
+    if (res) { toast('All mock data reset', 'success'); loadMockMode(); }
 }

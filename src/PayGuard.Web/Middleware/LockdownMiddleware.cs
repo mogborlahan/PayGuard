@@ -1,0 +1,140 @@
+using PayGuard.Admin.Application;
+using PayGuard.Admin.Infrastructure;
+using System.Text.RegularExpressions;
+
+namespace PayGuard.Web.Middleware;
+
+/// <summary>
+/// Duplicated in PayGuard.AdminApi.Middleware — keep in sync.
+/// Middleware that checks system lockdown state before allowing write operations
+/// on restricted endpoints. Each lockdown aspect maps to specific route patterns.
+///
+/// lockdown.registration   → POST /api/auth/register
+/// lockdown.transactions   → POST /api/escrow (create)
+/// lockdown.withdrawals    → POST /api/wallet/withdraw
+/// lockdown.releases       → POST /api/escrow/*/confirm-delivery, /api/transactions/*/release
+/// lockdown.disputes       → POST /api/disputes (create)
+///
+/// Cache: reads cached for 15 seconds to avoid DB hammering.
+/// </summary>
+public class LockdownMiddleware
+{
+    private readonly RequestDelegate _next;
+    private readonly IServiceProvider _serviceProvider;
+    private static readonly TimeSpan CacheDuration = TimeSpan.FromSeconds(15);
+    private static readonly Dictionary<string, (bool? Value, DateTime CachedAt)> _cache = new();
+    private static readonly SemaphoreSlim _cacheLock = new(1, 1);
+
+    private static readonly (Regex Pattern, string Aspect)[] _lockdownRoutes = new[]
+    {
+        (new Regex(@"^/api/(v1/)?auth/register$", RegexOptions.IgnoreCase | RegexOptions.Compiled), "registration"),
+        (new Regex(@"^/api/(v1/)?escrow$", RegexOptions.IgnoreCase | RegexOptions.Compiled), "transactions"),
+        (new Regex(@"^/api/(v1/)?wallet/withdraw", RegexOptions.IgnoreCase | RegexOptions.Compiled), "withdrawals"),
+        (new Regex(@"^/api/(v1/)?escrow/[^/]+/(confirm-delivery|release-funds)", RegexOptions.IgnoreCase | RegexOptions.Compiled), "releases"),
+        (new Regex(@"^/api/(v1/)?transactions/[^/]+/release", RegexOptions.IgnoreCase | RegexOptions.Compiled), "releases"),
+        (new Regex(@"^/api/(v1/)?disputes$", RegexOptions.IgnoreCase | RegexOptions.Compiled), "disputes"),
+        (new Regex(@"^/api/(v1/)?delivery/[^/]+/open-dispute", RegexOptions.IgnoreCase | RegexOptions.Compiled), "disputes"),
+    };
+
+    public LockdownMiddleware(RequestDelegate next, IServiceProvider serviceProvider)
+    {
+        _next = next;
+        _serviceProvider = serviceProvider;
+    }
+
+    public async Task InvokeAsync(HttpContext context)
+    {
+        // Only apply to POST/PUT/DELETE mutations
+        if (context.Request.Method is "GET" or "HEAD" or "OPTIONS")
+        {
+            await _next(context);
+            return;
+        }
+
+        var path = context.Request.Path.Value ?? "";
+        var aspect = GetMatchingAspect(path);
+        if (aspect is null)
+        {
+            await _next(context);
+            return;
+        }
+
+        var isLocked = await IsAspectLockedAsync(aspect);
+        if (!isLocked)
+        {
+            await _next(context);
+            return;
+        }
+
+        // Check for admin override header
+        if (context.Request.Headers.TryGetValue("X-Lockdown-Override", out var overrideToken))
+        {
+            using var bypassScope = _serviceProvider.CreateScope();
+            var bypassConfigService = bypassScope.ServiceProvider.GetRequiredService<ConfigurationService>();
+            var bypassResult = await bypassConfigService.GetConfigurationAsync("lockdown.bypass_token");
+            var expectedToken = bypassResult is { IsSuccess: true } ? bypassResult.Value?.Value : null;
+            if (!string.IsNullOrEmpty(expectedToken) && overrideToken == expectedToken)
+            {
+                await _next(context);
+                return;
+            }
+        }
+
+        context.Response.StatusCode = 503;
+        context.Response.ContentType = "application/json";
+        await context.Response.WriteAsJsonAsync(new
+        {
+            error = "Service Unavailable",
+            message = $"This operation is restricted due to active system lockdown on '{aspect}'.",
+            lockdownAspect = aspect,
+            code = "LOCKDOWN_ACTIVE",
+            timestamp = DateTime.UtcNow
+        });
+    }
+
+    private static string? GetMatchingAspect(string path)
+    {
+        foreach (var (pattern, aspect) in _lockdownRoutes)
+        {
+            if (pattern.IsMatch(path))
+                return aspect;
+        }
+        return null;
+    }
+
+    private async Task<bool> IsAspectLockedAsync(string aspect)
+    {
+        var now = DateTime.UtcNow;
+        if (_cache.TryGetValue(aspect, out var cached) && cached.CachedAt + CacheDuration > now && cached.Value.HasValue)
+            return cached.Value.Value;
+
+        using var scope = _serviceProvider.CreateScope();
+        var configService = scope.ServiceProvider.GetRequiredService<ConfigurationService>();
+
+        var globalResult = await configService.GetConfigurationAsync("lockdown.global");
+        if (globalResult is { IsSuccess: true } && globalResult.Value?.Value == "true")
+        {
+            await UpdateCacheAsync(aspect, true);
+            return true;
+        }
+
+        var aspectResult = await configService.GetConfigurationAsync($"lockdown.{aspect}");
+        var isLocked = aspectResult is { IsSuccess: true } && aspectResult.Value?.Value == "true";
+
+        await UpdateCacheAsync(aspect, isLocked);
+        return isLocked;
+    }
+
+    private static async Task UpdateCacheAsync(string aspect, bool value)
+    {
+        await _cacheLock.WaitAsync();
+        try
+        {
+            _cache[aspect] = (value, DateTime.UtcNow);
+        }
+        finally
+        {
+            _cacheLock.Release();
+        }
+    }
+}
