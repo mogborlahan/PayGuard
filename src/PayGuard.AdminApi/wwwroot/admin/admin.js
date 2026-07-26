@@ -765,13 +765,13 @@ async function disableUser(id) {
     if (!confirm('Disable this user?')) return;
     await apiPost(`/users/${id}/disable`, { reason: 'Disabled by admin' });
     toast('User disabled', 'success');
-    loadAppUsers();
+    if (state.view === 'teams') { loadTeams(); } else { loadAppUsers(); }
 }
 
 async function enableUser(id) {
     await apiPost(`/users/${id}/enable`);
     toast('User enabled', 'success');
-    loadAppUsers();
+    if (state.view === 'teams') { loadTeams(); } else { loadAppUsers(); }
 }
 
 // ── Transactions ──────────────────────────────────────
@@ -1707,7 +1707,7 @@ async function deleteUser(id) {
     if (!reason) return;
     if (!confirm('Are you SURE you want to delete this user? This action can be reversed by re-enabling the account.')) return;
     var res = await apiDel('/users/' + id);
-    if (res) { toast('User deleted (soft)', 'success'); var m = document.querySelector('.modal-overlay'); if (m) m.remove(); loadUsers(); }
+    if (res) { toast('User deleted (soft)', 'success'); var m = document.querySelector('.modal-overlay'); if (m) m.remove(); if (state.view === 'teams') { loadTeams(); } else { loadAppUsers(); } }
 }
 
 // ── Lockdown Mode ─────────────────────────────────────────
@@ -1810,43 +1810,28 @@ async function showInviteTeamMember() {
     var modal = document.createElement('div');
     modal.className = 'modal-overlay';
     modal.innerHTML =
-        '<div class="modal" style="max-width:500px">' +
-        '<h3>Invite Team Member</h3>' +
-        '<p class="section-subtitle">Send an invitation to join the admin team. The invitee will receive an email with setup instructions.</p>' +
-        '<div class="form-group">' +
-        '<label>Email Address</label>' +
-        '<input type="email" id="inviteEmail" placeholder="admin@example.com" style="width:100%">' +
+        '<div class="modal" style="max-width:520px">' +
+        '<h3>Add Team Member</h3>' +
+        '<p class="section-subtitle" style="margin-bottom:16px">To add a new admin team member, create their account through the standard registration flow. After registration, update their role in the user settings to grant admin access.</p>' +
+        '<div class="card" style="margin-bottom:16px;padding:14px">' +
+        '<h4 style="margin-bottom:8px;font-size:14px">Quick Steps</h4>' +
+        '<ol style="font-size:13px;color:var(--text-muted);margin-left:16px;line-height:1.8">' +
+        '<li>Have the new admin sign up at the login page</li>' +
+        '<li>Find their user account in <strong>App Users</strong></li>' +
+        '<li>Click <strong>Manage Roles</strong> and grant the appropriate admin role</li>' +
+        '</ol>' +
         '</div>' +
-        '<div class="form-group">' +
-        '<label>Role</label>' +
-        '<select id="inviteRole" style="width:100%">' +
-        '<option value="Admin">Admin</option>' +
-        '<option value="SupportAgent">Support Agent</option>' +
-        '<option value="Viewer">Viewer</option>' +
-        '<option value="Auditor">Auditor</option>' +
-        '<option value="ComplianceOfficer">Compliance Officer</option>' +
-        '</select>' +
+        '<div class="alert alert-info">' +
+        'Admin roles available: <strong>SuperAdmin</strong> (full access), <strong>Admin</strong> (management), <strong>SupportAgent</strong> (support), <strong>Viewer</strong> (read-only), <strong>Auditor</strong> (audit), <strong>ComplianceOfficer</strong> (KYC/KYB).' +
         '</div>' +
         '<div class="modal-actions">' +
-        '<button class="btn btn-outline" onclick="this.closest(\'.modal-overlay\').remove()">Cancel</button>' +
-        '<button class="btn btn-primary" onclick="inviteTeamMember()">Send Invitation</button>' +
+        '<button class="btn btn-primary" onclick="this.closest(\'.modal-overlay\').remove()">Got it</button>' +
         '</div>' +
         '</div>';
     document.body.appendChild(modal);
     modal.addEventListener('click', function(e) { if (e.target === modal) modal.remove(); });
 }
 
-async function inviteTeamMember() {
-    const email = document.getElementById('inviteEmail').value.trim();
-    const role = document.getElementById('inviteRole').value;
-    if (!email) { toast('Email is required', 'error'); return; }
-    const res = await apiPost('/users/invite', { email, role, isAdmin: true });
-    if (res) {
-        toast('Invitation sent to ' + email, 'success');
-        document.querySelector('.modal-overlay').remove();
-        loadTeams();
-    }
-}
 
 
 async function loadLockdown() {
