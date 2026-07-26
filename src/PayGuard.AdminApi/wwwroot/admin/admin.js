@@ -1822,17 +1822,7 @@ async function loadTeams() {
                 <tbody>${rows.length > 0 ? rows : '<tr><td colspan="5" class="text-center text-muted">No admin team members found</td></tr>'}</tbody>
             </table>
         </div>
-        <div class="card" style="margin-top:20px">
-            <h4 style="margin-bottom:12px">Admin Roles Reference</h4>
-            <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px;font-size:13px">
-                <div><span class="badge badge-blue">SuperAdmin</span> — Full access to all features</div>
-                <div><span class="badge badge-blue">Admin</span> — Platform management access</div>
-                <div><span class="badge badge-blue">SupportAgent</span> — Support/dispute resolution</div>
-                <div><span class="badge badge-blue">Viewer</span> — Read-only dashboard access</div>
-                <div><span class="badge badge-blue">Auditor</span> — Audit log and report access</div>
-                <div><span class="badge badge-blue">ComplianceOfficer</span> — KYC/KYB review access</div>
-            </div>
-        </div>`;
+        `;
 }
 
 async function showTeamMemberDetail(id) {
@@ -1972,7 +1962,7 @@ async function loadLockdown() {
             '<span class="stat-label">' + labels[a] + '</span></div>' +
             '<div style="margin:12px 0;display:flex;align-items:center;justify-content:space-between">' +
             '<span class="badge badge-' + bgCls + '" style="font-size:14px">' + (isActive ? 'ACTIVE' : 'Inactive') + '</span>' +
-            '<label class="switch"><input type="checkbox" ' + checkedAttr + ' ' + disabledAttr + ' onchange="toggleLockdown(\'' + a + '\', this.checked)"><span class="slider"></span></label>' +
+            '<label class="switch switch-lg"><input type="checkbox" ' + checkedAttr + ' ' + disabledAttr + ' onchange="toggleLockdown(\'' + a + '\', this.checked)"><span class="slider switch-lg"></span></label>' +
             '</div>' + note + '</div>';
     }).join('');
     main.innerHTML = '<div class="section-header">' +
@@ -2048,7 +2038,7 @@ async function loadMockMode() {
                 '<div class="stat-label" style="font-size:15px;font-weight:600">Mock Mode</div>' +
                 '<div class="stat-sub">When enabled, the system uses mock providers for testing</div>' +
                 '</div>' +
-                '<label class="switch switch-lg"><input type="checkbox" class="mock-master-switch" ' + (isMockEnabled ? 'checked' : '') + ' onchange="updateMockConfig(\'mock.enabled\', this.checked ? \'true\' : \'false\');document.querySelectorAll(\'.mock-config-body\').forEach(function(e){e.style.display=this.checked?\'block\':\'none\'}.bind(this))"><span class="slider"></span></label>' +
+                '<label class="switch switch-lg" style="transform:scale(1.3);margin:0 8px"><input type="checkbox" class="mock-master-switch" ' + (isMockEnabled ? 'checked' : '') + ' onchange="updateMockConfig(\'mock.enabled\', this.checked ? \'true\' : \'false\');document.querySelectorAll(\'.mock-config-body\').forEach(function(e){e.style.display=this.checked?\'block\':\'none\'}.bind(this))"><span class="slider"></span></label>' +
                 '</div></div>';
         }
 
@@ -2071,7 +2061,7 @@ async function loadMockMode() {
         '<div class="section-header" style="margin-top:16px"><h3>Configuration</h3></div>' +
         '<div class="stats-grid" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr))">' + configCards + '</div>' +
         '<div class="section-header" style="margin-top:20px"><h3>Run E2E Mock Escrow</h3></div>' +
-        '<div class="card" style="padding:20px;margin-bottom:20px">' +
+        '<div class="card" style="padding:20px;margin-bottom:20px;text-align:left">' +
         '<div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:8px">' +
         '<div style="flex:1;min-width:150px"><label class="form-label-compact">Buyer Email</label><input type="email" id="mockBuyerEmail" placeholder="' + (status.config ? status.config['mock.default_buyer_email'] || 'alice@test.com' : 'alice@test.com') + '" style="width:100%;font-size:13px;padding:8px"></div>' +
         '<div style="flex:1;min-width:150px"><label class="form-label-compact">Seller Email</label><input type="email" id="mockSellerEmail" placeholder="' + (status.config ? status.config['mock.default_seller_email'] || 'bob@test.com' : 'bob@test.com') + '" style="width:100%;font-size:13px;padding:8px"></div>' +
@@ -2095,7 +2085,7 @@ async function loadMockMode() {
 }
 
 async function updateMockConfig(key, value) {
-    var res = await apiPut('/config', { key: key, value: value, description: 'Mock mode config: ' + key });
+    var res = await apiPost('/mock/config', { key: key, value: value });
     if (res) { toast('Config updated', 'success'); }
 }
 

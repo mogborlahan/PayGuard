@@ -1,74 +1,67 @@
-# PayGuard System Configurations Guide
+PayGuard System Configurations — Why It Exists
+===============================================
 
-## What is the Configurations Section?
+The System Configurations feature (admin. system_configurations table) is a CORE
+infrastructure component of the PayGuard platform. It is NOT optional and should
+NOT be removed from the admin SPA.
 
-The **Configurations** section (found under **Settings > Configurations** in the Admin SPA) is a **centralized key-value store** that controls every tunable parameter across the PayGuard platform. It replaces the need for appsettings.json changes, environment variables, or database migrations for runtime configuration.
+PURPOSE
+-------
+System Configurations provides runtime-switchable, governance-controlled settings
+that control every critical aspect of the platform without requiring code changes
+or redeployments.
 
-> **Think of it as the "control panel" for the entire platform's behavior.**
+WHAT DEPENDS ON IT
+------------------
+1. Adapter Provider Routing
+   - Selects which payment provider (Paystack, etc.) is active
+   - Selects which KYC identity vendor (Prembly, etc.) is active
+   - Selects which IVR telephony provider (Africa's Talking, Twilio) is active
+   - All adapter selection is driven by config keys stored in this table
 
----
+2. Lockdown Mode
+   - lockdown.global — freeze ALL platform operations
+   - lockdown.registration — block new user registrations
+   - lockdown.transactions — block new escrow transactions
+   - lockdown.withdrawals — block fund withdrawals
+   - lockdown.releases — block escrow fund releases
+   - lockdown.disputes — block new dispute filings
+   - lockdown.bypass_token — admin override token for emergencies
 
-## How It Works
+3. Mock Mode
+   - mock.enabled — toggle mock mode on/off
+   - mock.default_buyer_email, .default_seller_email, .default_amount
+   - mock.default_description, .default_rider_name, .default_rider_phone
+   - mock.step_delay_ms, .auto_refresh
 
-Each configuration entry is stored in the `SystemConfiguration` database table with:
+4. Kill Switches (Fraud/Cyber Attack Response)
+   - kill-switch:registration — instantly freeze new signups
+   - kill-switch:transactions — halt transaction creation
+   - kill-switch:withdrawals — stop payout flows
+   - kill-switch:releases — freeze all escrow releases
+   - Each can be toggled independently during an ongoing incident
 
-- **Key** — A unique dot-notation identifier (e.g., `escrow.fee_percentage`)
-- **Value** — The current value (string, number, JSON, boolean)
-- **Tier** — Security classification:
-  - **Tier 1 (Standard):** Editable inline, audited
-  - **Tier 2 (Sensitive):** Requires modal confirmation + reason, audited
-  - **Tier 3 (Critical):** Requires reason + maker-checker approval flow
-- **Version History** — Every change is tracked with `createdBy`, `createdAt`, and reason
-- **Category** — Logical grouping (Escrow, Identity, Payment, Notifications, etc.)
+5. Maker-Checker Threshold
+   - MAKER_CHECKER_THRESHOLD_KOBO — amount threshold requiring two-person approval
 
----
+6. Feature Flags & Runtime Config
+   - Fee percentages, timeouts, rate limits
+   - Maintenance mode
+   - Feature toggles (e.g., NIN optimization, combined KYC endpoints)
 
-## What You Can Control
+GOVERNANCE MODEL
+----------------
+- Tier 1 (Standard): Applies immediately with single admin action
+- Tier 2 (Sensitive): Requires maker-checker (two distinct admins)
+- Tier 3 (Critical): Requires maker-checker + WORM audit log
 
-| Category | Example Keys | Purpose |
-|----------|-------------|---------|
-| **Escrow** | `escrow.fee_percentage`, `escrow.max_amount`, `escrow.inspection_window_hours` | Fee rates, transaction limits, buyer inspection periods |
-| **Identity/KYC** | `kyc.enabled`, `kyc.required_documents`, `prembly.mode` | KYC verification requirements and provider mode |
-| **Payment** | `paystack.mode`, `payment.min_amount`, `payment.max_amount` | Payment gateway mode (test/live), transaction amount limits |
-| **Notifications** | `notifications.email_enabled`, `notifications.sms_enabled` | Toggle email/SMS/push notification delivery |
-| **Security** | `lockdown.*`, `rate_limit.*`, `session.timeout_minutes` | Lockdown aspects, rate limiting, session duration |
-| **Adapters** | `adapter.*`, `provider.*` | Provider selection, routing mode, health check intervals |
-| **Mock/Test** | `mock.enabled`, `mock.default_email` | Mock mode settings for E2E testing |
-| **Platform** | `platform.maintenance_mode`, `platform.support_email` | General platform behavior and branding |
+All changes are versioned, have change reasons recorded, and are tracked
+in the append-only system_configuration_history table for audit trails.
 
----
+CONCLUSION
+----------
+Configurations is not a nice-to-have feature. It is the operational control
+panel that allows platform operators to respond to incidents, manage provider
+failovers, and tune platform behaviour — all without touching code.
 
-## How to Use
-
-1. Navigate to **Settings > Configurations**
-2. Use the **Category** dropdown to filter by area
-3. Use the **Search** bar to find specific keys
-4. Click the **Edit** button (pencil icon) next to any value
-5. For **Tier 1** entries: edit inline and click Save
-6. For **Tier 2/3** entries: a modal will open — enter the new value and a reason for the change
-7. Changes take effect within **30 seconds** (the adapter polling interval)
-
----
-
-## Best Practices
-
-- **Always provide a clear reason** when editing configurations — this helps with audit trail compliance
-- **Use the search bar** to quickly find specific keys instead of scrolling through categories
-- **Tier 3 changes require maker-checker approval** — one admin creates the change request, another must approve it
-- **Check the version history** before reverting a configuration — click the clock icon to see all past values
-- **Never edit `adapter.*` keys directly** — use the **Adapters** section under Settings instead
-
----
-
-## Audit Trail
-
-Every configuration change is logged to the audit trail with:
-- **Who made the change** (admin ID + name)
-- **What was changed** (key, old value → new value)
-- **When it was changed** (timestamp)
-- **Why it was changed** (admin-provided reason)
-- **Approval flow** (for Tier 3 changes)
-
----
-
-> **See also:** `docs/RUNBOOK.md` for operational procedures | `Lockdown` section under Settings for emergency freeze controls
+KEEP THIS FEATURE. It is essential for production operations.
