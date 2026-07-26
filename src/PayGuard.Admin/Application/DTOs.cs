@@ -7,7 +7,9 @@ public record AuditLogResult(
     string EntityType,
     string EntityId,
     string? Details,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    string? ActorName = null,
+    string? ActorType = null);
 
 public record ConfigurationResult(
     Guid Id,
@@ -20,8 +22,13 @@ public record ConfigurationResult(
 public record SetConfigurationCommand(
     string Key,
     string Value,
-    string? Description,
-    Guid UpdatedBy);
+    string? Reason,
+    Guid UpdatedBy)
+{
+    public int ExpectedVersion { get; init; } = 1;
+    public int Tier { get; init; } = 1;
+    public bool IsSecret { get; init; } = false;
+}
 
 public record LogAdminActionCommand(
     Guid AdminId,
@@ -42,7 +49,12 @@ public record DashboardMetricsResult(
     decimal TotalEscrowVolume,
     decimal CompletedEscrowVolume,
     decimal PlatformRevenue,
-    DateTime Timestamp);
+    DateTime Timestamp,
+    double AverageSettlementVelocityHours = 0,
+    decimal TotalTelephonyCost = 0,
+    decimal MonthlyTelephonyCost = 0,
+    int TotalTelephonyCalls = 0,
+    decimal AverageCostPerCall = 0);
 
 public record DashboardTrendPoint(
     DateTime Date,
@@ -75,4 +87,105 @@ public record SidebarCountsResult(
     long PaymentLinks,
     long Disputes,
     long KycPending,
-    long AuditLogs);
+    long AuditLogs,
+    long KybThreshold = 0);
+
+// ── Maker-Checker (§9.2) ────────────────────────────────────────────
+
+public record ApprovalRequestResult(
+    Guid Id,
+    string RequestType,
+    Guid? TransactionId,
+    decimal Amount,
+    Guid RequestedBy,
+    string Status,
+    Guid? ReviewedBy,
+    DateTime? ReviewedAt,
+    string? Reason,
+    string? RejectionReason,
+    DateTime CreatedAt);
+
+public record CreateApprovalRequestCommand(
+    string RequestType,
+    Guid? TransactionId,
+    decimal Amount,
+    Guid RequestedBy,
+    string? Reason);
+
+public record ReviewApprovalCommand(
+    Guid ApprovalId,
+    Guid ReviewerId,
+    string Action, // "approve" or "reject"
+    string? RejectionReason);
+
+public record RejectApprovalRequest(string Reason);
+
+// ── Configuration Governance (§13) ──────────────────────────────────
+
+public record ConfigHistoryResult(
+    Guid Id,
+    string Key,
+    string? OldValueMasked,
+    string? NewValueMasked,
+    Guid ChangedBy,
+    DateTime ChangedAt,
+    string Reason,
+    string Action,
+    string ApprovalStatus,
+    Guid? ApprovedBy,
+    DateTime? ApprovedAt,
+    int NewVersion);
+
+public record SetConfigApiRequest(
+    string Value,
+    string? Reason,
+    int? ExpectedVersion,
+    int? Tier,
+    bool? IsSecret);
+
+public record RollbackConfigRequest(
+    int TargetVersion,
+    string Reason);
+
+public record SetRoutingModeRequest(string Mode);
+
+public record ToggleKillSwitchRequest(
+    bool Active,
+    string? Reason);
+
+// ── Delivery & Return Stats ────────────────────────────────────────
+
+public record DeliveryStatsResult(
+    long ActiveDeliveries,
+    long FlaggedDeliveries,
+    long OverdueDeliveries,
+    long ActiveReturns,
+    long OverdueReturns,
+    long TotalRiders,
+    bool HasData);
+
+// ── Growth KYB Threshold Sellers ───────────────────────────────────
+
+/// <summary>
+/// A seller who has hit the 20M monthly volume threshold without completing KYB.
+/// </summary>
+public record KybThresholdSellerResult(
+    Guid UserId,
+    string FirstName,
+    string LastName,
+    string Email,
+    decimal MonthlyVolume,
+    int TransactionCount,
+    DateTime LastTransactionDate);
+
+// ── KYC Optimization Stats ────────────────────────────────────────────
+
+public record KycOptimizationStatsResult(
+    long TotalNinVerified,
+    long NinOptimizedCount,
+    double NinOptimizedPercent,
+    long TotalBvnVerified,
+    long BvnOptimizedCount,
+    double BvnOptimizedPercent,
+    long TotalFaceMatched,
+    bool HasData);

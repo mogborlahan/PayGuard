@@ -750,9 +750,9 @@ async function showUserDetail(id) {
         '<div class="stats-grid" style="margin-bottom:16px;grid-template-columns:repeat(auto-fill,minmax(150px,1fr))">' +
         '<div class="stat-card"><div class="stat-label">Email</div>' + escapeHtml(user.email) + '</div>' +
         '<div class="stat-card"><div class="stat-label">Phone</div>' + escapeHtml(user.phoneNumber || '-') + '</div>' +
-        '<div class="stat-card"><div class="stat-label">KYC Status</div>' + (user.kycStatus || 'Unverified') + '</div>' +
         '<div class="stat-card"><div class="stat-label">Trust Score</div>' + (user.trustScore ?? 'N/A') + '</div>' +
         '<div class="stat-card"><div class="stat-label">Joined</div>' + (user.createdAt ? new Date(user.createdAt).toLocaleDateString() : '-') + '</div>' +
+        '<div class="stat-card"><div class="stat-label">Last Login</div>' + (user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString() : 'Never') + '</div>' +
         '<div class="stat-card"><div class="stat-label">User ID</div><code style="font-size:11px">' + user.id + '</code></div>' +
         '</div>' +
         '<div style="border-top:1px solid var(--border);padding-top:16px;margin-bottom:16px">' +
@@ -761,7 +761,6 @@ async function showUserDetail(id) {
         (user.isDisabled
             ? '<button class="btn btn-sm btn-primary" onclick="enableUser(\'' + user.id + '\');this.closest(\'.modal-overlay\').remove()">Enable User</button>'
             : '<button class="btn btn-sm btn-danger" onclick="disableUser(\'' + user.id + '\');this.closest(\'.modal-overlay\').remove()">Disable User</button>') +
-        '<button class="btn btn-sm btn-warning" onclick="updateUserKycStatus(\'' + user.id + '\')">Update KYC Status</button>' +
         '<button class="btn btn-sm btn-warning" onclick="updateUserTrustScore(\'' + user.id + '\')">Update Trust Score</button>' +
         '<button class="btn btn-sm btn-outline" onclick="manageUserRoles(\'' + user.id + '\', \'' + escapeHtml(currentRoles) + '\')">Manage Roles</button>' +
         '<button class="btn btn-sm btn-danger" onclick="revokeUserTokens(\'' + user.id + '\')">Revoke Tokens</button>' +

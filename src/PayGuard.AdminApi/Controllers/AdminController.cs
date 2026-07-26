@@ -991,7 +991,34 @@ public class AdminController : AdminBaseController
         [FromQuery] DateTime? toDate = null)
     {
         var result = await _adminService.GetAuditLogsAsync(page, pageSize, entityType, action, adminId, fromDate, toDate);
-        return Ok(result.Value ?? []);
+        if (result.IsFailure || result.Value is null)
+            return Ok(Array.Empty<AuditLogResult>());
+
+        // Resolve actor names from the users table for display
+        var logs = result.Value.ToList();
+        var actorIds = logs
+            .Where(l => l.AdminId != Guid.Empty)
+            .Select(l => l.AdminId)
+            .Distinct()
+            .ToList();
+
+        if (actorIds.Count > 0)
+        {
+            var users = await _userManager.Users
+                .Where(u => actorIds.Contains(u.Id))
+                .Select(u => new { u.Id, Name = u.FirstName + " " + u.LastName })
+                .ToListAsync();
+
+            var nameMap = users.ToDictionary(u => u.Id, u => u.Name);
+
+            logs = logs.Select(l => l with
+            {
+                ActorName = nameMap.TryGetValue(l.AdminId, out var name) ? name : l.AdminId.ToString().Substring(0, 8) + "...",
+                ActorType = "Admin"
+            }).ToList();
+        }
+
+        return Ok(logs);
     }
 
     // ── Configuration Governance (§13) ─────────────────────────────────────
