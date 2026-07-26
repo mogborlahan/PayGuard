@@ -1,0 +1,74 @@
+# PayGuard System Configurations Guide
+
+## What is the Configurations Section?
+
+The **Configurations** section (found under **Settings > Configurations** in the Admin SPA) is a **centralized key-value store** that controls every tunable parameter across the PayGuard platform. It replaces the need for appsettings.json changes, environment variables, or database migrations for runtime configuration.
+
+> **Think of it as the "control panel" for the entire platform's behavior.**
+
+---
+
+## How It Works
+
+Each configuration entry is stored in the `SystemConfiguration` database table with:
+
+- **Key** — A unique dot-notation identifier (e.g., `escrow.fee_percentage`)
+- **Value** — The current value (string, number, JSON, boolean)
+- **Tier** — Security classification:
+  - **Tier 1 (Standard):** Editable inline, audited
+  - **Tier 2 (Sensitive):** Requires modal confirmation + reason, audited
+  - **Tier 3 (Critical):** Requires reason + maker-checker approval flow
+- **Version History** — Every change is tracked with `createdBy`, `createdAt`, and reason
+- **Category** — Logical grouping (Escrow, Identity, Payment, Notifications, etc.)
+
+---
+
+## What You Can Control
+
+| Category | Example Keys | Purpose |
+|----------|-------------|---------|
+| **Escrow** | `escrow.fee_percentage`, `escrow.max_amount`, `escrow.inspection_window_hours` | Fee rates, transaction limits, buyer inspection periods |
+| **Identity/KYC** | `kyc.enabled`, `kyc.required_documents`, `prembly.mode` | KYC verification requirements and provider mode |
+| **Payment** | `paystack.mode`, `payment.min_amount`, `payment.max_amount` | Payment gateway mode (test/live), transaction amount limits |
+| **Notifications** | `notifications.email_enabled`, `notifications.sms_enabled` | Toggle email/SMS/push notification delivery |
+| **Security** | `lockdown.*`, `rate_limit.*`, `session.timeout_minutes` | Lockdown aspects, rate limiting, session duration |
+| **Adapters** | `adapter.*`, `provider.*` | Provider selection, routing mode, health check intervals |
+| **Mock/Test** | `mock.enabled`, `mock.default_email` | Mock mode settings for E2E testing |
+| **Platform** | `platform.maintenance_mode`, `platform.support_email` | General platform behavior and branding |
+
+---
+
+## How to Use
+
+1. Navigate to **Settings > Configurations**
+2. Use the **Category** dropdown to filter by area
+3. Use the **Search** bar to find specific keys
+4. Click the **Edit** button (pencil icon) next to any value
+5. For **Tier 1** entries: edit inline and click Save
+6. For **Tier 2/3** entries: a modal will open — enter the new value and a reason for the change
+7. Changes take effect within **30 seconds** (the adapter polling interval)
+
+---
+
+## Best Practices
+
+- **Always provide a clear reason** when editing configurations — this helps with audit trail compliance
+- **Use the search bar** to quickly find specific keys instead of scrolling through categories
+- **Tier 3 changes require maker-checker approval** — one admin creates the change request, another must approve it
+- **Check the version history** before reverting a configuration — click the clock icon to see all past values
+- **Never edit `adapter.*` keys directly** — use the **Adapters** section under Settings instead
+
+---
+
+## Audit Trail
+
+Every configuration change is logged to the audit trail with:
+- **Who made the change** (admin ID + name)
+- **What was changed** (key, old value → new value)
+- **When it was changed** (timestamp)
+- **Why it was changed** (admin-provided reason)
+- **Approval flow** (for Tier 3 changes)
+
+---
+
+> **See also:** `docs/RUNBOOK.md` for operational procedures | `Lockdown` section under Settings for emergency freeze controls

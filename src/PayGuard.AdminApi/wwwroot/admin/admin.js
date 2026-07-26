@@ -148,7 +148,6 @@ function renderSidebar() {
         { id: 'kyc', label: 'KYC Reviews', icon: '<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>' },
         { id: 'disputes', label: 'Disputes', icon: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>' },
         { id: 'payments', label: 'Payments', icon: '<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>' },
-        { id: 'config', label: 'Config', icon: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>' },
         { id: 'kyb', label: 'KYB Threshold', icon: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>' },
         { id: 'approvals', label: 'Approvals', icon: '<polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>' },
         { id: 'rules', label: 'Escrow Rules', icon: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="15" x2="15" y2="15"/>' },
@@ -163,6 +162,7 @@ function renderSidebar() {
         { id: 'mock', label: 'Mock Mode', icon: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>' },
         { id: 'lockdown', label: 'Lockdown', icon: '<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>' },
         { id: 'audit', label: 'Audit Logs', icon: '<path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>' },
+        { id: 'config', label: 'Configurations', icon: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>' },
         { id: 'adapters', label: 'Adapters', icon: '<path d="M4 9V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4"/><path d="M2 9h20v6H2z"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>' },
     ];
 
@@ -290,11 +290,25 @@ function refreshView() {
 const ADAPTER_API = '/api/v1/adapter';
 
 // Maps display titles to URL-safe segments for the adapter API routes
-const TITLE_TO_SEGMENT = {
-    'payment': 'payment',
-    'identity (kyc)': 'identity',
-    'ivr (telephony)': 'ivr'
-};
+function adapterSegment(title) {
+    var map = {
+        'payment': 'payment',
+        'payment gateway': 'payment',
+        'payments': 'payment',
+        'identity (kyc)': 'identity',
+        'identity': 'identity',
+        'kyc': 'identity',
+        'ivr (telephony)': 'ivr',
+        'ivr': 'ivr',
+        'telephony': 'ivr',
+        'sms': 'sms',
+        'email': 'email',
+        'voiceotp': 'voiceotp',
+        'storage': 'storage'
+    };
+    return map[title.toLowerCase().trim()] || title.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+const TITLE_TO_SEGMENT = {}; // Deprecated — use adapterSegment(title) instead
 
 async function loadAdapters() {
     const main = document.getElementById('mainContent');
@@ -307,7 +321,7 @@ async function loadAdapters() {
         if (!group || !group.providers || group.providers.length === 0) {
             return `<div class="section-header" style="margin-top:20px"><h3>${title}</h3></div><p class="text-muted">No providers configured</p>`;
         }
-        const seg = TITLE_TO_SEGMENT[title.toLowerCase()] || title.toLowerCase();
+        const seg = adapterSegment(title) || title.toLowerCase();
         const providerNames = group.providers.map(p => escapeHtml(p.name)).join(',');
         const options = group.providers.map(p =>
             `<option value="${escapeHtml(p.name)}" ${p.name === group.activeProvider ? 'selected' : ''}>${escapeHtml(p.name)}</option>`
@@ -683,12 +697,13 @@ async function loadAppUsers() {
         </div>
         <div class="loading"><div class="spinner"></div></div>`;
 
-    const res = await apiGet(`/users?page=${state.page}&pageSize=${state.pageSize}${searchParam}`);
+    const res = await apiGet(`/users?role=app&page=${state.page}&pageSize=${state.pageSize}${searchParam}`);
     const table = document.getElementById('userTable') || main.querySelector('.loading');
     if (!res) { main.innerHTML = '<p>Failed to load users</p>'; return; }
 
-    state.totalCount = res.totalCount;
-    const rows = res.items.map(u => `
+    state.totalCount = res.totalCount || 0;
+    const items = res.items || [];
+    const rows = items.map(u => `
         <tr>
             <td>${escapeHtml(u.firstName)} ${escapeHtml(u.lastName)}</td>
             <td>${escapeHtml(u.email)}</td>
@@ -789,8 +804,9 @@ async function loadTransactions() {
     const res = await apiGet(`/transactions?page=${state.page}&pageSize=${state.pageSize}${searchParam}`);
     if (!res) { main.innerHTML = '<p>Failed to load transactions</p>'; return; }
 
-    state.totalCount = res.totalCount;
-    const rows = res.items.map(t => `
+    state.totalCount = res.totalCount || 0;
+    var items = res.items || [];
+    const rows = items.map(t => `
         <tr>
             <td>${escapeHtml(t.reference)}</td>
             <td>${escapeHtml(t.buyerEmail || '')}</td>
@@ -1065,8 +1081,9 @@ async function loadPayments() {
     const res = await apiGet(`/payments?page=${state.page}&pageSize=${state.pageSize}`);
     if (!res) { main.innerHTML = '<p>Failed to load payments</p>'; return; }
 
-    state.totalCount = res.totalCount;
-    const rows = res.items.map(p => `
+    state.totalCount = res.totalCount || 0;
+    const items = res.items || [];
+    const rows = items.map(p => `
         <tr>
             <td>${escapeHtml(p.reference || p.id)}</td>
             <td>₦${Number(p.amount).toLocaleString()}</td>
@@ -1095,20 +1112,22 @@ async function loadAuditLogs() {
     const res = await apiGet(`/audit-logs?page=${state.page}&pageSize=${state.pageSize}`);
     if (!res) { main.innerHTML = '<p>Failed to load audit logs</p>'; return; }
 
-    state.totalCount = res.totalCount;
-    const rows = (res.items || []).map(l => `
+    state.totalCount = res.totalCount || 0;
+    const items = res.items || [];
+    const rows = items.map(l => `
         <tr>
-            <td>${l.adminId ? l.adminId.substring(0, 8) + '...' : '-'}</td>
+            <td>${escapeHtml(l.adminName || l.userName || l.adminId || l.userId || '-')}</td>
             <td>${escapeHtml(l.action)}</td>
             <td>${escapeHtml(l.entityType)}</td>
             <td>${escapeHtml(l.entityId || '-')}</td>
+                        <td>${escapeHtml(l.source || l.adminId ? 'Admin' : l.userId ? 'User' : '-')}</td>
             <td>${l.createdAt ? new Date(l.createdAt).toLocaleString() : '-'}</td>
         </tr>`).join('');
 
     main.innerHTML = main.innerHTML.replace('<div class="loading"><div class="spinner"></div></div>', `
         <div class="table-container">
             <table>
-                <thead><tr><th>Admin</th><th>Action</th><th>Entity</th><th>Entity ID</th><th>Timestamp</th></tr></thead>
+                <thead><tr><th>Actioned by</th><th>Action</th><th>Entity</th><th>Entity ID</th><th>Source</th><th>Timestamp</th></tr></thead>
                 <tbody>${rows}</tbody>
             </table>
         </div>
@@ -1722,16 +1741,23 @@ async function loadTeams() {
 
     const adminMembers = res.items || [];
 
-    const rows = adminMembers.map(m => `
-        <tr>
-            <td>${escapeHtml(m.firstName)} ${escapeHtml(m.lastName)}</td>
-            <td>${escapeHtml(m.email)}</td>
-            <td>${m.roles.map(r => '<span class="badge badge-blue">${escapeHtml(r)}</span>').join(' ')}</td>
-            <td><span class="badge badge-${m.isDisabled ? 'red' : 'green'}">${m.isDisabled ? 'Disabled' : 'Active'}</span></td>
-            <td>
-                <button class="btn btn-sm btn-outline" onclick="showTeamMemberDetail('${m.id}')">Manage</button>
-            </td>
-        </tr>`).join('');
+    if (adminMembers.length === 0) {
+        // Still render the table header for empty state
+    }
+    const rows = adminMembers.map(m => {
+        const adminRoleList = ['SuperAdmin','Admin','SupportAgent','Viewer','Auditor','ComplianceOfficer'];
+        const adminRole = (m.roles || []).find(r => adminRoleList.includes(r)) || (m.roles || [])[0] || 'User';
+        const roleBadgeClass = adminRole === 'SuperAdmin' ? 'purple' : adminRole === 'Admin' ? 'blue' : adminRole === 'SupportAgent' ? 'yellow' : 'gray';
+        const lastLogin = m.lastLoginAt || m.lastLogin || m.updatedAt || null;
+        return '<tr>' +
+            '<td>' + escapeHtml(m.firstName) + ' ' + escapeHtml(m.lastName) + '</td>' +
+            '<td>' + escapeHtml(m.email) + '</td>' +
+            '<td><span class="badge badge-' + roleBadgeClass + '">' + adminRole + '</span></td>' +
+            '<td><span class="badge badge-' + (m.isDisabled ? 'red' : 'green') + '">' + (m.isDisabled ? 'Disabled' : 'Active') + '</span></td>' +
+            '<td>' + (lastLogin ? new Date(lastLogin).toLocaleString() : 'Never') + '</td>' +
+            '<td><button class="btn btn-sm btn-outline" onclick="showTeamMemberDetail(\'' + m.id + '\')">Manage</button></td>' +
+            '</tr>';
+    }).join('');
 
     main.innerHTML = `
         <div class="section-header"><h2>Team Members</h2>
@@ -1744,7 +1770,7 @@ async function loadTeams() {
         </div>
         <div class="table-container">
             <table>
-                <thead><tr><th>Name</th><th>Email</th><th>Roles</th><th>Status</th><th>Actions</th></tr></thead>
+                <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Last Login</th><th>Actions</th></tr></thead>
                 <tbody>${rows.length > 0 ? rows : '<tr><td colspan="5" class="text-center text-muted">No admin team members found</td></tr>'}</tbody>
             </table>
         </div>
@@ -1959,18 +1985,34 @@ async function loadMockMode() {
         { key: 'mock.step_delay_ms', label: 'Step Delay (ms)', type: 'number' },
         { key: 'mock.auto_refresh', label: 'Auto Refresh Dashboard', type: 'toggle' },
     ];
+    var isMockEnabled = status.config && (status.config['mock.enabled'] === 'true' || status.config['mock.enabled'] === true);
     var configCards = configEntries.map(function(c) {
         var val = status.config ? status.config[c.key] : undefined;
         var displayVal = val !== undefined && val !== null ? String(val) : '';
         var cfgId = 'cfg-' + c.key.replace(/[.]/g, '-');
         var toggleChecked = displayVal === 'true' ? 'checked' : '';
-        return '<div class="stat-card" style="padding:12px">' +
+
+        if (c.key === 'mock.enabled') {
+            // Master switch — always visible
+            return '<div class="stat-card" style="padding:16px;grid-column:1/-1;background:var(--bg-card);border:2px solid ' + (isMockEnabled ? 'var(--accent)' : 'var(--border)') + '">' +
+                '<div style="display:flex;justify-content:space-between;align-items:center">' +
+                '<div>' +
+                '<div class="stat-label" style="font-size:15px;font-weight:600">Mock Mode</div>' +
+                '<div class="stat-sub">When enabled, the system uses mock providers for testing</div>' +
+                '</div>' +
+                '<label class="switch switch-lg"><input type="checkbox" class="mock-master-switch" ' + (isMockEnabled ? 'checked' : '') + ' onchange="updateMockConfig(\'mock.enabled\', this.checked ? \'true\' : \'false\');document.querySelectorAll(\'.mock-config-body\').forEach(function(e){e.style.display=this.checked?\'block\':\'none\'}.bind(this))"><span class="slider"></span></label>' +
+                '</div></div>';
+        }
+
+        var bodyStyle = isMockEnabled ? '' : ' style="display:none"';
+        return '<div class="mock-config-body"' + bodyStyle + '>' +
+            '<div class="stat-card" style="padding:12px">' +
             '<div class="stat-label" style="margin-bottom:4px">' + c.label + '</div>' +
             (c.type === 'toggle'
                 ? '<label class="switch" style="margin-top:4px"><input type="checkbox" ' + toggleChecked + ' onchange="updateMockConfig(\'' + c.key + '\', this.checked ? \'true\' : \'false\')"><span class="slider"></span></label>'
                 : '<div style="display:flex;gap:6px;margin-top:4px"><input type="' + c.type + '" id="' + cfgId + '" value="' + escapeHtml(displayVal) + '" style="flex:1;font-size:13px">' +
                   '<button class="btn btn-xs btn-primary" onclick="updateMockConfig(\'' + c.key + '\', document.getElementById(\'' + cfgId + '\').value)">Save</button></div>') +
-            '</div>';
+            '</div></div>';
     }).join('');
     var mockTxnCount = status.mockTransactionCount || 0;
     var mockRiders = status.riders || [];
