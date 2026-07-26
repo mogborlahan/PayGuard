@@ -1022,6 +1022,22 @@ public class AdminController : AdminBaseController
         return Ok(logs);
     }
 
+    [HttpGet("audit-logs/consolidated")]
+    [Authorize(Policy = Permissions.AuditView)]
+    [ProducesResponseType(typeof(ConsolidatedAuditResult), 200)]
+    public async Task<IActionResult> GetConsolidatedAuditLogs(
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        [FromQuery] string? source = null,
+        [FromQuery] string? search = null,
+        [FromQuery] DateTime? fromDate = null,
+        [FromQuery] DateTime? toDate = null)
+    {
+        var service = HttpContext.RequestServices.GetRequiredService<ConsolidatedAuditService>();
+        var result = await service.GetConsolidatedAuditAsync(page, pageSize, source, search, fromDate, toDate);
+        return Ok(result);
+    }
+
     // ── Configuration Governance (§13) ─────────────────────────────────────
 
     [HttpGet("config/governance")]

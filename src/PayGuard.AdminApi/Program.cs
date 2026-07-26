@@ -231,6 +231,7 @@ builder.Services.AddNotificationsModule(builder.Configuration);
 builder.Services.AddScoped<DashboardService>();
 builder.Services.AddScoped<ImmuDbAuditService>();
 builder.Services.AddScoped<TrustScoreEventService>();
+builder.Services.AddScoped<ConsolidatedAuditService>();
 builder.Services.AddSingleton<UserConnectionTracker>();
 builder.Services.AddSingleton<ConfigChangeNotifier>();
 builder.Services.AddHostedService<ConfigChangeListenerService>();

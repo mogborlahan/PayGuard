@@ -21,6 +21,21 @@ public static class ErrorCatalog
     public static ErrorCatalogEntry GetEntryForException(string exceptionTypeName) =>
         ExceptionMap.TryGetValue(exceptionTypeName, out var code) ? GetEntry(code) : UnknownError;
 
+    /// <summary>
+    /// Gets the error code for a given exception type name.
+    /// Returns the configured error code, or "INTERNAL_ERROR" as fallback.
+    /// </summary>
+    public static string GetCodeForException(string exceptionTypeName) =>
+        ExceptionMap.TryGetValue(exceptionTypeName, out var code) ? code : "INTERNAL_ERROR";
+
+    /// <summary>
+    /// Reference sentinel used to detect the UnknownError sentinel entry.
+    /// Made public so middleware in other assemblies can compare against it.
+    /// </summary>
+    public static readonly ErrorCatalogEntry UnknownError = new(
+        "Something unexpected happened. If this persists, please contact support.",
+        false, "CONTACT_SUPPORT");
+
     private static readonly Dictionary<string, ErrorCatalogEntry> Entries = new()
     {
         ["VALIDATION_ERROR"] = new("One or more fields are invalid.", false, "REVIEW_INPUT"),
@@ -56,10 +71,6 @@ public static class ErrorCatalog
         ["TaskCanceledException"] = "SERVICE_TIMEOUT",
         ["OperationCanceledException"] = "SERVICE_TIMEOUT",
     };
-
-    private static readonly ErrorCatalogEntry UnknownError = new(
-        "Something unexpected happened. If this persists, please contact support.",
-        false, "CONTACT_SUPPORT");
 }
 
 /// <summary>

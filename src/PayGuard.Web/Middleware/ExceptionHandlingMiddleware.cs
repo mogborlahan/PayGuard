@@ -1,12 +1,13 @@
 using System.Net;
 using System.Text.Json;
+using PayGuard.Shared.Middleware;
 using static PayGuard.Web.Middleware.CorrelationIdHelper;
 
 namespace PayGuard.Web.Middleware;
 
 /// <summary>
 /// Exception handling middleware that translates exceptions into a standardized
-/// error response with errorCode, correlationId, retryable flag, and nextAction.
+/// error response by delegating to the central ErrorCatalog.
 /// Follows the PayGuard Error Handling Architecture spec.
 /// </summary>
 public class ExceptionHandlingMiddleware
@@ -38,26 +39,36 @@ public class ExceptionHandlingMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        var (statusCode, errorCode, message, retryable, nextAction) = exception switch
+        // Map exception type to HTTP status code
+        var statusCode = exception switch
         {
-            ArgumentException e => (HttpStatusCode.BadRequest, "VALIDATION_ERROR", e.Message, false, "REVIEW_INPUT"),
-            KeyNotFoundException e => (HttpStatusCode.NotFound, "NOT_FOUND", e.Message, false, "CONTACT_SUPPORT"),
-            UnauthorizedAccessException => (HttpStatusCode.Unauthorized, "UNAUTHORIZED", "You are not authorized to perform this action", false, "NONE"),
-            InvalidOperationException e => (HttpStatusCode.Conflict, "CONFLICT", e.Message, false, "REVIEW_INPUT"),
-            TimeoutException => (HttpStatusCode.ServiceUnavailable, "SERVICE_TIMEOUT", "The request timed out. Please try again.", true, "RETRY"),
-            HttpRequestException => (HttpStatusCode.ServiceUnavailable, "EXTERNAL_DOWN", "An external service is temporarily unavailable.", true, "RETRY"),
-            _ => (HttpStatusCode.InternalServerError, "INTERNAL_ERROR", "An unexpected error occurred. Our team has been notified.", false, "CONTACT_SUPPORT")
+            ArgumentException => HttpStatusCode.BadRequest,
+            KeyNotFoundException => HttpStatusCode.NotFound,
+            UnauthorizedAccessException => HttpStatusCode.Unauthorized,
+            InvalidOperationException => HttpStatusCode.Conflict,
+            TimeoutException => HttpStatusCode.ServiceUnavailable,
+            HttpRequestException => HttpStatusCode.ServiceUnavailable,
+            _ => HttpStatusCode.InternalServerError
         };
+
+        // Look up error details from the central catalog
+        var entry = ErrorCatalog.GetEntryForException(exception.GetType().Name);
+
+        // For ArgumentException, use the exception's message instead of the generic catalog message
+        // since it contains specific validation details
+        var message = exception is ArgumentException && !string.IsNullOrEmpty(exception.Message)
+            ? exception.Message
+            : entry.Message;
 
         context.Response.StatusCode = (int)statusCode;
 
         var response = new
         {
-            errorCode,
+            errorCode = ErrorCatalog.GetCodeForException(exception.GetType().Name),
             message,
-            retryable,
+            retryable = entry.Retryable,
             correlationId,
-            nextAction
+            nextAction = entry.NextAction
         };
 
         await context.Response.WriteAsync(JsonSerializer.Serialize(response));
