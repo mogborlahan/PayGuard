@@ -81,6 +81,28 @@ Domain → Application (Interfaces) → Infrastructure (Implementations)
 └────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
+### Admin SPA Features
+
+The Admin Portal (`http://localhost:5002`) provides comprehensive platform management:
+
+- **Dashboard** — Real-time metrics, SLA compliance, transaction trends (Chart.js), degraded dependencies view
+- **User Management** — App Users, Teams (admin members), disable/enable/delete, KYC review, trust score, role management
+- **Transactions & Escrow** — Full transaction lifecycle oversight, royalty split management, cancellation, refunds
+- **KYC Reviews** — Document approval/rejection workflow with status tracking
+- **Disputes** — Pending disputes, escalation, resolution, dismissal with severity tracking
+- **Payments** — Payment list, details, virtual accounts, payment link analytics
+- **KYB Threshold** — Sellers exceeding ₦20M monthly volume without KYB completion
+- **Maker-Checker Approvals** — Two-person approval for sensitive/critical config changes
+- **Escrow Rules** — Override toggle for state transitions
+- **System Configuration** — Tiered config (Standard/Sensitive/Critical) with versioning, history, rollback
+- **Adapter Management** — Runtime-switchable payment/identity/IVR providers with health monitoring
+- **Lockdown Mode** — Freeze specific platform aspects (registration, transactions, withdrawals, releases, disputes) during incidents
+- **Mock Mode** — E2E escrow flow simulation with configurable buyer/seller/amount/rider
+- **Break-Glass Access** — Emergency override for lockdown bypass with time-limited sessions, drill mode, auto-expiry
+- **Error Events** — Cross-system error monitoring with Chart.js trends, severity filtering, and acknowledgment workflow
+- **Audit Logs** — Consolidated audit trail across admin + user actions with actor types
+- **Teams** — Admin team member management with role badges, last login tracking
+
 ### Key Design Decisions
 
 | Decision | Choice | Rationale |
@@ -425,7 +447,7 @@ Complete API documentation is available in [`docs/PAYGARD_COMPLETE_REFERENCE.md`
 | `kyc` | kyc_documents | PayGuard.KYC |
 | `dispute` | disputes, dispute_evidence, dispute_messages | PayGuard.Dispute |
 | `notifications` | notifications, notification_preferences, device_tokens, notification_digest_items, notification_digest_groups | PayGuard.Notifications |
-| `admin` | audit_logs, system_configurations | PayGuard.Admin |
+| `admin` | audit_logs, system_configurations, break_glass_access, error_events, system_configuration_history, approval_requests | PayGuard.Admin |
 
 ---
 

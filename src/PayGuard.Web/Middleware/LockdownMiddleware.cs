@@ -1,4 +1,5 @@
 using PayGuard.Admin.Application;
+using PayGuard.Admin.Domain;
 using PayGuard.Admin.Infrastructure;
 using System.Text.RegularExpressions;
 
@@ -79,6 +80,19 @@ public class LockdownMiddleware
                 return;
             }
         }
+
+        // Check for break-glass emergency override (activated via admin SPA)
+        try
+        {
+            using var bgScope = _serviceProvider.CreateScope();
+            var breakGlassService = bgScope.ServiceProvider.GetRequiredService<BreakGlassService>();
+            if (await breakGlassService.IsActiveForAspectAsync(BreakGlassAspect.LockdownOverride))
+            {
+                await _next(context);
+                return;
+            }
+        }
+        catch { /* Break-glass check is best-effort */ }
 
         context.Response.StatusCode = 503;
         context.Response.ContentType = "application/json";

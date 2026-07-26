@@ -453,6 +453,7 @@ async function editAdapterPriority(type, providerName) {
 // ── Trend Chart ─────────────────────────────────────────
 let trendChartInstance = null;
 let trendChartInitialized = false;
+let errorTrendChartInstance = null;
 
 async function loadTrendChart(days, btn) {
     // Update active tab styling
@@ -2135,6 +2136,91 @@ async function runMockStep(step) {
     }
 }
 
+async function loadErrorTrendChart(days, btn) {
+    if (btn) {
+        document.querySelectorAll('.chart-tab[data-edays]').forEach(t => t.classList.remove('active'));
+        btn.classList.add('active');
+    }
+
+    const trends = await apiGet('/error-events/trends?days=' + days);
+    if (!trends || !trends.dailyTrends || trends.dailyTrends.length === 0) return;
+
+    const labels = trends.dailyTrends.map(d => new Date(d.date).toLocaleDateString('en-GB', {day:'numeric', month:'short'}));
+    const critical = trends.dailyTrends.map(d => d.criticalCount);
+    const errors = trends.dailyTrends.map(d => d.errorCount);
+    const warnings = trends.dailyTrends.map(d => d.warningCount);
+
+    const canvas = document.getElementById('errorTrendChart');
+    if (!canvas) return;
+
+    if (errorTrendChartInstance) errorTrendChartInstance.destroy();
+
+    const ctx = canvas.getContext('2d');
+    errorTrendChartInstance = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels,
+            datasets: [
+                {
+                    label: 'Critical',
+                    data: critical,
+                    borderColor: '#FF3B30',
+                    backgroundColor: 'rgba(255, 59, 48, 0.08)',
+                    fill: true,
+                    tension: 0.3,
+                    pointRadius: 3,
+                    pointHoverRadius: 5,
+                    borderWidth: 2,
+                },
+                {
+                    label: 'Error',
+                    data: errors,
+                    borderColor: '#F5A623',
+                    backgroundColor: 'rgba(245, 166, 35, 0.08)',
+                    fill: true,
+                    tension: 0.3,
+                    pointRadius: 3,
+                    pointHoverRadius: 5,
+                    borderWidth: 2,
+                },
+                {
+                    label: 'Warning',
+                    data: warnings,
+                    borderColor: '#8899b4',
+                    backgroundColor: 'rgba(136, 153, 180, 0.08)',
+                    fill: true,
+                    tension: 0.3,
+                    pointRadius: 3,
+                    pointHoverRadius: 5,
+                    borderWidth: 2,
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: {
+                    display: true,
+                    position: 'top',
+                    labels: { color: '#8899b4', font: { size: 10 }, boxWidth: 12, padding: 8 }
+                }
+            },
+            scales: {
+                x: {
+                    grid: { color: 'rgba(255,255,255,0.04)' },
+                    ticks: { color: '#8899b4', font: { size: 10 } }
+                },
+                y: {
+                    beginAtZero: true,
+                    grid: { color: 'rgba(255,255,255,0.04)' },
+                    ticks: { color: '#8899b4', font: { size: 10 } }
+                }
+            }
+        }
+    });
+}
+
 async function resetMockData() {
     if (!confirm('Delete ALL mock transactions and reset mock mode to defaults? This cannot be undone.')) return;
     var res = await apiPost('/mock/reset');
@@ -2357,6 +2443,20 @@ async function loadErrorEvents() {
             </div>
         </div>
         ${trendCards ? '<div class="section-header"><h3>Category Breakdown</h3></div><div class="stats-grid" style="margin-bottom:20px">' + trendCards + '</div>' : ''}
+        ${trends && trends.dailyTrends && trends.dailyTrends.length > 1 ? `
+        <div class="chart-container" style="margin-top:16px">
+            <div class="chart-header">
+                <h3>Error Trends</h3>
+                <div class="chart-tabs">
+                    <button class="chart-tab active" data-edays="7" onclick="loadErrorTrendChart(7, this)">7d</button>
+                    <button class="chart-tab" data-edays="30" onclick="loadErrorTrendChart(30, this)">30d</button>
+                    <button class="chart-tab" data-edays="90" onclick="loadErrorTrendChart(90, this)">90d</button>
+                </div>
+            </div>
+            <div class="chart-canvas-wrapper">
+                <canvas id="errorTrendChart"></canvas>
+            </div>
+        </div>` : ''}
         ` : ''}
         <div class="search-bar" style="margin-bottom:16px">
             <select id="severityFilter" class="form-select" style="width:auto;margin-right:8px">
@@ -2376,6 +2476,14 @@ async function loadErrorEvents() {
             </table>
         </div>
         ${renderPagination()}`;
+
+    // Auto-load error trend chart on initial view
+    if (typeof Chart !== 'undefined' && trends && trends.dailyTrends && trends.dailyTrends.length > 1) {
+        setTimeout(() => {
+            const firstTab = document.querySelector('.chart-tab[data-edays="7"]');
+            if (firstTab) loadErrorTrendChart(7, firstTab);
+        }, 200);
+    }
 }
 
 function applyErrorFilter() {
