@@ -24,6 +24,25 @@ database/connection_string.txt
 *.pfx
 *.p12
 
+# Generated HTML documentation (can be regenerated from .md via scripts/generate-html-docs.py)
+docs/*.html
+# Keep hand-crafted HTML reports that have no .md source
+!docs/COMPLETION_DASHBOARD.html
+!docs/FULL_DOCUMENTATION.html
+!docs/PAYGUARD_REPORT.html
+
+# Build / debug artifacts
+build_output.txt
+output.txt
+reg_output.json
+response.txt
+
+# Log files
+*.log
+
+# Windows junk
+NUL
+
 # IDE
 .vs/
 .vscode/

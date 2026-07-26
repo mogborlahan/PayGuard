@@ -1,112 +1,226 @@
-﻿@page "/"
+@page "/"
 @using PayGuard.Maui.Services
 @using PayGuard.Maui.Models
 @using PayGuard.Shared.DTOs
 @inject IAuthService AuthService
 @inject IWalletService WalletService
+@inject IEscrowService EscrowService
 @inject IAdminService AdminService
-@inject IToastService ToastService
 @inject NavigationManager Nav
 
 @if (!AuthService.IsLoggedIn)
 {
     Nav.NavigateTo("/login");
 }
-else
+else if (_loading)
 {
     <div class="pg-container">
-        <div class="pg-card">
-            <h1>Welcome back, @AuthService.CurrentUser?.FirstName</h1>
-            <p class="pg-text-secondary">Your escrow payment platform</p>
+        <div class="pg-skeleton pg-skeleton-card"></div>
+        <div class="pg-skeleton pg-skeleton-card"></div>
+        <div class="pg-skeleton pg-skeleton-card"></div>
+    </div>
+}
+else
+{
+    <div class="pg-container pg-fade-in">
+        @* Greeting *@
+        <div style="margin-bottom:var(--pg-space-5)">
+            <p class="pg-text-secondary pg-caption" style="margin-bottom:2px">Welcome back</p>
+            <h1 class="pg-h4" style="margin:0">@AuthService.CurrentUser?.FirstName</h1>
         </div>
 
-        @if (_isAdmin && _dashboard is not null)
-        {
-            <div class="pg-card">
-                <h3 class="pg-section-title">Dashboard</h3>
-                <div class="pg-stat-grid">
-                    <div class="pg-stat-card">
-                        <span class="pg-stat-label">Users</span>
-                        <span class="pg-stat-value">@_dashboard.TotalUsers</span>
-                    </div>
-                    <div class="pg-stat-card">
-                        <span class="pg-stat-label">Transactions</span>
-                        <span class="pg-stat-value">@_dashboard.TotalTransactions</span>
-                    </div>
-                    <div class="pg-stat-card">
-                        <span class="pg-stat-label">Revenue</span>
-                        <span class="pg-stat-value">₦@_dashboard.PlatformRevenue.ToString("N2")</span>
-                    </div>
-                    <div class="pg-stat-card">
-                        <span class="pg-stat-label">Open Disputes</span>
-                        <span class="pg-stat-value">@_dashboard.ActiveDisputes</span>
-                    </div>
-                </div>
-            </div>
-        }
-
+        @* Wallet Card *@
         @if (_wallet is not null)
         {
-            <div class="pg-card">
-                <h3 class="pg-section-title">Wallet</h3>
-                <div style="text-align:center; padding: 16px 0;">
-                    <span class="pg-amount pg-amount-lg">@_wallet.Balance.ToString("N2")</span>
-                    <span class="pg-amount-currency">@_wallet.Currency</span>
+            <div class="pg-wallet-card">
+                <div class="pg-wallet-label">Available Balance</div>
+                <div class="pg-wallet-balance">
+                    @_wallet.Balance.ToString("N2")
+                    <span style="font-size:18px;font-weight:500;opacity:0.7">@_wallet.Currency</span>
                 </div>
-                <a href="/wallet" class="pg-btn pg-btn-outline pg-btn-full">View Wallet</a>
+                <div class="pg-wallet-status">
+                    @if (_wallet.Status == "Active")
+                    {
+                        <span>Active</span>
+                    }
+                    else
+                    {
+                        <span>@_wallet.Status</span>
+                    }
+                </div>
+            </div>
+
+            @* Balance Breakdown *@
+            <div class="pg-balance-breakdown">
+                <div class="pg-balance-item">
+                    <div class="pg-balance-item-label">Available</div>
+                    <div class="pg-balance-item-value">@_wallet.Balance.ToString("N2")</div>
+                </div>
+                <div class="pg-balance-item">
+                    <div class="pg-balance-item-label">Locked</div>
+                    <div class="pg-balance-item-value">@(_wallet.LockedBalance?.ToString("N2") ?? "0.00")</div>
+                </div>
+                <div class="pg-balance-item">
+                    <div class="pg-balance-item-label">Pending</div>
+                    <div class="pg-balance-item-value">@(_wallet.PendingBalance?.ToString("N2") ?? "0.00")</div>
+                </div>
+                <div class="pg-balance-item">
+                    <div class="pg-balance-item-label">Withdrawable</div>
+                    <div class="pg-balance-item-value">@_wallet.Balance.ToString("N2")</div>
+                </div>
             </div>
         }
 
-        <div class="pg-card">
-            <h3 class="pg-section-title">Quick Actions</h3>
-            <div class="pg-list">
-                <a href="/transactions/create" class="pg-list-item">
-                    <div class="pg-list-header">
-                        <span class="pg-list-title">Create Escrow</span>
-                        <span class="pg-badge pg-badge-info">&rarr;</span>
-                    </div>
-                    <span class="pg-list-subtitle">Start a new escrow transaction</span>
-                </a>
-                <a href="/transactions" class="pg-list-item">
-                    <div class="pg-list-header">
-                        <span class="pg-list-title">My Transactions</span>
-                        <span class="pg-badge pg-badge-info">&rarr;</span>
-                    </div>
-                    <span class="pg-list-subtitle">View and manage escrows</span>
-                </a>
-                <a href="/payment-links" class="pg-list-item">
-                    <div class="pg-list-header">
-                        <span class="pg-list-title">Payment Links</span>
-                        <span class="pg-badge pg-badge-info">&rarr;</span>
-                    </div>
-                    <span class="pg-list-subtitle">Create and manage payment links</span>
-                </a>
+        @* Quick actions *@
+        <div class="pg-row" style="margin-bottom:var(--pg-space-5)">
+            <button class="pg-btn pg-btn-primary" style="flex:1" @onclick='GoToNewEscrow'>
+                + New Escrow
+            </button>
+            <button class="pg-btn pg-btn-secondary" style="flex:1" @onclick='GoToEscrowLink'>
+                Create Link
+            </button>
+        </div>
+
+        @* Admin Dashboard metrics *@
+        @if (_isAdmin && _dashboard is not null)
+        {
+            <div class="pg-section-header">
+                <h3 class="pg-section-title">Admin Overview</h3>
+                <a href="/admin" class="pg-link pg-caption">View all</a>
+            </div>
+            <div class="pg-stat-grid">
+                <div class="pg-stat-card">
+                    <div class="pg-stat-label">Users</div>
+                    <div class="pg-stat-value">@_dashboard.TotalUsers</div>
+                </div>
+                <div class="pg-stat-card">
+                    <div class="pg-stat-label">Transactions</div>
+                    <div class="pg-stat-value">@_dashboard.TotalTransactions</div>
+                </div>
+                <div class="pg-stat-card">
+                    <div class="pg-stat-label">Revenue</div>
+                    <div class="pg-stat-value pg-amount" style="font-size:18px">NGN @_dashboard.PlatformRevenue.ToString("N0")</div>
+                </div>
+                <div class="pg-stat-card">
+                    <div class="pg-stat-label">Disputes</div>
+                    <div class="pg-stat-value">@_dashboard.ActiveDisputes</div>
+                </div>
+            </div>
+        }
+
+        @* Statistics *@
+        <div class="pg-section-header">
+            <h3 class="pg-section-title">Overview</h3>
+        </div>
+        <div class="pg-stat-grid">
+            <div class="pg-stat-card">
+                <div class="pg-stat-label">Money in Escrow</div>
+                <div class="pg-stat-value">@_escrowStats.EscrowBalance.ToString("N2")</div>
+            </div>
+            <div class="pg-stat-card">
+                <div class="pg-stat-label">Pending Releases</div>
+                <div class="pg-stat-value">@_escrowStats.PendingCount</div>
+            </div>
+            <div class="pg-stat-card">
+                <div class="pg-stat-label">Awaiting Payment</div>
+                <div class="pg-stat-value">@_escrowStats.AwaitingCount</div>
+            </div>
+            <div class="pg-stat-card">
+                <div class="pg-stat-label">Completed</div>
+                <div class="pg-stat-value">@_escrowStats.CompletedCount</div>
             </div>
         </div>
+
+        @* Recent Transactions *@
+        <div class="pg-section-header">
+            <h3 class="pg-section-title">Recent Escrows</h3>
+            <a href="/transactions" class="pg-link pg-caption">View all</a>
+        </div>
+
+        @if (_recentTransactions.Count == 0)
+        {
+            <div class="pg-empty">
+                <div class="pg-empty-icon"><span class="pg-icon pg-icon-empty-tx"></span></div>
+                <div class="pg-empty-title">No escrows yet</div>
+                <div class="pg-empty-text">Create your first escrow transaction to start trading securely.</div>
+                <button class="pg-btn pg-btn-primary" @onclick='GoToNewEscrow'>
+                    Create Escrow
+                </button>
+            </div>
+        }
+        else
+        {
+            @foreach (var t in _recentTransactions)
+            {
+                var txnUrl = "/transactions/" + t.Id;
+                <div class="pg-txn-card" @onclick='() => Nav.NavigateTo(txnUrl)'>
+                    <div class="pg-txn-header">
+                        <span class="pg-txn-ref">@t.Reference</span>
+                        <span class="pg-badge @GetStatusBadge(t.Status)">@t.Status</span>
+                    </div>
+                    <div class="pg-txn-amount">@t.Amount.ToString("N0") <span class="pg-text-secondary" style="font-size:14px;font-weight:500">@t.Currency</span></div>
+                    <div class="pg-txn-meta">
+                        <span>@t.CreatedAt.ToString("MMM dd, yyyy")</span>
+                        <span>@t.Description</span>
+                    </div>
+                </div>
+            }
+        }
     </div>
 }
 
 @code {
+    private bool _loading = true;
     private bool _isAdmin;
-    private DashboardMetricsResult? _dashboard;
     private WalletResult? _wallet;
+    private DashboardMetricsResult? _dashboard;
+    private List<TransactionResult> _recentTransactions = new();
+    private EscrowStats _escrowStats = new();
+
+    private class EscrowStats
+    {
+        public decimal EscrowBalance { get; set; }
+        public int PendingCount { get; set; }
+        public int AwaitingCount { get; set; }
+        public int CompletedCount { get; set; }
+    }
 
     protected override async Task OnInitializedAsync()
     {
         AuthService.AuthStateChanged += StateHasChanged;
 
         if (AuthService.CurrentUser?.Roles is not null)
-        {
-            _isAdmin = AuthService.CurrentUser.Roles.Any(r =>
-                r is "Admin" or "SuperAdmin" or "SupportAgent");
-        }
+            _isAdmin = AuthService.CurrentUser.Roles.Any(r => r is "Admin" or "SuperAdmin" or "SupportAgent");
 
         try
         {
+            _wallet = await WalletService.GetBalanceAsync();
+            _recentTransactions = (await EscrowService.ListAsync()).OrderByDescending(t => t.CreatedAt).Take(5).ToList();
+            _escrowStats.EscrowBalance = _recentTransactions.Where(t => t.Status is "Funded" or "InProgress" or "Delivered").Sum(t => t.Amount);
+            _escrowStats.PendingCount = _recentTransactions.Count(t => t.Status is "Delivered" or "InProgress");
+            _escrowStats.AwaitingCount = _recentTransactions.Count(t => t.Status == "Pending");
+            _escrowStats.CompletedCount = _recentTransactions.Count(t => t.Status == "Released");
             if (_isAdmin)
                 _dashboard = await AdminService.GetDashboardAsync();
-            _wallet = await WalletService.GetBalanceAsync();
         }
-        catch { /* non-critical */ }
+        catch { }
+
+        _loading = false;
+        StateHasChanged();
     }
+
+    private void GoToNewEscrow() => Nav.NavigateTo("/escrow-links/create");
+    private void GoToEscrowLink() => Nav.NavigateTo("/escrow-links/create");
+
+    private string GetStatusBadge(string status) => status switch
+    {
+        "Pending" => "pg-badge pg-badge-warning",
+        "Funded" => "pg-badge pg-badge-info",
+        "InProgress" => "pg-badge pg-badge-escrow",
+        "Delivered" => "pg-badge pg-badge-warning",
+        "Released" => "pg-badge pg-badge-success",
+        "Completed" => "pg-badge pg-badge-success",
+        "Cancelled" => "pg-badge pg-badge-danger",
+        _ => "pg-badge pg-badge-muted"
+    };
 }

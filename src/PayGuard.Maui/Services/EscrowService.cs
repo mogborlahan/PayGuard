@@ -24,32 +24,32 @@ public class EscrowService : IEscrowService
     public EscrowService(ApiClient api) => _api = api;
 
     public async Task<TransactionResult?> CreateAsync(CreateTransactionRequest request)
-        => await _api.PostAsync<TransactionResult>("api/transactions", request);
+        => await _api.PostAsync<TransactionResult>("api/v1/transactions", request);
 
     public async Task<IReadOnlyList<TransactionResult>> ListAsync()
-        => await _api.GetAsync<List<TransactionResult>>("api/transactions") ?? [];
+        => await _api.GetAsync<List<TransactionResult>>("api/v1/transactions") ?? [];
 
     public async Task<TransactionDetailResult?> GetDetailAsync(Guid id)
-        => await _api.GetAsync<TransactionDetailResult>($"api/transactions/{id}");
+        => await _api.GetAsync<TransactionDetailResult>($"api/v1/transactions/{id}");
 
     public async Task<TransactionResult?> FundAsync(Guid id)
-        => await _api.PostAsync<TransactionResult>($"api/transactions/{id}/fund");
+        => await _api.PostAsync<TransactionResult>($"api/v1/transactions/{id}/fund");
 
     public async Task<TransactionResult?> StartDeliveryAsync(Guid id)
-        => await _api.PostAsync<TransactionResult>($"api/transactions/{id}/start-delivery");
+        => await _api.PostAsync<TransactionResult>($"api/v1/transactions/{id}/start-delivery");
 
     public async Task<TransactionResult?> ConfirmDeliveryAsync(Guid id)
-        => await _api.PostAsync<TransactionResult>($"api/transactions/{id}/confirm-delivery");
+        => await _api.PostAsync<TransactionResult>($"api/v1/transactions/{id}/confirm-delivery");
 
     public async Task<TransactionResult?> ReleaseAsync(Guid id, ReleaseFundsRequest request)
-        => await _api.PostAsync<TransactionResult>($"api/transactions/{id}/release", request);
+        => await _api.PostAsync<TransactionResult>($"api/v1/transactions/{id}/release", request);
 
     public async Task<TransactionResult?> CancelAsync(Guid id, CancelTransactionRequest request)
-        => await _api.PostAsync<TransactionResult>($"api/transactions/{id}/cancel", request);
+        => await _api.PostAsync<TransactionResult>($"api/v1/transactions/{id}/cancel", request);
 
     public async Task<TransactionResult?> DisputeAsync(Guid id)
-        => await _api.PostAsync<TransactionResult>($"api/transactions/{id}/dispute");
+        => await _api.PostAsync<TransactionResult>($"api/v1/transactions/{id}/dispute");
 
     public async Task<IReadOnlyList<EventResult>> GetEventsAsync(Guid id)
-        => await _api.GetAsync<List<EventResult>>($"api/transactions/{id}/events") ?? [];
+        => await _api.GetAsync<List<EventResult>>($"api/v1/transactions/{id}/events") ?? [];
 }

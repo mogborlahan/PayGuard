@@ -7,134 +7,135 @@
 
 @if (_loading)
 {
-    <div class="pg-spinner-container">
-        <div class="pg-spinner"></div>
+    <div class="pg-container">
+        <div class="pg-skeleton pg-skeleton-title"></div>
+        <div class="pg-skeleton pg-skeleton-card"></div>
+        <div class="pg-skeleton pg-skeleton-card"></div>
     </div>
-}
-else if (!_isLoggedIn)
-{
-    Nav.NavigateTo("/login");
 }
 else
 {
-    <div class="pg-container">
-        <h1>KYC Verification</h1>
+    <div class="pg-container pg-fade-in">
+        <div class="pg-page-header">
+            <h1 class="pg-page-title">KYC Verification</h1>
+        </div>
 
+        @* Status alert *@
         @if (_status != null)
         {
             <div class="pg-alert @StatusAlertClass">
-                @($"Status: {_status.Status}")
-            </div>
-        }
-
-        @if (_documents.Any())
-        {
-            <div class="pg-card">
-                <h3>Documents</h3>
-                @foreach (var doc in _documents)
+                @(_status.Status switch
                 {
-                    <div class="pg-detail-row">
-                        <div class="pg-detail-label">Type</div>
-                        <div class="pg-detail-value">@doc.DocumentType</div>
-                    </div>
-                    <div class="pg-detail-row">
-                        <div class="pg-detail-label">Status</div>
-                        <div class="pg-detail-value">
-                            <span class="pg-badge @StatusBadgeClass(doc.Status)">@doc.Status</span>
-                        </div>
-                    </div>
-                    <div class="pg-detail-row">
-                        <div class="pg-detail-label">Uploaded</div>
-                        <div class="pg-detail-value">@doc.UploadedAt.ToString("MMM dd, yyyy")</div>
-                    </div>
-                    @if (doc.ReviewedAt.HasValue)
-                    {
-                        <div class="pg-detail-row">
-                            <div class="pg-detail-label">Reviewed</div>
-                            <div class="pg-detail-value">@doc.ReviewedAt.Value.ToString("MMM dd, yyyy")</div>
-                        </div>
-                    }
-                    @if (doc.Status == "Rejected" && !string.IsNullOrEmpty(doc.RejectionReason))
-                    {
-                        <div class="pg-alert pg-alert-danger">
-                            @doc.RejectionReason
-                        </div>
-                        <button class="pg-btn pg-btn-outline pg-btn-sm"
-                                @onclick="() => StartResubmit(doc.DocumentType, doc.Id)">
-                            Resubmit
-                        </button>
-                    }
-                    <div class="pg-divider"></div>
-                }
-            </div>
-        }
-        else
-        {
-            <div class="pg-card">
-                <p class="pg-text-secondary">No documents uploaded yet.</p>
+                    "Verified" => "Identity Verified - You are fully verified",
+                    "Pending" => "Verification Pending - Documents are being reviewed",
+                    "Rejected" => "Verification Rejected - Please resubmit documents",
+                    "Expired" => "Documents Expired - Please resubmit",
+                    _ => "Please submit your documents for verification"
+                })
             </div>
         }
 
+        @* Upload area *@
         <div class="pg-card">
-            <h3>@(_resubmitDocumentId.HasValue ? "Resubmit Document" : "Upload New Document")</h3>
+            <h3 class="pg-section-title" style="margin-bottom:var(--pg-space-4)">
+                @(_resubmitDocumentId.HasValue ? "Resubmit Document" : "Upload Document")
+            </h3>
 
             <div class="pg-form">
                 <div class="pg-field">
                     <label class="pg-label">Document Type</label>
                     <select class="pg-input" @bind="_selectedDocumentType">
                         <option value="">Select type...</option>
-                        <option value="NIN">NIN</option>
-                        <option value="BusinessRegistration">Business Registration</option>
+                        <option value="NIN">National ID (NIN)</option>
+                        <option value="Passport">International Passport</option>
+                        <option value="DriverLicense">Driver's License</option>
+                        <option value="VoterCard">Voter's Card</option>
                         <option value="UtilityBill">Utility Bill</option>
-                        <option value="Passport">Passport</option>
-                        <option value="DriverLicense">Driver License</option>
-                        <option value="VoterCard">Voter Card</option>
+                        <option value="BusinessRegistration">Business Registration</option>
                     </select>
                 </div>
 
-                <div class="pg-field">
-                    <label class="pg-label">Select File</label>
-                    <InputFile OnChange="HandleFileSelected" accept=".pdf,.jpg,.jpeg,.png" />
+                <div class="pg-upload-area">
+                    <div class="pg-upload-icon"><span class="pg-icon pg-icon-file"></span></div>
+                    <div class="pg-upload-text">
+                        @if (!string.IsNullOrEmpty(_selectedFileName))
+                        {
+                            <span class="pg-upload-filename">@_selectedFileName</span>
+                        }
+                        else
+                        {
+                            <span>Click to upload a document</span>
+                        }
+                    </div>
+                    <div class="pg-upload-hint">PDF, JPG, JPEG, or PNG (max 10MB)</div>
+                    <InputFile OnChange="OnInputFileChanged" accept=".pdf,.jpg,.jpeg,.png" />
                 </div>
-
-                @if (!string.IsNullOrEmpty(_selectedFileName))
-                {
-                    <p class="pg-text-sm pg-text-muted">Selected: @_selectedFileName</p>
-                }
 
                 @if (!string.IsNullOrEmpty(_uploadError))
                 {
                     <div class="pg-alert pg-alert-danger">@_uploadError</div>
                 }
 
-                <button class="pg-btn pg-btn-primary pg-btn-full"
+                <button class="pg-btn pg-btn-primary pg-btn-full pg-btn-lg"
                         disabled="@(_isUploading || string.IsNullOrEmpty(_selectedDocumentType) || _selectedFile == null)"
                         @onclick="HandleUpload">
                     @if (_isUploading)
                     {
-                        <span class="pg-spinner"></span>
+                        <span class="pg-spinner pg-spinner-sm" style="border-color:rgba(255,255,255,0.3);border-top-color:white"></span>
+                        <span>Uploading...</span>
                     }
                     else
                     {
-                        @(_resubmitDocumentId.HasValue ? "Resubmit" : "Upload")
+                        <span>@(_resubmitDocumentId.HasValue ? "Resubmit" : "Upload Document")</span>
                     }
                 </button>
 
                 @if (_resubmitDocumentId.HasValue)
                 {
-                    <button class="pg-btn pg-btn-outline pg-btn-full"
-                            @onclick="CancelResubmit">
-                        Cancel
-                    </button>
+                    <button class="pg-btn pg-btn-ghost" @onclick="CancelResubmit">Cancel Resubmit</button>
                 }
             </div>
         </div>
+
+        @* Existing documents *@
+        @if (_documents.Any())
+        {
+            <div class="pg-card">
+                <h3 class="pg-section-title" style="margin-bottom:var(--pg-space-3)">Submitted Documents</h3>
+                @foreach (var doc in _documents)
+                {
+                    <div style="padding:var(--pg-space-3) 0;border-bottom:1px solid var(--pg-border)">
+                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:var(--pg-space-1)">
+                            <span class="pg-caption" style="font-weight:600">@doc.DocumentType</span>
+                            <span class="pg-badge @GetDocStatusBadge(doc.Status)">@doc.Status</span>
+                        </div>
+                        <div class="pg-small pg-text-muted">Uploaded @doc.UploadedAt.ToString("MMM dd, yyyy")</div>
+                        @if (doc.Status == "Rejected" && !string.IsNullOrEmpty(doc.RejectionReason))
+                        {
+                            <div class="pg-small pg-text-danger" style="margin-top:var(--pg-space-1)">Reason: @doc.RejectionReason</div>
+                            <button class="pg-btn pg-btn-outline pg-btn-sm" style="margin-top:var(--pg-space-2)"
+                                    @onclick="() => StartResubmit(doc.DocumentType, doc.Id)">
+                                Resubmit
+                            </button>
+                        }
+                    </div>
+                }
+            </div>
+        }
+
+        @* Trust indicators *@
+        @if (_status?.Status == "Verified")
+        {
+            <div class="pg-trust-section" style="justify-content:center">
+                <span class="pg-trust-badge pg-trust-verified">Identity Verified</span>
+                <span class="pg-trust-badge pg-trust-escrow">Enhanced Protection</span>
+            </div>
+        }
     </div>
 }
 
 @code {
     private bool _loading = true;
-    private bool _isLoggedIn;
     private bool _isUploading;
     private KycStatusResult? _status;
     private List<KycDocumentResult> _documents = new();
@@ -143,32 +144,18 @@ else
     private string _selectedFileName = "";
     private string _uploadError = "";
     private Guid? _resubmitDocumentId;
-
     private string StatusAlertClass => _status?.Status switch
     {
         "Verified" => "pg-alert-success",
         "Pending" => "pg-alert-warning",
         "Rejected" => "pg-alert-danger",
-        _ => "pg-alert-warning"
-    };
-
-    private string StatusBadgeClass(string status) => status switch
-    {
-        "Verified" => "pg-badge-success",
-        "Pending" => "pg-badge-warning",
-        "Rejected" => "pg-badge-danger",
-        _ => ""
+        "Expired" => "pg-alert-warning",
+        _ => "pg-alert-info"
     };
 
     protected override async Task OnInitializedAsync()
     {
-        _isLoggedIn = AuthService.IsLoggedIn;
-        if (!_isLoggedIn)
-        {
-            Nav.NavigateTo("/login");
-            return;
-        }
-
+        if (!AuthService.IsLoggedIn) { Nav.NavigateTo("/login"); return; }
         await LoadData();
         _loading = false;
     }
@@ -179,7 +166,7 @@ else
         _documents = (await KycService.GetDocumentsAsync()).ToList();
     }
 
-    private void HandleFileSelected(InputFileChangeEventArgs e)
+    private void OnInputFileChanged(InputFileChangeEventArgs e)
     {
         _selectedFile = e.File;
         _selectedFileName = e.File.Name;
@@ -188,9 +175,7 @@ else
 
     private async Task HandleUpload()
     {
-        if (_selectedFile == null || string.IsNullOrEmpty(_selectedDocumentType))
-            return;
-
+        if (_selectedFile == null || string.IsNullOrEmpty(_selectedDocumentType)) return;
         _isUploading = true;
         _uploadError = "";
         StateHasChanged();
@@ -198,14 +183,14 @@ else
         try
         {
             using var stream = _selectedFile.OpenReadStream(maxAllowedSize: 10 * 1024 * 1024);
-            var memoryStream = new MemoryStream();
+            using var memoryStream = new MemoryStream();
             await stream.CopyToAsync(memoryStream);
             memoryStream.Position = 0;
 
             if (_resubmitDocumentId.HasValue)
             {
-                var request = new SubmitDocumentRequest(_selectedDocumentType, "");
-                await KycService.ResubmitAsync(_resubmitDocumentId.Value, request);
+                await KycService.ResubmitAsync(_resubmitDocumentId.Value,
+                    new SubmitDocumentRequest(_selectedDocumentType, ""));
             }
             else
             {
@@ -216,26 +201,16 @@ else
             _selectedFileName = "";
             _selectedDocumentType = "";
             _resubmitDocumentId = null;
-
             await LoadData();
         }
-        catch (Exception ex)
-        {
-            _uploadError = ex.Message;
-        }
-        finally
-        {
-            _isUploading = false;
-            StateHasChanged();
-        }
+        catch (Exception ex) { _uploadError = ex.Message; }
+        finally { _isUploading = false; }
     }
 
-    private void StartResubmit(string documentType, Guid documentId)
+    private void StartResubmit(string docType, Guid docId)
     {
-        _selectedDocumentType = documentType;
-        _resubmitDocumentId = documentId;
-        _selectedFile = null;
-        _selectedFileName = "";
+        _selectedDocumentType = docType;
+        _resubmitDocumentId = docId;
     }
 
     private void CancelResubmit()
@@ -245,4 +220,14 @@ else
         _selectedFile = null;
         _selectedFileName = "";
     }
+
+    private string GetDocStatusBadge(string status) => status switch
+    {
+        "Verified" => "pg-badge pg-badge-success",
+        "Pending" => "pg-badge pg-badge-warning",
+        "Rejected" => "pg-badge pg-badge-danger",
+        "Expired" => "pg-badge pg-badge-muted",
+        _ => "pg-badge pg-badge-muted"
+    };
+
 }

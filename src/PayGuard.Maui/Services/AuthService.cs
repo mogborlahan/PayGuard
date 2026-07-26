@@ -54,6 +54,14 @@ public class AuthService : IAuthService
             if (auth is not null) await SetSessionAsync(auth);
             return (auth, null);
         }
+        catch (HttpRequestException)
+        {
+            return (null, "Unable to connect to server. Please check your connection. Make sure the backend is running on http://localhost:5001.");
+        }
+        catch (TaskCanceledException)
+        {
+            return (null, "Connection timed out. Make sure the backend is running on http://localhost:5001.");
+        }
         catch
         {
             return (null, "Unable to connect to server. Please check your connection.");
@@ -75,6 +83,14 @@ public class AuthService : IAuthService
             var auth = await response.Content.ReadFromJsonAsync<AuthResponse>(_json);
             if (auth is not null) await SetSessionAsync(auth);
             return (auth, null);
+        }
+        catch (HttpRequestException)
+        {
+            return (null, "Unable to connect to server. Please check your connection. Make sure the backend is running on http://localhost:5001.");
+        }
+        catch (TaskCanceledException)
+        {
+            return (null, "Connection timed out. Make sure the backend is running on http://localhost:5001.");
         }
         catch
         {

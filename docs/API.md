@@ -1688,6 +1688,64 @@ Headers include:
 
 ---
 
-> **Document Version:** 1.0  
-> **Last Updated:** July 11, 2026  
-> **Interactive Docs:** [Swagger UI](http://localhost:5000/swagger) (development only)
+---
+
+## 16. Prembly Identity Verification API
+
+> **Source:** `prembly.txt` — KYC identity verification integration
+
+PayGuard integrates with **Prembly** (`prembly.com`) for identity verification (BVN, NIN, etc.).
+
+### 16.1 Test Credentials
+
+| Field | Value |
+|-------|-------|
+| Email | `hola@null.net` |
+| Secret Key | `test_sk_a5cfa8871a284834984cd77d67644cad` |
+| Public Key | `test_pk_b356bc3ce4bc42ca89c32c61dc391355` |
+
+### 16.2 Authentication
+
+```bash
+curl -X GET https://api.prembly.com/v1/auth/verify \
+  -H "x-api-key: test_sk_a5cfa8871a284834984cd77d67644cad" \
+  -H "Content-Type: application/json"
+```
+
+### 16.3 BVN Verification Example
+
+```bash
+curl -X POST https://api.prembly.com/identitypass/verification/bvn \
+  -H "x-api-key: test_sk_a5cfa8871a284834984cd77d67644cad" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "number": "12345678901"
+  }'
+```
+
+**Response:**
+```json
+{
+  "status": true,
+  "detail": "Verification Successful",
+  "data": {
+    "first_name": "JOHN",
+    "last_name": "DOE",
+    "dob": "1990-01-01",
+    "verification_reference": "REF_123456"
+  }
+}
+```
+
+### 16.4 Integration into KYC Module
+
+- KYC document submission triggers Prembly verification
+- Verification status updates `ApplicationUser.KYCStatus`
+- Failed verification allows resubmission
+
+---
+
+> **Document Version:** 2.0  
+> **Last Updated:** July 12, 2026  
+> **Interactive Docs:** [Swagger UI](http://localhost:5000/swagger) (development only)  
+> **See Also:** `ARCHITECTURE.md` | `RUNBOOK.md`

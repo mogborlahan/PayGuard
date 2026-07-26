@@ -3,7 +3,7 @@ namespace PayGuard.Maui.Models;
 // Escrow / Transaction DTOs
 public record TransactionResult(
     Guid Id, string Reference, string Status, decimal Amount,
-    string Currency, string Description, DateTime CreatedAt,
+    string Currency, string Description, int? TimelineDays, DateTime CreatedAt,
     DateTime? FundedAt, DateTime? DeliveredAt, DateTime? ReleasedAt);
 
 public record TransactionDetailResult(
@@ -16,11 +16,12 @@ public record TransactionDetailResult(
 
 public record EventResult(
     Guid Id, string FromStatus, string ToStatus, Guid ActorId,
-    string? Reason, DateTime CreatedAt);
+    string? Reason, DateTime CreatedAt, string? TriggeredBy);
 
 // Wallet DTOs
 public record WalletResult(
-    Guid Id, decimal Balance, string Currency, string Status, DateTime CreatedAt);
+    Guid Id, decimal Balance, decimal? LockedBalance, decimal? PendingBalance,
+    string Currency, string Status, DateTime CreatedAt);
 
 public record WalletTransactionResult(
     Guid Id, string Type, decimal Amount, decimal BalanceBefore,

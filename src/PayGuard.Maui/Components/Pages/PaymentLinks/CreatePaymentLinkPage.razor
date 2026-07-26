@@ -1,3 +1,4 @@
+@page "/escrow-links/create"
 @page "/payment-links/create"
 @using PayGuard.Maui.Services
 @using PayGuard.Shared.DTOs
@@ -7,7 +8,7 @@
 @inject IJSRuntime JSRuntime
 
 <div class="pg-container">
-    <a class="pg-btn pg-btn-outline pg-btn-sm" style="display:inline-block;margin-bottom:1rem" href="/payment-links">← Back to Payment Links</a>
+    <a class="pg-btn pg-btn-outline pg-btn-sm" style="display:inline-block;margin-bottom:1rem" href="/escrow-links">Back to Escrow Links</a>
 
     <div class="pg-card">
         <h2 style="margin:0 0 1.5rem">Create Escrow Contract</h2>
@@ -33,17 +34,17 @@
                     <code class="pg-mono pg-text-sm" style="word-break:break-all;flex:1">@_createdUrl</code>
                     <button class="pg-btn pg-btn-sm pg-btn-primary" @onclick="CopyCreatedUrl">Copy</button>
                 </div>
-                <a class="pg-btn pg-btn-outline" style="display:inline-block;margin-top:1rem" href="/payment-links">View All Contracts</a>
+                <a class="pg-btn pg-btn-outline" style="display:inline-block;margin-top:1rem" href="/escrow-links">View All Contracts</a>
             </div>
         }
         else
         {
             <form class="pg-form" @onsubmit="HandleSubmit" @onsubmit:preventDefault>
-                @* ── Category ── *@
+                @* Category *@
                 <div class="pg-field">
                     <label class="pg-label" for="category">Category</label>
                     <select class="pg-input" id="category" @bind="_model.Category" required>
-                        <option value="">Select a category…</option>
+                        <option value="">Select a category...</option>
                         @foreach (var cat in _categories)
                         {
                             <option value="@cat">@cat</option>
@@ -51,39 +52,37 @@
                     </select>
                 </div>
 
-                @* ── Short Description ── *@
+                @* Short Description *@
                 <div class="pg-field">
                     <label class="pg-label" for="description">Short Description</label>
                     <input class="pg-input" id="description" type="text" @bind="_model.Description"
                            placeholder="e.g., Used iPhone 14" required />
                 </div>
 
-                @* ── Detailed Description (Contract Creator) ── *@
+                @* Detailed Description *@
                 <div class="pg-field">
                     <label class="pg-label" for="detailed">
                         Detailed Item Description
-                        <span class="pg-tooltip" title="This description becomes part of the escrow agreement. Be specific about the item condition, specifications, and any defects.">&#9432;</span>
                     </label>
                     <textarea class="pg-input pg-textarea" id="detailed"
                               @bind="_model.DetailedDescription"
-                              placeholder="Describe the item in detail — condition, specifications, color, size, defects, included accessories…"
+                              placeholder="Describe the item in detail - condition, specifications, color, size, defects, included accessories..."
                               rows="4" required></textarea>
                     <span class="pg-text-sm @(_model.DetailedDescription.Length >= 10 ? "pg-text-success" : "pg-text-muted")">
                         @_model.DetailedDescription.Length / 10 minimum characters
                     </span>
                 </div>
 
-                @* ── Inspection Window ── *@
+                @* Inspection Window *@
                 <div class="pg-field">
                     <label class="pg-label" for="inspection">
                         Inspection Window (hours)
-                        <span class="pg-tooltip" title="The buyer has this many hours after delivery to inspect the item and accept or raise a dispute. After this window expires, funds auto-release to you.">&#9432;</span>
                     </label>
                     <input class="pg-input" id="inspection" type="number" min="1" max="720" @bind="_model.InspectionWindowHours" />
                     <span class="pg-text-sm pg-text-muted">@FormatInspectionWindow(_model.InspectionWindowHours)</span>
                 </div>
 
-                @* ── Quantity & Price ── *@
+                @* Quantity & Price *@
                 <div class="pg-row" style="gap:1rem;">
                     <div class="pg-field" style="flex:1;">
                         <label class="pg-label" for="quantity">Quantity</label>
@@ -109,12 +108,9 @@
                     <input class="pg-input" id="expiryDays" type="number" min="1" max="365" @bind="_model.ExpiryDays" />
                 </div>
 
-                @* ── Fee Visibility ── *@
+                @* Fee Preview *@
                 <div class="pg-card pg-fee-preview" style="margin:1.5rem 0;">
-                    <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:1rem">
-                        <h3 style="margin:0;font-size:1rem;">Your Payout Preview</h3>
-                        <span class="pg-tooltip" title="We charge 1% from your payout, and 1% from the buyer at checkout to secure this transaction.">&#9432;</span>
-                    </div>
+                    <h3 style="margin:0 0 1rem;font-size:1rem;">Your Payout Preview</h3>
 
                     <div class="pg-fee-row">
                         <span>Item Price (@_model.Quantity x @_model.UnitPrice.ToString("N2"))</span>

@@ -1,3 +1,4 @@
+@page "/escrow-links"
 @page "/payment-links"
 @using PayGuard.Maui.Services
 @using PayGuard.Shared.DTOs
@@ -6,123 +7,118 @@
 @inject NavigationManager Nav
 @inject IJSRuntime JSRuntime
 
-<div class="pg-container">
-    <div class="pg-card">
-        <div class="pg-row" style="justify-content:space-between;align-items:center;margin-bottom:1rem;">
-            <h2 style="margin:0">Payment Links</h2>
-            <button class="pg-btn pg-btn-primary" @onclick="NavigateToCreate">Create New Link</button>
+@if (_loading)
+{
+    <div class="pg-container">
+        <div class="pg-skeleton pg-skeleton-title"></div>
+        <div class="pg-skeleton pg-skeleton-card"></div>
+        <div class="pg-skeleton pg-skeleton-card"></div>
+    </div>
+}
+else
+{
+    <div class="pg-container pg-fade-in">
+        <div class="pg-page-header">
+            <h1 class="pg-page-title">Escrow Links</h1>
+            <button class="pg-btn pg-btn-primary pg-btn-sm" @onclick="NavigateToCreate">
+                + Create
+            </button>
         </div>
 
-        @if (_loading)
+        @* Analytics *@
+        @if (_analytics is not null)
         {
-            <div class="pg-spinner-container">
-                <div class="pg-spinner"></div>
+            <div class="pg-stat-grid" style="margin-bottom:var(--pg-space-4)">
+                <div class="pg-stat-card">
+                    <div class="pg-stat-label">Total</div>
+                    <div class="pg-stat-value">@_analytics.TotalLinks</div>
+                </div>
+                <div class="pg-stat-card">
+                    <div class="pg-stat-label">Active</div>
+                    <div class="pg-stat-value">@_analytics.ActiveLinks</div>
+                </div>
+                <div class="pg-stat-card">
+                    <div class="pg-stat-label">Views</div>
+                    <div class="pg-stat-value">@_analytics.TotalViews</div>
+                </div>
+                <div class="pg-stat-card">
+                    <div class="pg-stat-label">Conversion</div>
+                    <div class="pg-stat-value">@_analytics.ConversionRate.ToString("F1")%</div>
+                </div>
+            </div>
+        }
+
+        @* Filter tabs *@
+        <div class="pg-tabs">
+            <button class="pg-tab @(_activeFilter == null ? "pg-tab-active" : "")" @onclick="() => SetFilter(null)">All</button>
+            <button class="pg-tab @(_activeFilter == "active" ? "pg-tab-active" : "")" @onclick='() => SetFilter("active")'>Active</button>
+            <button class="pg-tab @(_activeFilter == "used" ? "pg-tab-active" : "")" @onclick='() => SetFilter("used")'>Used</button>
+            <button class="pg-tab @(_activeFilter == "expired" ? "pg-tab-active" : "")" @onclick='() => SetFilter("expired")'>Expired</button>
+        </div>
+
+        @if (_error is not null)
+        {
+            <div class="pg-alert pg-alert-danger">@_error</div>
+        }
+
+        @if (!_filteredLinks.Any())
+        {
+            <div class="pg-empty">
+                <div class="pg-empty-icon"><span class="pg-icon pg-icon-link"></span></div>
+                <div class="pg-empty-title">No escrow links yet</div>
+                <div class="pg-empty-text">Create an escrow link to receive payments from buyers. The link generates a secure payment page that buyers can use to fund escrow contracts.</div>
+                <button class="pg-btn pg-btn-primary" @onclick="NavigateToCreate">Create Link</button>
             </div>
         }
         else
         {
-            @if (_analytics != null)
+            @foreach (var link in _filteredLinks)
             {
-                <div class="pg-card pg-stat-grid" style="margin-bottom:1.5rem">
-                    <div class="pg-stat-card">
-                        <div class="pg-stat-label">Total Links</div>
-                        <div class="pg-stat-value">@_analytics.TotalLinks</div>
-                    </div>
-                    <div class="pg-stat-card">
-                        <div class="pg-stat-label">Active</div>
-                        <div class="pg-stat-value">@_analytics.ActiveLinks</div>
-                    </div>
-                    <div class="pg-stat-card">
-                        <div class="pg-stat-label">Views</div>
-                        <div class="pg-stat-value">@_analytics.TotalViews</div>
-                    </div>
-                    <div class="pg-stat-card">
-                        <div class="pg-stat-label">Conversion Rate</div>
-                        <div class="pg-stat-value">@_analytics.ConversionRate.ToString("F1")%</div>
-                    </div>
-                    <div class="pg-stat-card">
-                        <div class="pg-stat-label">Total Volume</div>
-                        <div class="pg-stat-value">@_analytics.TotalVolume.ToString("N2")</div>
-                    </div>
-                </div>
-            }
-
-            <div class="pg-row" style="gap:0.5rem;margin-bottom:1.5rem">
-                <button class="pg-btn pg-btn-sm @(_activeFilter == null ? "pg-btn-primary" : "pg-btn-outline")" @onclick="() => SetFilter(null)">All</button>
-                <button class="pg-btn pg-btn-sm @(_activeFilter == "active" ? "pg-btn-primary" : "pg-btn-outline")" @onclick='() => SetFilter("active")'>Active</button>
-                <button class="pg-btn pg-btn-sm @(_activeFilter == "used" ? "pg-btn-primary" : "pg-btn-outline")" @onclick='() => SetFilter("used")'>Used</button>
-                <button class="pg-btn pg-btn-sm @(_activeFilter == "expired" ? "pg-btn-primary" : "pg-btn-outline")" @onclick='() => SetFilter("expired")'>Expired</button>
-            </div>
-
-            @if (_error != null)
-            {
-                <div class="pg-alert pg-alert-danger">@_error</div>
-            }
-
-            @if (_links.Count == 0)
-            {
-                <div style="text-align:center;padding:3rem 1rem">
-                    <p class="pg-text-muted">No payment links yet</p>
-                </div>
-            }
-            else
-            {                    @foreach (var link in _filteredLinks)
-                    {
-                        <div class="pg-card" style="margin-bottom:1rem">
-                            <div class="pg-row" style="justify-content:space-between;align-items:flex-start">
-                                <div>
-                                    <div class="pg-row" style="align-items:center;gap:0.5rem;margin-bottom:0.25rem">
-                                        <span class="pg-badge pg-badge-category">@link.Category</span>
-                                        <h3 style="margin:0;font-size:1rem;">@link.Description</h3>
-                                    </div>
-                                    <p style="margin:0" class="pg-text-sm pg-text-secondary">@link.TotalPrice.ToString("N2") @link.Currency</p>
-                                </div>
-                                <span class="pg-badge @GetStatusClass(link.Status)">@link.Status</span>
+                <div class="pg-card" style="margin-bottom:var(--pg-space-3)">
+                    <div class="pg-txn-header">
+                        <div>
+                            <div style="display:flex;align-items:center;gap:var(--pg-space-2);margin-bottom:var(--pg-space-1)">
+                                <span class="pg-badge pg-badge-sm pg-badge-info">@link.Category</span>
+                                <span class="pg-caption" style="font-weight:600">@link.Description</span>
                             </div>
-
-                            <div class="pg-divider"></div>
-
-                            <div class="pg-row" style="justify-content:space-between;flex-wrap:wrap;gap:0.5rem">
-                                <div class="pg-detail-row">
-                                    <span class="pg-detail-label">Views:</span>
-                                    <span class="pg-detail-value">@link.ViewCount</span>
-                                </div>
-                                <div class="pg-detail-row">
-                                    <span class="pg-detail-label">Created:</span>
-                                    <span class="pg-detail-value">@link.CreatedAt.ToString("MMM dd, yyyy")</span>
-                                </div>
-                                <div class="pg-detail-row">
-                                    <span class="pg-detail-label">Expires:</span>
-                                    <span class="pg-detail-value">@link.ExpiresAt.ToString("MMM dd, yyyy")</span>
-                                </div>
-                                @if (link.PaidAt.HasValue)
-                                {
-                                    <div class="pg-detail-row">
-                                        <span class="pg-detail-label">Paid:</span>
-                                        <span class="pg-detail-value">@link.PaidAt.Value.ToString("MMM dd, yyyy")</span>
-                                    </div>
-                                }
-                            </div>
-
-                            <div class="pg-divider"></div>
-
-                            <div class="pg-row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem">
-                                <div class="pg-row" style="align-items:center;gap:0.5rem">
-                                    <code class="pg-mono pg-text-sm" style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block">@link.ShareUrl</code>
-                                    <button class="pg-btn pg-btn-sm pg-btn-outline" @onclick="() => CopyToClipboard(link.ShareUrl)">Copy</button>
-                                </div>
-                                <button class="pg-btn pg-btn-sm pg-btn-danger" @onclick="() => ConfirmDelete(link)">Delete</button>
+                            <div class="pg-txn-amount" style="font-size:16px">
+                                @link.TotalPrice.ToString("N2") <span class="pg-text-secondary" style="font-size:13px">@link.Currency</span>
                             </div>
                         </div>
-                    }
-            }
+                        <span class="pg-badge @GetStatusClass(link.Status)">@link.Status</span>
+                    </div>
 
-            <div style="text-align:center;margin-top:1rem">
-                <button class="pg-btn pg-btn-outline" @onclick="LoadData" disabled="@_loading">Refresh</button>
-            </div>
+                    <div class="pg-divider" style="margin:var(--pg-space-2) 0"></div>
+
+                    <div class="pg-row" style="font-size:12px;color:var(--pg-text-muted);justify-content:space-between;flex-wrap:wrap">
+                        <span><span class="pg-icon pg-icon-eye"></span> @link.ViewCount views</span>
+                        <span><span class="pg-icon pg-icon-calendar"></span> @link.CreatedAt.ToString("MMM dd")</span>
+                        <span><span class="pg-icon pg-icon-clock"></span> @link.ExpiresAt.ToString("MMM dd")</span>
+                        @if (link.PaidAt.HasValue)
+                        {
+                            <span><span class="pg-icon pg-icon-check"></span> @link.PaidAt.Value.ToString("MMM dd")</span>
+                        }
+                    </div>
+
+                    <div class="pg-divider" style="margin:var(--pg-space-2) 0"></div>
+
+                    <div class="pg-row" style="align-items:center;gap:var(--pg-space-2)">
+                        <div class="pg-url-box" style="flex:1;margin:0;padding:var(--pg-space-2) var(--pg-space-3)">
+                            <span class="pg-url-text">@link.ShareUrl</span>
+                        </div>
+                        <button class="pg-btn pg-btn-ghost pg-btn-sm" @onclick="() => CopyToClipboard(link.ShareUrl)">
+                            Copy
+                        </button>
+                        <button class="pg-btn pg-btn-ghost pg-btn-sm" style="color:var(--pg-danger)"
+                                @onclick="() => ConfirmDelete(link)">
+                            Delete
+                        </button>
+                    </div>
+                </div>
+            }
         }
     </div>
-</div>
+}
 
 @code {
     private bool _loading = true;
@@ -134,23 +130,9 @@
     private IEnumerable<PaymentLinkListItemResult> _filteredLinks =>
         _activeFilter == null ? _links : _links.Where(l => l.Status.ToLower() == _activeFilter);
 
-    private string GetStatusClass(string status) => status.ToLower() switch
-    {
-        "active" => "pg-badge-active",
-        "used" => "pg-badge-used",
-        "expired" => "pg-badge-expired",
-        _ => ""
-    };
-
     protected override async Task OnInitializedAsync()
     {
-        var user = AuthService.CurrentUser;
-        if (user == null)
-        {
-            Nav.NavigateTo("/login");
-            return;
-        }
-
+        if (AuthService.CurrentUser == null) { Nav.NavigateTo("/login"); return; }
         await LoadData();
     }
 
@@ -158,32 +140,17 @@
     {
         _loading = true;
         _error = null;
-        StateHasChanged();
-
         try
         {
             _links = (await PaymentLinkService.ListAsync())?.ToList() ?? new();
             _analytics = await PaymentLinkService.GetAnalyticsAsync();
         }
-        catch (Exception ex)
-        {
-            _error = ex.Message;
-        }
-        finally
-        {
-            _loading = false;
-        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _loading = false; }
     }
 
-    private void SetFilter(string? filter)
-    {
-        _activeFilter = filter;
-    }
-
-    private void NavigateToCreate()
-    {
-        Nav.NavigateTo("/payment-links/create");
-    }
+    private void SetFilter(string? filter) => _activeFilter = filter;
+    private void NavigateToCreate() => Nav.NavigateTo("/escrow-links/create");
 
     private async Task CopyToClipboard(string url)
     {
@@ -192,17 +159,17 @@
 
     private async Task ConfirmDelete(PaymentLinkListItemResult link)
     {
-        var confirmed = await JSRuntime.InvokeAsync<bool>("confirm", $"Delete link \"{link.Description}\"?");
+        var confirmed = await JSRuntime.InvokeAsync<bool>("confirm", $"Delete \"{link.Description}\"?");
         if (!confirmed) return;
-
-        try
-        {
-            await PaymentLinkService.DeleteAsync(link.Id);
-            _links.Remove(link);
-        }
-        catch (Exception ex)
-        {
-            _error = ex.Message;
-        }
+        try { await PaymentLinkService.DeleteAsync(link.Id); _links.Remove(link); }
+        catch (Exception ex) { _error = ex.Message; }
     }
+
+    private string GetStatusClass(string status) => status.ToLower() switch
+    {
+        "active" => "pg-badge pg-badge-success",
+        "used" => "pg-badge pg-badge-info",
+        "expired" => "pg-badge pg-badge-muted",
+        _ => "pg-badge pg-badge-muted"
+    };
 }

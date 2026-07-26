@@ -11,6 +11,7 @@
     <Project Path="src/PayGuard.Shared/PayGuard.Shared.csproj" />
     <Project Path="src/PayGuard.Wallet/PayGuard.Wallet.csproj" />
     <Project Path="src/PayGuard.Web/PayGuard.Web.csproj" />
+    <Project Path="src/PayGuard.AdminApi/PayGuard.AdminApi.csproj" />
   </Folder>
   <Folder Name="/src/FSharp/">
     <Project Path="src/FSharp/PayGuard.EscrowEngine/PayGuard.EscrowEngine.fsproj" />
@@ -25,5 +26,7 @@
     <Project Path="tests/PayGuard.Web.Tests/PayGuard.Web.Tests.csproj" />
     <Project Path="tests/PayGuard.Payments.Tests/PayGuard.Payments.Tests.csproj" />
     <Project Path="tests/PayGuard.Wallet.Tests/PayGuard.Wallet.Tests.csproj" />
+    <Project Path="tests/PayGuard.AdminApi.Tests/PayGuard.AdminApi.Tests.csproj" />
+    <Project Path="tests/PayGuard.SignalR.Tests/PayGuard.SignalR.Tests.csproj" />
   </Folder>
 </Solution>

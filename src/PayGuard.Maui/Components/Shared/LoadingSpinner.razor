@@ -4,17 +4,17 @@
         <div class="pg-spinner"></div>
         @if (!string.IsNullOrEmpty(Message))
         {
-            <p class="pg-text-secondary pg-mt-sm">@Message</p>
+            <p class="pg-text-secondary pg-caption pg-mt-sm">@Message</p>
         }
     </div>
 }
 else if (Error is not null)
 {
-    <div class="pg-alert pg-alert-danger">
-        <p>@Error</p>
+    <div class="pg-alert pg-alert-danger" style="margin:var(--pg-space-4)">
+        <span>@Error</span>
         @if (OnRetry.HasDelegate)
         {
-            <button class="pg-btn pg-btn-sm pg-btn-outline" @onclick="OnRetry">Retry</button>
+            <button class="pg-btn pg-btn-ghost pg-btn-sm" style="color:var(--pg-danger)" @onclick="OnRetry">Retry</button>
         }
     </div>
 }

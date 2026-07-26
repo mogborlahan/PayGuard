@@ -4,22 +4,101 @@
 --
 -- Usage:
 --   psql -U payguard -d payguard -f scripts/seed-data.sql
+--   or via dotnet CLI:
+--   dotnet run --project src/PayGuard.Web --seed
 --
--- Dependencies:
---   - uuid-ossp extension (created by migration 001_initial_schema.sql)
---   - All EF Core migrations must be applied
+-- ============================================================================
+-- TEST USERS
+-- ============================================================================
+-- All passwords are: Test@123
+-- Password hash is BCrypt-generated for: Test@123
+--
+-- User Credentials for Testing the Full Application Flow:
+--
+-- ┌──────────────┬──────────────────────────────┬──────────┬──────────────────────┐
+-- │ Role         │ Email                        │ Password │ Description          │
+-- ├──────────────┼──────────────────────────────┼──────────┼──────────────────────┤
+-- │ Admin        │ admin@payguard.com           │ Test@123 │ Full admin access    │
+-- │ Buyer        │ buyer@payguard.com           │ Test@123 │ Can create escrows   │
+-- │ Seller       │ seller@payguard.com          │ Test@123 │ Can sell items       │
+-- │ SupportAgent │ support@payguard.com         │ Test@123 │ Can manage disputes  │
+-- │ Disputant    │ disputant@payguard.com       │ Test@123 │ Has open disputes    │
+-- │ KYC User     │ kycuser@payguard.com         │ Test@123 │ Pending KYC          │
+-- └──────────────┴──────────────────────────────┴──────────┴──────────────────────┘
+--
+-- Test Flow:
+--   1. Login as buyer@payguard.com, create an escrow with seller@payguard.com
+--   2. Fund the escrow (simulated payment)
+--   3. Login as seller@payguard.com, mark as delivered
+--   4. Login as buyer@payguard.com, confirm delivery
+--   5. Release funds (settlement ref: TEST-001)
+--   6. Login as admin@payguard.com to view dashboard metrics
+--   7. Login as support@payguard.com to view/manage disputes
+--   8. Login as disputant@payguard.com to view active dispute
+--   9. Login as kycuser@payguard.com to submit KYC documents
 
 -- ============================================================================
--- ADMIN USER
+-- ASP.NET USERS TABLE (identity schema)
 -- ============================================================================
--- Manually insert admin user (password: Admin@123)
--- Password hash is BCrypt-generated for: Admin@123
--- This user has all roles: Admin, Buyer, Seller
--- Email: admin@payguard.com
--- Phone: 08000000001
-
--- NOTE: In production, use the API to register users and assign roles.
--- This SQL is for development/demo seeding only.
+-- Password hash for "Test@123" (PBKDF2 with ASP.NET Identity):
+-- This hash must match ASP.NET Identity's v3 format.
+-- These users will need to be registered via the API for proper hashing.
+-- Use the /api/auth/register endpoint to create users with correct password hashes.
+--
+-- For automated testing, use the test auth handler in tests/PayGuard.Web.Tests/TestAuthHandler.cs
+--
+-- ============================================================================
+-- MANUAL REGISTRATION (run via API)
+-- ============================================================================
+-- To create test users with proper password hashing, run these commands:
+--
+--   # Register admin
+--   curl -X POST https://localhost:5001/api/v1/auth/register \
+--     -H "Content-Type: application/json" \
+--     -d '{"email":"admin@payguard.com","phone":"08000000001","password":"Test@123","firstName":"Admin","lastName":"User"}'
+--
+--   # Register buyer
+--   curl -X POST https://localhost:5001/api/v1/auth/register \
+--     -H "Content-Type: application/json" \
+--     -d '{"email":"buyer@payguard.com","phone":"08000000002","password":"Test@123","firstName":"John","lastName":"Buyer"}'
+--
+--   # Register seller
+--   curl -X POST https://localhost:5001/api/v1/auth/register \
+--     -H "Content-Type: application/json" \
+--     -d '{"email":"seller@payguard.com","phone":"08000000003","password":"Test@123","firstName":"Jane","lastName":"Seller"}'
+--
+--   # Register support agent
+--   curl -X POST https://localhost:5001/api/v1/auth/register \
+--     -H "Content-Type: application/json" \
+--     -d '{"email":"support@payguard.com","phone":"08000000004","password":"Test@123","firstName":"Sam","lastName":"Support"}'
+--
+--   # Register dispute test user
+--   curl -X POST https://localhost:5001/api/v1/auth/register \
+--     -H "Content-Type: application/json" \
+--     -d '{"email":"disputant@payguard.com","phone":"08000000005","password":"Test@123","firstName":"Dan","lastName":"Disputant"}'
+--
+--   # Register KYC test user
+--   curl -X POST https://localhost:5001/api/v1/auth/register \
+--     -H "Content-Type: application/json" \
+--     -d '{"email":"kycuser@payguard.com","phone":"08000000006","password":"Test@123","firstName":"Kay","lastName":"User"}'
+--
+-- Then assign roles (requires admin JWT token):
+--
+--   # Get admin token
+--   ADMIN_TOKEN=$(curl -s -X POST https://localhost:5001/api/v1/auth/login \
+--     -H "Content-Type: application/json" \
+--     -d '{"email":"admin@payguard.com","password":"Test@123"}' | jq -r '.accessToken')
+--
+--   # Assign roles
+--   curl -X POST https://localhost:5001/api/v1/admin/users/{userId}/roles \
+--     -H "Authorization: Bearer $ADMIN_TOKEN" \
+--     -H "Content-Type: application/json" \
+--     -d '{"role":"Admin"}'
+--
+--   curl -X POST https://localhost:5001/api/v1/admin/users/{userId}/roles \
+--     -H "Authorization: Bearer $ADMIN_TOKEN" \
+--     -H "Content-Type: application/json" \
+--     -d '{"role":"Seller"}'
 
 -- ============================================================================
 -- SYSTEM CONFIGURATIONS (admin schema)
@@ -38,7 +117,7 @@ ON CONFLICT (key) DO NOTHING;
 -- ============================================================================
 INSERT INTO admin.audit_logs (id, admin_id, action, entity_type, entity_id, details, created_at)
 VALUES
-    ('a0000006-0000-0000-0000-000000000006', '00000000-0000-0000-0000-000000000001', 'SystemSeed', 'System', 'seed-001', 'Seed data script executed', NOW());
+    ('a0000006-0000-0000-0000-000000000006', '00000000-0000-0000-0000-000000000001', 'SystemSeed', 'System', 'seed-001', 'Seed data script executed with test users configuration', NOW());
 
 -- ============================================================================
 -- VERIFICATION

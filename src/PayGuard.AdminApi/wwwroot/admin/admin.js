@@ -1,0 +1,1619 @@
+// ── State ──────────────────────────────────────────────
+let state = {
+    token: null,
+    view: 'login',
+    page: 1,
+    pageSize: 20,
+    search: '',
+    data: null,
+    totalCount: 0,
+    user: null,
+};
+
+const API_BASE = '/api/v1/admin';
+const AUTH_API = '/api/v1/admin/auth';
+let toastContainer = null;
+
+// ── Init ──────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+    toastContainer = document.createElement('div');
+    toastContainer.className = 'toast-container';
+    document.body.appendChild(toastContainer);
+
+    // Check for stored session
+    const token = localStorage.getItem('pg_admin_token');
+    if (token) {
+        state.token = token;
+        verifyToken().then(valid => {
+            if (valid) renderApp();
+            else { state.token = null; localStorage.removeItem('pg_admin_token'); renderLogin(); }
+        });
+    } else {
+        renderLogin();
+    }
+});
+
+// ── Toast ────────────────────────────────────────────
+function toast(message, type = 'info') {
+    const el = document.createElement('div');
+    el.className = `toast ${type}`;
+    el.textContent = message;
+    toastContainer.appendChild(el);
+    setTimeout(() => el.remove(), 3000);
+}
+
+// ── Loading ──────────────────────────────────────────
+function renderLoading() {
+    document.getElementById('app').innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+}
+
+// ── API ───────────────────────────────────────────────
+async function apiRequest(method, url, body = null) {
+    const headers = { 'Content-Type': 'application/json' };
+    if (state.token) headers['Authorization'] = `Bearer ${state.token}`;
+
+    const res = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : null });
+    if (res.status === 403) {
+        const text = await res.text();
+        try { const err = JSON.parse(text); toast(err.message || 'Forbidden', 'error'); }
+        catch { toast('Access denied from external IP', 'error'); }
+        return null;
+    }
+    if (!res.ok) {
+        const text = await res.text();
+        try { const err = JSON.parse(text); toast(err.message || err.error || 'Request failed', 'error'); }
+        catch { toast(`Request failed (${res.status})`, 'error'); }
+        return null;
+    }
+    return res.status === 204 ? true : res.json();
+}
+
+function apiGet(path) { return apiRequest('GET', `${API_BASE}${path}`); }
+function apiPost(path, body) { return apiRequest('POST', `${API_BASE}${path}`, body); }
+function apiPut(path, body) { return apiRequest('PUT', `${API_BASE}${path}`, body); }
+function apiDel(path) { return apiRequest('DELETE', `${API_BASE}${path}`); }
+function authPost(path, body) { return apiRequest('POST', `${AUTH_API}${path}`, body); }
+
+// ── Auth ───────────────────────────────────────────────
+async function verifyToken() {
+    const res = await authPost('/verify');
+    if (res) { state.user = res; return true; }
+    return false;
+}
+
+// ── Render: Login ──────────────────────────────────────
+function renderLogin() {
+    state.view = 'login';
+    document.getElementById('app').innerHTML = `
+        <div class="login-page">
+            <div class="login-card">
+                <div class="logo"><div class="logo-icon">PG</div></div>
+                <h1>PayGuard Admin</h1>
+                <p class="subtitle">Sign in to manage the platform</p>
+                <form id="loginForm">
+                    <div class="form-group">
+                        <label>Email</label>
+                        <input type="email" id="loginEmail" required placeholder="admin@payguard.com">
+                    </div>
+                    <div class="form-group">
+                        <label>Password</label>
+                        <input type="password" id="loginPassword" required placeholder="Enter your password">
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-full">Sign In</button>
+                </form>
+                <p id="loginError" style="color:var(--danger);font-size:13px;margin-top:12px;display:none"></p>
+            </div>
+        </div>`;
+
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const email = document.getElementById('loginEmail').value;
+        const password = document.getElementById('loginPassword').value;
+        const errorEl = document.getElementById('loginError');
+        errorEl.style.display = 'none';
+
+        renderLoading();
+        const res = await authPost('/login', { login: email, password });
+        if (res) {
+            state.token = res.accessToken;
+            localStorage.setItem('pg_admin_token', res.accessToken);
+            state.user = { adminId: res.userId, roles: res.roles };
+            renderApp();
+            toast('Logged in successfully', 'success');
+        } else {
+            errorEl.textContent = 'Invalid credentials or not authorized';
+            errorEl.style.display = 'block';
+            renderLogin();
+        }
+    });
+}
+
+// ── Render: App ────────────────────────────────────────
+function renderApp() {
+    state.view = 'dashboard';
+    renderSidebar();
+    loadDashboard();
+}
+
+// ── SVG icon helper ──
+function sidebarIcon(svgContent) {
+    return `<span class="icon"><svg viewBox="0 0 24 24">${svgContent}</svg></span>`;
+}
+
+function renderSidebar() {
+    const nav = [
+        { id: 'dashboard', label: 'Dashboard', icon: '<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>' },
+        { id: 'users', label: 'Users', icon: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>' },
+        { id: 'transactions', label: 'Transactions', icon: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/>' },
+        { id: 'kyc', label: 'KYC Reviews', icon: '<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>' },
+        { id: 'disputes', label: 'Disputes', icon: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>' },
+        { id: 'payments', label: 'Payments', icon: '<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>' },
+        { id: 'config', label: 'Config', icon: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>' },
+        { id: 'kyb', label: 'KYB Threshold', icon: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>' },
+        { id: 'approvals', label: 'Approvals', icon: '<polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>' },
+        { id: 'adapters', label: 'Adapters', icon: '<path d="M4 9V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4"/><path d="M2 9h20v6H2z"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>' },
+        { id: 'rules', label: 'Escrow Rules', icon: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="15" x2="15" y2="15"/>' },
+        { id: 'audit', label: 'Audit Logs', icon: '<path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>' },
+    ];
+
+    // Save sidebar scroll position before re-render
+    const oldSidebar = document.querySelector('.sidebar-nav');
+    const savedScrollTop = oldSidebar ? oldSidebar.scrollTop : 0;
+
+    const sidebarHtml = `
+        <aside class="sidebar">
+            <div class="sidebar-logo">PayGuard Admin</div>
+            <div class="sidebar-refresh-row">
+                <button class="sidebar-link" onclick="refreshView()">
+                    ${sidebarIcon('<polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>')} Refresh current view
+                </button>
+            </div>
+            <nav class="sidebar-nav">
+                ${nav.map(n => `
+                    <button class="sidebar-link ${state.view === n.id ? 'active' : ''}"
+                            onclick="switchView('${n.id}')">
+                        ${sidebarIcon(n.icon)} ${n.label}
+                    </button>
+                `).join('')}
+            </nav>
+            <div class="sidebar-footer">
+                <button class="sidebar-link" onclick="handleLogout()">
+                    ${sidebarIcon('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>')} Sign Out
+                </button>
+            </div>
+        </aside>
+        <main class="main" id="mainContent"></main>`;
+
+    document.getElementById('app').innerHTML = sidebarHtml;
+
+    // Restore sidebar scroll position after re-render
+    requestAnimationFrame(() => {
+        const newSidebar = document.querySelector('.sidebar-nav');
+        if (newSidebar) newSidebar.scrollTop = savedScrollTop;
+    });
+}
+
+function switchView(view) {
+    state.view = view;
+    state.page = 1;
+    state.search = '';
+    renderSidebar();
+    switch (view) {
+        case 'dashboard': loadDashboard(); break;
+        case 'users': loadUsers(); break;
+        case 'transactions': loadTransactions(); break;
+        case 'kyc': loadKyc(); break;
+        case 'disputes': loadDisputes(); break;
+        case 'payments': loadPayments(); break;
+        case 'config': loadConfig(); break;
+        case 'kyb': loadKybThreshold(); break;
+        case 'approvals': loadApprovals(); break;
+        case 'adapters': loadAdapters(); break;
+        case 'audit': loadAuditLogs(); break;
+    }
+}
+
+async function handleLogout() {
+    state.token = null;
+    localStorage.removeItem('pg_admin_token');
+    renderLogin();
+    toast('Logged out', 'info');
+}
+
+// ── Helpers ────────────────────────────────────────────
+function escapeHtml(str) {
+    if (!str) return '';
+    return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function renderPagination() {
+    const totalPages = Math.ceil(state.totalCount / state.pageSize) || 1;
+    return `
+        <div class="pagination">
+            <button onclick="prevPage()" ${state.page <= 1 ? 'disabled' : ''}>Previous</button>
+            <span class="page-info">Page ${state.page} of ${totalPages} (${state.totalCount} total)</span>
+            <button onclick="nextPage()" ${state.page >= totalPages ? 'disabled' : ''}>Next</button>
+        </div>`;
+}
+
+function prevPage() { if (state.page > 1) { state.page--; refreshView(); } }
+function nextPage() { state.page++; refreshView(); }
+function doSearch() {
+    state.search = document.getElementById('searchInput')?.value || '';
+    state.page = 1;
+    refreshView();
+}
+
+function refreshView() {
+    switch (state.view) {
+        case 'dashboard': loadDashboard(); break;
+        case 'users': loadUsers(); break;
+        case 'transactions': loadTransactions(); break;
+        case 'kyc': loadKyc(); break;
+        case 'disputes': loadDisputes(); break;
+        case 'payments': loadPayments(); break;
+        case 'config': loadConfig(); break;
+        case 'kyb': loadKybThreshold(); break;
+        case 'approvals': loadApprovals(); break;
+        case 'adapters': loadAdapters(); break;
+        case 'rules': loadRules(); break;
+        case 'audit': loadAuditLogs(); break;
+    }
+}
+
+// ── Adapters ──────────────────────────────────────────
+const ADAPTER_API = '/api/v1/adapter';
+
+// Maps display titles to URL-safe segments for the adapter API routes
+const TITLE_TO_SEGMENT = {
+    'payment': 'payment',
+    'identity (kyc)': 'identity',
+    'ivr (telephony)': 'ivr'
+};
+
+async function loadAdapters() {
+    const main = document.getElementById('mainContent');
+    main.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+
+    const status = await apiRequest('GET', `${ADAPTER_API}/status`);
+    if (!status) { main.innerHTML = '<p>Failed to load adapter status</p>'; return; }
+
+    function renderProviderGroup(title, group) {
+        if (!group || !group.providers || group.providers.length === 0) {
+            return `<div class="section-header" style="margin-top:20px"><h3>${title}</h3></div><p class="text-muted">No providers configured</p>`;
+        }
+        const seg = TITLE_TO_SEGMENT[title.toLowerCase()] || title.toLowerCase();
+        const providerNames = group.providers.map(p => escapeHtml(p.name)).join(',');
+        const options = group.providers.map(p =>
+            `<option value="${escapeHtml(p.name)}" ${p.name === group.activeProvider ? 'selected' : ''}>${escapeHtml(p.name)}</option>`
+        ).join('');
+        const routingOptions = ['SingleActive', 'ManualFailover', 'AutomaticFailover', 'UserChoice']
+            .map(m => `<option value="${m}" ${m === group.routingMode ? 'selected' : ''}>${m}</option>`)
+            .join('');
+
+        const rows = group.providers.map(p => `
+            <tr>
+                <td><span class="badge badge-${p.healthy ? 'green' : 'red'}">${escapeHtml(p.name)}</span></td>
+                <td><span class="badge badge-${p.enabled ? 'green' : 'gray'}">${p.enabled ? 'Yes' : 'No'}</span></td>
+                <td>
+                    <span id="priority-${seg}-${escapeHtml(p.name)}">${p.priority}</span>
+                    <button class="btn btn-xs btn-outline" style="margin-left:4px;padding:2px 6px;font-size:11px" onclick="editAdapterPriority('${seg}', '${escapeHtml(p.name)}')">✏️</button>
+                </td>
+                <td><span class="badge badge-${p.healthy ? 'green' : 'red'}">${p.healthy ? 'Healthy' : 'Unhealthy'}</span></td>
+                <td>
+                    <button class="btn btn-sm btn-${p.enabled ? 'danger' : 'primary'}" onclick="toggleAdapter('${seg}', '${escapeHtml(p.name)}', ${!p.enabled})">
+                        ${p.enabled ? 'Disable' : 'Enable'}
+                    </button>
+                </td>
+            </tr>`).join('');
+
+        return `
+            <div class="card" style="margin-bottom:20px;padding:20px">
+                <div class="section-header"><h3>${title}</h3></div>
+                <div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:16px">
+                    <div style="flex:1;min-width:200px">
+                        <label class="form-label-compact">Active Provider</label>
+                        <div style="display:flex;gap:8px">
+                            <select id="active-provider-${seg}" class="form-select" style="flex:1">
+                                ${options}
+                            </select>
+                            <button class="btn btn-sm btn-primary" onclick="setActiveAdapterProvider('${seg}')">Apply</button>
+                        </div>
+                    </div>
+                    <div style="flex:1;min-width:200px">
+                        <label class="form-label-compact">Routing Mode</label>
+                        <div style="display:flex;gap:8px">
+                            <select id="routing-mode-${seg}" class="form-select" style="flex:1">
+                                ${routingOptions}
+                            </select>
+                            <button class="btn btn-sm btn-primary" onclick="setAdapterRoutingMode('${seg}')">Apply</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="table-container">
+                    <table>
+                        <thead><tr><th>Provider</th><th>Enabled</th><th>Priority</th><th>Health</th><th>Actions</th></tr></thead>
+                        <tbody>${rows}</tbody>
+                    </table>
+                </div>
+            </div>`;
+    }
+
+    main.innerHTML = `
+        <div class="section-header"><h2>Adapter Providers</h2>
+            <p class="section-subtitle">Manage runtime-switchable external service providers. Changes take effect within 30 seconds.</p>
+        </div>
+        ${renderProviderGroup('Payment', status.payment)}
+        ${renderProviderGroup('Identity (KYC)', status.identity)}
+        ${renderProviderGroup('IVR (Telephony)', status.ivr)}`;
+}
+
+async function toggleAdapter(type, providerName, enable) {
+    const action = enable ? 'enable' : 'disable';
+    if (!confirm(`${action.charAt(0).toUpperCase() + action.slice(1)} ${providerName}?`)) return;
+    const res = await apiRequest('PUT', `${ADAPTER_API}/${type}/${providerName}/toggle`, { enabled: enable });
+    if (res) {
+        toast(`Provider ${providerName} ${action}d`, 'success');
+        loadAdapters();
+    }
+}
+
+async function setActiveAdapterProvider(type) {
+    const select = document.getElementById(`active-provider-${type}`);
+    if (!select) return;
+    const providerName = select.value;
+    if (!providerName) return;
+    const res = await apiRequest('PUT', `${ADAPTER_API}/${type}/active-provider`, { providerName });
+    if (res) {
+        toast(`Active ${type} provider set to ${providerName}`, 'success');
+        loadAdapters();
+    }
+}
+
+async function setAdapterRoutingMode(type) {
+    const select = document.getElementById(`routing-mode-${type}`);
+    if (!select) return;
+    const mode = select.value;
+    if (!mode) return;
+    const res = await apiRequest('PUT', `${ADAPTER_API}/${type}/routing-mode`, { mode });
+    if (res) {
+        toast(`${type} routing mode set to ${mode}`, 'success');
+        loadAdapters();
+    }
+}
+
+async function editAdapterPriority(type, providerName) {
+    const current = document.getElementById(`priority-${type}-${providerName}`)?.textContent || '99';
+    const newPriority = prompt(`Enter new priority for ${providerName} (current: ${current}, lower = higher priority):`, current);
+    if (!newPriority || newPriority === current) return;
+    const priority = parseInt(newPriority, 10);
+    if (isNaN(priority) || priority < 0 || priority > 999) {
+        toast('Priority must be a number between 0 and 999', 'error');
+        return;
+    }
+    const res = await apiRequest('PUT', `${ADAPTER_API}/${type}/${encodeURIComponent(providerName)}/priority`, { priority });
+    if (res) {
+        toast(`Priority for ${providerName} set to ${priority}`, 'success');
+        loadAdapters();
+    }
+}
+
+// ── Trend Chart ─────────────────────────────────────────
+let trendChartInstance = null;
+let trendChartInitialized = false;
+
+async function loadTrendChart(days, btn) {
+    // Update active tab styling
+    document.querySelectorAll('.chart-tab[data-days]').forEach(t => t.classList.remove('active'));
+    if (btn) btn.classList.add('active');
+
+    const data = await apiGet(`/dashboard/trends?days=${days}`);
+    if (!data || data.length === 0) return;
+
+    const labels = data.map(d => d.date ? new Date(d.date).toLocaleDateString('en-GB', {day:'numeric', month:'short'}) : '');
+    const values = data.map(d => d.count || d.volume || 0);
+
+    const canvas = document.getElementById('trendChart');
+    if (!canvas) return;
+
+    if (trendChartInstance) trendChartInstance.destroy();
+
+    const ctx = canvas.getContext('2d');
+    trendChartInstance = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels,
+            datasets: [{
+                label: 'Transactions',
+                data: values,
+                borderColor: '#F5A623',
+                backgroundColor: 'rgba(245, 166, 35, 0.08)',
+                fill: true,
+                tension: 0.3,
+                pointRadius: 3,
+                pointHoverRadius: 5,
+                borderWidth: 2,
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: {
+                x: {
+                    grid: { color: 'rgba(255,255,255,0.04)' },
+                    ticks: { color: '#8899b4', font: { size: 10 } }
+                },
+                y: {
+                    grid: { color: 'rgba(255,255,255,0.04)' },
+                    ticks: { color: '#8899b4', font: { size: 10 } }
+                }
+            }
+        }
+    });
+}
+
+// ── Escrow Rules ───────────────────────────────────────
+const RULES_STATUS_MAP = {
+    0: 'Created', 1: 'AwaitingFunding', 2: 'Funded', 3: 'InProgress',
+    4: 'Delivered', 5: 'Disputed', 6: 'UnderReview', 7: 'Released',
+    8: 'Refunded', 9: 'Cancelled', 10: 'PayoutInitiated',
+    11: 'PayoutSettled', 12: 'PayoutFailed'
+};
+
+async function loadRules() {
+    const main = document.getElementById('mainContent');
+    main.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+
+    const rules = await apiRequest('GET', '/api/v1/rules-admin');
+    if (!rules) { main.innerHTML = '<p>Failed to load escrow rules</p>'; return; }
+
+    if (rules.length === 0) {
+        main.innerHTML = `
+            <div class="section-header"><h2>Escrow State Transition Rules</h2>
+            <p class="section-subtitle">No configurable rules defined. The F# engine default transitions apply.</p></div>`;
+        return;
+    }
+
+    const rows = rules.map(r => `
+        <tr>
+            <td>${escapeHtml(r.label)}</td>
+            <td><span class="badge badge-blue">${RULES_STATUS_MAP[r.fromStatusCode] || r.fromStatusCode}</span></td>
+            <td><code>${escapeHtml(r.transitionName)}</code></td>
+            <td><span class="badge badge-blue">${RULES_STATUS_MAP[r.toStatusCode] || r.toStatusCode}</span></td>
+            <td>
+                <label class="switch">
+                    <input type="checkbox" ${r.isEnabled ? 'checked' : ''} onchange="toggleRule('${r.id}', this.checked)">
+                    <span class="slider"></span>
+                </label>
+            </td>
+            <td>${r.isOverride ? '<span class="badge badge-yellow">Override</span>' : '<span class="badge badge-gray">Default</span>'}</td>
+            <td>${escapeHtml(r.notes || '-')}</td>
+        </tr>`).join('');
+
+    main.innerHTML = `
+        <div class="section-header"><h2>Escrow State Transition Rules</h2>
+            <p class="section-subtitle">
+                Override rules allow specific state transitions that the F# engine would otherwise reject.
+                Toggle a rule on to bypass the hardcoded flow for that specific path.
+            </p>
+        </div>
+        <div class="table-container">
+            <table>
+                <thead><tr><th>Rule</th><th>From State</th><th>Transition</th><th>To State</th><th>Enabled</th><th>Type</th><th>Notes</th></tr></thead>
+                <tbody>${rows}</tbody>
+            </table>
+        </div>`;
+}
+
+async function toggleRule(id, enabled) {
+    const res = await apiRequest('PUT', `/api/v1/rules-admin/${id}/toggle`, { enabled });
+    if (res) {
+        toast(`Rule ${enabled ? 'enabled' : 'disabled'}`, 'success');
+    } else {
+        loadRules(); // Reload to reset the toggle if the API call failed
+    }
+}
+
+// ── Dashboard ─────────────────────────────────────────
+async function loadDashboard() {
+    const main = document.getElementById('mainContent');
+    main.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+
+    const [metrics, sla] = await Promise.all([
+        apiGet('/dashboard'),
+        apiGet('/dashboard/sla'),
+    ]);
+
+    if (!metrics) { main.innerHTML = '<p>Failed to load dashboard</p>'; return; }
+
+    function statIcon(svgBody, colorClass) {
+        return `<div class="stat-icon ${colorClass}"><svg viewBox="0 0 24 24">${svgBody}</svg></div>`;
+    }
+
+    main.innerHTML = `
+        <div class="section-header"><h2>Dashboard Overview</h2></div>
+        <div class="stats-grid">
+            <div class="stat-card dash-redesigned-card">
+                <div class="dash-card-header">${statIcon('<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>', 'blue')}<span class="stat-label">Total Users</span></div>
+                <div class="stat-value blue">${metrics.totalUsers}</div>
+                <div class="stat-sub">Registered accounts</div>
+            </div>
+            <div class="stat-card dash-redesigned-card">
+                <div class="dash-card-header">${statIcon('<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>', 'green')}<span class="stat-label">Active Users</span></div>
+                <div class="stat-value green">${metrics.activeUsers}</div>
+                <div class="stat-sub">Active in last 30 days</div>
+            </div>
+            <div class="stat-card dash-redesigned-card">
+                <div class="dash-card-header">${statIcon('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>', 'purple')}<span class="stat-label">Transactions</span></div>
+                <div class="stat-value">${metrics.totalTransactions}</div>
+                <div class="stat-sub">${metrics.completedTransactions} completed</div>
+            </div>
+            <div class="stat-card dash-redesigned-card">
+                <div class="dash-card-header">${statIcon('<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>', 'red')}<span class="stat-label">Active Disputes</span></div>
+                <div class="stat-value red">${metrics.activeDisputes}</div>
+                <div class="stat-sub">Open & under review</div>
+            </div>
+            <div class="stat-card dash-redesigned-card">
+                <div class="dash-card-header">${statIcon('<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>', 'yellow')}<span class="stat-label">Pending KYC</span></div>
+                <div class="stat-value yellow">${metrics.pendingKycReviews}</div>
+                <div class="stat-sub">Awaiting review</div>
+            </div>
+            <div class="stat-card dash-redesigned-card">
+                <div class="dash-card-header">${statIcon('<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>', 'green')}<span class="stat-label">Escrow Volume</span></div>
+                <div class="stat-value green">₦${Number(metrics.totalEscrowVolume).toLocaleString()}</div>
+                <div class="stat-sub">Total value in escrow</div>
+            </div>
+            <div class="stat-card dash-redesigned-card">
+                <div class="dash-card-header">${statIcon('<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>', 'purple')}<span class="stat-label">Platform Revenue</span></div>
+                <div class="stat-value">₦${Number(metrics.platformRevenue).toLocaleString()}</div>
+                <div class="stat-sub">Total fees collected</div>
+            </div>
+            <div class="stat-card dash-redesigned-card">
+                <div class="dash-card-header">${statIcon('<path d="M4 7V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2"/><path d="M2 7h20v6H2z"/><path d="M4 13v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>', 'green')}<span class="stat-label">Successful Payments</span></div>
+                <div class="stat-value green">${metrics.successfulPayments} / ${metrics.totalPayments}</div>
+                <div class="stat-sub">Payment success rate</div>
+            </div>
+            ${metrics.averageSettlementVelocityHours !== undefined && metrics.averageSettlementVelocityHours !== null ? `
+            <div class="stat-card dash-redesigned-card">
+                <div class="dash-card-header">${statIcon('<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>', metrics.averageSettlementVelocityHours < 24 ? 'green' : metrics.averageSettlementVelocityHours < 72 ? 'yellow' : 'red')}<span class="stat-label">Avg Lifecycle</span></div>
+                <div class="stat-value ${metrics.averageSettlementVelocityHours < 24 ? 'green' : metrics.averageSettlementVelocityHours < 72 ? 'yellow' : 'red'}">${Number(metrics.averageSettlementVelocityHours).toFixed(1)}h</div>
+                <div class="stat-sub">Creation to settlement</div>
+            </div>` : ''}
+            ${metrics.totalTelephonyCalls !== undefined && metrics.totalTelephonyCalls > 0 ? `
+            <div class="stat-card dash-redesigned-card">
+                <div class="dash-card-header">${statIcon('<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>', 'purple')}<span class="stat-label">IVR Call Costs</span></div>
+                <div class="stat-value">₦${Number(metrics.totalTelephonyCost).toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2})}</div>
+                <div class="stat-sub">${metrics.totalTelephonyCalls} calls · ₦${Number(metrics.averageCostPerCall).toFixed(2)} avg</div>
+            </div>` : ''}
+        </div>
+        ${sla ? `
+        ${typeof Chart !== 'undefined' ? `
+        <div class="chart-container" style="margin-top:16px">
+            <div class="chart-header">
+                <h3>Transaction Trends</h3>
+                <div class="chart-tabs">
+                    <button class="chart-tab active" data-days="7" onclick="loadTrendChart(7, this)">7d</button>
+                    <button class="chart-tab" data-days="30" onclick="loadTrendChart(30, this)">30d</button>
+                    <button class="chart-tab" data-days="90" onclick="loadTrendChart(90, this)">90d</button>
+                </div>
+            </div>
+            <div class="chart-canvas-wrapper">
+                <canvas id="trendChart"></canvas>
+            </div>
+            <div class="stat-sub" style="margin-top:8px;text-align:center">Transaction volume over time</div>
+        </div>` : ''}
+        <div class="section-header" style="margin-top:8px"><h2>SLA Status</h2></div>
+        <div class="stats-grid">
+            <div class="stat-card">
+                <div class="stat-label">KYC Compliance</div>                            <div class="stat-value ${(sla.kyConfig?.complianceRate ?? 0) >= 90 ? 'green' : 'yellow'}">${sla.kyConfig?.complianceRate ?? 0}%</div>
+                                <div class="stat-sub">Pending: ${sla.kycPendingCount ?? 0} | Breached: ${sla.kycBreachedCount ?? 0}</div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-label">Dispute Compliance</div>
+                                <div class="stat-value ${(sla.disputeConfig?.complianceRate ?? 0) >= 90 ? 'green' : 'yellow'}">${sla.disputeConfig?.complianceRate ?? 0}%</div>
+                                <div class="stat-sub">Open: ${sla.disputeOpenCount ?? 0} | Breached: ${sla.disputeBreachedCount ?? 0}</div>
+            </div>
+        </div>` : ''}
+        <div class="section-header" style="margin-top:16px"><h2>Quick Actions</h2></div>
+        <div class="stats-grid">
+            ${state.user?.roles?.includes('SuperAdmin') || state.user?.roles?.includes('Viewer') ? `
+            <div class="stat-card" style="cursor:pointer" onclick="switchView('config')">
+                <div class="stat-icon" style="font-size:20px">⚙️</div>
+                <div class="stat-label">System Configuration</div>
+                <div class="stat-sub">View and manage all system configuration values</div>
+            </div>` : ''}
+            ${state.user?.roles?.includes('SuperAdmin') ? `
+            <div class="stat-card" style="cursor:pointer" onclick="switchView('approvals')">
+                <div class="stat-icon" style="font-size:20px">✅</div>
+                <div class="stat-label">Pending Approvals</div>
+                <div class="stat-sub">Review and approve Maker-Checker requests</div>
+            </div>` : ''}
+            <div class="stat-card" style="cursor:pointer" onclick="switchView('kyb')">
+                <div class="stat-icon" style="font-size:20px">📈</div>
+                <div class="stat-label">KYB Threshold Sellers</div>
+                <div class="stat-sub">Sellers exceeding ₦20M monthly volume without KYB</div>
+            </div>
+        </div>`;
+
+        // Auto-load trend chart on first dashboard load
+        if (typeof Chart !== 'undefined' && !trendChartInitialized) {
+            trendChartInitialized = true;
+            setTimeout(() => {
+                const firstTab = document.querySelector('.chart-tab[data-days="7"]');
+                if (firstTab) loadTrendChart(7, firstTab);
+            }, 200);
+        }
+}
+
+// ── Users ─────────────────────────────────────────────
+async function loadUsers() {
+    const main = document.getElementById('mainContent');
+    const searchParam = state.search ? `&search=${encodeURIComponent(state.search)}` : '';
+    main.innerHTML = `
+        <div class="section-header"><h2>Users</h2></div>
+        <div class="search-bar">
+            <input type="text" id="searchInput" placeholder="Search by email, name, phone..." value="${escapeHtml(state.search)}" onkeydown="if(event.key==='Enter')doSearch()">
+            <button class="btn btn-primary btn-sm" onclick="doSearch()">Search</button>
+        </div>
+        <div class="loading"><div class="spinner"></div></div>`;
+
+    const res = await apiGet(`/users?page=${state.page}&pageSize=${state.pageSize}${searchParam}`);
+    const table = document.getElementById('userTable') || main.querySelector('.loading');
+    if (!res) { main.innerHTML = '<p>Failed to load users</p>'; return; }
+
+    state.totalCount = res.totalCount;
+    const rows = res.items.map(u => `
+        <tr>
+            <td>${escapeHtml(u.firstName)} ${escapeHtml(u.lastName)}</td>
+            <td>${escapeHtml(u.email)}</td>
+            <td>${escapeHtml(u.phoneNumber || '-')}</td>
+            <td><span class="badge badge-${u.kycStatus === 'Verified' ? 'green' : u.kycStatus === 'Pending' ? 'yellow' : 'gray'}">${u.kycStatus}</span></td>
+            <td>${u.trustScore}</td>
+            <td>${u.roles.map(r => `<span class="badge badge-blue">${r}</span>`).join(' ')}</td>
+            <td>${u.isDisabled ? '<span class="badge badge-red">Disabled</span>' : '<span class="badge badge-green">Active</span>'}</td>
+            <td>
+                <button class="btn btn-sm btn-outline" onclick="showUserDetail('${u.id}')">View</button>
+                ${u.isDisabled
+                    ? `<button class="btn btn-sm btn-primary" onclick="enableUser('${u.id}')">Enable</button>`
+                    : `<button class="btn btn-sm btn-danger" onclick="disableUser('${u.id}')">Disable</button>`}
+            </td>
+        </tr>`).join('');
+
+    const tableHtml = `
+        <div class="table-container">
+            <table>
+                <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>KYC</th><th>Trust</th><th>Roles</th><th>Status</th><th>Actions</th></tr></thead>
+                <tbody>${rows}</tbody>
+            </table>
+        </div>
+        ${renderPagination()}`;
+
+    table.outerHTML = tableHtml;
+}
+
+async function showUserDetail(id) {
+    const user = await apiGet(`/users/${id}`);
+    if (!user) return;
+    const modal = document.createElement('div');
+    modal.className = 'modal-overlay';
+    modal.innerHTML = `
+        <div class="modal">
+            <h3>${escapeHtml(user.firstName)} ${escapeHtml(user.lastName)}</h3>
+            <div class="stats-grid" style="margin-bottom:16px">
+                <div class="stat-card"><div class="stat-label">Email</div>${escapeHtml(user.email)}</div>
+                <div class="stat-card"><div class="stat-label">Phone</div>${escapeHtml(user.phoneNumber || '-')}</div>
+                <div class="stat-card"><div class="stat-label">KYC</div>${user.kycStatus}</div>
+                <div class="stat-card"><div class="stat-label">Trust Score</div>${user.trustScore}</div>
+            </div>
+            <div class="modal-actions">
+                <button class="btn btn-outline" onclick="this.closest('.modal-overlay').remove()">Close</button>
+                ${!user.isDisabled ? `<button class="btn btn-danger" onclick="disableUser('${user.id}');this.closest('.modal-overlay').remove()">Disable User</button>` : ''}
+            </div>
+        </div>`;
+    document.body.appendChild(modal);
+    modal.addEventListener('click', e => { if (e.target === modal) modal.remove(); });
+}
+
+async function disableUser(id) {
+    if (!confirm('Disable this user?')) return;
+    await apiPost(`/users/${id}/disable`, { reason: 'Disabled by admin' });
+    toast('User disabled', 'success');
+    loadUsers();
+}
+
+async function enableUser(id) {
+    await apiPost(`/users/${id}/enable`);
+    toast('User enabled', 'success');
+    loadUsers();
+}
+
+// ── Transactions ──────────────────────────────────────
+async function loadTransactions() {
+    const main = document.getElementById('mainContent');
+    const searchParam = state.search ? `&search=${encodeURIComponent(state.search)}` : '';
+    main.innerHTML = `
+        <div class="section-header"><h2>Transactions</h2></div>
+        <div class="search-bar">
+            <input type="text" id="searchInput" placeholder="Search by reference..." value="${escapeHtml(state.search)}" onkeydown="if(event.key==='Enter')doSearch()">
+            <button class="btn btn-primary btn-sm" onclick="doSearch()">Search</button>
+        </div>
+        <div class="loading"><div class="spinner"></div></div>`;
+
+    const res = await apiGet(`/transactions?page=${state.page}&pageSize=${state.pageSize}${searchParam}`);
+    if (!res) { main.innerHTML = '<p>Failed to load transactions</p>'; return; }
+
+    state.totalCount = res.totalCount;
+    const rows = res.items.map(t => `
+        <tr>
+            <td>${escapeHtml(t.reference)}</td>
+            <td>${escapeHtml(t.buyerEmail || '')}</td>
+            <td>${escapeHtml(t.sellerEmail || '')}</td>
+            <td>₦${Number(t.amount).toLocaleString()}</td>
+            <td><span class="badge badge-${t.status === 'Released' ? 'green' : t.status === 'Pending' ? 'yellow' : t.status === 'Cancelled' ? 'red' : 'blue'}">${t.status}</span></td>
+            <td>${t.createdAt ? new Date(t.createdAt).toLocaleDateString() : '-'}</td>
+            <td>
+                <button class="btn btn-sm btn-outline" onclick="showTransaction('${t.id}')">View</button>
+                <button class="btn btn-xs btn-outline" onclick="manageSplits('${t.id}')" title="Manage royalty splits">💲</button>
+            </td>
+        </tr>`).join('');
+
+    main.innerHTML = main.innerHTML.replace('<div class="loading"><div class="spinner"></div></div>', `
+        <div class="table-container">
+            <table>
+                <thead><tr><th>Reference</th><th>Buyer</th><th>Seller</th><th>Amount</th><th>Status</th><th>Date</th><th>Actions</th></tr></thead>
+                <tbody>${rows}</tbody>
+            </table>
+        </div>
+        ${renderPagination()}`);
+}
+
+async function showTransaction(id) {
+    const tx = await apiGet(`/transactions/${id}`);
+    if (!tx) return;
+    const modal = document.createElement('div');
+    modal.className = 'modal-overlay';
+    modal.innerHTML = `
+        <div class="modal">
+            <h3>Transaction ${escapeHtml(tx.reference)}</h3>
+            <div class="stats-grid" style="margin-bottom:16px">
+                <div class="stat-card"><div class="stat-label">Amount</div>₦${Number(tx.amount).toLocaleString()}</div>
+                <div class="stat-card"><div class="stat-label">Status</div>${tx.status}</div>
+                <div class="stat-card"><div class="stat-label">Buyer</div>${escapeHtml(tx.buyerEmail || '')}</div>
+                <div class="stat-card"><div class="stat-label">Seller</div>${escapeHtml(tx.sellerEmail || '')}</div>
+            </div>
+            <div class="modal-actions">
+                <button class="btn btn-outline" onclick="this.closest('.modal-overlay').remove()">Close</button>
+                <button class="btn btn-sm btn-primary" onclick="this.closest('.modal-overlay').remove();manageSplits('${id}')">Manage Splits</button>
+                ${tx.status === 'Pending' ? `<button class="btn btn-danger" onclick="cancelTransaction('${id}')">Cancel</button>` : ''}
+            </div>
+        </div>`;
+    document.body.appendChild(modal);
+    modal.addEventListener('click', e => { if (e.target === modal) modal.remove(); });
+}
+
+// ── Split Management (Multi-Party Release / Royalty Splits) ──────
+async function manageSplits(transactionId) {
+    const data = await apiRequest('GET', `/api/v1/split-admin/${transactionId}`);
+    if (!data) return;
+
+    const modal = document.createElement('div');
+    modal.className = 'modal-overlay';
+
+    const rows = data.items.map(s => `
+        <tr>
+            <td>${s.beneficiaryId.substring(0, 8)}...</td>
+            <td>${s.percentage}%</td>
+            <td>₦${Number(s.amount).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>
+            <td>${escapeHtml(s.label || '-')}</td>
+            <td><span class="badge badge-${s.status === 'Processed' ? 'green' : s.status === 'Failed' ? 'red' : 'blue'}">${s.status}</span></td>
+            <td>
+                ${s.status === 'Pending'
+                    ? `<button class="btn btn-sm btn-danger" onclick="removeSplit('${s.id}', '${transactionId}')">Remove</button>`
+                    : '<span class="badge badge-gray">Locked</span>'}
+            </td>
+        </tr>`).join('');
+
+    const isReleased = ['Released', 'PayoutInitiated', 'PayoutSettled', 'Refunded', 'Cancelled'].includes(data.transactionStatus);
+
+    modal.innerHTML = `
+        <div class="modal" style="max-width:700px">
+            <h3>Split Instructions — ${escapeHtml(data.reference)}</h3>
+            <p class="section-subtitle">
+                Total allocated: <strong>${data.totalPercentage}%</strong> |
+                Remaining for primary seller: <strong>${data.remainingPercentage}%</strong>
+                ${data.totalPercentage === 100 ? ' | <span style="color:var(--success)">✅ Fully allocated</span>' : ''}
+            </p>
+            <div class="table-container" style="margin-bottom:16px">
+                <table>
+                    <thead><tr><th>Beneficiary ID</th><th>Percentage</th><th>Amount</th><th>Label</th><th>Status</th><th>Actions</th></tr></thead>
+                    <tbody>${rows.length > 0 ? rows : '<tr><td colspan="6" class="text-center text-muted">No split instructions — all funds go to primary seller</td></tr>'}</tbody>
+                </table>
+            </div>
+            ${!isReleased ? `
+                <div style="border-top:1px solid var(--border);padding-top:16px">
+                    <h4 style="margin-bottom:8px">Add Split</h4>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap">
+                        <input type="text" id="splitBeneficiaryId" placeholder="Beneficiary User ID" style="flex:2;min-width:180px">
+                        <input type="number" id="splitPercentage" placeholder="Percentage (1-${100 - data.totalPercentage})" min="1" max="${100 - data.totalPercentage}" step="0.1" style="flex:1;min-width:100px">
+                        <input type="text" id="splitLabel" placeholder="Label (optional)" style="flex:1;min-width:120px">
+                        <button class="btn btn-primary" onclick="addSplit('${transactionId}')">Add</button>
+                    </div>
+                    <p id="splitError" style="color:var(--danger);font-size:12px;margin-top:4px;display:none"></p>
+                </div>
+            ` : '<p class="text-muted" style="font-size:13px">Transaction is closed — splits cannot be modified.</p>'}
+            <div class="modal-actions" style="margin-top:16px">
+                <button class="btn btn-outline" onclick="this.closest('.modal-overlay').remove()">Close</button>
+            </div>
+        </div>`;
+
+    document.body.appendChild(modal);
+    modal.addEventListener('click', e => { if (e.target === modal) modal.remove(); });
+}
+
+async function addSplit(transactionId) {
+    const beneficiaryId = document.getElementById('splitBeneficiaryId').value.trim();
+    const percentage = parseFloat(document.getElementById('splitPercentage').value);
+    const label = document.getElementById('splitLabel').value.trim() || null;
+    const errorEl = document.getElementById('splitError');
+
+    if (!beneficiaryId) { errorEl.textContent = 'Beneficiary ID is required'; errorEl.style.display = 'block'; return; }
+    if (!percentage || isNaN(percentage) || percentage <= 0 || percentage > 100) { errorEl.textContent = 'Percentage must be between 1 and 100'; errorEl.style.display = 'block'; return; }
+
+    errorEl.style.display = 'none';
+    const res = await apiRequest('POST', `/api/v1/split-admin/${transactionId}`, { beneficiaryId, percentage, label });
+    if (res) {
+        toast(`Split ${percentage}% added for beneficiary`, 'success');
+        // Close and reopen the modal to refresh
+        document.querySelector('.modal-overlay').remove();
+        manageSplits(transactionId);
+    }
+}
+
+async function removeSplit(splitId, transactionId) {
+    if (!confirm('Remove this split instruction?')) return;
+    const res = await apiRequest('DELETE', `/api/v1/split-admin/${splitId}`);
+    if (res) {
+        toast('Split instruction removed', 'success');
+        document.querySelector('.modal-overlay').remove();
+        manageSplits(transactionId);
+    }
+}
+
+async function cancelTransaction(id) {
+    const reason = prompt('Reason for cancellation:');
+    if (!reason) return;
+    await apiPost(`/transactions/${id}/cancel`, { reason });
+    toast('Transaction cancelled', 'success');
+    loadTransactions();
+}
+
+// ── KYC ─────────────────────────────────────────────
+async function loadKyc() {
+    const main = document.getElementById('mainContent');
+    main.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+
+    const docs = await apiGet('/kyc/pending');
+    if (!docs) { main.innerHTML = '<p>Failed to load KYC reviews</p>'; return; }
+
+    if (docs.length === 0) {
+        main.innerHTML = '<div class="section-header"><h2>KYC Reviews</h2></div><p class="text-muted">No pending KYC reviews</p>';
+        return;
+    }
+
+    const rows = docs.map(d => `
+        <tr>
+            <td>${d.userId}</td>
+            <td>${escapeHtml(d.documentType)}</td>
+            <td><span class="badge badge-yellow">${d.status}</span></td>
+            <td>${d.createdAt ? new Date(d.createdAt).toLocaleDateString() : '-'}</td>
+            <td>
+                <button class="btn btn-sm btn-primary" onclick="approveKyc('${d.id}')">Approve</button>
+                <button class="btn btn-sm btn-danger" onclick="rejectKyc('${d.id}')">Reject</button>
+            </td>
+        </tr>`).join('');
+
+    main.innerHTML = `
+        <div class="section-header"><h2>KYC Reviews</h2></div>
+        <div class="table-container">
+            <table>
+                <thead><tr><th>User ID</th><th>Document Type</th><th>Status</th><th>Submitted</th><th>Actions</th></tr></thead>
+                <tbody>${rows}</tbody>
+            </table>
+        </div>`;
+}
+
+async function approveKyc(id) {
+    if (!confirm('Approve this KYC document?')) return;
+    await apiPost(`/kyc/${id}/approve`);
+    toast('KYC approved', 'success');
+    loadKyc();
+}
+
+async function rejectKyc(id) {
+    const reason = prompt('Rejection reason:');
+    if (!reason) return;
+    await apiPost(`/kyc/${id}/reject`, { approved: false, rejectionReason: reason, notes: reason });
+    toast('KYC rejected', 'success');
+    loadKyc();
+}
+
+// ── Disputes ──────────────────────────────────────────
+async function loadDisputes() {
+    const main = document.getElementById('mainContent');
+    main.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+
+    const disputes = await apiGet('/disputes/pending');
+    if (!disputes) { main.innerHTML = '<p>Failed to load disputes</p>'; return; }
+
+    if (disputes.length === 0) {
+        main.innerHTML = '<div class="section-header"><h2>Disputes</h2></div><p class="text-muted">No pending disputes</p>';
+        return;
+    }
+
+    const rows = disputes.map(d => `
+        <tr>
+            <td>${d.id}</td>
+            <td><span class="badge badge-${d.status === 'Open' ? 'red' : 'yellow'}">${d.status}</span></td>
+            <td>${escapeHtml(d.reason || '')}</td>
+            <td>${d.createdAt ? new Date(d.createdAt).toLocaleDateString() : '-'}</td>
+            <td>
+                <button class="btn btn-sm btn-outline" onclick="showDispute('${d.id}')">View</button>
+                <button class="btn btn-sm btn-primary" onclick="resolveDispute('${d.id}')">Resolve</button>
+                <button class="btn btn-sm btn-danger" onclick="dismissDispute('${d.id}')">Dismiss</button>
+            </td>
+        </tr>`).join('');
+
+    main.innerHTML = `
+        <div class="section-header"><h2>Disputes</h2></div>
+        <div class="table-container">
+            <table>
+                <thead><tr><th>ID</th><th>Status</th><th>Reason</th><th>Date</th><th>Actions</th></tr></thead>
+                <tbody>${rows}</tbody>
+            </table>
+        </div>`;
+}
+
+async function resolveDispute(id) {
+    const resolution = prompt('Resolution notes:');
+    if (!resolution) return;
+    await apiPost(`/disputes/${id}/resolve`, { resolution, adminNotes: resolution });
+    toast('Dispute resolved', 'success');
+    loadDisputes();
+}
+
+async function dismissDispute(id) {
+    const reason = prompt('Dismissal reason:');
+    if (!reason) return;
+    await apiPost(`/disputes/${id}/dismiss`, { reason, adminNotes: reason });
+    toast('Dispute dismissed', 'success');
+    loadDisputes();
+}
+
+async function showDispute(id) {
+    const d = await apiGet(`/disputes/${id}`);
+    if (!d) return;
+    const modal = document.createElement('div');
+    modal.className = 'modal-overlay';
+    modal.innerHTML = `
+        <div class="modal">
+            <h3>Dispute Details</h3>
+            <p><strong>Status:</strong> ${d.status}</p>
+            <p><strong>Reason:</strong> ${escapeHtml(d.reason || 'N/A')}</p>
+            <p><strong>Created:</strong> ${d.createdAt ? new Date(d.createdAt).toLocaleString() : '-'}</p>
+            <div class="modal-actions">
+                <button class="btn btn-outline" onclick="this.closest('.modal-overlay').remove()">Close</button>
+            </div>
+        </div>`;
+    document.body.appendChild(modal);
+    modal.addEventListener('click', e => { if (e.target === modal) modal.remove(); });
+}
+
+// ── Payments ──────────────────────────────────────────
+async function loadPayments() {
+    const main = document.getElementById('mainContent');
+    main.innerHTML = `
+        <div class="section-header"><h2>Payments</h2></div>
+        <div class="loading"><div class="spinner"></div></div>`;
+
+    const res = await apiGet(`/payments?page=${state.page}&pageSize=${state.pageSize}`);
+    if (!res) { main.innerHTML = '<p>Failed to load payments</p>'; return; }
+
+    state.totalCount = res.totalCount;
+    const rows = res.items.map(p => `
+        <tr>
+            <td>${escapeHtml(p.reference || p.id)}</td>
+            <td>₦${Number(p.amount).toLocaleString()}</td>
+            <td>${escapeHtml(p.currency || 'NGN')}</td>
+            <td><span class="badge badge-${p.status === 'Success' ? 'green' : p.status === 'Pending' ? 'yellow' : 'red'}">${p.status}</span></td>
+            <td>${p.createdAt ? new Date(p.createdAt).toLocaleDateString() : '-'}</td>
+        </tr>`).join('');
+
+    main.innerHTML = main.innerHTML.replace('<div class="loading"><div class="spinner"></div></div>', `
+        <div class="table-container">
+            <table>
+                <thead><tr><th>Reference</th><th>Amount</th><th>Currency</th><th>Status</th><th>Date</th></tr></thead>
+                <tbody>${rows}</tbody>
+            </table>
+        </div>
+        ${renderPagination()}`);
+}
+
+// ── Audit Logs ────────────────────────────────────────
+async function loadAuditLogs() {
+    const main = document.getElementById('mainContent');
+    main.innerHTML = `
+        <div class="section-header"><h2>Audit Logs</h2></div>
+        <div class="loading"><div class="spinner"></div></div>`;
+
+    const res = await apiGet(`/audit-logs?page=${state.page}&pageSize=${state.pageSize}`);
+    if (!res) { main.innerHTML = '<p>Failed to load audit logs</p>'; return; }
+
+    state.totalCount = res.totalCount;
+    const rows = (res.items || []).map(l => `
+        <tr>
+            <td>${l.adminId ? l.adminId.substring(0, 8) + '...' : '-'}</td>
+            <td>${escapeHtml(l.action)}</td>
+            <td>${escapeHtml(l.entityType)}</td>
+            <td>${escapeHtml(l.entityId || '-')}</td>
+            <td>${l.createdAt ? new Date(l.createdAt).toLocaleString() : '-'}</td>
+        </tr>`).join('');
+
+    main.innerHTML = main.innerHTML.replace('<div class="loading"><div class="spinner"></div></div>', `
+        <div class="table-container">
+            <table>
+                <thead><tr><th>Admin</th><th>Action</th><th>Entity</th><th>Entity ID</th><th>Timestamp</th></tr></thead>
+                <tbody>${rows}</tbody>
+            </table>
+        </div>
+        ${renderPagination()}`);
+}
+
+// ── Configuration Governance (§13) ─────────────────────────────
+let configData = [];
+let configFilter = { category: '', search: '' };
+const CONFIG_CATEGORIES = ['All', 'Money', 'Timing', 'BaaS', 'Identity', 'Fraud', 'Security', 'Notifications', 'FeatureFlags'];
+const TIER_LABELS = { 1: 'Standard', 2: 'Sensitive', 3: 'Critical' };
+const TIER_COLORS = { 1: 'var(--success)', 2: '#eab308', 3: 'var(--danger)' };
+
+// Human-friendly display names — maps raw config keys to readable labels.
+// Raw keys stay in the database; only the UI uses this mapping.
+const CONFIG_DISPLAY_NAMES = {
+    'BUYER_FEE_BPS': 'Buyer Fee',
+    'SELLER_FEE_BPS': 'Seller Fee',
+    'MIN_TRANSACTION_AMOUNT_KOBO': 'Minimum Transaction',
+    'MAX_TRANSACTION_AMOUNT_KOBO': 'Maximum Transaction',
+    'REFUND_POLICY_MATRIX': 'Refund Policy Rules',
+    'PAYMENT_WINDOW_MINUTES': 'Payment Window',
+    'INSPECTION_WINDOW_MIN_HOURS': 'Inspection Window (Min)',
+    'INSPECTION_WINDOW_MAX_HOURS': 'Inspection Window (Max)',
+    'INSPECTION_WINDOW_BY_CATEGORY': 'Inspection by Category',
+    'AUTO_RELEASE_DAYS': 'Auto-Release Period',
+    'DISPUTE_EVIDENCE_WINDOW_HOURS': 'Dispute Evidence Window',
+    'DISPUTE_AUTO_ESCALATION_DAYS': 'Dispute Auto-Escalation',
+    'APPEAL_WINDOW_HOURS': 'Appeal Window',
+    'APPEAL_ELIGIBLE_MIN_KOBO': 'Appeal Minimum Amount',
+    'PAYMENT_LINK_DEFAULT_EXPIRY_DAYS': 'Payment Link Expiry',
+    'PENDING_PAYMENT_REMINDER_INTERVAL_HOURS': 'Payment Reminder Interval',
+    'PROVIDER_PAYSTACK_ENABLED': 'Paystack Enabled',
+    'PROVIDER_PAYSTACK_PRIORITY': 'Paystack Priority',
+    'PROVIDER_ROUTING_MODE': 'Provider Routing Mode',
+    'AUTO_FAILOVER_ERROR_RATE_THRESHOLD': 'Auto-Failover Error Threshold',
+    'AUTO_FAILOVER_TIMEOUT_MS': 'Auto-Failover Timeout',
+    'WEBHOOK_IDEMPOTENCY_TTL_HOURS': 'Webhook Idempotency Window',
+    'OUTBOUND_RETRY_MAX_ATTEMPTS': 'Retry Max Attempts',
+    'OUTBOUND_RETRY_BACKOFF_MS': 'Retry Backoff Delay',
+    'IDENTITY_ACTIVE_VENDOR': 'Identity Vendor',
+    'FACE_MATCH_CONFIDENCE_THRESHOLD': 'Face Match Threshold',
+    'NAME_CROSS_MATCH_SIMILARITY_THRESHOLD': 'Name Match Threshold',
+    'DOB_MISMATCH_HANDLING': 'DOB Mismatch Policy',
+    'REGISTRATION_EXPIRY_DAYS': 'Registration Expiry',
+    'FRAUD_AMOUNT_THRESHOLD_KOBO': 'Fraud Amount Threshold',
+    'FRAUD_NEW_USER_POINTS': 'New User Risk Points',
+    'FRAUD_VELOCITY_MAX_TXNS_PER_24H': 'Velocity Limit (24h)',
+    'FRAUD_DEVIATION_MULTIPLIER': 'Deviation Multiplier',
+    'FRAUD_LOW_RISK_MAX_SCORE': 'Low Risk Max Score',
+    'FRAUD_MEDIUM_RISK_MAX_SCORE': 'Medium Risk Max Score',
+    'FRAUD_HIGH_RISK_MAX_SCORE': 'High Risk Max Score',
+    'FRAUD_TRUST_SCORE_WEIGHT': 'Trust Score Weight',
+    'VPN_DETECTION_ENABLED': 'VPN Detection',
+    'VPN_BLOCKING_MODE': 'VPN Blocking Mode',
+    'JWT_EXPIRY_MINUTES': 'JWT Expiry',
+    'REFRESH_TOKEN_LIFETIME_DAYS': 'Refresh Token Lifetime',
+    'DEVICE_BINDING_REQUIRED': 'Device Binding',
+    'MAKER_CHECKER_THRESHOLD_KOBO': 'Maker-Checker Threshold',
+    'PASSWORD_MIN_LENGTH': 'Minimum Password Length',
+    'PASSWORD_REQUIRE_SPECIAL_CHARS': 'Require Special Characters',
+    'NOTIFICATION_SMS_ENABLED': 'SMS Notifications',
+    'NOTIFICATION_EMAIL_ENABLED': 'Email Notifications',
+    'NOTIFICATION_PUSH_ENABLED': 'Push Notifications',
+    'DIGEST_FREQUENCY_HOURS': 'Digest Frequency',
+    'mock.enabled': 'Mock Mode',
+    'mock.default_buyer_email': 'Default Buyer Email',
+    'mock.default_seller_email': 'Default Seller Email',
+    'mock.default_amount': 'Default Amount',
+    'mock.default_description': 'Default Description',
+    'mock.default_rider_name': 'Default Rider Name',
+    'mock.default_rider_phone': 'Default Rider Phone',
+    'mock.step_delay_ms': 'Step Delay',
+    'mock.auto_refresh': 'Auto Refresh',
+};
+
+// Friendly descriptions shown as subtitles under display names
+const CONFIG_DESCRIPTIONS = {
+    'BUYER_FEE_BPS': 'Percentage charged to buyers (basis points)',
+    'SELLER_FEE_BPS': 'Percentage charged to sellers (basis points)',
+    'MIN_TRANSACTION_AMOUNT_KOBO': 'Lowest allowed transaction in kobo',
+    'MAX_TRANSACTION_AMOUNT_KOBO': 'Highest allowed transaction in kobo',
+    'REFUND_POLICY_MATRIX': 'JSON rules for refund eligibility',
+    'PAYMENT_WINDOW_MINUTES': 'Time limit for buyer to complete payment',
+    'INSPECTION_WINDOW_MIN_HOURS': 'Minimum hours buyer has to inspect goods',
+    'INSPECTION_WINDOW_MAX_HOURS': 'Maximum hours buyer has to inspect goods',
+    'INSPECTION_WINDOW_BY_CATEGORY': 'Custom inspection windows per item category',
+    'AUTO_RELEASE_DAYS': 'Days after which escrow auto-releases funds',
+    'DISPUTE_EVIDENCE_WINDOW_HOURS': 'Time window to submit dispute evidence',
+    'DISPUTE_AUTO_ESCALATION_DAYS': 'Days before unresolved disputes escalate',
+    'APPEAL_WINDOW_HOURS': 'Time window to file an appeal after resolution',
+    'APPEAL_ELIGIBLE_MIN_KOBO': 'Minimum transaction amount eligible for appeal',
+    'PAYMENT_LINK_DEFAULT_EXPIRY_DAYS': 'Default expiry for payment links',
+    'PENDING_PAYMENT_REMINDER_INTERVAL_HOURS': 'How often to remind about pending payments',
+    'PROVIDER_PAYSTACK_ENABLED': 'Whether Paystack payment provider is active',
+    'PROVIDER_PAYSTACK_PRIORITY': 'Priority ranking for Paystack routing',
+    'PROVIDER_ROUTING_MODE': 'How payments are routed to providers',
+    'AUTO_FAILOVER_ERROR_RATE_THRESHOLD': 'Error rate that triggers automatic failover',
+    'AUTO_FAILOVER_TIMEOUT_MS': 'Provider timeout before failover kicks in',
+    'WEBHOOK_IDEMPOTENCY_TTL_HOURS': 'How long webhook IDs are remembered',
+    'OUTBOUND_RETRY_MAX_ATTEMPTS': 'Maximum retry attempts for failed outbound calls',
+    'OUTBOUND_RETRY_BACKOFF_MS': 'Delay between retry attempts',
+    'IDENTITY_ACTIVE_VENDOR': 'Active KYC/identity verification provider',
+    'FACE_MATCH_CONFIDENCE_THRESHOLD': 'Minimum face match score to pass',
+    'NAME_CROSS_MATCH_SIMILARITY_THRESHOLD': 'Minimum name similarity for cross-match',
+    'DOB_MISMATCH_HANDLING': 'How to handle date of birth mismatches',
+    'REGISTRATION_EXPIRY_DAYS': 'Days before unverified registrations expire',
+    'FRAUD_AMOUNT_THRESHOLD_KOBO': 'Transaction amount triggering fraud review',
+    'FRAUD_NEW_USER_POINTS': 'Risk points assigned to new users',
+    'FRAUD_VELOCITY_MAX_TXNS_PER_24H': 'Max transactions per 24 hours before flagging',
+    'FRAUD_DEVIATION_MULTIPLIER': 'Multiplier for detecting spending deviations',
+    'FRAUD_LOW_RISK_MAX_SCORE': 'Score below which risk is considered low',
+    'FRAUD_MEDIUM_RISK_MAX_SCORE': 'Score below which risk is considered medium',
+    'FRAUD_HIGH_RISK_MAX_SCORE': 'Score below which risk is considered high',
+    'FRAUD_TRUST_SCORE_WEIGHT': 'Weight of trust score in fraud calculation',
+    'VPN_DETECTION_ENABLED': 'Detect VPN/proxy usage on transactions',
+    'VPN_BLOCKING_MODE': 'How to handle detected VPN connections',
+    'JWT_EXPIRY_MINUTES': 'Access token lifetime in minutes',
+    'REFRESH_TOKEN_LIFETIME_DAYS': 'Refresh token lifetime in days',
+    'DEVICE_BINDING_REQUIRED': 'Require device binding for user accounts',
+    'MAKER_CHECKER_THRESHOLD_KOBO': 'Amount above which maker-checker approval is needed',
+    'PASSWORD_MIN_LENGTH': 'Minimum required password length',
+    'PASSWORD_REQUIRE_SPECIAL_CHARS': 'Require special characters in passwords',
+    'NOTIFICATION_SMS_ENABLED': 'Enable SMS notifications',
+    'NOTIFICATION_EMAIL_ENABLED': 'Enable email notifications',
+    'NOTIFICATION_PUSH_ENABLED': 'Enable push notifications',
+    'DIGEST_FREQUENCY_HOURS': 'How often to send notification digests',
+};
+
+function getConfigDisplayName(key) {
+    return CONFIG_DISPLAY_NAMES[key] || key.replace(/[-_.]/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+}
+
+function getConfigDescription(key, fallback) {
+    return CONFIG_DESCRIPTIONS[key] || fallback || '';
+}
+
+async function loadConfig() {
+    const main = document.getElementById('mainContent');
+    main.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+
+    const configs = await apiGet('/config/governance');
+    if (configs === null) {
+        main.innerHTML = `
+            <div class="section-header"><h2>System Configuration</h2></div>
+            <div class="card restricted-state">
+                <div style="font-size:40px;margin-bottom:12px">&#x1f512;</div>
+                <h3 style="margin-bottom:8px">Access Restricted</h3>
+                <p class="text-muted" style="margin-bottom:16px;max-width:400px;margin-left:auto;margin-right:auto">
+                    Your current role does not have the <strong>SystemConfig.View</strong> permission.
+                    This section requires <strong>SuperAdmin</strong> role.
+                </p>
+                <div class="flex-row" style="justify-content:center">
+                    <button class="btn btn-outline" onclick="handleLogout()">Sign in as different user</button>
+                    <button class="btn btn-primary" onclick="switchView('dashboard')">Return to Dashboard</button>
+                </div>
+            </div>`;
+        return;
+    }
+
+    configData = configs || [];
+    renderConfigPage();
+}
+
+function renderConfigPage() {
+    const main = document.getElementById('mainContent');
+    const filtered = configData.filter(c => {
+        if (configFilter.category && configFilter.category !== 'All' && c.category !== configFilter.category) return false;
+        if (configFilter.search) {
+            const q = configFilter.search.toLowerCase();
+            const friendlyName = getConfigDisplayName(c.key).toLowerCase();
+            if (!c.key.toLowerCase().includes(q) && !friendlyName.includes(q) && !(c.description || '').toLowerCase().includes(q)) return false;
+        }
+        return true;
+    });
+
+    const grouped = {};
+    CONFIG_CATEGORIES.forEach(cat => { if (cat !== 'All') grouped[cat] = []; });
+    filtered.forEach(c => {
+        const cat = c.category || 'Money';
+        if (!grouped[cat]) grouped[cat] = [];
+        grouped[cat].push(c);
+    });
+
+    let html = `<div class="section-header"><h2>System Configuration</h2>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <select id="configCatFilter" class="form-select" style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:13px" onchange="filterConfigCategory(this.value)">
+                ${CONFIG_CATEGORIES.map(c => `<option value="${c}" ${configFilter.category === c ? 'selected' : ''}>${c}</option>`).join('')}
+            </select>
+            <input id="configSearchInput" type="text" placeholder="Search keys..." value="${escapeHtml(configFilter.search)}" style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:13px;width:180px" oninput="filterConfigSearch(this.value)">
+        </div></div>`;
+
+    const tierCounts = { 1: 0, 2: 0, 3: 0 };
+    filtered.forEach(c => { tierCounts[c.tier] = (tierCounts[c.tier] || 0) + 1; });
+    html += `<div style="display:flex;gap:12px;margin-bottom:16px;flex-wrap:wrap">
+        <span style="font-size:12px;color:var(--text-muted)">${filtered.length} configs</span>
+        <span style="font-size:12px;color:${TIER_COLORS[1]}">&#x25cf; ${tierCounts[1]} Standard</span>
+        <span style="font-size:12px;color:${TIER_COLORS[2]}">&#x25cf; ${tierCounts[2]} Sensitive</span>
+        <span style="font-size:12px;color:${TIER_COLORS[3]}">&#x25cf; ${tierCounts[3]} Critical</span>
+    </div>`;
+
+    Object.entries(grouped).forEach(([cat, items]) => {
+        if (items.length === 0) return;
+        html += `<div class="card" style="margin-bottom:16px">
+            <div class="card-title" style="cursor:pointer;display:flex;align-items:center;justify-content:space-between" onclick="toggleConfigSection(this)">
+                <span>${escapeHtml(cat)}</span>
+                <span style="font-size:12px;color:var(--text-muted)">${items.length} items</span>
+            </div>
+            <div class="config-section-body">`;
+        items.forEach(c => { html += renderConfigRow(c); });
+        html += `</div></div>`;
+    });
+
+    if (filtered.length === 0) {
+        html += `<div class="restricted-state text-muted">No configurations found</div>`;
+    }
+
+    main.innerHTML = html;
+}
+
+function renderConfigRow(c) {
+    const tierColor = TIER_COLORS[c.tier] || TIER_COLORS[1];
+    const tierLabel = TIER_LABELS[c.tier] || 'Standard';
+    const isSecret = c.isSecret;
+    const displayValue = isSecret && !c._revealed ? maskValue(c.value) : escapeHtml(c.value);
+    const canEdit = state.user?.roles?.includes('SuperAdmin');
+    const friendlyName = getConfigDisplayName(c.key);
+    const friendlyDesc = getConfigDescription(c.key, c.description);
+
+    return `<div class="config-row" id="config-row-${c.id}" style="display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--border);flex-wrap:wrap;min-height:44px">
+        <div style="flex:1;min-width:200px;max-width:320px">
+            <div style="font-size:13px;font-weight:500;color:var(--text)" title="${escapeHtml(c.key)}">${escapeHtml(friendlyName)}</div>
+            ${friendlyDesc ? `<div style="font-size:11px;color:var(--text-muted);margin-top:2px">${escapeHtml(friendlyDesc)}</div>` : ''}
+        </div>
+        <div style="flex:1;min-width:120px;max-width:260px" id="config-val-${c.id}">
+            <span style="font-size:13px">${displayValue}</span>
+            ${isSecret ? `<button onclick="toggleSecretValue('${c.id}')" class="btn-icon-muted" title="Toggle visibility">&#x1f441;</button>` : ''}
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+            <span style="font-size:10px;padding:2px 8px;border-radius:10px;background:${tierColor}22;color:${tierColor};border:1px solid ${tierColor}44;font-weight:500">${tierLabel}</span>
+            <span style="font-size:10px;color:var(--text-muted)">v${c.version}</span>
+            <span style="font-size:10px;padding:2px 6px;border-radius:4px;background:var(--bg);color:var(--text-muted);border:1px solid var(--border)">${c.valueType}</span>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center">
+            <button onclick="showConfigHistory('${escapeHtml(c.key)}')" class="btn btn-outline" style="font-size:11px;padding:3px 8px" title="Version History">&#x1f4dc;</button>
+            ${canEdit ? `<button onclick="editConfig('${c.id}')" class="btn btn-outline" style="font-size:11px;padding:3px 8px">Edit</button>` : ''}
+        </div>
+    </div>`;
+}
+
+function maskValue(val) {
+    if (!val) return '****';
+    if (val.length <= 4) return '****';
+    return '****' + val.slice(-4);
+}
+
+function toggleSecretValue(id) {
+    const c = configData.find(x => x.id === id);
+    if (!c) return;
+    c._revealed = !c._revealed;
+    const valEl = document.getElementById('config-val-' + id);
+    if (valEl) {
+        const display = c._revealed ? escapeHtml(c.value) : maskValue(c.value);
+        valEl.innerHTML = `<span style="font-size:13px">${display}</span>
+            <button onclick="toggleSecretValue('${id}')" class="btn-icon-muted" title="Toggle visibility">&#x1f441;</button>`;
+    }
+}
+
+function toggleConfigSection(el) {
+    const body = el.nextElementSibling;
+    if (body) body.style.display = body.style.display === 'none' ? '' : 'none';
+}
+
+function filterConfigCategory(val) {
+    configFilter.category = val;
+    renderConfigPage();
+}
+
+function filterConfigSearch(val) {
+    configFilter.search = val;
+    renderConfigPage();
+}
+
+// ── Edit Config (inline for T1, modal for T2/3) ──────────────
+
+function editConfig(id) {
+    const c = configData.find(x => x.id === id);
+    if (!c) return;
+
+    if (c.tier === 1) {
+        startInlineEdit(c);
+    } else {
+        openConfigEditModal(c);
+    }
+}
+
+function startInlineEdit(c) {
+    const valEl = document.getElementById('config-val-' + c.id);
+    if (!valEl) return;
+    valEl.innerHTML = `<input id="config-edit-input-${c.id}" type="text" value="${escapeHtml(c.value)}" style="width:100%;padding:4px 8px;border-radius:4px;border:1px solid var(--primary);background:var(--bg);color:var(--text);font-size:13px">
+        <div style="display:flex;gap:4px;margin-top:4px">
+            <button onclick="saveInlineConfig('${c.id}')" class="btn btn-primary" style="font-size:11px;padding:2px 8px">Save</button>
+            <button onclick="renderConfigPage()" class="btn btn-outline" style="font-size:11px;padding:2px 8px">Cancel</button>
+        </div>`;
+    document.getElementById('config-edit-input-' + c.id)?.focus();
+}
+
+async function saveInlineConfig(id) {
+    const c = configData.find(x => x.id === id);
+    if (!c) return;
+    const input = document.getElementById('config-edit-input-' + id);
+    if (!input) return;
+    const newValue = input.value.trim();
+    if (newValue === c.value) { renderConfigPage(); return; }
+
+    const res = await apiPut('/config/governance/' + encodeURIComponent(c.key), {
+        value: newValue,
+        reason: 'Updated via admin config UI',
+        expectedVersion: c.version,
+        tier: c.tier,
+        isSecret: c.isSecret
+    });
+
+    if (res) {
+        toast(c.key + ' updated successfully', 'success');
+        await loadConfig();
+    }
+}
+
+// ── Config Edit Modal (for Tier 2/3) ──────────────────────────
+
+function openConfigEditModal(c) {
+    const tierColor = TIER_COLORS[c.tier] || TIER_COLORS[1];
+    const tierLabel = TIER_LABELS[c.tier] || 'Standard';
+    const overlay = document.createElement('div');
+    overlay.id = 'configModalOverlay';
+    overlay.className = 'modal-overlay';
+
+    overlay.innerHTML = `<div class="modal" style="width:90%;max-width:520px;max-height:80vh;overflow-y:auto">
+        <div class="modal-header">
+            <h3 style="margin:0">Edit Configuration</h3>
+            <button onclick="closeConfigModal()" class="btn-icon-muted" style="font-size:20px">&times;</button>
+        </div>
+        <div style="margin-bottom:12px">
+            <div class="form-label">Setting</div>
+            <div style="font-size:14px;font-weight:500">${escapeHtml(getConfigDisplayName(c.key))}</div>
+            <div class="text-dim" style="font-size:11px;margin-top:2px" title="${escapeHtml(c.key)}">${escapeHtml(getConfigDescription(c.key, c.description))}</div>
+        </div>
+        <div class="flex-row" style="gap:12px;margin-bottom:12px">
+            <div style="flex:1">
+                <div class="form-label">Tier</div>
+                <span class="tier-badge" style="background:${tierColor}22;color:${tierColor};border:1px solid ${tierColor}44">${tierLabel}</span>
+            </div>
+            <div style="flex:1">
+                <div class="form-label">Current Version</div>
+                <span style="font-size:12px">v${c.version}</span>
+            </div>
+        </div>
+        <div style="margin-bottom:12px">
+            <div class="form-label">Current Value</div>
+            <div style="font-size:13px;padding:8px;background:var(--bg);border-radius:6px;border:1px solid var(--border)">${c.isSecret ? maskValue(c.value) : escapeHtml(c.value)}</div>
+        </div>
+        <div style="margin-bottom:12px">
+            <label class="form-label">New Value *</label>
+            <input id="configModalValue" type="text" value="${escapeHtml(c.value)}" style="width:100%;padding:8px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:13px;box-sizing:border-box">
+        </div>
+        <div style="margin-bottom:16px">
+            <label class="form-label">Reason for Change *</label>
+            <textarea id="configModalReason" rows="2" placeholder="Explain why this change is needed..." style="width:100%;padding:8px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:13px;box-sizing:border-box;resize:vertical"></textarea>
+        </div>
+        <div class="alert alert-warning">
+            This is a <strong>${tierLabel}</strong> tier configuration. Changes require approval from a second SuperAdmin before taking effect.
+        </div>
+        <div class="modal-actions">
+            <button onclick="closeConfigModal()" class="btn btn-outline">Cancel</button>
+            <button onclick="submitConfigEdit('${c.id}')" class="btn btn-primary">Submit for Approval</button>
+        </div>
+    </div>`;
+
+    document.body.appendChild(overlay);
+    document.getElementById('configModalValue')?.focus();
+}
+
+function closeConfigModal() {
+    document.getElementById('configModalOverlay')?.remove();
+}
+
+async function submitConfigEdit(id) {
+    const c = configData.find(x => x.id === id);
+    if (!c) return;
+    const value = document.getElementById('configModalValue')?.value?.trim();
+    const reason = document.getElementById('configModalReason')?.value?.trim();
+    if (!value) { toast('Value is required', 'error'); return; }
+    if (!reason) { toast('Reason is required for Tier 2/3 changes', 'error'); return; }
+
+    const res = await apiPut('/config/governance/' + encodeURIComponent(c.key), {
+        value: value,
+        reason: reason,
+        expectedVersion: c.version,
+        tier: c.tier,
+        isSecret: c.isSecret
+    });
+
+    if (res) {
+        closeConfigModal();
+        if (res.status === 'pending_approval') {
+            toast('Change submitted for approval. Awaiting second SuperAdmin review.', 'info');
+        } else {
+            toast(c.key + ' updated successfully', 'success');
+        }
+        await loadConfig();
+    }
+}
+
+// ── Config History Modal ──────────────────────────────────────
+
+async function showConfigHistory(key) {
+    const overlay = document.createElement('div');
+    overlay.id = 'configModalOverlay';
+    overlay.className = 'modal-overlay';
+    overlay.innerHTML = `<div class="modal" style="width:90%;max-width:640px;max-height:80vh;overflow-y:auto">
+        <div class="modal-header">
+            <h3 style="margin:0">${escapeHtml(getConfigDisplayName(key))} <span class="text-muted" style="font-size:12px;font-weight:normal">History</span></h3>
+            <button onclick="closeConfigModal()" class="btn-icon-muted" style="font-size:20px">&times;</button>
+        </div>
+        <div id="configHistoryBody"><div class="loading"><div class="spinner"></div></div></div>
+    </div>`;
+    document.body.appendChild(overlay);
+
+    const history = await apiGet('/config/governance/' + encodeURIComponent(key) + '/history');
+    const body = document.getElementById('configHistoryBody');
+    if (!body) return;
+
+    if (!history || history.length === 0) {
+        body.innerHTML = '<div class="text-center text-muted" style="padding:16px">No history found</div>';
+        return;
+    }
+
+    const rows = history.map(h => `<tr>
+        <td style="font-size:12px">v${h.newVersion}</td>
+        <td style="font-size:12px">${escapeHtml(h.oldValueMasked || '-')}</td>
+        <td style="font-size:12px">${escapeHtml(h.newValueMasked || '-')}</td>
+        <td style="font-size:12px">${escapeHtml(h.action)}</td>
+        <td style="font-size:12px">${escapeHtml(h.approvalStatus)}</td>
+        <td style="font-size:12px">${h.changedAt ? new Date(h.changedAt).toLocaleString() : '-'}</td>
+        <td style="font-size:12px">${escapeHtml(h.reason || '-')}</td>
+    </tr>`).join('');
+
+    body.innerHTML = `<table style="width:100%;border-collapse:collapse">
+        <thead><tr style="border-bottom:1px solid var(--border)">
+            <th class="text-muted" style="text-align:left;padding:6px 8px;font-size:11px">Ver</th>
+            <th class="text-muted" style="text-align:left;padding:6px 8px;font-size:11px">Old</th>
+            <th class="text-muted" style="text-align:left;padding:6px 8px;font-size:11px">New</th>
+            <th class="text-muted" style="text-align:left;padding:6px 8px;font-size:11px">Action</th>
+            <th class="text-muted" style="text-align:left;padding:6px 8px;font-size:11px">Status</th>
+            <th class="text-muted" style="text-align:left;padding:6px 8px;font-size:11px">Date</th>
+            <th class="text-muted" style="text-align:left;padding:6px 8px;font-size:11px">Reason</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+    </table>`;
+}
+
+// ── KYB Threshold Sellers ───────────────────────────────
+async function loadKybThreshold() {
+    const main = document.getElementById('mainContent');
+    main.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+
+    const sellers = await apiGet('/kyb/threshold-sellers');
+    if (sellers === null) {
+        main.innerHTML = '<div class="section-header"><h2>KYB Threshold Sellers</h2></div><p class="text-muted">Failed to load KYB threshold sellers</p>';
+        return;
+    }
+
+    if (!sellers || sellers.length === 0) {
+        main.innerHTML = `
+            <div class="section-header"><h2>KYB Threshold Sellers</h2></div>
+            <p class="text-muted">No sellers have hit the ₦20M monthly threshold without completing KYB.</p>`;
+        return;
+    }
+
+    const rows = sellers.map(s => `
+        <tr>
+            <td>${s.id.substring(0, 8)}...</td>
+            <td>${escapeHtml(s.firstName)} ${escapeHtml(s.lastName)}</td>
+            <td>${escapeHtml(s.email)}</td>
+            <td>₦${Number(s.monthlyVolume).toLocaleString()}</td>
+            <td>${s.transactionCount}</td>
+            <td>${s.lastTransactionDate ? new Date(s.lastTransactionDate).toLocaleDateString() : '-'}</td>
+        </tr>`).join('');
+
+    main.innerHTML = `
+        <div class="section-header"><h2>KYB Threshold Sellers</h2>
+            <p class="text-muted">Sellers exceeding ₦20M monthly volume without KYB verification — ${sellers.length} found</p>
+        </div>
+        <div class="table-container">
+            <table>
+                <thead><tr><th>ID</th><th>Name</th><th>Email</th><th>Monthly Volume</th><th>Txns</th><th>Last Txn</th></tr></thead>
+                <tbody>${rows}</tbody>
+            </table>
+        </div>`;
+}
+
+// ── Pending Approvals ───────────────────────────────────
+async function loadApprovals() {
+    const main = document.getElementById('mainContent');
+    main.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+
+    const res = await apiGet('/approvals');
+    if (res === null) {
+        main.innerHTML = `
+            <div class="section-header"><h2>Pending Approvals</h2></div>
+            <div class="card restricted-state">
+                <div style="font-size:40px;margin-bottom:12px">🔒</div>
+                <h3 style="margin-bottom:8px">Access Restricted</h3>
+                <p class="text-muted" style="margin-bottom:16px;max-width:400px;margin-left:auto;margin-right:auto">
+                    Your current role does not have the <strong>MakerChecker.Approve</strong> permission.
+                    This section requires <strong>SuperAdmin</strong> role.
+                </p>
+                <div class="flex-row" style="justify-content:center">
+                    <button class="btn btn-outline" onclick="handleLogout()">Sign in as different user</button>
+                    <button class="btn btn-primary" onclick="switchView('dashboard')">Return to Dashboard</button>
+                </div>
+            </div>`;
+        return;
+    }
+
+    const items = res.items || [];
+    if (items.length === 0) {
+        main.innerHTML = `
+            <div class="section-header"><h2>Pending Approvals</h2></div>
+            <p class="text-muted">No pending approval requests. Maker-Checker approvals are created when high-value transactions or config changes require a second admin to authorize.</p>`;
+        return;
+    }
+
+    const rows = items.map(a => `
+        <tr>
+            <td>${a.id.substring(0, 8)}...</td>
+            <td>${escapeHtml(a.requestType)}</td>
+            <td>${a.transactionId ? a.transactionId.substring(0, 8) + '...' : '-'}</td>
+            <td>₦${Number(a.amount).toLocaleString()}</td>
+            <td>${a.requestedBy ? a.requestedBy.substring(0, 8) + '...' : '-'}</td>
+            <td>${escapeHtml(a.reason || '-')}</td>
+            <td>${a.createdAt ? new Date(a.createdAt).toLocaleDateString() : '-'}</td>
+        </tr>`).join('');
+
+    main.innerHTML = `
+        <div class="section-header"><h2>Pending Approvals</h2></div>
+        <div class="table-container">
+            <table>
+                <thead><tr><th>ID</th><th>Type</th><th>Transaction</th><th>Amount</th><th>Requested By</th><th>Reason</th><th>Date</th></tr></thead>
+                <tbody>${rows}</tbody>
+            </table>
+        </div>`;
+}

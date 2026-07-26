@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <ItemGroup>
+    <PackageReference Include="DotNetEnv" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="OpenTelemetry.Exporter.Console" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.EntityFrameworkCore" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Http" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" />
+    <PackageReference Include="Serilog.AspNetCore" />
+    <PackageReference Include="Serilog.Sinks.Seq" />
+    <PackageReference Include="StackExchange.Redis" />
+    <PackageReference Include="Microsoft.OpenApi" />
+    <PackageReference Include="Swashbuckle.AspNetCore" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PayGuard.Shared\PayGuard.Shared.csproj" />
+    <ProjectReference Include="..\PayGuard.Identity\PayGuard.Identity.csproj" />
+    <ProjectReference Include="..\PayGuard.Escrow\PayGuard.Escrow.csproj" />
+    <ProjectReference Include="..\PayGuard.Wallet\PayGuard.Wallet.csproj" />
+    <ProjectReference Include="..\PayGuard.KYC\PayGuard.KYC.csproj" />
+    <ProjectReference Include="..\PayGuard.Dispute\PayGuard.Dispute.csproj" />
+    <ProjectReference Include="..\PayGuard.Admin\PayGuard.Admin.csproj" />
+    <ProjectReference Include="..\PayGuard.Payments\PayGuard.Payments.csproj" />
+    <ProjectReference Include="..\PayGuard.Notifications\PayGuard.Notifications.csproj" />
+  </ItemGroup>
+
+</Project>

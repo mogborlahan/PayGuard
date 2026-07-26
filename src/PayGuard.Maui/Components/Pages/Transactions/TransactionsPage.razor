@@ -5,53 +5,79 @@
 @inject IAuthService AuthService
 @inject NavigationManager Nav
 
-<div class="pg-container">
-    <h2>Transactions</h2>
-
-    <input class="pg-input" placeholder="Search by reference or description…"
-           @bind="_search" @bind:event="oninput" />
-
-    <div style="display:flex;gap:6px;overflow-x:auto;margin:12px 0;">
-        @foreach (var tab in _tabs)
-        {
-            <button class="pg-btn pg-btn-sm @(TabButtonClass(tab))"
-                    @onclick="() => SetTab(tab)">
-                @tab
-            </button>
-        }
+@if (_loading && _all.Count == 0)
+{
+    <div class="pg-container">
+        <div class="pg-skeleton pg-skeleton-title"></div>
+        <div class="pg-skeleton pg-skeleton-card"></div>
+        <div class="pg-skeleton pg-skeleton-card"></div>
+        <div class="pg-skeleton pg-skeleton-card"></div>
     </div>
+}
+else
+{
+    <div class="pg-container pg-fade-in">
+        <div class="pg-page-header">
+            <h1 class="pg-page-title">Escrows</h1>
+            <button class="pg-btn pg-btn-primary pg-btn-sm" @onclick='GoToCreate'>
+                + New
+            </button>
+        </div>
 
-    @if (_loading)
-    {
-        <div class="pg-spinner-container"><div class="pg-spinner"></div></div>
-    }
-    else if (!_filtered.Any())
-    {
-        <p class="pg-text-secondary" style="text-align:center;margin-top:2rem;">No transactions found.</p>
-    }
-    else
-    {
-        @foreach (var t in _filtered)
+        <div class="pg-input-group" style="margin-bottom:var(--pg-space-3)">
+            <span class="pg-input-icon"><span class="pg-icon pg-icon-search"></span></span>
+            <input class="pg-input" placeholder="Search by reference or description..."
+                   @bind="_search" @bind:event="oninput" />
+        </div>
+
+        <div class="pg-tabs">
+            @foreach (var tab in _tabs)
+            {
+                <button class="pg-tab @(_activeTab == tab.Value ? "pg-tab-active" : "")"
+                        @onclick="() => SetTab(tab.Value)">
+                    @tab.Label
+                </button>
+            }
+        </div>
+
+        @if (_filtered.Count == 0 && !_loading)
         {
-            <div class="pg-card" style="cursor:pointer;" @onclick="@(() => Nav.NavigateTo($"/transactions/{t.Id}"))">
-                <div style="display:flex;justify-content:space-between;align-items:center;">
-                    <span style="font-family:monospace;">@t.Reference</span>
-                    <span style="font-size:.75rem;padding:2px 8px;border-radius:9999px;color:#fff;background:@StatusColor(t.Status);">
-                        @t.Status
-                    </span>
-                </div>
-                <div style="margin-top:6px;">
-                    <strong>@t.Amount @t.Currency</strong>
-                </div>
-                <div class="pg-text-muted pg-text-sm">@t.CreatedAt.ToString("g")</div>
+            <div class="pg-empty">
+                <div class="pg-empty-icon"><span class="pg-icon pg-icon-empty-tx"></span></div>
+                <div class="pg-empty-title">No transactions found</div>
+                <div class="pg-empty-text">Create a new escrow to start trading securely.</div>
+                <button class="pg-btn pg-btn-primary" @onclick='GoToCreate'>
+                    Create Escrow
+                </button>
             </div>
         }
-    }
-
-    <button class="pg-btn pg-btn-outline pg-btn-full" style="margin-top:12px;" @onclick="LoadAsync">
-        Refresh
-    </button>
-</div>
+        else
+        {
+            @foreach (var t in _filtered)
+            {
+                var url = "/transactions/" + t.Id;
+                <div class="pg-txn-card" @onclick='() => Nav.NavigateTo(url)'>
+                    <div class="pg-txn-header">
+                        <span class="pg-txn-ref">@t.Reference</span>
+                        <span class="pg-badge @GetStatusBadge(t.Status)">@t.Status</span>
+                    </div>
+                    <div class="pg-txn-amount">
+                        @t.Amount.ToString("N0")
+                        <span class="pg-text-secondary" style="font-size:14px;font-weight:500">@t.Currency</span>
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(t.Description))
+                    {
+                        <div class="pg-text-secondary pg-caption" style="margin-top:var(--pg-space-1)">@t.Description</div>
+                    }
+                    <div class="pg-txn-meta">
+                        <span>@t.CreatedAt.ToString("MMM dd, yyyy")</span>
+                        <span>@t.TimelineDays days</span>
+                    </div>
+                </div>
+            }
+        }
+    </div>
+}
 
 @code {
     private List<TransactionResult> _all = new();
@@ -60,18 +86,20 @@
     private string _search = string.Empty;
     private string _activeTab = "All";
 
-    private readonly string[] _tabs = new[]
+    private readonly List<(string Label, string Value)> _tabs = new()
     {
-        "All", "Pending", "Funded", "InProgress", "Delivered", "Released", "Cancelled"
+        ("All", "All"),
+        ("Pending", "Pending"),
+        ("Funded", "Funded"),
+        ("In Progress", "InProgress"),
+        ("Delivered", "Delivered"),
+        ("Released", "Released"),
+        ("Cancelled", "Cancelled")
     };
 
     protected override async Task OnInitializedAsync()
     {
-        if (!AuthService.IsLoggedIn)
-        {
-            Nav.NavigateTo("/login");
-            return;
-        }
+        if (!AuthService.IsLoggedIn) { Nav.NavigateTo("/login"); return; }
         await LoadAsync();
     }
 
@@ -79,52 +107,37 @@
     {
         _loading = true;
         StateHasChanged();
-
-        try
-        {
-            _all = (await EscrowService.ListAsync()).ToList();
-        }
-        catch
-        {
-            _all = new List<TransactionResult>();
-        }
-
+        try { _all = (await EscrowService.ListAsync()).OrderByDescending(t => t.CreatedAt).ToList(); }
+        catch { _all = new List<TransactionResult>(); }
         ApplyFilter();
         _loading = false;
     }
 
-    private void SetTab(string tab)
-    {
-        _activeTab = tab;
-        ApplyFilter();
-    }
+    private void GoToCreate() => Nav.NavigateTo("/escrow-links/create");
+    private void SetTab(string tab) { _activeTab = tab; ApplyFilter(); }
 
     private void ApplyFilter()
     {
         IEnumerable<TransactionResult> q = _all;
-
-        if (_activeTab != "All")
-            q = q.Where(t => t.Status == _activeTab);
-
+        if (_activeTab != "All") q = q.Where(t => t.Status == _activeTab);
         if (!string.IsNullOrWhiteSpace(_search))
         {
             var s = _search.ToLowerInvariant();
-            q = q.Where(t =>
-                (t.Reference != null && t.Reference.ToLowerInvariant().Contains(s)) ||
-                (t.Description != null && t.Description.ToLowerInvariant().Contains(s)));
+            q = q.Where(t => (t.Reference is not null && t.Reference.ToLowerInvariant().Contains(s)) ||
+                             (t.Description is not null && t.Description.ToLowerInvariant().Contains(s)));
         }
-
         _filtered = q.ToList();
     }
 
-    private string TabButtonClass(string tab) => tab == _activeTab ? "pg-btn-primary" : "pg-btn-outline";
-
-    private static string StatusColor(string status) => status switch
+    private string GetStatusBadge(string status) => status switch
     {
-        "Funded" => "#6366f1",
-        "Delivered" => "#f59e0b",
-        "Released" => "#22c55e",
-        "Cancelled" => "#ef4444",
-        _ => "#6b7280"
+        "Pending" => "pg-badge pg-badge-warning",
+        "Funded" => "pg-badge pg-badge-info",
+        "InProgress" => "pg-badge pg-badge-escrow",
+        "Delivered" => "pg-badge pg-badge-warning",
+        "Released" => "pg-badge pg-badge-success",
+        "Completed" => "pg-badge pg-badge-success",
+        "Cancelled" => "pg-badge pg-badge-danger",
+        _ => "pg-badge pg-badge-muted"
     };
 }

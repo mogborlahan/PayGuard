@@ -47,6 +47,20 @@ dotnet build
 dotnet test
 ```
 
+### GitHub SSH Configuration
+
+Add the following public key to your GitHub account (Settings → SSH and GPG keys → New SSH key):
+
+```
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKb2/G8Ski3X8CLkvjFRmXbnP7/oDjX1Ap5sRXdLdsck mogbolahan@aol.com
+```
+
+**To generate a new SSH key (if needed):**
+```bash
+ssh-keygen -t ed25519 -C "your-email@example.com"
+cat ~/.ssh/id_ed25519.pub
+```
+
 For detailed setup instructions, see [README.md](README.md#quick-start-local-development).
 
 ---

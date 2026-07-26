@@ -215,6 +215,64 @@ dotnet ef database update PreviousMigrationName
 | Medium (non-critical) | 4 hours | Squad Lead |
 | Low (cosmetic) | Next sprint | Team discussion |
 
+---
+
+## 10. High-Availability Infrastructure
+
+> **Source:** `infrastructure.txt` — Multi-VPS architecture for zero-downtime operations
+
+For an escrow app, financial data integrity and zero-downtime availability are the highest priorities. This section describes a horizontally-scalable multi-VPS architecture.
+
+### 10.1 Architecture Overview
+
+```
+[ Web Traffic / AI Agent ]
+           │
+           ▼
+[ Reverse Proxy / Load Balancer ]
+           │
+   ┌───────┼───────┐
+   ▼       ▼       ▼
+[ VPS 1 ] [ VPS 2 ] [ VPS 3 ]
+  App       App       App
+  PG Prim.  PG Repl.  PG Repl.
+  Redis M.  Redis R.  Redis R.
+  MinIO     MinIO     MinIO
+```
+
+### 10.2 PostgreSQL High Availability
+
+- **Strategy:** Streaming Replication (1 primary, 2 read replicas)
+- **Failover:** Patroni or PgBouncer — promotes replica to primary in seconds
+- **Impact:** Prevents double-spending or lost transaction states
+
+### 10.3 Redis High Availability
+
+- **Strategy:** Redis Sentinel
+- **Failover:** Sentinel monitors primary Redis; auto-elevates replica on failure
+- **Impact:** Keeps distributed locks active, preventing race conditions
+
+### 10.4 MinIO High Availability
+
+- **Strategy:** MinIO Distributed Mode with erasure coding
+- **Failover:** Lose up to half of drives/nodes and files remain accessible
+
+### 10.5 Automated Backup Strategy
+
+> Never rely solely on live replication. Corruption replicates instantly.
+
+| Backup Type | Schedule | Storage |
+|-------------|----------|---------|
+| PostgreSQL `pg_dump` | Nightly cron | Offsite (Backblaze B2, 10GB free) |
+| Retention: Daily 7d | Weekly 4w | Monthly 1y |
+
+```bash
+# Nightly cron example
+0 2 * * * pg_dump -h localhost -U payguard -d payguard \
+  --format=custom --compress=9 \
+  --file=/backups/payguard-$(date +\%Y\%m\%d).dump
+```
+
 ### Common Incidents
 
 | Issue | Symptoms | Immediate Action | Root Fix |

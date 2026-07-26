@@ -5,6 +5,20 @@ namespace PayGuard.Maui;
 
 public static class MauiProgram
 {
+    /// <summary>
+    /// Returns the default API base URL, taking platform-specific differences
+    /// into account (e.g. Android emulator needs 10.0.2.2 instead of localhost).
+    /// </summary>
+    internal static string GetDefaultApiBaseUrl()
+    {
+#if ANDROID
+        // Android emulator maps 10.0.2.2 to the host machine's localhost
+        return "http://10.0.2.2:5001";
+#else
+        return "http://localhost:5001";
+#endif
+    }
+
     public static MauiApp CreateMauiApp()
     {
         var builder = MauiApp.CreateBuilder();
@@ -23,10 +37,13 @@ public static class MauiProgram
         builder.Services.AddSingleton<ISecureStorageService, SecureStorageService>();
         builder.Services.AddSingleton<IAuthService, AuthService>();
 
-        // HttpClient — BaseUrl configurable via Preferences
+        // HttpClient — BaseUrl configurable via Preferences (or Settings page).
+        // Falls back to a platform-appropriate URL (http://10.0.2.2:5001 on Android,
+        // http://localhost:5001 on Windows/iOS/macOS) since the backend uses HTTP.
         builder.Services.AddSingleton(sp =>
         {
-            var baseUrl = Preferences.Get("api_base_url", "https://localhost:5001");
+            var defaultUrl = GetDefaultApiBaseUrl();
+            var baseUrl = Preferences.Get("api_base_url", defaultUrl);
             return new HttpClient { BaseAddress = new Uri(baseUrl), Timeout = TimeSpan.FromSeconds(30) };
         });
 
@@ -40,12 +57,12 @@ public static class MauiProgram
         builder.Services.AddScoped<INotificationService, NotificationService>();
         builder.Services.AddScoped<IPaymentLinkService, PaymentLinkService>();
 
-        // Admin + Real-time + UI services
-        builder.Services.AddScoped<IAdminService, AdminService>();
+        // Real-time + UI services
         builder.Services.AddSingleton<IToastService, ToastService>();
         builder.Services.AddSingleton<ISignalRService>(sp =>
         {
-            return new SignalRService(() => Preferences.Get("api_base_url", "https://localhost:5001"));
+            var defaultUrl = GetDefaultApiBaseUrl();
+            return new SignalRService(() => Preferences.Get("api_base_url", defaultUrl));
         });
 
 #if DEBUG

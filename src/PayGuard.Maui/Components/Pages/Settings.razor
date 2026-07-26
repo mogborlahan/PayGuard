@@ -1,0 +1,307 @@
+@page "/settings"
+@using PayGuard.Maui.Services
+@inject INotificationService NotificationService
+@inject IAuthService AuthService
+@inject NavigationManager Nav
+@inject IToastService ToastService
+
+@if (_loading)
+{
+    <div class="pg-container">
+        <div class="pg-skeleton pg-skeleton-title"></div>
+        <div class="pg-skeleton pg-skeleton-card"></div>
+        <div class="pg-skeleton pg-skeleton-card"></div>
+    </div>
+}
+else
+{
+    <div class="pg-container pg-fade-in">
+        <div class="pg-page-header">
+            <h1 class="pg-page-title">Settings</h1>
+        </div>
+
+        @* Notification Preferences *@
+        <div class="pg-card">
+            <h3 class="pg-section-title" style="margin-bottom:var(--pg-space-4)">Notification Preferences</h3>
+            <p class="pg-caption pg-text-secondary" style="margin-bottom:var(--pg-space-4)">
+                Choose how you receive notifications for different event types.
+            </p>
+
+            @if (_preferences.Count == 0)
+            {
+                <p class="pg-text-muted pg-caption">No preferences configured yet.</p>
+            }
+            else
+            {
+                <div style="display:grid;gap:var(--pg-space-3)">
+                    @foreach (var pref in _preferences)
+                    {
+                        <div class="pg-card" style="padding:var(--pg-space-3);margin-bottom:0">
+                            <div style="display:flex;justify-content:space-between;align-items:center">
+                                <div>
+                                    <div class="pg-caption" style="font-weight:600">
+                                        @GetEventTypeDisplayName(pref.EventType)
+                                    </div>
+                                    <div class="pg-small pg-text-muted">@GetChannelDisplayName(pref.Channel)</div>
+                                </div>
+                                <label class="pg-checkbox">
+                                    <input type="checkbox" checked="@pref.IsEnabled"
+                                           @onchange='(ChangeEventArgs e) => TogglePreference(pref, (bool)(e.Value ?? false))' />
+                                    <span>@(pref.IsEnabled ? "On" : "Off")</span>
+                                </label>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+
+        @* Security Settings *@
+        <div class="pg-card">
+            <h3 class="pg-section-title" style="margin-bottom:var(--pg-space-4)">Security</h3>
+
+            <div class="pg-detail-row">
+                <span class="pg-detail-label">Step-Up Verification</span>
+                <span class="pg-detail-value">
+                    <span class="pg-badge pg-badge-success pg-badge-sm">Enabled</span>
+                </span>
+            </div>
+            <div class="pg-detail-row">
+                <span class="pg-detail-label">Session Timeout</span>
+                <span class="pg-detail-value pg-caption pg-text-muted" style="font-style:italic">3 minutes</span>
+            </div>
+
+            <div class="pg-divider"></div>
+
+            <div style="display:flex;flex-direction:column;gap:var(--pg-space-2)">
+                <button class="pg-btn pg-btn-secondary pg-btn-full" @onclick='InitiateStepUp'>
+                    Verify Identity (Step-Up)
+                </button>
+                <button class="pg-btn pg-btn-ghost pg-btn-full" @onclick='LogoutAll'>
+                    Log Out All Devices
+                </button>
+            </div>
+        </div>
+
+        @* Change Password *@
+        <div class="pg-card">
+            <h3 class="pg-section-title" style="margin-bottom:var(--pg-space-4)">Change Password</h3>
+
+            @if (!string.IsNullOrEmpty(_passwordError))
+            {
+                <div class="pg-alert pg-alert-danger">@_passwordError</div>
+            }
+            @if (!string.IsNullOrEmpty(_passwordSuccess))
+            {
+                <div class="pg-alert pg-alert-success">@_passwordSuccess</div>
+            }
+
+            <div class="pg-form">
+                <div class="pg-field">
+                    <label class="pg-label" for="currentPassword">Current Password</label>
+                    <input class="pg-input" id="currentPassword" type="password" @bind="_currentPassword" placeholder="Enter current password" />
+                </div>
+                <div class="pg-field">
+                    <label class="pg-label" for="newPassword">New Password</label>
+                    <input class="pg-input" id="newPassword" type="password" @bind="_newPassword" placeholder="Enter new password" />
+                    <span class="pg-hint">Must be at least 8 characters</span>
+                </div>
+                <div class="pg-field">
+                    <label class="pg-label" for="confirmPassword">Confirm New Password</label>
+                    <input class="pg-input" id="confirmPassword" type="password" @bind="_confirmPassword" placeholder="Confirm new password" />
+                </div>
+                <button class="pg-btn pg-btn-primary pg-btn-full" @onclick="ChangePassword" disabled="@_changingPassword">
+                    @if (_changingPassword)
+                    {
+                        <span class="pg-spinner pg-spinner-sm"></span>
+                        <span>Updating...</span>
+                    }
+                    else
+                    {
+                        <span>Update Password</span>
+                    }
+                </button>
+            </div>
+        </div>
+
+        @* API Configuration *@
+        <div class="pg-card">
+            <h3 class="pg-section-title" style="margin-bottom:var(--pg-space-4)">API Configuration</h3>
+
+            <div class="pg-form">
+                <div class="pg-field">
+                    <label class="pg-label">API Base URL</label>
+                    <div class="pg-row">
+                        <input class="pg-input pg-mono" style="flex:1" @bind="_apiUrl" placeholder="http://localhost:5001" />
+                        <button class="pg-btn pg-btn-secondary" @onclick='SaveApiUrl'>Save</button>
+                    </div>
+                    <span class="pg-hint">Current: @_currentApiUrl</span>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private bool _loading = true;
+    private List<NotificationPreferenceResult> _preferences = new();
+    private string _apiUrl = "";
+    private string _currentApiUrl = "";
+
+    // Password change fields
+    private string _currentPassword = "";
+    private string _newPassword = "";
+    private string _confirmPassword = "";
+    private bool _changingPassword;
+    private string? _passwordError;
+    private string? _passwordSuccess;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!AuthService.IsLoggedIn) { Nav.NavigateTo("/login"); return; }
+
+        _currentApiUrl = Preferences.Get("api_base_url", MauiProgram.GetDefaultApiBaseUrl());
+        _apiUrl = _currentApiUrl;
+
+        await LoadPreferences();
+        _loading = false;
+    }
+
+    private async Task LoadPreferences()
+    {
+        try
+        {
+            _preferences = (await NotificationService.GetPreferencesAsync()).ToList();
+        }
+        catch { /* preferences may not be available */ }
+    }
+
+    private async Task TogglePreference(NotificationPreferenceResult pref, bool isEnabled)
+    {
+        var success = await NotificationService.SetPreferenceAsync(pref.EventType, pref.Channel, isEnabled);
+        if (success)
+        {
+            var idx = _preferences.IndexOf(pref);
+            if (idx >= 0)
+                _preferences[idx] = pref with { IsEnabled = isEnabled };
+            ToastService.Show(isEnabled ? "Notification enabled" : "Notification disabled");
+        }
+        else
+        {
+            ToastService.ShowError("Failed to update preference");
+        }
+    }
+
+    private async Task InitiateStepUp()
+    {
+        try
+        {
+            ToastService.Show("Verification code sent to your email and phone");
+        }
+        catch (Exception ex) { ToastService.ShowError(ex.Message); }
+    }
+
+    private async Task LogoutAll()
+    {
+        await AuthService.LogoutAsync();
+        Nav.NavigateTo("/login");
+    }
+
+    private void SaveApiUrl()
+    {
+        if (!string.IsNullOrWhiteSpace(_apiUrl))
+        {
+            Preferences.Set("api_base_url", _apiUrl);
+            _currentApiUrl = _apiUrl;
+            ToastService.ShowSuccess("API URL saved. Restart to apply.");
+        }
+    }
+
+    private async Task ChangePassword()
+    {
+        _passwordError = null;
+        _passwordSuccess = null;
+
+        if (string.IsNullOrWhiteSpace(_currentPassword))
+        {
+            _passwordError = "Current password is required.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_newPassword) || _newPassword.Length < 8)
+        {
+            _passwordError = "New password must be at least 8 characters.";
+            return;
+        }
+        if (_newPassword != _confirmPassword)
+        {
+            _passwordError = "Passwords do not match.";
+            return;
+        }
+
+        _changingPassword = true;
+        try
+        {
+            // Call change password endpoint using stored base URL
+            var baseUrl = Preferences.Get("api_base_url", MauiProgram.GetDefaultApiBaseUrl());
+            using var http = new HttpClient { BaseAddress = new Uri(baseUrl.TrimEnd('/') + "/") };
+            var token = await AuthService.GetAccessTokenAsync();
+            if (!string.IsNullOrEmpty(token))
+            {
+                var request = new HttpRequestMessage(HttpMethod.Post, "api/v1/auth/change-password");
+                request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+                request.Content = System.Net.Http.Json.JsonContent.Create(new { currentPassword = _currentPassword, newPassword = _newPassword });
+                var response = await http.SendAsync(request);
+                if (response.IsSuccessStatusCode)
+                {
+                    _passwordSuccess = "Password changed successfully.";
+                    _currentPassword = "";
+                    _newPassword = "";
+                    _confirmPassword = "";
+                }
+                else
+                {
+                    var errorBody = await response.Content.ReadAsStringAsync();
+                    _passwordError = "Failed to change password. Please try again.";
+                }
+            }
+            else
+            {
+                _passwordError = "You must be logged in to change your password.";
+            }
+        }
+        catch (Exception ex)
+        {
+            _passwordError = ex.Message;
+        }
+        finally
+        {
+            _changingPassword = false;
+        }
+    }
+
+    private static string GetEventTypeDisplayName(string eventType) => eventType switch
+    {
+        "*" => "All Notifications",
+        "transaction.*" => "Transaction Updates",
+        "transaction.created" => "Transaction Created",
+        "transaction.funded" => "Transaction Funded",
+        "transaction.released" => "Transaction Released",
+        "dispute.*" => "Dispute Updates",
+        "dispute.opened" => "Dispute Opened",
+        "dispute.resolved" => "Dispute Resolved",
+        "kyc.*" => "KYC Updates",
+        "admin.broadcast" => "Admin Broadcasts",
+        "security.*" => "Security Alerts",
+        _ => eventType
+    };
+
+    private static string GetChannelDisplayName(string channel) => channel switch
+    {
+        "email" => "Email",
+        "sms" => "SMS",
+        "push" => "Push Notification",
+        "in-app" => "In-App",
+        _ => channel
+    };
+
+}

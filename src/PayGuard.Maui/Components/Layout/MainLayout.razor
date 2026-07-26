@@ -1,4 +1,4 @@
-﻿@inherits LayoutComponentBase
+@inherits LayoutComponentBase
 @using PayGuard.Maui.Services
 @inject IAuthService AuthService
 @inject IToastService ToastService
@@ -9,105 +9,256 @@
 
     @if (AuthService.IsLoggedIn)
     {
+        @* Admin banner - redirects admins to the web admin portal *@
+        @if (_isAdmin)
+        {
+            <div class="pg-banner pg-alert pg-alert-warning" style="border-radius:0;text-align:center;margin-bottom:0">
+                Admin accounts cannot access the mobile app. Please use the
+                <a href="http://localhost:5002/admin" class="pg-link" style="margin-left:var(--pg-space-1);font-weight:600">Admin Web Portal</a>
+                instead.
+            </div>
+        }
+
+        @* Desktop Sidebar *@
+        <aside class="pg-sidebar">
+            <div class="pg-nav-header">
+                <a href="/" class="pg-brand-logo" style="text-decoration:none">
+                    <div class="pg-brand-logo-icon">PG</div>
+                    <span class="pg-brand">PayGuard</span>
+                </a>
+            </div>
+
+            <div class="pg-nav-user">
+                <div class="pg-nav-user-avatar">@GetInitials()</div>
+                <div>
+                    <div style="font-size:14px;font-weight:600">@AuthService.CurrentUser?.FirstName @AuthService.CurrentUser?.LastName</div>
+                    <div class="pg-text-muted" style="font-size:12px">@AuthService.CurrentUser?.Email</div>
+                </div>
+            </div>
+
+            <div class="pg-nav-divider"></div>
+
+            <div class="pg-nav-section">Main</div>
+            <a href="/" class='@GetNavClass("pg-nav-item", "/", "/home")'>
+                <span class="pg-nav-item-icon pg-icon-dashboard"></span> Dashboard
+            </a>
+            <a href="/contracts" class='@GetNavClass("pg-nav-item", "/contracts")'>
+                <span class="pg-nav-item-icon pg-icon-contract"></span> Contracts
+            </a>
+            <a href="/transactions" class='@GetNavClass("pg-nav-item", "/transactions")'>
+                <span class="pg-nav-item-icon pg-icon-escrow"></span> Escrows
+            </a>
+            <a href="/escrow-links" class='@GetNavClass("pg-nav-item", "/escrow-links", "/payment-links")'>
+                <span class="pg-nav-item-icon pg-icon-link"></span> Escrow Links
+            </a>
+
+            <div class="pg-nav-section">Finance</div>
+            <a href="/wallet" class='@GetNavClass("pg-nav-item", "/wallet")'>
+                <span class="pg-nav-item-icon pg-icon-wallet"></span> Wallet
+            </a>
+
+            <div class="pg-nav-section">Support</div>
+            <a href="/disputes" class='@GetNavClass("pg-nav-item", "/disputes")'>
+                <span class="pg-nav-item-icon pg-icon-dispute"></span> Disputes
+            </a>
+            <a href="/notifications" class='@GetNavClass("pg-nav-item", "/notifications")'>
+                <span class="pg-nav-item-icon pg-icon-bell"></span> Notifications
+                @if (_unreadCount > 0)
+                {
+                    <span class="pg-nav-item-badge pg-badge-count">@_unreadCount</span>
+                }
+            </a>
+            <a href="/kyc" class='@GetNavClass("pg-nav-item", "/kyc")'>
+                <span class="pg-nav-item-icon pg-icon-verify"></span> KYC Verification
+            </a>
+
+            @if (_isAdmin)
+            {
+                <div class="pg-nav-divider"></div>
+                <div class="pg-nav-section">Admin</div>
+                <a href="http://localhost:5002/admin" class="pg-nav-item" target="_blank">
+                    <span class="pg-nav-item-icon pg-icon-admin"></span> Admin Portal
+                </a>
+            }
+
+            <div style="flex:1"></div>
+
+            <div class="pg-nav-divider"></div>
+            <a href="/settings" class='@GetNavClass("pg-nav-item", "/settings")'>
+                <span class="pg-nav-item-icon pg-icon-settings"></span> Settings
+            </a>
+            <a href="/profile" class='@GetNavClass("pg-nav-item", "/profile")'>
+                <span class="pg-nav-item-icon pg-icon-profile"></span> Profile
+            </a>
+            <a href="/about" class='@GetNavClass("pg-nav-item", "/about")'>
+                <span class="pg-nav-item-icon pg-icon-about"></span> About
+            </a>
+            <button class="pg-nav-item pg-nav-danger" @onclick="HandleLogout">
+                <span class="pg-nav-item-icon pg-icon-logout"></span> Sign Out
+            </button>
+        </aside>
+
+        @* Mobile Header *@
         <header class="pg-header">
             <div class="pg-header-left">
-                <button class="pg-btn-icon" @onclick="ToggleNav">
-                    <span class="pg-hamburger">&#9776;</span>
+                <button class="pg-btn-icon" @onclick="ToggleNav" aria-label="Toggle navigation menu">
+                    <span>&#9776;</span>
                 </button>
-                <span class="pg-brand pg-brand-sm">PayGuard</span>
+                <a href="/" style="text-decoration:none">
+                    <span class="pg-brand-sm">PayGuard</span>
+                </a>
                 @if (_isAdmin)
                 {
                     <span class="pg-admin-indicator">Admin</span>
                 }
             </div>
             <div class="pg-header-right">
-                <button class="pg-theme-toggle" @onclick="ToggleTheme" title="Toggle theme">
-                    @(_theme == "dark" ? "&#9790;" : "&#9728;")
+                <button class="pg-theme-toggle" @onclick="ToggleTheme" title="Toggle theme" aria-label="Toggle theme">
+                    @(_theme == "dark" ? "&#127769;" : "&#9728;")
                 </button>
-                @if (_unreadCount > 0)
-                {
-                    <span class="pg-badge-count" @onclick="GoNotifications" style="cursor:pointer">@_unreadCount</span>
-                }
-                <span class="pg-text-secondary pg-text-sm">@AuthService.CurrentUser?.FirstName</span>
+                <a href="/notifications" class="pg-btn-icon" style="position:relative;text-decoration:none" title="Notifications">
+                    &#128276;
+                    @if (_unreadCount > 0)
+                    {
+                        <span class="pg-badge-count" style="position:absolute;top:-2px;right:-4px">@_unreadCount</span>
+                    }
+                </a>
             </div>
         </header>
+
+        @* Mobile Flyout Navigation *@
+        @if (_navOpen)
+        {
+            <div class="pg-nav-overlay" @onclick="ToggleNav"></div>
+            <nav class="pg-nav-flyout">
+                <div class="pg-nav-header">
+                    <div class="pg-brand-logo">
+                        <div class="pg-brand-logo-icon">PG</div>
+                        <span class="pg-brand">PayGuard</span>
+                    </div>
+                </div>
+
+                <div class="pg-nav-user">
+                    <div class="pg-nav-user-avatar">@GetInitials()</div>
+                    <div>
+                        <div style="font-size:14px;font-weight:600">@AuthService.CurrentUser?.FirstName @AuthService.CurrentUser?.LastName</div>
+                        <div class="pg-text-muted" style="font-size:12px">@AuthService.CurrentUser?.Email</div>
+                    </div>
+                </div>
+
+                <div class="pg-nav-divider"></div>
+
+                <div class="pg-nav-section">Main</div>
+                <a href="/" class="pg-nav-item" @onclick="CloseNav"><span class="pg-nav-item-icon pg-icon-dashboard"></span> Dashboard</a>
+                <a href="/contracts" class="pg-nav-item" @onclick="CloseNav"><span class="pg-nav-item-icon pg-icon-contract"></span> Contracts</a>
+                <a href="/transactions" class="pg-nav-item" @onclick="CloseNav"><span class="pg-nav-item-icon pg-icon-escrow"></span> Escrows</a>
+                <a href="/escrow-links" class="pg-nav-item" @onclick="CloseNav"><span class="pg-nav-item-icon pg-icon-link"></span> Escrow Links</a>
+
+                <div class="pg-nav-section">Finance</div>
+                <a href="/wallet" class="pg-nav-item" @onclick="CloseNav"><span class="pg-nav-item-icon pg-icon-wallet"></span> Wallet</a>
+
+                <div class="pg-nav-section">Support</div>
+                <a href="/disputes" class="pg-nav-item" @onclick="CloseNav"><span class="pg-nav-item-icon pg-icon-dispute"></span> Disputes</a>
+                <a href="/notifications" class="pg-nav-item" @onclick="CloseNav"><span class="pg-nav-item-icon pg-icon-bell"></span> Notifications</a>
+                <a href="/kyc" class="pg-nav-item" @onclick="CloseNav"><span class="pg-nav-item-icon pg-icon-verify"></span> KYC Verification</a>
+
+                @if (_isAdmin)
+                {
+                    <div class="pg-nav-divider"></div>
+                    <div class="pg-nav-section">Admin</div>
+                    <a href="http://localhost:5002/admin" class="pg-nav-item" @onclick="CloseNav"><span class="pg-nav-item-icon pg-icon-admin"></span> Admin Portal</a>
+                }
+
+                <div style="flex:1"></div>
+                <div class="pg-nav-divider"></div>
+                <a href="/settings" class="pg-nav-item" @onclick="CloseNav"><span class="pg-nav-item-icon pg-icon-settings"></span> Settings</a>
+                <a href="/profile" class="pg-nav-item" @onclick="CloseNav"><span class="pg-nav-item-icon pg-icon-profile"></span> Profile</a>
+                <a href="/about" class="pg-nav-item" @onclick="CloseNav"><span class="pg-nav-item-icon pg-icon-about"></span> About</a>
+                <button class="pg-nav-item pg-nav-danger" @onclick="HandleLogout"><span class="pg-nav-item-icon pg-icon-logout"></span> Sign Out</button>
+            </nav>
+        }
+
+        @* Mobile Bottom Navigation *@
+        <nav class="pg-bottom-nav">
+            <a href="/" class='@GetBottomNavClass("/", "/home")'>
+                <span class="pg-bottom-nav-icon pg-icon-dashboard"></span>
+                <span class="pg-bottom-nav-label">Dashboard</span>
+            </a>
+            <a href="/transactions" class='@GetBottomNavClass("/transactions")'>
+                <span class="pg-bottom-nav-icon pg-icon-escrow"></span>
+                <span class="pg-bottom-nav-label">Escrows</span>
+            </a>
+            <a href="/wallet" class='@GetBottomNavClass("/wallet")'>
+                <span class="pg-bottom-nav-icon pg-icon-wallet"></span>
+                <span class="pg-bottom-nav-label">Wallet</span>
+            </a>
+            <a href="/disputes" class='@GetBottomNavClass("/disputes")'>
+                <span class="pg-bottom-nav-icon pg-icon-dispute"></span>
+                <span class="pg-bottom-nav-label">Disputes</span>
+            </a>
+            <a href="/profile" class='@GetBottomNavClass("/profile")'>
+                <span class="pg-bottom-nav-icon pg-icon-profile"></span>
+                <span class="pg-bottom-nav-label">Profile</span>
+            </a>
+        </nav>
     }
 
     <main class="pg-main">
         @Body
     </main>
-
-    @if (AuthService.IsLoggedIn && _navOpen)
-    {
-        <div class="pg-nav-overlay" @onclick="ToggleNav"></div>
-        <nav class="pg-nav-flyout">
-            <div class="pg-nav-header">
-                <span class="pg-brand">PayGuard</span>
-            </div>
-            <a href="/" class="pg-nav-item" @onclick="CloseNav">Home</a>
-            <a href="/transactions" class="pg-nav-item" @onclick="CloseNav">Transactions</a>
-            <a href="/wallet" class="pg-nav-item" @onclick="CloseNav">Wallet</a>
-            <a href="/kyc" class="pg-nav-item" @onclick="CloseNav">KYC Verification</a>
-            <a href="/disputes" class="pg-nav-item" @onclick="CloseNav">Disputes</a>
-            <a href="/notifications" class="pg-nav-item" @onclick="CloseNav">
-                Notifications
-                @if (_unreadCount > 0)
-                {
-                    <span class="pg-badge-count" style="margin-left:8px">@_unreadCount</span>
-                }
-            </a>
-            <a href="/payment-links" class="pg-nav-item" @onclick="CloseNav">Payment Links</a>
-            @if (_isAdmin)
-            {
-                <div class="pg-nav-divider"></div>
-                <span class="pg-nav-item pg-admin-indicator" style="cursor:default;opacity:0.6">Admin</span>
-                <a href="/admin" class="pg-nav-item" @onclick="CloseNav">Dashboard</a>
-                <a href="/admin/transactions" class="pg-nav-item" @onclick="CloseNav">Transactions</a>
-                <a href="/admin/kyc" class="pg-nav-item" @onclick="CloseNav">KYC Reviews</a>
-                <a href="/admin/disputes" class="pg-nav-item" @onclick="CloseNav">Disputes</a>
-            }
-            <div class="pg-nav-divider"></div>
-            <a href="/profile" class="pg-nav-item" @onclick="CloseNav">Profile</a>
-            <a href="/about" class="pg-nav-item" @onclick="CloseNav">About</a>
-            <button class="pg-nav-item pg-nav-danger" @onclick="HandleLogout">Sign Out</button>
-        </nav>
-    }
 </div>
 
 @code {
     private bool _navOpen;
     private bool _isAdmin;
     private string _theme = "dark";
-#pragma warning disable CS0649 // Field is never assigned to, and will always have its default value
     private int _unreadCount;
-#pragma warning restore CS0649
-#pragma warning disable CS0169 // Field is never used
-    private System.Threading.Timer? _notificationTimer;
-#pragma warning restore CS0169
+    private string? _currentUrl;
 
     private void ToggleNav() => _navOpen = !_navOpen;
     private void CloseNav() => _navOpen = false;
+
+    protected override void OnInitialized()
+    {
+        _currentUrl = Nav.Uri;
+        Nav.LocationChanged += (_, e) =>
+        {
+            _currentUrl = e.Location;
+            InvokeAsync(StateHasChanged);
+        };
+
+        AuthService.AuthStateChanged += OnAuthChanged;
+        _theme = Preferences.Get("theme", "dark");
+        UpdateAdminStatus();
+    }
+
+    private string GetNavClass(string baseClass, params string[] paths)
+    {
+        if (_currentUrl is null) return baseClass;
+        var isActive = paths.Any(p => _currentUrl.Equals(p, StringComparison.OrdinalIgnoreCase) ||
+                                       _currentUrl.StartsWith(p + "/", StringComparison.OrdinalIgnoreCase));
+        return isActive ? baseClass + " active" : baseClass;
+    }
+
+    private string GetBottomNavClass(params string[] paths)
+    {
+        if (_currentUrl is null) return "pg-bottom-nav-item";
+        var isActive = paths.Any(p => _currentUrl.Equals(p, StringComparison.OrdinalIgnoreCase) ||
+                                       _currentUrl.StartsWith(p + "/", StringComparison.OrdinalIgnoreCase));
+        return isActive ? "pg-bottom-nav-item active" : "pg-bottom-nav-item";
+    }
+
+    private string GetInitials()
+    {
+        var first = AuthService.CurrentUser?.FirstName?.FirstOrDefault() ?? 'U';
+        var last = AuthService.CurrentUser?.LastName?.FirstOrDefault() ?? 'S';
+        return $"{first}{last}";
+    }
 
     private void ToggleTheme()
     {
         _theme = _theme == "dark" ? "light" : "dark";
         Preferences.Set("theme", _theme);
-    }
-
-    private void GoNotifications()
-    {
-        CloseNav();
-        Nav.NavigateTo("/notifications");
-    }
-
-    protected override void OnInitialized()
-    {
-        AuthService.AuthStateChanged += OnAuthChanged;
-
-        // Restore theme preference
-        _theme = Preferences.Get("theme", "dark");
-
-        UpdateAdminStatus();
     }
 
     private void OnAuthChanged()

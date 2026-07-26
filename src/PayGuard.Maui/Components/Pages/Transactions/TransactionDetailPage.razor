@@ -5,165 +5,248 @@
 @inject IAuthService AuthService
 @inject NavigationManager Nav
 
-<div class="pg-container">
-    <a href="/transactions" class="pg-link">← Back to Transactions</a>
+@if (_loading)
+{
+    <div class="pg-container">
+        <a class="pg-back">← Back</a>
+        <div class="pg-skeleton pg-skeleton-card" style="height:200px"></div>
+        <div class="pg-skeleton pg-skeleton-card" style="height:300px"></div>
+    </div>
+}
+else if (_detail is null)
+{
+    <div class="pg-container">
+        <a href="/transactions" class="pg-back">← Back to Transactions</a>
+        <div class="pg-empty">
+            <div class="pg-empty-icon"><span class="pg-icon pg-icon-search"></span></div>
+            <div class="pg-empty-title">Transaction not found</div>
+            <div class="pg-empty-text">This transaction may have been removed or you don't have access.</div>
+            <a href="/transactions" class="pg-btn pg-btn-primary">View All Transactions</a>
+        </div>
+    </div>
+}
+else
+{
+    <div class="pg-container pg-fade-in">
+        <a href="/transactions" class="pg-back">← Back to Transactions</a>
 
-    <h2 style="margin-top:12px;">Transaction Detail</h2>
-
-    @if (_loading)
-    {
-        <div class="pg-spinner-container"><div class="pg-spinner"></div></div>
-    }
-    else if (_detail is null)
-    {
-        <p class="pg-text-secondary" style="text-align:center;margin-top:2rem;">Transaction not found.</p>
-    }
-    else
-    {
-        <div class="pg-card">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-                <span style="font-family:monospace;">@_detail.Reference</span>
-                <span style="font-size:.75rem;padding:2px 8px;border-radius:9999px;color:#fff;background:@StatusColor(_detail.Status);">
-                    @_detail.Status
-                </span>
+        @* Header Card *@
+        <div class="pg-card" style="margin-bottom:var(--pg-space-4)">
+            <div class="pg-txn-header">
+                <span class="pg-txn-ref">@_detail.Reference</span>
+                <span class="pg-badge @GetStatusBadge(_detail.Status)">@_detail.Status</span>
             </div>
-
-            <div style="margin-top:8px;">
-                <strong>@_detail.Amount @_detail.Currency</strong>
+            <div style="font-size:36px;font-weight:700;margin:var(--pg-space-3) 0;letter-spacing:-0.03em">
+                @_detail.Amount.ToString("N0")
+                <span class="pg-text-secondary" style="font-size:18px;font-weight:500">@_detail.Currency</span>
             </div>
-
             @if (!string.IsNullOrWhiteSpace(_detail.Description))
             {
-                <p style="margin-top:6px;">@_detail.Description</p>
-            }
-
-            <div class="pg-divider"></div>
-
-            <div class="pg-stat-grid">
-                <div class="pg-stat-card">
-                    <div class="pg-stat-label">Timeline</div>
-                    <div class="pg-stat-value">@_detail.TimelineDays days</div>
-                </div>
-            </div>
-
-            <div class="pg-detail-row">
-                <span class="pg-detail-label">Buyer</span>
-                <span class="pg-detail-value" style="font-family:monospace;">@TruncateId(_detail.BuyerId)</span>
-            </div>
-            <div class="pg-detail-row">
-                <span class="pg-detail-label">Seller</span>
-                <span class="pg-detail-value" style="font-family:monospace;">@TruncateId(_detail.SellerId)</span>
-            </div>
-
-            <div class="pg-divider"></div>
-
-            <div class="pg-detail-row">
-                <span class="pg-detail-label">Created</span>
-                <span class="pg-detail-value">@_detail.CreatedAt.ToString("g")</span>
-            </div>
-            @if (_detail.FundedAt.HasValue)
-            {
-                <div class="pg-detail-row">
-                    <span class="pg-detail-label">Funded</span>
-                    <span class="pg-detail-value">@_detail.FundedAt.Value.ToString("g")</span>
-                </div>
-            }
-            @if (_detail.DeliveredAt.HasValue)
-            {
-                <div class="pg-detail-row">
-                    <span class="pg-detail-label">Delivered</span>
-                    <span class="pg-detail-value">@_detail.DeliveredAt.Value.ToString("g")</span>
-                </div>
-            }
-            @if (_detail.ReleasedAt.HasValue)
-            {
-                <div class="pg-detail-row">
-                    <span class="pg-detail-label">Released</span>
-                    <span class="pg-detail-value">@_detail.ReleasedAt.Value.ToString("g")</span>
-                </div>
+                <p class="pg-text-secondary" style="font-size:14px;margin:var(--pg-space-1) 0 0">@_detail.Description</p>
             }
         </div>
 
-        @if (_detail.Events != null && _detail.Events.Any())
-        {
-            <h3 style="margin-top:16px;">Event Timeline</h3>
-            @foreach (var e in _detail.Events.OrderByDescending(x => x.CreatedAt))
+        @* Status Tabs *@
+        <div class="pg-tabs">
+            <button class="pg-tab pg-tab-active">Details</button>
+            @if (_detail.Events is not null && _detail.Events.Any())
             {
-                <div class="pg-card" style="margin-bottom:6px;">
-                    <div style="display:flex;justify-content:space-between;">
-                        <span><strong>@e.FromStatus</strong> → <strong>@e.ToStatus</strong></span>
-                        <span class="pg-text-muted pg-text-sm">@e.CreatedAt.ToString("g")</span>
+                <button class="pg-tab @(_activeTab == "timeline" ? "pg-tab-active" : "")"
+                        @onclick='ToggleTimelineTab'>Timeline</button>
+            }
+        </div>
+
+        @if (_activeTab == "details")
+        {
+            @* Detail rows *@
+            <div class="pg-card">
+                <div class="pg-detail-row">
+                    <span class="pg-detail-label">Buyer</span>
+                    <span class="pg-detail-value pg-mono">@TruncateId(_detail.BuyerId)</span>
+                </div>
+                <div class="pg-detail-row">
+                    <span class="pg-detail-label">Seller</span>
+                    <span class="pg-detail-value pg-mono">@TruncateId(_detail.SellerId)</span>
+                </div>
+                <div class="pg-divider"></div>
+                <div class="pg-detail-row">
+                    <span class="pg-detail-label">Created</span>
+                    <span class="pg-detail-value">@_detail.CreatedAt.ToString("MMM dd, yyyy HH:mm")</span>
+                </div>
+                <div class="pg-detail-row">
+                    <span class="pg-detail-label">Timeline</span>
+                    <span class="pg-detail-value">@_detail.TimelineDays days</span>
+                </div>
+                @if (_detail.FundedAt.HasValue)
+                {
+                    <div class="pg-detail-row">
+                        <span class="pg-detail-label">Funded</span>
+                        <span class="pg-detail-value">@_detail.FundedAt.Value.ToString("MMM dd, yyyy HH:mm")</span>
                     </div>
-                    @if (!string.IsNullOrWhiteSpace(e.Reason))
+                }
+                @if (_detail.DeliveredAt.HasValue)
+                {
+                    <div class="pg-detail-row">
+                        <span class="pg-detail-label">Delivered</span>
+                        <span class="pg-detail-value">@_detail.DeliveredAt.Value.ToString("MMM dd, yyyy HH:mm")</span>
+                    </div>
+                }
+                @if (_detail.ReleasedAt.HasValue)
+                {
+                    <div class="pg-detail-row">
+                        <span class="pg-detail-label">Released</span>
+                        <span class="pg-detail-value">@_detail.ReleasedAt.Value.ToString("MMM dd, yyyy HH:mm")</span>
+                    </div>
+                }
+            </div>
+
+            @* Trust Section *@
+            <div class="pg-card" style="margin-bottom:var(--pg-space-4)">
+                <div class="pg-section-title" style="margin-bottom:var(--pg-space-3)">Security Status</div>
+                <div class="pg-trust-section">
+                    <span class="pg-trust-badge pg-trust-escrow">Funds in Escrow</span>
+                    @if (_detail.Status == "Funded" || _detail.Status == "InProgress" || _detail.Status == "Delivered")
                     {
-                        <div class="pg-text-muted pg-text-sm" style="margin-top:4px;">Reason: @e.Reason</div>
+                        <span class="pg-trust-badge pg-trust-verified">Funds Secured</span>
+                    }
+                    <span class="pg-trust-badge pg-trust-encrypted">Immutable Ledger</span>
+                </div>
+            </div>
+
+            @* Action Buttons *@
+            <div style="display:flex;flex-direction:column;gap:var(--pg-space-3);margin-top:var(--pg-space-4)">
+                @if (_detail.Status == "Pending")
+                {
+                    <button class="pg-btn pg-btn-primary pg-btn-full pg-btn-lg"
+                            disabled="@_busy" @onclick="FundAsync">
+                        @if (_busy)
+                        {
+                            <span class="pg-spinner pg-spinner-sm" style="border-color:rgba(255,255,255,0.3);border-top-color:white"></span>
+                        }
+                        <span>Fund Transaction</span>
+                    </button>
+                }
+
+                @if (_detail.Status == "Funded" && IsSeller)
+                {
+                    <button class="pg-btn pg-btn-primary pg-btn-full pg-btn-lg"
+                            disabled="@_busy" @onclick="StartDeliveryAsync">
+                        @if (_busy) { <span class="pg-spinner pg-spinner-sm" style="border-color:rgba(255,255,255,0.3);border-top-color:white"></span> }
+                        <span>Start Delivery</span>
+                    </button>
+                }
+
+                @if (_detail.Status == "InProgress" && IsBuyer)
+                {
+                    <button class="pg-btn pg-btn-primary pg-btn-full pg-btn-lg"
+                            disabled="@_busy" @onclick="ConfirmDeliveryAsync">
+                        @if (_busy) { <span class="pg-spinner pg-spinner-sm" style="border-color:rgba(255,255,255,0.3);border-top-color:white"></span> }
+                        <span>Confirm Delivery</span>
+                    </button>
+                }
+
+                @if (_detail.Status == "Delivered")
+                {
+                    <div class="pg-field">
+                        <label class="pg-label">Settlement Reference</label>
+                        <input class="pg-input" @bind="_settlementRef" placeholder="Enter settlement reference..." />
+                    </div>
+                    <button class="pg-btn pg-btn-primary pg-btn-full pg-btn-lg"
+                            disabled="@(_busy || string.IsNullOrWhiteSpace(_settlementRef))" @onclick="ReleaseAsync">
+                        @if (_busy) { <span class="pg-spinner pg-spinner-sm" style="border-color:rgba(255,255,255,0.3);border-top-color:white"></span> }
+                        <span>Release Funds</span>
+                    </button>
+                    <div class="pg-alert pg-alert-warning">
+                        Note: Releasing funds transfers the amount to the seller's wallet.
+                    </div>
+                }
+
+                @if (_detail.Status is "Pending" or "Funded")
+                {
+                    <div class="pg-field">
+                        <label class="pg-label">Cancel Reason</label>
+                        <input class="pg-input" @bind="_cancelReason" placeholder="Reason for cancellation..." />
+                    </div>
+                    <button class="pg-btn pg-btn-danger pg-btn-full"
+                            disabled="@(_busy || string.IsNullOrWhiteSpace(_cancelReason))" @onclick="CancelAsync">
+                        @if (_busy) { <span class="pg-spinner pg-spinner-sm" style="border-color:rgba(255,255,255,0.3);border-top-color:white"></span> }
+                        <span>Cancel Transaction</span>
+                    </button>
+                }
+
+                @if (_detail.Status is "Delivered" or "InProgress" or "Funded")
+                {
+                    <button class="pg-btn pg-btn-danger pg-btn-full pg-btn-lg"
+                            disabled="@_busy" @onclick="DisputeAsync">
+                        @if (_busy) { <span class="pg-spinner pg-spinner-sm" style="border-color:rgba(255,255,255,0.3);border-top-color:white"></span> }
+                        <span>Open Dispute</span>
+                    </button>
+                }
+            </div>
+
+            @if (!string.IsNullOrEmpty(_error))
+            {
+                <div class="pg-alert pg-alert-danger" style="margin-top:var(--pg-space-3)">@_error</div>
+            }
+
+            @if (!string.IsNullOrEmpty(_successMsg))
+            {
+                <div class="pg-alert pg-alert-success" style="margin-top:var(--pg-space-3)">@_successMsg</div>
+            }
+        }
+        else
+        {
+            @* Escrow Timeline *@
+            <div class="pg-card">
+                <h3 class="pg-section-title" style="margin-bottom:var(--pg-space-4)">Escrow Timeline</h3>
+                <div class="pg-timeline">
+                    @if (_detail.Events is not null)
+                    {
+                        var orderedEvents = _detail.Events.OrderBy(x => x.CreatedAt).ToList();
+                        @foreach (var e in orderedEvents)
+                        {
+                            <div class="pg-timeline-item">
+                                <div class="pg-timeline-dot @GetTimelineDotClass(e.ToStatus)"></div>
+                                <div class="pg-timeline-content">
+                                    <div class="pg-timeline-status">
+                                        @e.FromStatus → @e.ToStatus
+                                    </div>
+                                    <div class="pg-timeline-date">@e.CreatedAt.ToString("MMM dd, yyyy HH:mm:ss")</div>
+                                    @if (!string.IsNullOrWhiteSpace(e.Reason))
+                                    {
+                                        <div class="pg-timeline-notes">@e.Reason</div>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(e.TriggeredBy))
+                                    {
+                                        <div class="pg-timeline-party">@e.TriggeredBy</div>
+                                    }
+                                </div>
+                            </div>
+                        }
                     }
                 </div>
-            }
+            </div>
         }
 
-        <div class="pg-divider"></div>
-
-        <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px;">
-            @if (_detail.Status == "Pending")
-            {
-                <button class="pg-btn pg-btn-primary pg-btn-full"
-                        disabled="@_busy" @onclick="FundAsync">
-                    @(_busy ? "Processing…" : "Fund Transaction")
-                </button>
-            }
-
-            @if (_detail.Status == "Funded" && IsSeller)
-            {
-                <button class="pg-btn pg-btn-primary pg-btn-full"
-                        disabled="@_busy" @onclick="StartDeliveryAsync">
-                    @(_busy ? "Processing…" : "Start Delivery")
-                </button>
-            }
-
-            @if (_detail.Status == "InProgress" && IsBuyer)
-            {
-                <button class="pg-btn pg-btn-primary pg-btn-full"
-                        disabled="@_busy" @onclick="ConfirmDeliveryAsync">
-                    @(_busy ? "Processing…" : "Confirm Delivery")
-                </button>
-            }
-
-            @if (_detail.Status == "Delivered")
-            {
-                <div class="pg-field">
-                    <label class="pg-label">Settlement Reference</label>
-                    <input class="pg-input" @bind="_settlementRef" placeholder="Settlement ref…" />
-                </div>
-                <button class="pg-btn pg-btn-primary pg-btn-full"
-                        disabled="@(_busy || string.IsNullOrWhiteSpace(_settlementRef))" @onclick="ReleaseAsync">
-                    @(_busy ? "Processing…" : "Release Funds")
-                </button>
-                <button class="pg-btn pg-btn-danger pg-btn-full"
-                        disabled="@_busy" @onclick="DisputeAsync">
-                    @(_busy ? "Processing…" : "Dispute")
-                </button>
-            }
-
-            @if (_detail.Status == "Pending" || _detail.Status == "Funded")
-            {
-                <div class="pg-field">
-                    <label class="pg-label">Cancel Reason</label>
-                    <input class="pg-input" @bind="_cancelReason" placeholder="Reason…" />
-                </div>
-                <button class="pg-btn pg-btn-danger pg-btn-full"
-                        disabled="@(_busy || string.IsNullOrWhiteSpace(_cancelReason))" @onclick="CancelAsync">
-                    @(_busy ? "Processing…" : "Cancel Transaction")
-                </button>
-            }
+        @* Progress bar for current status *@
+        @{
+            var progress = GetStatusProgress(_detail.Status);
+        }
+        <div class="pg-card" style="margin-top:var(--pg-space-4)">
+            <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:var(--pg-space-2)">
+                <span class="pg-text-secondary">Progress</span>
+                <span class="pg-text-primary" style="font-weight:600">@progress%</span>
+            </div>
+            <div class="pg-progress @(progress >= 100 ? "pg-progress-success" : "")">
+                <div class="pg-progress-bar" style="width:@(progress)%"></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--pg-text-muted);margin-top:var(--pg-space-1)">
+                <span>Created</span>
+                <span>Released</span>
+            </div>
         </div>
-
-        @if (!string.IsNullOrEmpty(_error))
-        {
-            <div class="pg-alert pg-alert-danger" style="margin-top:12px;">@_error</div>
-        }
-    }
-</div>
+    </div>
+}
 
 @code {
     [Parameter] public Guid Id { get; set; }
@@ -172,8 +255,10 @@
     private bool _loading = true;
     private bool _busy;
     private string _error = string.Empty;
+    private string _successMsg = string.Empty;
     private string _settlementRef = string.Empty;
     private string _cancelReason = string.Empty;
+    private string _activeTab = "details";
 
     private bool IsBuyer => AuthService.CurrentUser?.UserId == _detail?.BuyerId;
     private bool IsSeller => AuthService.CurrentUser?.UserId == _detail?.SellerId;
@@ -208,7 +293,7 @@
     private async Task FundAsync()
     {
         _busy = true; _error = string.Empty; StateHasChanged();
-        try { await EscrowService.FundAsync(Id); await LoadDetailAsync(); }
+        try { await EscrowService.FundAsync(Id); _successMsg = "Transaction funded successfully!"; await LoadDetailAsync(); }
         catch (Exception ex) { _error = ex.Message; }
         _busy = false;
     }
@@ -216,7 +301,7 @@
     private async Task StartDeliveryAsync()
     {
         _busy = true; _error = string.Empty; StateHasChanged();
-        try { await EscrowService.StartDeliveryAsync(Id); await LoadDetailAsync(); }
+        try { await EscrowService.StartDeliveryAsync(Id); _successMsg = "Delivery started!"; await LoadDetailAsync(); }
         catch (Exception ex) { _error = ex.Message; }
         _busy = false;
     }
@@ -224,7 +309,7 @@
     private async Task ConfirmDeliveryAsync()
     {
         _busy = true; _error = string.Empty; StateHasChanged();
-        try { await EscrowService.ConfirmDeliveryAsync(Id); await LoadDetailAsync(); }
+        try { await EscrowService.ConfirmDeliveryAsync(Id); _successMsg = "Delivery confirmed!"; await LoadDetailAsync(); }
         catch (Exception ex) { _error = ex.Message; }
         _busy = false;
     }
@@ -236,6 +321,7 @@
         {
             await EscrowService.ReleaseAsync(Id, new ReleaseFundsRequest(_settlementRef));
             _settlementRef = string.Empty;
+            _successMsg = "Funds released successfully!";
             await LoadDetailAsync();
         }
         catch (Exception ex) { _error = ex.Message; }
@@ -245,7 +331,7 @@
     private async Task DisputeAsync()
     {
         _busy = true; _error = string.Empty; StateHasChanged();
-        try { await EscrowService.DisputeAsync(Id); await LoadDetailAsync(); }
+        try { await EscrowService.DisputeAsync(Id); _successMsg = "Dispute opened."; Nav.NavigateTo($"/disputes"); }
         catch (Exception ex) { _error = ex.Message; }
         _busy = false;
     }
@@ -257,20 +343,51 @@
         {
             await EscrowService.CancelAsync(Id, new CancelTransactionRequest(_cancelReason));
             _cancelReason = string.Empty;
+            _successMsg = "Transaction cancelled.";
             await LoadDetailAsync();
         }
         catch (Exception ex) { _error = ex.Message; }
         _busy = false;
     }
 
-    private static string StatusColor(string status) => status switch
+    private string GetStatusBadge(string status) => status switch
     {
-        "Funded" => "#6366f1",
-        "Delivered" => "#f59e0b",
-        "Released" => "#22c55e",
-        "Cancelled" => "#ef4444",
-        _ => "#6b7280"
+        "Pending" => "pg-badge pg-badge-warning",
+        "Funded" => "pg-badge pg-badge-info",
+        "InProgress" => "pg-badge pg-badge-escrow",
+        "Delivered" => "pg-badge pg-badge-warning",
+        "Released" => "pg-badge pg-badge-success",
+        "Completed" => "pg-badge pg-badge-success",
+        "Cancelled" => "pg-badge pg-badge-danger",
+        _ => "pg-badge pg-badge-muted"
     };
+
+    private string GetTimelineDotClass(string status) => status switch
+    {
+        "Created" or "Draft" => "pg-timeline-dot-active",
+        "Funded" or "InProgress" or "Delivered" => "pg-timeline-dot-completed",
+        "Released" or "Completed" => "pg-timeline-dot-completed",
+        "Disputed" => "pg-timeline-dot-disputed",
+        "Cancelled" => "pg-timeline-dot-disputed",
+        _ => "pg-timeline-dot-pending"
+    };
+
+    private int GetStatusProgress(string status) => status switch
+    {
+        "Pending" => 10,
+        "Funded" => 30,
+        "InProgress" => 50,
+        "Delivered" => 70,
+        "Released" => 100,
+        "Completed" => 100,
+        "Cancelled" => 100,
+        _ => 5
+    };
+
+    private void ToggleTimelineTab()
+    {
+        _activeTab = _activeTab == "timeline" ? "details" : "timeline";
+    }
 
     private static string TruncateId(Guid? id) =>
         id.HasValue ? id.Value.ToString()[..8] + "…" : "—";

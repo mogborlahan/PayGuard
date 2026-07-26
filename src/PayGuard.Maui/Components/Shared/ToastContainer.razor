@@ -5,7 +5,7 @@
 <div class="pg-toast-container">
     @foreach (var toast in _toasts)
     {
-        <div class="pg-toast pg-toast-@toast.Type.ToString().ToLower()">
+        <div class="pg-toast pg-toast-@toast.Type.ToString().ToLower() pg-fade-in">
             <span class="pg-toast-text">@toast.Text</span>
             <button class="pg-toast-close" @onclick="() => Dismiss(toast)">&times;</button>
         </div>

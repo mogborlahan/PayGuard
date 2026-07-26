@@ -9,16 +9,18 @@
 }
 else
 {
-    <div class="pg-container">
-        <div class="pg-card">
-            <h2>Profile</h2>
+    <div class="pg-container pg-fade-in">
+        <div class="pg-page-header">
+            <h1 class="pg-page-title">Profile</h1>
+        </div>
 
+        <div class="pg-card">
             <div class="pg-profile-info">
-                <div class="pg-avatar">
-                    @(AuthService.CurrentUser?.FirstName?.FirstOrDefault())@(AuthService.CurrentUser?.LastName?.FirstOrDefault())
+                <div class="pg-avatar pg-avatar-lg">
+                    @GetInitials()
                 </div>
-                <h3>@AuthService.CurrentUser?.FirstName @AuthService.CurrentUser?.LastName</h3>
-                <p class="pg-text-secondary">@AuthService.CurrentUser?.Email</p>
+                <h3 style="margin:var(--pg-space-1) 0">@AuthService.CurrentUser?.FirstName @AuthService.CurrentUser?.LastName</h3>
+                <p class="pg-text-secondary pg-caption">@AuthService.CurrentUser?.Email</p>
             </div>
 
             <div class="pg-divider"></div>
@@ -28,9 +30,18 @@ else
                 <span class="pg-detail-value pg-mono">@AuthService.CurrentUser?.UserId</span>
             </div>
             <div class="pg-detail-row">
-                <span class="pg-detail-label">Token expires</span>
-                <span class="pg-detail-value">@AuthService.CurrentUser?.ExpiresAt.ToString("g")</span>
+                <span class="pg-detail-label">Email</span>
+                <span class="pg-detail-value">@AuthService.CurrentUser?.Email</span>
             </div>
+            @if (AuthService.CurrentUser?.Roles is not null && AuthService.CurrentUser.Roles.Any())
+            {
+                <div class="pg-detail-row">
+                    <span class="pg-detail-label">Roles</span>
+                    <span class="pg-detail-value">
+                        @string.Join(", ", AuthService.CurrentUser.Roles)
+                    </span>
+                </div>
+            }
 
             <div class="pg-divider"></div>
 
@@ -45,6 +56,13 @@ else
     protected override void OnInitialized()
     {
         AuthService.AuthStateChanged += StateHasChanged;
+    }
+
+    private string GetInitials()
+    {
+        var first = AuthService.CurrentUser?.FirstName?.FirstOrDefault() ?? 'U';
+        var last = AuthService.CurrentUser?.LastName?.FirstOrDefault() ?? 'S';
+        return $"{first}{last}";
     }
 
     private async Task HandleLogout()

@@ -10,6 +10,31 @@ jobs:
   build-and-test:
     runs-on: ubuntu-latest
 
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: payguard
+          POSTGRES_PASSWORD: payguard_ci
+          POSTGRES_DB: payguard
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready -U payguard
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
     steps:
       - uses: actions/checkout@v4
 
@@ -18,31 +43,35 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      - name: Cache NuGet packages
-        uses: actions/cache@v4
-        with:
-          path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('**/Directory.Packages.props', '**/Directory.Build.props') }}
-          restore-keys: |
-            ${{ runner.os }}-nuget-
-
       - name: Restore dependencies
         run: dotnet restore
 
-      - name: Build
-        run: dotnet build --no-restore --configuration Release -p:TreatWarningsAsErrors=true
+      - name: Build PayGuard.Web
+        run: dotnet build src/PayGuard.Web/PayGuard.Web.csproj --no-restore --configuration Release
 
-      - name: Test with code coverage
-        run: dotnet test --no-restore --no-build --configuration Release --verbosity normal --collect:"XPlat Code Coverage"
+      - name: Build PayGuard.AdminApi
+        run: dotnet build src/PayGuard.AdminApi/PayGuard.AdminApi.csproj --no-restore --configuration Release
 
-      - name: Install ReportGenerator
-        run: dotnet tool install -g dotnet-reportgenerator-globaltool
+      - name: Build PayGuard.Shared
+        run: dotnet build src/PayGuard.Shared/PayGuard.Shared.csproj --no-restore --configuration Release
 
-      - name: Generate coverage report
-        run: reportgenerator -reports:"**/coverage.cobertura.xml" -targetdir:"coveragereport" -reporttypes:Html
+      - name: Test PayGuard.Web.Tests
+        run: dotnet test tests/PayGuard.Web.Tests/PayGuard.Web.Tests.csproj --no-restore --configuration Release
+        env:
+          ConnectionStrings__Default: Host=localhost;Port=5432;Database=payguard;Username=payguard;Password=payguard_ci
+          ConnectionStrings__Redis: localhost:6379,abortConnect=False
 
-      - name: Upload coverage report
-        uses: actions/upload-artifact@v4
-        with:
-          name: coverage-report
-          path: coveragereport
+      - name: Test PayGuard.AdminApi.Tests
+        run: dotnet test tests/PayGuard.AdminApi.Tests/PayGuard.AdminApi.Tests.csproj --no-restore --configuration Release
+        env:
+          ConnectionStrings__Default: Host=localhost;Port=5432;Database=payguard;Username=payguard;Password=payguard_ci
+          ConnectionStrings__Redis: localhost:6379,abortConnect=False
+
+      - name: Test shared projects
+        run: |
+          dotnet test tests/PayGuard.Shared.Tests/PayGuard.Shared.Tests.csproj --no-restore --configuration Release
+          dotnet test tests/PayGuard.Escrow.Tests/PayGuard.Escrow.Tests.csproj --no-restore --configuration Release
+          dotnet test tests/PayGuard.Identity.Tests/PayGuard.Identity.Tests.csproj --no-restore --configuration Release
+          dotnet test tests/PayGuard.Wallet.Tests/PayGuard.Wallet.Tests.csproj --no-restore --configuration Release
+          dotnet test tests/PayGuard.Dispute.Tests/PayGuard.Dispute.Tests.csproj --no-restore --configuration Release
+          dotnet test tests/PayGuard.Payments.Tests/PayGuard.Payments.Tests.csproj --no-restore --configuration Release

@@ -4,42 +4,41 @@
 @inject IDisputeService DisputeService
 @inject IAuthService AuthService
 @inject NavigationManager Nav
+@inject IToastService ToastService
 
-@if (!AuthService.IsLoggedIn)
+@if (_loading)
 {
-    Nav.NavigateTo("/login");
-    return;
+    <div class="pg-container">
+        <a class="pg-back">← Back</a>
+        <div class="pg-skeleton pg-skeleton-card" style="height:200px"></div>
+        <div class="pg-skeleton pg-skeleton-card" style="height:200px"></div>
+    </div>
 }
-
-<div class="pg-container">
-    <a class="pg-text-secondary" style="cursor:pointer; display:inline-block; margin-bottom:1rem;" @onclick="@(() => Nav.NavigateTo("/disputes"))">
-        &larr; Back to Disputes
-    </a>
-
-    <h2 style="margin-bottom:1rem;">Dispute Detail</h2>
-
-    @if (_loading)
-    {
-        <div class="pg-spinner-container">
-            <div class="pg-spinner"></div>
+else if (_dispute == null)
+{
+    <div class="pg-container">
+        <a href="/disputes" class="pg-back">← Back to Disputes</a>
+        <div class="pg-empty">
+            <div class="pg-empty-icon"><span class="pg-icon pg-icon-search"></span></div>
+            <div class="pg-empty-title">Dispute not found</div>
         </div>
-    }
-    else if (_dispute == null)
-    {
-        <div class="pg-card" style="text-align:center; padding:2rem;">
-            <p class="pg-text-secondary">Dispute not found</p>
-        </div>
-    }
-    else
-    {
-        <div class="pg-card" style="margin-bottom:1rem;">
-            <div class="pg-detail-row">
-                <span class="pg-detail-label">Transaction ID</span>
-                <span class="pg-detail-value pg-mono">@_dispute.TransactionId</span>
+    </div>
+}
+else
+{
+    <div class="pg-container pg-fade-in">
+        <a href="/disputes" class="pg-back">← Back to Disputes</a>
+
+        @* Header *@
+        <div class="pg-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:var(--pg-space-3)">
+                <h2 class="pg-h5" style="margin:0">Dispute Details</h2>
+                <span class="pg-badge @GetStatusBadgeClass(_dispute.Status)">@_dispute.Status</span>
             </div>
+
             <div class="pg-detail-row">
-                <span class="pg-detail-label">Status</span>
-                <span class="pg-detail-value"><span class="pg-badge @GetStatusClass(_dispute.Status)">@_dispute.Status</span></span>
+                <span class="pg-detail-label">Transaction</span>
+                <span class="pg-detail-value pg-mono">@_dispute.TransactionId.ToString()[..8]...</span>
             </div>
             <div class="pg-detail-row">
                 <span class="pg-detail-label">Reason</span>
@@ -47,13 +46,13 @@
             </div>
             <div class="pg-detail-row">
                 <span class="pg-detail-label">Opened</span>
-                <span class="pg-detail-value">@_dispute.CreatedAt.ToString("MMM dd, yyyy h:mm tt")</span>
+                <span class="pg-detail-value">@_dispute.CreatedAt.ToString("MMM dd, yyyy HH:mm")</span>
             </div>
             @if (_dispute.ResolvedAt.HasValue)
             {
                 <div class="pg-detail-row">
                     <span class="pg-detail-label">Resolved</span>
-                    <span class="pg-detail-value">@_dispute.ResolvedAt.Value.ToString("MMM dd, yyyy h:mm tt")</span>
+                    <span class="pg-detail-value">@_dispute.ResolvedAt.Value.ToString("MMM dd, yyyy HH:mm")</span>
                 </div>
             }
             @if (!string.IsNullOrEmpty(_dispute.Resolution))
@@ -72,100 +71,92 @@
             }
         </div>
 
-        <div class="pg-divider"></div>
-
-        <div style="margin-top:1rem;">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem;">
-                <h3 style="margin:0;">Evidence</h3>
-                <button class="pg-btn pg-btn-sm pg-btn-outline" @onclick="() => _showEvidenceForm = !_showEvidenceForm">
-                    @(_showEvidenceForm ? "Cancel" : "Add Evidence")
+        @* Evidence *@
+        <div class="pg-card">
+            <div class="pg-section-header" style="margin-top:0">
+                <h3 class="pg-section-title">Evidence</h3>
+                <button class="pg-btn pg-btn-ghost pg-btn-sm" @onclick="() => _showEvidenceForm = !_showEvidenceForm">
+                    @(_showEvidenceForm ? "Cancel" : "+ Add")
                 </button>
             </div>
 
             @if (_showEvidenceForm)
             {
-                <div class="pg-card" style="margin-bottom:1rem;">
-                    <div class="pg-form">
-                        <div class="pg-field">
-                            <label class="pg-label">File URL</label>
-                            <input class="pg-input" @bind="_evidenceFileUrl" placeholder="https://..." />
-                        </div>
-                        <div class="pg-field">
-                            <label class="pg-label">Description (optional)</label>
-                            <input class="pg-input" @bind="_evidenceDescription" placeholder="Describe the evidence" />
-                        </div>
-                        <button class="pg-btn pg-btn-primary pg-btn-full" @onclick="SubmitEvidence" disabled="@_submittingEvidence">
-                            @if (_submittingEvidence)
-                            {
-                                <span class="pg-spinner" style="width:14px; height:14px;"></span>
-                            }
-                            else
-                            {
-                                @:Submit Evidence
-                            }
-                        </button>
+                <div class="pg-form" style="margin-bottom:var(--pg-space-4)">
+                    <div class="pg-field">
+                        <label class="pg-label">File URL</label>
+                        <input class="pg-input" @bind="_evidenceFileUrl" placeholder="https://..." />
                     </div>
+                    <div class="pg-field">
+                        <label class="pg-label">Description</label>
+                        <input class="pg-input" @bind="_evidenceDescription" placeholder="Describe the evidence" />
+                    </div>
+                    <button class="pg-btn pg-btn-primary pg-btn-full" @onclick="SubmitEvidence" disabled="@_submittingEvidence">
+                        @if (_submittingEvidence) { <span class="pg-spinner pg-spinner-sm"></span> }
+                        else { <span>Submit Evidence</span> }
+                    </button>
                 </div>
             }
 
-            @if (_dispute.Evidence != null && _dispute.Evidence.Any())
+            @if (_dispute.Evidence is not null && _dispute.Evidence.Any())
             {
                 @foreach (var ev in _dispute.Evidence)
                 {
-                    <div class="pg-card" style="margin-bottom:0.5rem;">
-                        <p style="margin:0 0 0.25rem;">@ev.Description</p>
-                        <div style="display:flex; justify-content:space-between; align-items:center;">
-                            <a class="pg-text-sm" href="@ev.FileUrl" target="_blank">@ev.FileUrl</a>
-                            <span class="pg-text-muted pg-text-sm">@ev.UploadedAt.ToString("MMM dd, yyyy")</span>
+                    <div class="pg-card" style="margin-bottom:var(--pg-space-2);padding:var(--pg-space-3)">
+                        <div style="display:flex;justify-content:space-between;align-items:flex-start">
+                            <div style="flex:1;min-width:0">
+                                <p class="pg-caption" style="margin-bottom:var(--pg-space-1)">@ev.Description</p>
+                                <a class="pg-caption pg-link pg-text-truncate" href="@ev.FileUrl" target="_blank" style="display:block">@ev.FileUrl</a>
+                            </div>
+                            <span class="pg-small pg-text-muted">@ev.UploadedAt.ToString("MMM dd")</span>
                         </div>
                     </div>
                 }
             }
             else
             {
-                <p class="pg-text-muted">No evidence submitted yet.</p>
+                <p class="pg-caption pg-text-muted">No evidence submitted yet.</p>
             }
         </div>
 
-        <div class="pg-divider" style="margin-top:1rem;"></div>
+        @* Messages *@
+        <div class="pg-card">
+            <h3 class="pg-section-title" style="margin-bottom:var(--pg-space-3)">Messages</h3>
 
-        <div style="margin-top:1rem;">
-            <h3 style="margin-bottom:0.75rem;">Messages</h3>
-
-            @if (_messages != null && _messages.Any())
+            @if (_messages is not null && _messages.Any())
             {
-                @foreach (var msg in _messages)
-                {
-                    <div class="pg-card" style="@(MessageCardStyle(msg.IsAdminMessage))">
-                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.25rem;">
-                            <span class="pg-text-sm" style="font-weight:600;">@(msg.SenderId == AuthService.CurrentUser?.UserId ? "You" : "Admin")</span>
-                            <span class="pg-text-muted pg-text-sm">@msg.CreatedAt.ToString("MMM dd, yyyy h:mm tt")</span>
+                <div class="pg-messages">
+                    @foreach (var msg in _messages)
+                    {
+                        var isSelf = msg.SenderId == AuthService.CurrentUser?.UserId;
+                        <div class="pg-message @(isSelf ? "pg-message-self" : "") @(msg.IsAdminMessage ? "pg-message-admin" : "")">
+                            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:var(--pg-space-1)">
+                                <span class="pg-caption" style="font-weight:600">@(isSelf ? "You" : msg.IsAdminMessage ? "Admin" : "User")</span>
+                                <span class="pg-small pg-text-muted">@msg.CreatedAt.ToString("MMM dd, HH:mm")</span>
+                            </div>
+                            <p class="pg-message-text">@msg.Message</p>
                         </div>
-                        <p style="margin:0;">@msg.Message</p>
-                    </div>
-                }
+                    }
+                </div>
             }
             else
             {
-                <p class="pg-text-muted">No messages yet.</p>
+                <p class="pg-caption pg-text-muted" style="margin-bottom:var(--pg-space-3)">No messages yet.</p>
             }
 
-            <div style="display:flex; gap:0.5rem; margin-top:0.75rem;">
-                <input class="pg-input" style="flex:1;" @bind="_newMessage" placeholder="Type a message..." @onkeydown="HandleMessageKeydown" />
-                <button class="pg-btn pg-btn-primary pg-btn-sm" @onclick="SendMessage" disabled="@(_sendingMessage || string.IsNullOrWhiteSpace(_newMessage))">
-                    @if (_sendingMessage)
-                    {
-                        <span class="pg-spinner" style="width:14px; height:14px;"></span>
-                    }
-                    else
-                    {
-                        @:Send
-                    }
+            <div class="pg-row">
+                <input class="pg-input" style="flex:1" @bind="_newMessage" placeholder="Type a message..."
+                       @onkeydown="HandleMessageKeydown" />
+                <button class="pg-btn pg-btn-primary pg-btn-sm"
+                        @onclick="SendMessage"
+                        disabled="@(_sendingMessage || string.IsNullOrWhiteSpace(_newMessage))">
+                    @if (_sendingMessage) { <span class="pg-spinner pg-spinner-sm"></span> }
+                    else { <span>Send</span> }
                 </button>
             </div>
         </div>
-    }
-</div>
+    </div>
+}
 
 @code {
     [Parameter] public Guid Id { get; set; }
@@ -184,7 +175,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        if (!AuthService.IsLoggedIn) return;
+        if (!AuthService.IsLoggedIn) { Nav.NavigateTo("/login"); return; }
         await LoadData();
     }
 
@@ -196,79 +187,50 @@
         {
             var disputeTask = DisputeService.GetAsync(Id);
             var messagesTask = DisputeService.GetMessagesAsync(Id);
-
             await Task.WhenAll(disputeTask, messagesTask);
-
             _dispute = await disputeTask;
-            var messageResults = await messagesTask;
-            _messages = messageResults?.ToList();
+            _messages = (await messagesTask)?.ToList();
         }
-        finally
-        {
-            _loading = false;
-            StateHasChanged();
-        }
+        finally { _loading = false; }
     }
 
     private async Task SubmitEvidence()
     {
         if (string.IsNullOrWhiteSpace(_evidenceFileUrl)) return;
-
         _submittingEvidence = true;
-        StateHasChanged();
         try
         {
-            var request = new AddEvidenceRequest(_evidenceFileUrl, _evidenceDescription);
-            await DisputeService.AddEvidenceAsync(Id, request);
-            _evidenceFileUrl = "";
-            _evidenceDescription = "";
-            _showEvidenceForm = false;
+            await DisputeService.AddEvidenceAsync(Id, new AddEvidenceRequest(_evidenceFileUrl, _evidenceDescription));
+            _evidenceFileUrl = ""; _evidenceDescription = ""; _showEvidenceForm = false;
             await LoadData();
         }
-        finally
-        {
-            _submittingEvidence = false;
-            StateHasChanged();
-        }
+        finally { _submittingEvidence = false; }
     }
 
     private async Task SendMessage()
     {
         if (string.IsNullOrWhiteSpace(_newMessage) || _sendingMessage) return;
-
         _sendingMessage = true;
-        StateHasChanged();
         try
         {
-            var request = new AddDisputeMessageRequest(_newMessage);
-            await DisputeService.AddMessageAsync(Id, request);
+            await DisputeService.AddMessageAsync(Id, new AddDisputeMessageRequest(_newMessage));
             _newMessage = "";
             await LoadData();
         }
-        finally
-        {
-            _sendingMessage = false;
-            StateHasChanged();
-        }
+        finally { _sendingMessage = false; }
     }
 
     private async Task HandleMessageKeydown(KeyboardEventArgs e)
     {
         if (e.Key == "Enter" && !string.IsNullOrWhiteSpace(_newMessage))
-        {
             await SendMessage();
-        }
     }
 
-    private static string MessageCardStyle(bool isAdmin) => isAdmin
-        ? "margin-bottom:0.5rem; background-color:rgba(79,70,229,0.08);"
-        : "margin-bottom:0.5rem;";
-
-    private string GetStatusClass(string status) => status switch
+    private string GetStatusBadgeClass(string status) => status switch
     {
-        "Open" => "badge-amber",
-        "Resolved" => "badge-green",
-        "Dismissed" => "badge-red",
-        _ => ""
+        "Open" or "UnderReview" => "pg-badge pg-badge-warning",
+        "Resolved" => "pg-badge pg-badge-success",
+        "Dismissed" => "pg-badge pg-badge-danger",
+        _ => "pg-badge pg-badge-muted"
     };
 }

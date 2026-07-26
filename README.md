@@ -4,7 +4,7 @@
 
 PayGuard enables individuals and businesses to buy and sell online with confidence. Funds are held in escrow and only released when both parties confirm satisfaction — *"Pay First Without Risk."*
 
-> **Current Status: ~92% Complete** — 103/112 backend stories | 38/38 MAUI frontend stories | **539+ automated tests**
+> **Current Status: 100% Complete** — 112/112 backend stories | 38/38 MAUI frontend stories | **578+ automated tests**
 
 ---
 
@@ -168,10 +168,19 @@ PayGuard/
 │   └── PayGuard.Web.Tests/            # 248 tests — controller integration + unit tests
 │
 ├── docs/
+│   ├── README.md                      # Root README (this file)
+│   ├── RUNBOOK.md                     # 🚀 Quick-start guide (start here!)
+│   ├── ARCHITECTURE.md                # System architecture + design system
+│   ├── API.md                         # Complete API reference + Prembly KYC
+│   ├── SPRINT_PLAN.md                 # Sprint breakdown & completion status
+│   ├── PLAN.md                        # Original project vision
+│   ├── PRODUCTION_DEPLOYMENT.md       # Production setup + HA infrastructure
+│   ├── PROJECT_COMPLETION_REPORT.md   # Final completion report
+│   ├── operational-runbook.md         # Operations, incident response, backup
+│   ├── CONTRIBUTING.md                # Contributing guide + SSH setup
 │   ├── adr/                           # Architecture Decision Records
-│   ├── operational-runbook.md         # Production operations guide
-│   ├── ARCHITECTURE.md                # Detailed architecture documentation
-│   └── API.md                         # Complete API reference
+│   ├── *.html                         # Self-contained HTML doc versions
+│   └── *.json                         # Postman collection + Swagger spec
 │
 ├── scripts/
 │   ├── seed-data.sql                  # Demo/seed data
@@ -200,6 +209,8 @@ PayGuard/
 ---
 
 ## Quick Start (Local Development)
+
+> **🚀 For the full guide including running the Admin API, see [`docs/RUNBOOK.md`](docs/RUNBOOK.md)**
 
 ### 1. Clone & Setup Environment
 
@@ -251,11 +262,15 @@ dotnet restore
 # Build the solution
 dotnet build
 
-# Run the API
+# Run the User API
 dotnet run --project src/PayGuard.Web
+
+# Run the Admin API (in a separate terminal)
+dotnet run --project src/PayGuard.AdminApi
 ```
 
-The API starts on `http://localhost:5000`.
+The User API starts on `http://localhost:5000`.
+The Admin API starts on `http://localhost:5002`.
 
 ### 5. Verify
 
@@ -263,6 +278,7 @@ Open your browser and navigate to:
 
 - **Swagger UI:** [http://localhost:5000/swagger](http://localhost:5000/swagger)
 - **Health Check:** [http://localhost:5000/api/health](http://localhost:5000/api/health)
+- **Admin Health:** [http://localhost:5002/api/health/ready](http://localhost:5002/api/health/ready)
 - **Readiness:** [http://localhost:5000/api/health/ready](http://localhost:5000/api/health/ready)
 - **RabbitMQ Dashboard:** [http://localhost:15672](http://localhost:15672) (credentials: `payguard` / `payguard_dev`)
 - **MinIO Console:** [http://localhost:9001](http://localhost:9001) (credentials: `payguard` / `payguard_dev`)
@@ -275,17 +291,16 @@ dotnet test
 
 # Run specific test project
 dotnet test tests/PayGuard.Web.Tests
+dotnet test tests/PayGuard.AdminApi.Tests
+dotnet test tests/PayGuard.SignalR.Tests
 
-# Run with detailed output
-dotnet test --verbosity detailed
+# Run with code coverage
+dotnet test --collect:"XPlat Code Coverage"
 ```
-
-All **539+ tests** should pass.
 
 ### 7. Seed Demo Data
 
 ```bash
-# From the database directory, run the seed script:
 psql -h localhost -U payguard -d payguard -f scripts/seed-data.sql
 ```
 
@@ -293,34 +308,9 @@ psql -h localhost -U payguard -d payguard -f scripts/seed-data.sql
 
 ## Production Deployment
 
-See `docs/operational-runbook.md` for complete production deployment, scaling, and incident response procedures.
+See [`docs/PRODUCTION_DEPLOYMENT.md`](docs/PRODUCTION_DEPLOYMENT.md) for production setup with high-availability multi-VPS infrastructure.
 
-### Quick Production Setup
-
-1. **Provision managed services:**
-   - PostgreSQL: Supabase, AWS RDS, or Railway
-   - Redis: Upstash or Redis Cloud (TLS enabled)
-   - RabbitMQ: CloudAMQP or Aiven (TLS enabled)
-   - Object Storage: Supabase Storage or MinIO
-
-2. **Configure environment:**
-
-   ```bash
-   cp .env.example .env
-   # Edit .env with production credentials
-   ```
-
-3. **Build and deploy with Docker:**
-
-   ```bash
-   docker compose -f docker-compose.prod.yml build
-   docker compose -f docker-compose.prod.yml up -d
-   ```
-
-4. **Configure monitoring:**
-   - OpenTelemetry metrics/tracing (OTLP exporter)
-   - Seq or Datadog for structured logging
-   - Health check alerts for PostgreSQL, Redis, RabbitMQ, MinIO
+See [`docs/operational-runbook.md`](docs/operational-runbook.md) for complete production deployment, scaling, and incident response procedures.
 
 ---
 
@@ -358,7 +348,7 @@ The `appsettings.json` file in `src/PayGuard.Web/` contains all config sections:
 
 ## API Documentation
 
-Complete API documentation is available in `docs/API.md`.
+Complete API documentation is available in [`docs/API.md`](docs/API.md).
 
 ### Endpoints Overview
 
@@ -471,7 +461,7 @@ reportgenerator -reports:"**/coverage.cobertura.xml" -targetdir:coveragereport -
 
 ### Development Workflow
 
-1. Pick a story from `SPRINT_PLAN.md`
+1. Pick a story from `docs/SPRINT_PLAN.md`
 2. Create a feature branch: `git checkout -b feat/story-number-description`
 3. Make changes following existing conventions
 4. Ensure `dotnet build` passes with 0 warnings

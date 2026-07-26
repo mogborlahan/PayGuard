@@ -7,6 +7,16 @@
 
 ## Executive Summary
 
+### Vision
+To become Nigeria's most trusted transaction protection platform, enabling individuals and businesses to buy and sell online with confidence, transparency, and security.
+
+### Mission
+To provide affordable, accessible, and transparent transaction protection services that empower Nigerians to engage in e-commerce without fear of fraud or financial loss.
+
+**Value Proposition:** *"Pay First Without Risk"*
+
+---
+
 PayGuard has achieved **100% completion** across all 112 backend stories, all 38 MAUI frontend stories, and all 8 test projects. The end-to-end smoke test passes all 17 checks, confirming the full user journey from registration through transaction lifecycle works correctly.
 
 ### Key Metrics

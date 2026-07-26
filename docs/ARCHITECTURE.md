@@ -621,6 +621,191 @@ steps:
 
 ---
 
-> **Document Version:** 1.0  
-> **Last Updated:** July 11, 2026  
-> **See Also:** `PROJECT_DOCUMENTATION.md` | `SPRINT_PLAN.md` | `docs/operational-runbook.md`
+---
+
+## 11. UI/UX Design System
+
+> **Source:** `design-UI.txt` — Premium enterprise-grade design philosophy
+
+The following design system is inspired by Stripe Dashboard, Wise, Revolut, Linear, Apple Wallet, and Notion.
+
+### 11.1 Core Design Philosophy
+
+The application must communicate:
+
+- **Absolute Trust** — Every screen answers: Where is my money? Who controls it? What happens next?
+- **Financial Security** — Never prioritize aesthetics over clarity
+- **Transparency** — Always explain where funds are, deadlines, and consequences of inaction
+- **Premium Experience** — Minimal, clean, high whitespace, professional fintech
+
+### 11.2 Color System
+
+| Token | Hex | Usage |
+|-------|-----|-------|
+| Deep Trust Navy | `#0A2540` | Navigation, headers, brand, primary text |
+| Accent Indigo | `#635BFF` | Primary CTA, active states, highlights, focus states |
+| Success Green | `#00C853` | Funds secured, completed escrow, verification success |
+| Warning Amber | `#F59E0B` | Awaiting response, deadline approaching |
+| Danger Red | `#FF3B30` | Dispute, failed payment, errors |
+| Escrow Purple | `#7C3AED` | Locked funds, funds in escrow |
+| Background | `#FFFFFF` / `#F8FAFC` | Primary + secondary backgrounds |
+| Border | `#E5E7EB` | Subtle borders |
+| Text | `#0A2540` / `#64748B` | Primary + secondary text |
+
+### 11.3 Typography
+
+- **Primary Font:** Inter (alternative: SF Pro Display)
+- **Weights:** 400 Regular, 500 Medium, 600 SemiBold, 700 Bold
+- **Scale:** 48 (Display) → 12 (Small), line height 120% headings / 150% body
+
+### 11.4 Spacing & Layout
+
+- **8-point grid:** 4, 8, 12, 16, 20, 24, 32, 40, 48, 56, 64, 80, 96
+- **Border Radius:** Inputs/Buttons 14px, Cards 20px, Modal 28px, Bottom Sheet 32px
+- **Shadows:** Small `0 2px 8px rgba(0,0,0,.05)`, Medium `0 6px 24px rgba(0,0,0,.08)`, Large `0 12px 40px rgba(0,0,0,.12)`
+- **Grid:** Mobile 4-col (16px margins), Tablet 8-col, Desktop 12-col
+
+### 11.5 Navigation
+
+- **Mobile Bottom Nav:** Dashboard, Transactions, Wallet, Messages, Profile + FAB (Start Escrow)
+- **Desktop Sidebar:** Dashboard, Escrows, Wallet, Contracts, Payments, Disputes, Messages, Notifications, Settings
+
+### 11.6 Escrow Timeline Requirements
+
+Every escrow must show a complete visual timeline:
+```
+Created → Buyer Funded → Funds Held → Seller Accepted → Work Started
+→ Delivered → Buyer Review → Funds Released → Completed
+```
+If disputed:
+```
+Delivered → Dispute Opened → Evidence Submitted → Mediator Review → Decision → Released
+```
+Each step must include timestamp, responsible party, notes, and attachments.
+
+### 11.7 Transaction Card Requirements
+
+Every escrow card must display: Buyer, Seller, Amount, Currency, Status, Progress, Deadline, Risk Indicator, Action Required, Open Button.
+
+### 11.8 Microinteractions
+
+- **Funding:** Money animates into lock icon
+- **Release:** Lock opens, funds animate into wallet
+- **Verification:** Shield animation
+- **Dispute:** Card changes to warning color, timeline updates immediately
+- **Duration:** 150-300ms spring easing only, no excessive bouncing
+
+### 11.9 Accessibility
+
+- WCAG AA minimum (contrast ratio 4.5:1)
+- Touch targets 48x48 minimum
+- Screen reader support, keyboard navigation, dynamic font scaling, reduced motion
+- Color should never be the only indicator of status
+
+### 11.10 Empty States
+
+Every empty screen must include: illustration, explanation, primary CTA, secondary CTA. Never show blank pages.
+
+### 11.11 Security UX
+
+- Biometric login, PIN verification, device verification
+- Multi-factor authentication, session timeout, fraud detection, audit log
+
+---
+
+## 12. Trust & Security Architecture
+
+> **Source:** `trust.txt` — OTP security, trust score calculation, and fraud ring visualization
+
+### 12.1 OTP Security Architecture
+
+To defend against compromised/reverse-engineered apps intercepting OTPs:
+
+#### 12.1.1 Cryptographic Device Binding
+- When a user registers, generate a cryptographic key pair (Public/Private) using the phone's hardware security module (Android Keystore / iOS Keychain)
+- When entering OTP, the MAUI app signs the OTP payload with the device's private key
+- Backend rejects OTPs not signed by the registered hardware key
+
+#### 12.1.2 Time-Based Network Fingerprinting
+- Capture a cryptographic hash of the user's network state (IP range, ISP, location)
+- Backend ties the generated Voice-OTP to that specific network fingerprint
+- If OTP submission comes from a different IP range or known VPN, the transaction is locked
+
+#### 12.1.3 Voice-to-UI Channel Binding
+- When WiFicall.ng calls the user, the voice says: "Your code is 5082. Please verify that your app screen shows the word 'BLUEBERRY'. "
+- Simultaneously, the MAUI screen displays that word
+- Prevents vishing/social engineering attacks
+
+#### 12.1.4 Push-to-Voice Step-Up (SIM-Swap Killer)
+- Voice calls cannot be triggered via unauthenticated API requests
+- Request must be signed by valid JWT matching a logged-in session
+- Login from new device requires approval via silent push notification on registered device
+
+### 12.2 Trust Score Formula
+
+```
+Final Score = (Base Score × Volume Modifier) - Dispute Penalty
+```
+
+**Base Score (Recent Performance):**
+- Calculated from last 30 transactions (rolling 90-day window)
+- Measures percentage of flawless, dispute-free transactions
+- Range: 0-100
+
+**Volume Modifier (Capital Guard):**
+```
+Volume Modifier = Average Transaction Value / Current Transaction Value
+```
+- Capped at 1.0 (never artificially inflates)
+- Can shrink drastically if seller goes out of their depth
+- Example: Seller avg ₦10,000, tries to sell ₦500,000 item → modifier = 0.02 → score plummets
+
+**Dispute Penalty (Velocity Kill-Switch):**
+- 1 active dispute = -20 points
+- 2 active disputes = -50 points
+- 3+ active disputes = -100 points (instant red)
+
+### 12.3 Color Ring Visualization
+
+| Score Range | Color | Message |
+|-------------|-------|---------|
+| 0-39 | 🔴 Red | CRITICAL: User's trading profile doesn't match transaction value |
+| 40-74 | 🟡 Yellow | NOTICE: Reliable for small trades, limited history with large amounts |
+| 75-100 | 🟢 Green | VERIFIED: Proven track record handling transactions of this size |
+
+### 12.4 Audit Trail
+
+Every time a trust score crosses a threshold, log to immudb:
+`USER_XYZ_RING_TRIGGERED_RED_AT_TIMESTAMP`
+Provides absolute audit trail for dispute resolution.
+
+---
+
+## 13. Feature Requirements
+
+> **Source:** `feature.txt` — Payment link fee visibility and contract creator
+
+### 13.1 Fee Visibility Before Generation
+
+When a seller types in an amount (e.g., ₦500,000), the dashboard must instantly show:
+```
+Item Price:       ₦500,000
+Platform Fee (1%): -₦5,000
+Your Payout:       ₦495,000
+```
+Add an info bubble: "We charge 1% from your payout, and 1% from the buyer at checkout to secure this transaction."
+
+### 13.2 Payment Link as Contract Creator
+
+The generated link is not just a payment gate — it's a legally binding escrow agreement:
+
+Required fields (enforced by backend):
+- **Category** (e.g., Electronics, Fashion, Services)
+- **Detailed Description** (e.g., "Used iPhone 14, 128GB, Battery Health 85%, No scratches")
+- **Inspection Window** (hours/days the buyer has to check the item before auto-release)
+
+---
+
+> **Document Version:** 2.0  
+> **Last Updated:** July 12, 2026  
+> **See Also:** `API.md` | `operational-runbook.md` | `RUNBOOK.md` | `PRODUCTION_DEPLOYMENT.md`

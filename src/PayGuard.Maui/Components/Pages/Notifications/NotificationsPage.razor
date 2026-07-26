@@ -7,35 +7,31 @@
 
 @if (_loading)
 {
-    <div class="pg-spinner-container">
-        <div class="pg-spinner"></div>
+    <div class="pg-container">
+        <div class="pg-skeleton pg-skeleton-title"></div>
+        <div class="pg-skeleton pg-skeleton-card"></div>
+        <div class="pg-skeleton pg-skeleton-card"></div>
     </div>
-}
-else if (!_isLoggedIn)
-{
-    Nav.NavigateTo("/login");
 }
 else
 {
-    <div class="pg-container">
-        <h1>Notifications</h1>
+    <div class="pg-container pg-fade-in">
+        <div class="pg-page-header">
+            <h1 class="pg-page-title">Notifications</h1>
+        </div>
 
         @if (_unreadCount > 0)
         {
-            <div class="pg-alert pg-alert-warning">
-                @($"{_unreadCount} unread notification{(_unreadCount == 1 ? "" : "s")}")
+            <div class="pg-alert pg-alert-info">
+                @_unreadCount unread notification@(_unreadCount == 1 ? "" : "s")
             </div>
         }
 
-        <div class="pg-stat-grid">
-            <button class="pg-btn @(_filter == "all" ? "pg-btn-primary" : "pg-btn-outline") pg-btn-sm"
-                    @onclick='() => SetFilter("all")'>
-                All
-            </button>
-            <button class="pg-btn @(_filter == "unread" ? "pg-btn-primary" : "pg-btn-outline") pg-btn-sm"
-                    @onclick='() => SetFilter("unread")'>
-                Unread
-            </button>
+        <div class="pg-tabs">
+            <button class="pg-tab @(_filter == "all" ? "pg-tab-active" : "")"
+                    @onclick='() => SetFilter("all")'>All</button>
+            <button class="pg-tab @(_filter == "unread" ? "pg-tab-active" : "")"
+                    @onclick='() => SetFilter("unread")'>Unread</button>
         </div>
 
         @if (_notifications.Any())
@@ -45,48 +41,39 @@ else
                 {
                     <div class="pg-notification-item @(notification.IsRead ? "pg-notification-read" : "pg-notification-unread")"
                          @onclick="() => HandleNotificationClick(notification)">
-                        <div class="pg-detail-row">
-                            <div class="pg-detail-label @(notification.IsRead ? "" : "pg-text-bold")">
+                        <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:var(--pg-space-1)">
+                            <span class="pg-caption" style="font-weight:@(notification.IsRead ? "500" : "600")">
                                 @notification.Subject
-                            </div>
-                            <div class="pg-detail-value">
-                                <span class="pg-badge pg-badge-sm @ChannelBadgeClass(notification.Channel)">
-                                    @notification.Channel
-                                </span>
-                            </div>
+                            </span>
+                            <span class="pg-badge pg-badge-sm pg-badge-muted">@notification.Channel</span>
                         </div>
-
-                        <p class="pg-text-muted pg-text-truncate-2">@notification.Body</p>
-
-                        <div class="pg-text-sm pg-text-muted">
-                            @notification.CreatedAt.ToString("MMM dd, yyyy HH:mm")
-                        </div>
-
-                        <div class="pg-divider"></div>
+                        <p class="pg-caption pg-text-secondary pg-text-truncate-2" style="margin-bottom:var(--pg-space-1)">
+                            @notification.Body
+                        </p>
+                        <span class="pg-small pg-text-muted">@notification.CreatedAt.ToString("MMM dd, yyyy HH:mm")</span>
                     </div>
+                    @if (notification != _notifications.Last())
+                    {
+                        <div class="pg-divider" style="margin:0"></div>
+                    }
                 }
             </div>
 
             @if (_hasMore)
             {
                 <button class="pg-btn pg-btn-outline pg-btn-full"
-                        disabled="@_isLoadingMore"
-                        @onclick="LoadMore">
-                    @if (_isLoadingMore)
-                    {
-                        <span class="pg-spinner"></span>
-                    }
-                    else
-                    {
-                        @("Load More")
-                    }
+                        disabled="@_isLoadingMore" @onclick="LoadMore">
+                    @if (_isLoadingMore) { <span class="pg-spinner pg-spinner-sm"></span> }
+                    else { <span>Load More</span> }
                 </button>
             }
         }
         else
         {
-            <div class="pg-card">
-                <p class="pg-text-secondary">No notifications yet</p>
+            <div class="pg-empty">
+                <div class="pg-empty-icon"><span class="pg-icon pg-icon-empty-bell"></span></div>
+                <div class="pg-empty-title">No notifications</div>
+                <div class="pg-empty-text">You're all caught up! Notifications will appear here.</div>
             </div>
         }
     </div>
@@ -94,7 +81,6 @@ else
 
 @code {
     private bool _loading = true;
-    private bool _isLoggedIn;
     private bool _isLoadingMore;
     private int _unreadCount;
     private string _filter = "all";
@@ -103,23 +89,9 @@ else
     private const int PageSize = 20;
     private bool _hasMore = true;
 
-    private string ChannelBadgeClass(string channel) => channel?.ToLower() switch
-    {
-        "email" => "pg-badge-info",
-        "sms" => "pg-badge-warning",
-        "in-app" => "pg-badge-primary",
-        _ => ""
-    };
-
     protected override async Task OnInitializedAsync()
     {
-        _isLoggedIn = AuthService.IsLoggedIn;
-        if (!_isLoggedIn)
-        {
-            Nav.NavigateTo("/login");
-            return;
-        }
-
+        if (!AuthService.IsLoggedIn) { Nav.NavigateTo("/login"); return; }
         await LoadNotifications();
         _unreadCount = await NotificationService.GetUnreadCountAsync();
         _loading = false;
@@ -128,41 +100,27 @@ else
     private async Task LoadNotifications()
     {
         _currentPage = 1;
-        _notifications = (await NotificationService.ListAsync(
-            _filter == "unread",
-            _currentPage,
-            PageSize)).ToList();
+        _notifications = (await NotificationService.ListAsync(_filter == "unread", _currentPage, PageSize)).ToList();
         _hasMore = _notifications.Count >= PageSize;
     }
 
     private async Task LoadMore()
     {
         _isLoadingMore = true;
-        StateHasChanged();
-
         try
         {
             _currentPage++;
-            var moreNotifications = (await NotificationService.ListAsync(
-                _filter == "unread",
-                _currentPage,
-                PageSize)).ToList();
-
-            _notifications.AddRange(moreNotifications);
-            _hasMore = moreNotifications.Count >= PageSize;
+            var more = (await NotificationService.ListAsync(_filter == "unread", _currentPage, PageSize)).ToList();
+            _notifications.AddRange(more);
+            _hasMore = more.Count >= PageSize;
         }
-        finally
-        {
-            _isLoadingMore = false;
-            StateHasChanged();
-        }
+        finally { _isLoadingMore = false; }
     }
 
     private async Task SetFilter(string filter)
     {
         _filter = filter;
         await LoadNotifications();
-        StateHasChanged();
     }
 
     private async Task HandleNotificationClick(NotificationResult notification)
@@ -174,7 +132,6 @@ else
             if (idx >= 0)
                 _notifications[idx] = notification with { IsRead = true, ReadAt = DateTime.UtcNow };
             _unreadCount = Math.Max(0, _unreadCount - 1);
-            StateHasChanged();
         }
     }
 }
