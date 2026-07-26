@@ -56,20 +56,54 @@ public static class ErrorCatalog
         ["SESSION_EXPIRED"] = new("Your session has expired. Please log in again.", false, "RETRY"),
         ["INSUFFICIENT_FUNDS"] = new("Insufficient funds to complete this transaction.", false, "REVIEW_INPUT"),
         ["MAINTENANCE_MODE"] = new("The platform is undergoing maintenance. Please try again shortly.", true, "NONE"),
+        ["DATABASE_ERROR"] = new("A database error occurred. The system may be temporarily unavailable. Please try again.", true, "RETRY"),
+        ["DEPENDENCY_ERROR"] = new("An external service failed to respond. Please try again.", true, "RETRY"),
+        ["TIMEOUT"] = new("The operation timed out. Please try again.", true, "RETRY"),
+        ["BAD_REQUEST"] = new("The request was malformed or contains invalid data.", false, "REVIEW_INPUT"),
     };
 
     private static readonly Dictionary<string, string> ExceptionMap = new()
     {
+        // ── Validation / Argument errors ─────────────────────────────
         ["ArgumentException"] = "VALIDATION_ERROR",
         ["ArgumentNullException"] = "VALIDATION_ERROR",
         ["ArgumentOutOfRangeException"] = "VALIDATION_ERROR",
+        ["FormatException"] = "BAD_REQUEST",
+        ["InvalidDataException"] = "BAD_REQUEST",
+        ["InvalidCastException"] = "BAD_REQUEST",
+
+        // ── Not Found ────────────────────────────────────────────────
         ["KeyNotFoundException"] = "NOT_FOUND",
+
+        // ── Auth / Security ──────────────────────────────────────────
         ["UnauthorizedAccessException"] = "UNAUTHORIZED",
+        ["SecurityException"] = "UNAUTHORIZED",
+
+        // ── State / Conflict ─────────────────────────────────────────
         ["InvalidOperationException"] = "CONFLICT",
+        ["ObjectDisposedException"] = "CONFLICT",
+        ["NullReferenceException"] = "INTERNAL_ERROR",
+
+        // ── Timeouts ─────────────────────────────────────────────────
         ["TimeoutException"] = "SERVICE_TIMEOUT",
+        ["TaskCanceledException"] = "TIMEOUT",
+        ["OperationCanceledException"] = "TIMEOUT",
+
+        // ── External Services ────────────────────────────────────────
         ["HttpRequestException"] = "EXTERNAL_DOWN",
-        ["TaskCanceledException"] = "SERVICE_TIMEOUT",
-        ["OperationCanceledException"] = "SERVICE_TIMEOUT",
+        ["WebException"] = "EXTERNAL_DOWN",
+        ["SocketException"] = "DEPENDENCY_ERROR",
+
+        // ── Database ─────────────────────────────────────────────────
+        ["DbUpdateException"] = "DATABASE_ERROR",
+        ["DbUpdateConcurrencyException"] = "DATABASE_ERROR",
+        ["PostgresException"] = "DATABASE_ERROR",
+        ["NpgsqlException"] = "DATABASE_ERROR",
+        ["SqlException"] = "DATABASE_ERROR",
+
+        // ── I/O ──────────────────────────────────────────────────────
+        ["IOException"] = "DEPENDENCY_ERROR",
+        ["EndOfStreamException"] = "DEPENDENCY_ERROR",
     };
 }
 
