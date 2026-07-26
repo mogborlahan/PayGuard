@@ -661,6 +661,7 @@ async function loadDashboard() {
                                 <div class="stat-sub">Open: ${sla.disputeOpenCount ?? 0} | Breached: ${sla.disputeBreachedCount ?? 0}</div>
             </div>
         </div>` : ''}
+        <div id="degradedDepsSection" style="display:none"></div>
         <div class="section-header" style="margin-top:16px"><h2>Quick Actions</h2></div>
         <div class="stats-grid">
             ${state.user?.roles?.includes('SuperAdmin') || state.user?.roles?.includes('Viewer') ? `
@@ -682,6 +683,9 @@ async function loadDashboard() {
             </div>
         </div>`;
 
+        // Load degraded dependencies
+        loadDegradedDependencies();
+
         // Auto-load trend chart on first dashboard load
         if (typeof Chart !== 'undefined' && !trendChartInitialized) {
             trendChartInitialized = true;
@@ -690,6 +694,37 @@ async function loadDashboard() {
                 if (firstTab) loadTrendChart(7, firstTab);
             }, 200);
         }
+}
+
+// ── Degraded Dependencies ────────────────────────────
+async function loadDegradedDependencies() {
+    const section = document.getElementById('degradedDepsSection');
+    if (!section) return;
+    const deps = await apiGet('/dashboard/degraded-dependencies');
+    if (!deps || !deps.hasDegradedDependencies) {
+        section.style.display = 'none';
+        section.innerHTML = '';
+        return;
+    }
+    var cards = deps.dependencies.filter(function(d) { return !d.isHealthy; }).map(function(d) {
+        var lastGood = d.lastKnownGoodAt ? new Date(d.lastKnownGoodAt).toLocaleString() : 'Unknown';
+        return '<div class="stat-card" style="border-color:var(--danger);border-width:2px">' +
+            '<div class="stat-label" style="color:var(--danger-text)">\u26A0\uFE0F ' + escapeHtml(d.name) + '</div>' +
+            '<div class="stat-value red" style="font-size:16px">' + escapeHtml(d.category) + '</div>' +
+            '<div class="stat-sub" style="margin-top:4px">' +
+            (d.isFallbackActive ? '<span style="color:var(--warning)">Fallback active</span> &middot; ' : '') +
+            'Last known good: ' + lastGood +
+            (d.errorMessage ? '<br><span style="color:var(--danger-text);font-size:11px">' + escapeHtml(d.errorMessage) + '</span>' : '') +
+            '</div>' +
+            '</div>';
+    }).join('');
+    if (cards) {
+        section.innerHTML = '<div class="section-header" style="margin-top:8px"><h2 style="color:var(--danger-text)">\u26A0\uFE0F Degraded Dependencies</h2></div>' +
+            '<div class="stats-grid">' + cards + '</div>';
+        section.style.display = 'block';
+    } else {
+        section.style.display = 'none';
+    }
 }
 
 // ── Users ─────────────────────────────────────────────

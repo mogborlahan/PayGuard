@@ -169,6 +169,16 @@ public class AdminController : AdminBaseController
         }
     }
 
+    [HttpGet("dashboard/degraded-dependencies")]
+    [Authorize(Policy = Permissions.DashboardView)]
+    [ProducesResponseType(typeof(DegradedDependenciesResult), 200)]
+    public async Task<IActionResult> GetDegradedDependencies()
+    {
+        var monitor = HttpContext.RequestServices.GetRequiredService<DependencyHealthMonitor>();
+        var result = await monitor.GetHealthStatusAsync();
+        return Ok(result);
+    }
+
     // ── User Management ────────────────────────────────────────────
 
     [HttpGet("users")]
