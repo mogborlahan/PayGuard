@@ -1,10 +1,75 @@
 using System.Diagnostics;
 using System.Security.Claims;
+using System.Text.RegularExpressions;
 using PayGuard.Admin.Domain;
 using PayGuard.Admin.Infrastructure;
 using PayGuard.AdminApi.Infrastructure;
 
 namespace PayGuard.AdminApi.Middleware;
+
+/// <summary>
+/// Masks personally identifiable information (PII) in strings before they are
+/// written to the audit log. Ensures NIN, BVN, phone numbers, and email addresses
+/// are not stored in plaintext in audit records.
+/// Follows the PayGuard Audit Trail Architecture spec data sensitivity requirements.
+/// </summary>
+internal static class AuditPiiMasker
+{
+    // Nigerian NIN or BVN: exactly 11 digits (both use same pattern)
+    private static readonly Regex ElevenDigitPattern = new(@"\b\d{11}\b", RegexOptions.Compiled);
+    // Phone numbers: Nigerian mobile (0?80/81/90/70...) or international (+234...)
+    private static readonly Regex PhonePattern = new(@"\+?234[0-9]{10}\b|0[789][01][0-9]{8}\b", RegexOptions.Compiled);
+    // Email addresses
+    private static readonly Regex EmailPattern = new(@"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", RegexOptions.Compiled);
+
+    /// <summary>
+    /// Masks all PII patterns found in the input string.
+    /// NIN/BVN: shows last 4 digits only (e.g. *******1234)
+    /// Phone: shows last 4 digits only (e.g. +234********80)
+    /// Email: shows first character and domain (e.g. j***@domain.com)
+    /// </summary>
+    public static string MaskPii(string? input)
+    {
+        if (string.IsNullOrEmpty(input)) return input ?? string.Empty;
+
+        var result = input;
+
+        // Mask phone numbers first (more specific pattern)
+        result = PhonePattern.Replace(result, m =>
+        {
+            var v = m.Value;
+            return v.Length >= 8
+                ? v[..^4].ReplaceCharsWith('*') + v[^4..]
+                : "****";
+        });
+
+        // Mask emails
+        result = EmailPattern.Replace(result, m =>
+        {
+            var email = m.Value;
+            var atIndex = email.IndexOf('@');
+            if (atIndex <= 1) return "*" + email[atIndex..];
+            return email[0] + "****" + email[atIndex..];
+        });
+
+        // Mask NIN/BVN (11-digit numbers not caught by phone patterns)
+        result = ElevenDigitPattern.Replace(result, m =>
+        {
+            var v = m.Value;
+            // Only mask if all digits (catches NIN and BVN)
+            if (v.Length == 11 && v.All(char.IsDigit))
+                return "*******" + v[^4..];
+            return v;
+        });
+
+        return result;
+    }
+
+    private static string ReplaceCharsWith(this string s, char c)
+    {
+        return new string(c, s.Length);
+    }
+}
 
 /// <summary>
 /// Middleware that automatically logs all mutating HTTP requests (POST, PUT, DELETE, PATCH)
@@ -76,13 +141,16 @@ public class AuditLoggingMiddleware
             var repository = scope.ServiceProvider.GetRequiredService<AdminRepository>();
             var immudb = scope.ServiceProvider.GetRequiredService<ImmuDbAuditService>();
 
+            // Mask PII before persisting to audit log
+            var maskedDetails = AuditPiiMasker.MaskPii(details);
+
             // PostgreSQL audit log (primary, durable)
             var log = new AuditLog(
                 adminId: actorId,
                 action: action,
                 entityType: entityType,
                 entityId: entityId,
-                details: details,
+                details: maskedDetails,
                 actorType: "Admin");
 
             await repository.AddAuditLogAsync(log);

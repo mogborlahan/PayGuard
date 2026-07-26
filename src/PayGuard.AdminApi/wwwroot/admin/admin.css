@@ -1899,6 +1899,42 @@ td .cell-mono {
     .modal { padding: 16px; }
 }
 
+/* ── Environment Banner ──────────────────────── */
+.env-banner {
+    padding: 8px 12px;
+    font-size: 11px;
+    font-weight: 700;
+    text-align: center;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    flex-shrink: 0;
+    line-height: 1.3;
+}
+
+.env-production {
+    background: linear-gradient(90deg, #7f1d1d, #991b1b, #7f1d1d);
+    color: #fecaca;
+    border-bottom: 2px solid #ef4444;
+    animation: envPulse 2s ease-in-out infinite;
+}
+
+.env-staging {
+    background: linear-gradient(90deg, #713f12, #854d0e, #713f12);
+    color: #fef9c3;
+    border-bottom: 2px solid #eab308;
+}
+
+.env-development {
+    background: linear-gradient(90deg, #064e3b, #065f46, #064e3b);
+    color: #a7f3d0;
+    border-bottom: 2px solid #22c55e;
+}
+
+@keyframes envPulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.85; }
+}
+
 /* ── Alert Banners ───────────────────────── */
 .alert {
     padding: 10px 14px;

@@ -699,6 +699,29 @@ using (var scope = app.Services.CreateScope())
 // Middleware pipeline
 app.UseDefaultFiles();
 app.UseStaticFiles();
+
+// Inject environment config into admin SPA HTML responses
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path == "/admin/index.html" || context.Request.Path == "/" || context.Request.Path == "/admin")
+    {
+        var originalBody = context.Response.Body;
+        using var memStream = new MemoryStream();
+        context.Response.Body = memStream;
+        await next();
+        memStream.Position = 0;
+        var html = await new StreamReader(memStream).ReadToEndAsync();
+        var envName = context.RequestServices.GetRequiredService<IHostEnvironment>().EnvironmentName;
+        html = html.Replace("</head>", $"<script>window.APP_ENV='{envName}';</script></head>");
+        context.Response.Body = originalBody;
+        await context.Response.WriteAsync(html);
+    }
+    else
+    {
+        await next();
+    }
+});
+
 app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseMiddleware<ApiVersioningMiddleware>();
 app.UseMiddleware<SecurityHeadersMiddleware>();

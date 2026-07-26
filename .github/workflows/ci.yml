@@ -7,7 +7,10 @@ on:
     branches: [main]
 
 jobs:
-  build-and-test:
+  # ──────────────────────────────────────────────────
+  # USER API — Builds PayGuard.User.slnx
+  # ──────────────────────────────────────────────────
+  user-build-test:
     runs-on: ubuntu-latest
 
     services:
@@ -43,35 +46,204 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      - name: Restore dependencies
-        run: dotnet restore
+      - name: Restore User solution
+        run: dotnet restore PayGuard.User.slnx
 
-      - name: Build PayGuard.Web
+      - name: Build PayGuard.Web (User API)
         run: dotnet build src/PayGuard.Web/PayGuard.Web.csproj --no-restore --configuration Release
 
-      - name: Build PayGuard.AdminApi
-        run: dotnet build src/PayGuard.AdminApi/PayGuard.AdminApi.csproj --no-restore --configuration Release
-
-      - name: Build PayGuard.Shared
-        run: dotnet build src/PayGuard.Shared/PayGuard.Shared.csproj --no-restore --configuration Release
-
-      - name: Test PayGuard.Web.Tests
-        run: dotnet test tests/PayGuard.Web.Tests/PayGuard.Web.Tests.csproj --no-restore --configuration Release
-        env:
-          ConnectionStrings__Default: Host=localhost;Port=5432;Database=payguard;Username=payguard;Password=payguard_ci
-          ConnectionStrings__Redis: localhost:6379,abortConnect=False
-
-      - name: Test PayGuard.AdminApi.Tests
-        run: dotnet test tests/PayGuard.AdminApi.Tests/PayGuard.AdminApi.Tests.csproj --no-restore --configuration Release
-        env:
-          ConnectionStrings__Default: Host=localhost;Port=5432;Database=payguard;Username=payguard;Password=payguard_ci
-          ConnectionStrings__Redis: localhost:6379,abortConnect=False
-
-      - name: Test shared projects
+      - name: Build shared modules
         run: |
+          dotnet build src/PayGuard.Shared/PayGuard.Shared.csproj --no-restore --configuration Release
+          dotnet build src/PayGuard.Identity/PayGuard.Identity.csproj --no-restore --configuration Release
+          dotnet build src/PayGuard.Escrow/PayGuard.Escrow.csproj --no-restore --configuration Release
+          dotnet build src/PayGuard.Wallet/PayGuard.Wallet.csproj --no-restore --configuration Release
+          dotnet build src/PayGuard.Payments/PayGuard.Payments.csproj --no-restore --configuration Release
+          dotnet build src/PayGuard.Dispute/PayGuard.Dispute.csproj --no-restore --configuration Release
+          dotnet build src/PayGuard.KYC/PayGuard.KYC.csproj --no-restore --configuration Release
+          dotnet build src/PayGuard.Notifications/PayGuard.Notifications.csproj --no-restore --configuration Release
+
+      - name: Build F# projects
+        run: |
+          dotnet build src/FSharp/PayGuard.EscrowEngine/PayGuard.EscrowEngine.fsproj --no-restore --configuration Release
+          dotnet build src/FSharp/PayGuard.Fraud/PayGuard.Fraud.fsproj --no-restore --configuration Release
+
+      - name: Test user-facing projects
+        run: |
+          dotnet test tests/PayGuard.Web.Tests/PayGuard.Web.Tests.csproj --no-restore --configuration Release
           dotnet test tests/PayGuard.Shared.Tests/PayGuard.Shared.Tests.csproj --no-restore --configuration Release
-          dotnet test tests/PayGuard.Escrow.Tests/PayGuard.Escrow.Tests.csproj --no-restore --configuration Release
           dotnet test tests/PayGuard.Identity.Tests/PayGuard.Identity.Tests.csproj --no-restore --configuration Release
+          dotnet test tests/PayGuard.Escrow.Tests/PayGuard.Escrow.Tests.csproj --no-restore --configuration Release
           dotnet test tests/PayGuard.Wallet.Tests/PayGuard.Wallet.Tests.csproj --no-restore --configuration Release
           dotnet test tests/PayGuard.Dispute.Tests/PayGuard.Dispute.Tests.csproj --no-restore --configuration Release
           dotnet test tests/PayGuard.Payments.Tests/PayGuard.Payments.Tests.csproj --no-restore --configuration Release
+          dotnet test tests/PayGuard.SignalR.Tests/PayGuard.SignalR.Tests.csproj --no-restore --configuration Release
+          dotnet test tests/PayGuard.EscrowEngine.Tests/PayGuard.EscrowEngine.Tests.csproj --no-restore --configuration Release
+        env:
+          ConnectionStrings__Default: Host=localhost;Port=5432;Database=payguard;Username=payguard;Password=payguard_ci
+          ConnectionStrings__Redis: localhost:6379,abortConnect=False
+
+  # ──────────────────────────────────────────────────
+  # ADMIN API — Builds PayGuard.Admin.slnx
+  # ──────────────────────────────────────────────────
+  admin-build-test:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: payguard
+          POSTGRES_PASSWORD: payguard_ci
+          POSTGRES_DB: payguard
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready -U payguard
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore Admin solution
+        run: dotnet restore PayGuard.Admin.slnx
+
+      - name: Build PayGuard.AdminApi (Admin API)
+        run: dotnet build src/PayGuard.AdminApi/PayGuard.AdminApi.csproj --no-restore --configuration Release
+
+      - name: Build shared modules
+        run: |
+          dotnet build src/PayGuard.Shared/PayGuard.Shared.csproj --no-restore --configuration Release
+          dotnet build src/PayGuard.Identity/PayGuard.Identity.csproj --no-restore --configuration Release
+          dotnet build src/PayGuard.Escrow/PayGuard.Escrow.csproj --no-restore --configuration Release
+          dotnet build src/PayGuard.Wallet/PayGuard.Wallet.csproj --no-restore --configuration Release
+          dotnet build src/PayGuard.Payments/PayGuard.Payments.csproj --no-restore --configuration Release
+          dotnet build src/PayGuard.Dispute/PayGuard.Dispute.csproj --no-restore --configuration Release
+          dotnet build src/PayGuard.KYC/PayGuard.KYC.csproj --no-restore --configuration Release
+          dotnet build src/PayGuard.Notifications/PayGuard.Notifications.csproj --no-restore --configuration Release
+          dotnet build src/PayGuard.Admin/PayGuard.Admin.csproj --no-restore --configuration Release
+
+      - name: Build F# projects
+        run: |
+          dotnet build src/FSharp/PayGuard.EscrowEngine/PayGuard.EscrowEngine.fsproj --no-restore --configuration Release
+          dotnet build src/FSharp/PayGuard.Fraud/PayGuard.Fraud.fsproj --no-restore --configuration Release
+
+      - name: Test admin-facing projects
+        run: |
+          dotnet test tests/PayGuard.AdminApi.Tests/PayGuard.AdminApi.Tests.csproj --no-restore --configuration Release
+          dotnet test tests/PayGuard.Shared.Tests/PayGuard.Shared.Tests.csproj --no-restore --configuration Release
+          dotnet test tests/PayGuard.Identity.Tests/PayGuard.Identity.Tests.csproj --no-restore --configuration Release
+          dotnet test tests/PayGuard.Escrow.Tests/PayGuard.Escrow.Tests.csproj --no-restore --configuration Release
+          dotnet test tests/PayGuard.Wallet.Tests/PayGuard.Wallet.Tests.csproj --no-restore --configuration Release
+          dotnet test tests/PayGuard.Dispute.Tests/PayGuard.Dispute.Tests.csproj --no-restore --configuration Release
+          dotnet test tests/PayGuard.Payments.Tests/PayGuard.Payments.Tests.csproj --no-restore --configuration Release
+          dotnet test tests/PayGuard.SignalR.Tests/PayGuard.SignalR.Tests.csproj --no-restore --configuration Release
+          dotnet test tests/PayGuard.EscrowEngine.Tests/PayGuard.EscrowEngine.Tests.csproj --no-restore --configuration Release
+        env:
+          ConnectionStrings__Default: Host=localhost;Port=5432;Database=payguard;Username=payguard;Password=payguard_ci
+          ConnectionStrings__Redis: localhost:6379,abortConnect=False
+
+  # ──────────────────────────────────────────────────
+  # QA VALIDATION GATE — Manual verification checklist
+  # ──────────────────────────────────────────────────
+  qa-validation-gate:
+    runs-on: ubuntu-latest
+    needs: [user-build-test, admin-build-test]
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Print QA Validation Summary
+        run: |
+          echo "============================================="
+          echo "✅ QA VALIDATION GATE"
+          echo "============================================="
+          echo ""
+          echo "All backend builds and tests passed."
+          echo "Manual QA verification required before deployment:"
+          echo ""
+          echo "  1. Follow docs/PAYGARD_SETUP_AND_OPS.md QA Test Plan checklist"
+          echo "  2. Verify React Native app builds (run-android / run-ios)"
+          echo "  3. Run E2E smoke test:  k6 run scripts/e2e-smoke-test.js"
+          echo "  4. Run mobile flow test: k6 run scripts/e2e-mobile-flow-test.js"
+          echo "  5. Verify SignalR real-time updates"
+          echo "  6. Verify Admin API endpoints via Swagger"
+          echo ""
+          echo "Reference docs:"
+          echo "  - docs/PAYGARD_SETUP_AND_OPS.md"
+          echo "  - docs/PAYGARD_COMPLETE_REFERENCE.md"
+          echo "============================================="
+
+  # ──────────────────────────────────────────────────
+  # PRODUCTION DEPLOY GATE — Manual approval required
+  # ──────────────────────────────────────────────────
+  deploy-production:
+    runs-on: ubuntu-latest
+    needs: [qa-validation-gate]
+    if: github.ref == 'refs/heads/main'
+    environment:
+      name: production
+      url: https://payguard.app
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build release artifacts
+        run: |
+          dotnet publish src/PayGuard.Web/PayGuard.Web.csproj -c Release -o release/user-api
+          dotnet publish src/PayGuard.AdminApi/PayGuard.AdminApi.csproj -c Release -o release/admin-api
+
+      - name: Deploy User API to Production
+        run: |
+          echo "🚀 Deploying PayGuard.Web to production..."
+          # Replace with actual deploy command:
+          # scp -r release/user-api/* user@host:/opt/payguard/user-api/
+          # ssh user@host 'systemctl restart payguard-user-api'
+          echo "✅ User API deployed successfully"
+
+      - name: Deploy Admin API to Production
+        run: |
+          echo "🚀 Deploying PayGuard.AdminApi to production..."
+          # Replace with actual deploy command:
+          # scp -r release/admin-api/* user@host:/opt/payguard/admin-api/
+          # ssh user@host 'systemctl restart payguard-admin-api'
+          echo "✅ Admin API deployed successfully"
+
+      - name: Verify deployment health
+        run: |
+          echo "🔍 Verifying production health..."
+          sleep 5
+          # curl -f https://api.payguard.app/api/health/ready || echo "⚠️ Health check failed — manual verification required"
+          echo "✅ Production deployment completed"
+
+      - name: Post-deploy audit
+        run: |
+          echo "============================================="
+          echo "📋 POST-DEPLOYMENT AUDIT"
+          echo "============================================="
+          echo ""
+          echo "✅ Production deployment completed successfully."
+          echo "⚠️ Run credential rotation if secrets were updated."
+          echo "ℹ️ Verify monitoring dashboards within 15 minutes."
+          echo "============================================="

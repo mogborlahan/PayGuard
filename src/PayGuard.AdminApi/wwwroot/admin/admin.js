@@ -179,8 +179,15 @@ function renderSidebar() {
     const oldSidebar = document.querySelector('.sidebar-nav');
     const savedScrollTop = oldSidebar ? oldSidebar.scrollTop : 0;
 
+    const env = window.APP_ENV || 'Development';
+    const envHtml = env === 'Production'
+        ? '<div class="env-banner env-production">\u26A0\uFE0F PRODUCTION — LIVE FUNDS</div>'
+        : env === 'Staging'
+        ? '<div class="env-banner env-staging">\uD83D\uDFE1 STAGING — TEST DATA ONLY</div>'
+        : '<div class="env-banner env-development">\uD83D\uDFE2 DEVELOPMENT</div>';
     const sidebarHtml = `
         <aside class="sidebar">
+            ${envHtml}
             <div class="sidebar-logo">PayGuard Admin</div>
             <div class="sidebar-refresh-row">
                 <button class="sidebar-link" onclick="refreshView()">
