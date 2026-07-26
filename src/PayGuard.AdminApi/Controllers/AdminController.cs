@@ -1297,6 +1297,112 @@ public class AdminController : AdminBaseController
         }
     }
 
+    // ── Break-Glass Access ────────────────────────────────────────────
+
+    [HttpPost("break-glass/activate")]
+    [Authorize(Policy = Permissions.SystemConfigEdit)]
+    [ProducesResponseType(typeof(BreakGlassSessionResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> ActivateBreakGlass([FromBody] ActivateBreakGlassCommand command)
+    {
+        var adminId = GetUserId();
+        var cmd = command with { RequestedBy = adminId };
+        var service = HttpContext.RequestServices.GetRequiredService<BreakGlassService>();
+
+        var result = await service.ActivateAsync(cmd);
+        if (result.IsFailure)
+            return BadRequest(new ErrorResponse(result.Error!, 400));
+
+        await LogAsync(adminId, "ActivateBreakGlass", "BreakGlassAccess",
+            $"{cmd.Aspect}", $"Drill={cmd.IsDrill}, Duration={cmd.DurationMinutes}min, Reason={cmd.Reason}");
+
+        return Ok(result.Value);
+    }
+
+    [HttpPost("break-glass/{id:guid}/revoke")]
+    [Authorize(Policy = Permissions.SystemConfigEdit)]
+    [ProducesResponseType(typeof(BreakGlassSessionResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> RevokeBreakGlass(Guid id, [FromBody] RevokeBreakGlassCommand body)
+    {
+        var adminId = GetUserId();
+        var service = HttpContext.RequestServices.GetRequiredService<BreakGlassService>();
+
+        var cmd = new RevokeBreakGlassCommand(id, adminId, body.Reason);
+        var result = await service.RevokeAsync(cmd);
+        if (result.IsFailure)
+            return BadRequest(new ErrorResponse(result.Error!, 400));
+
+        await LogAsync(adminId, "RevokeBreakGlass", "BreakGlassAccess", id.ToString(), body.Reason);
+        return Ok(result.Value);
+    }
+
+    [HttpGet("break-glass/active")]
+    [Authorize(Policy = Permissions.DashboardView)]
+    [ProducesResponseType(200)]
+    public async Task<IActionResult> GetActiveBreakGlassSessions()
+    {
+        var service = HttpContext.RequestServices.GetRequiredService<BreakGlassService>();
+        var result = await service.GetActiveSessionsAsync();
+        return Ok(new { items = result.Value ?? [], totalCount = (result.Value ?? []).Count });
+    }
+
+    [HttpGet("break-glass/history")]
+    [Authorize(Policy = Permissions.DashboardView)]
+    [ProducesResponseType(200)]
+    public async Task<IActionResult> GetBreakGlassHistory([FromQuery] int page = 1, [FromQuery] int pageSize = 50)
+    {
+        var service = HttpContext.RequestServices.GetRequiredService<BreakGlassService>();
+        var result = await service.GetAllSessionsAsync(page, pageSize);
+        return Ok(new { items = result.Value ?? [], totalCount = (result.Value ?? []).Count });
+    }
+
+    // ── Error Events ───────────────────────────────────────────────────
+
+    [HttpGet("error-events")]
+    [Authorize(Policy = Permissions.DashboardView)]
+    [ProducesResponseType(200)]
+    public async Task<IActionResult> GetErrorEvents(
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        [FromQuery] string? severity = null,
+        [FromQuery] string? source = null,
+        [FromQuery] string? category = null,
+        [FromQuery] bool? unresolvedOnly = null,
+        [FromQuery] DateTime? fromDate = null,
+        [FromQuery] DateTime? toDate = null)
+    {
+        var service = HttpContext.RequestServices.GetRequiredService<ErrorEventsService>();
+        var result = await service.GetErrorEventsAsync(page, pageSize, severity, source, category, unresolvedOnly, fromDate, toDate);
+        return Ok(new { items = result.Value ?? [], totalCount = (result.Value ?? []).Count });
+    }
+
+    [HttpGet("error-events/trends")]
+    [Authorize(Policy = Permissions.DashboardView)]
+    [ProducesResponseType(typeof(ErrorTrendsResult), 200)]
+    public async Task<IActionResult> GetErrorTrends([FromQuery] int days = 30)
+    {
+        var service = HttpContext.RequestServices.GetRequiredService<ErrorEventsService>();
+        var result = await service.GetErrorTrendsAsync(days);
+        return Ok(result);
+    }
+
+    [HttpPost("error-events/{id:guid}/resolve")]
+    [Authorize(Policy = Permissions.SystemConfigEdit)]
+    [ProducesResponseType(typeof(ErrorEventResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
+    public async Task<IActionResult> ResolveErrorEvent(Guid id)
+    {
+        var adminId = GetUserId();
+        var service = HttpContext.RequestServices.GetRequiredService<ErrorEventsService>();
+        var result = await service.ResolveErrorAsync(id, adminId);
+        if (result.IsFailure)
+            return NotFound(new ErrorResponse(result.Error!, 404));
+
+        await LogAsync(adminId, "ResolveErrorEvent", "ErrorEvent", id.ToString(), "Error event resolved");
+        return Ok(result.Value);
+    }
+
     // ── Private Helpers ────────────────────────────────────────────
 
     private async Task UpdateUserKycAfterReview(Guid userId, KYCStatus status)

@@ -164,6 +164,8 @@ function renderSidebar() {
         { id: 'audit', label: 'Audit Logs', icon: '<path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>' },
         { id: 'config', label: 'Configurations', icon: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>' },
         { id: 'adapters', label: 'Adapters', icon: '<path d="M4 9V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4"/><path d="M2 9h20v6H2z"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>' },
+        { id: 'breakglass', label: 'Break-Glass', icon: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>' },
+        { id: 'errorevents', label: 'Error Events', icon: '<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>' },
     ];
 
     function renderNavGroup(items) {
@@ -239,6 +241,8 @@ function switchView(view) {
         case 'lockdown': loadLockdown(); break;
         case 'mock': loadMockMode(); break;
         case 'teams': loadTeams(); break;
+        case 'breakglass': loadBreakGlass(); break;
+        case 'errorevents': loadErrorEvents(); break;
     }
 }
 
@@ -290,6 +294,8 @@ function refreshView() {
         case 'lockdown': loadLockdown(); break;
         case 'mock': loadMockMode(); break;
         case 'teams': loadTeams(); break;
+        case 'breakglass': loadBreakGlass(); break;
+        case 'errorevents': loadErrorEvents(); break;
     }
 }
 
@@ -2133,4 +2139,262 @@ async function resetMockData() {
     if (!confirm('Delete ALL mock transactions and reset mock mode to defaults? This cannot be undone.')) return;
     var res = await apiPost('/mock/reset');
     if (res) { toast('All mock data reset', 'success'); loadMockMode(); }
+}
+
+// ── Break-Glass Access ────────────────────────────────
+async function loadBreakGlass() {
+    const main = document.getElementById('mainContent');
+    main.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+
+    const [activeRes, historyRes] = await Promise.all([
+        apiGet('/break-glass/active'),
+        apiGet('/break-glass/history?page=' + state.page + '&pageSize=' + state.pageSize),
+    ]);
+
+    const activeItems = (activeRes && activeRes.items) || [];
+    const historyItems = (historyRes && historyRes.items) || [];
+
+    function renderSessionCard(s) {
+        const expiresIn = new Date(s.expiresAt).getTime() - Date.now();
+        const expiresStr = expiresIn > 0 ? Math.ceil(expiresIn / 60000) + ' min remaining' : 'Expired';
+        const drillBadge = s.isDrill ? '<span class="badge badge-yellow" style="margin-left:4px">DRILL</span>' : '';
+        const statusBadge = s.status === 'Active'
+            ? '<span class="badge badge-green">Active</span>'
+            : s.status === 'Expired'
+            ? '<span class="badge badge-gray">Expired</span>'
+            : '<span class="badge badge-red">Revoked</span>';
+        return '<div class="stat-card" style="border-color:' + (s.isActive ? 'var(--danger)' : 'var(--border)') + ';border-width:' + (s.isActive ? '2px' : '1px') + '">' +
+            '<div class="card-header" style="display:flex;justify-content:space-between;align-items:center">' +
+            '<span class="badge badge-red" style="font-size:13px;padding:4px 12px">\u26A0\uFE0F ' + escapeHtml(s.aspect) + '</span>' +
+            statusBadge + drillBadge +
+            '</div>' +
+            '<p style="margin:8px 0;font-size:13px">' + escapeHtml(s.reason) + '</p>' +
+            '<div class="stat-sub" style="font-size:11px">' +
+            'Started: ' + new Date(s.createdAt).toLocaleString() + '<br>' +
+            'Expires: ' + new Date(s.expiresAt).toLocaleString() + ' (' + expiresStr + ')' +
+            (s.status === 'Revoked' ? '<br>Revoked: ' + escapeHtml(s.revocationReason || '') : '') +
+            '</div>' +
+            (s.isActive
+                ? '<button class="btn btn-sm btn-danger" style="margin-top:8px" onclick="revokeBreakGlass(\'' + s.id + '\')">Revoke Access</button>'
+                : '') +
+            '</div>';
+    }
+
+    const activeCards = activeItems.length > 0
+        ? activeItems.map(renderSessionCard).join('')
+        : '<p class="text-muted">No active break-glass sessions</p>';
+
+    const historyRows = historyItems.length > 0
+        ? historyItems.map(s =>
+            '<tr>' +
+            '<td><span class="badge badge-red" style="font-size:11px">' + escapeHtml(s.aspect) + '</span></td>' +
+            '<td>' + escapeHtml(s.status) + '</td>' +
+            '<td style="max-width:200px;overflow:hidden;text-overflow:ellipsis">' + escapeHtml(s.reason) + '</td>' +
+            '<td>' + new Date(s.createdAt).toLocaleString() + '</td>' +
+            '<td>' + (s.expiresAt ? new Date(s.expiresAt).toLocaleString() : '-') + '</td>' +
+            (s.status === 'Revoked' ? '<td>' + escapeHtml(s.revocationReason || 'Manual revocation') + '</td>' : '<td>-</td>') +
+            '</tr>'
+        ).join('')
+        : '<tr><td colspan="6" class="text-muted text-center">No break-glass history</td></tr>';
+
+    const aspects = ['All', 'Registration', 'Transactions', 'Withdrawals', 'KycVendor', 'PaymentVendor', 'IvrVendor', 'LockdownOverride'];
+    const aspectOptions = aspects.map(function(a) {
+        return '<option value="' + a + '">' + a + '</option>';
+    }).join('');
+
+    main.innerHTML = `
+        <div class="section-header">
+            <h2>\u26A0\uFE0F Break-Glass Access</h2>
+            <p class="section-subtitle">Emergency override mechanism. When activated, normal system controls (lockdown, adapter checks, maker-checker) are bypassed for the selected aspect. All activations are time-limited and audited.</p>
+        </div>
+        <div class="card" style="padding:20px;margin-bottom:20px;border-color:var(--danger);border-width:2px">
+            <h3 style="margin-bottom:12px">Activate Break-Glass</h3>
+            <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:end">
+                <div style="flex:1;min-width:150px">
+                    <label class="form-label-compact">Aspect</label>
+                    <select id="bg-aspect" class="form-select" style="width:100%">${aspectOptions}</select>
+                </div>
+                <div style="flex:1;min-width:120px">
+                    <label class="form-label-compact">Duration (min)</label>
+                    <input type="number" id="bg-duration" class="form-input" value="60" min="15" max="480" style="width:100%">
+                </div>
+                <div style="flex:2;min-width:250px">
+                    <label class="form-label-compact">Reason</label>
+                    <input type="text" id="bg-reason" class="form-input" placeholder="Detailed justification required" style="width:100%">
+                </div>
+                <div style="display:flex;gap:4px;align-items:center;padding-bottom:4px">
+                    <input type="checkbox" id="bg-drill" style="margin:0">
+                    <label for="bg-drill" style="font-size:12px;margin:0">Drill</label>
+                </div>
+                <button class="btn btn-danger" onclick="activateBreakGlass()">Activate</button>
+            </div>
+            <p id="bg-error" style="color:var(--danger);font-size:12px;margin-top:8px;display:none"></p>
+        </div>
+        <div class="section-header" style="margin-top:20px"><h3>Active Sessions</h3></div>
+        <div class="stats-grid" id="bg-active-sessions">${activeCards}</div>
+        <div class="section-header" style="margin-top:20px"><h3>History</h3></div>
+        <div class="table-container">
+            <table>
+                <thead><tr><th>Aspect</th><th>Status</th><th>Reason</th><th>Activated</th><th>Expires</th><th>Revocation</th></tr></thead>
+                <tbody>${historyRows}</tbody>
+            </table>
+        </div>`;
+}
+
+async function activateBreakGlass() {
+    const aspect = document.getElementById('bg-aspect').value;
+    const duration = parseInt(document.getElementById('bg-duration').value, 10);
+    const reason = document.getElementById('bg-reason').value.trim();
+    const isDrill = document.getElementById('bg-drill').checked;
+    const errorEl = document.getElementById('bg-error');
+
+    if (!reason || reason.length < 10) {
+        errorEl.textContent = 'Please provide a detailed reason (at least 10 characters)';
+        errorEl.style.display = 'block';
+        return;
+    }
+    if (isNaN(duration) || duration < 15 || duration > 480) {
+        errorEl.textContent = 'Duration must be between 15 and 480 minutes';
+        errorEl.style.display = 'block';
+        return;
+    }
+    errorEl.style.display = 'none';
+
+    if (!isDrill && !confirm('Are you sure you want to activate break-glass for ' + aspect + '? This bypasses normal system controls. All SuperAdmins will be notified.')) return;
+
+    var res = await apiPost('/break-glass/activate', {
+        aspect: aspect,
+        reason: reason,
+        durationMinutes: duration,
+        isDrill: isDrill
+    });
+    if (res) {
+        toast('Break-glass activated for ' + aspect, 'warning');
+        loadBreakGlass();
+    }
+}
+
+async function revokeBreakGlass(id) {
+    var reason = prompt('Reason for revoking break-glass access:');
+    if (!reason) return;
+    var res = await apiPost('/break-glass/' + id + '/revoke', { reason: reason });
+    if (res) {
+        toast('Break-glass session revoked', 'info');
+        loadBreakGlass();
+    }
+}
+
+// ── Error Events ────────────────────────────────────────
+async function loadErrorEvents() {
+    const main = document.getElementById('mainContent');
+    main.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+
+    const filterParam = '?page=' + state.page + '&pageSize=' + state.pageSize;
+    const searchParam = state.search ? '&severity=' + encodeURIComponent(state.search) : '';
+
+    const [eventsRes, trendsRes] = await Promise.all([
+        apiGet('/error-events' + filterParam + searchParam),
+        apiGet('/error-events/trends?days=30'),
+    ]);
+
+    const items = (eventsRes && eventsRes.items) || [];
+    state.totalCount = (eventsRes && eventsRes.totalCount) || 0;
+    const trends = trendsRes;
+
+    function sevBadge(s) {
+        if (s === 'Critical') return '<span class="badge badge-red">Critical</span>';
+        if (s === 'Error') return '<span class="badge badge-red" style="opacity:0.7">Error</span>';
+        if (s === 'Warning') return '<span class="badge badge-yellow">Warning</span>';
+        return '<span class="badge badge-gray">' + escapeHtml(s) + '</span>';
+    }
+
+    var unresolvedCount = 0;
+    const rows = items.map(function(e) {
+        if (!e.isResolved) unresolvedCount++;
+        return '<tr>' +
+            '<td>' + sevBadge(e.severity) + '</td>' +
+            '<td>' + escapeHtml(e.source) + '</td>' +
+            '<td>' + escapeHtml(e.category) + '</td>' +
+            '<td style="max-width:300px;overflow:hidden;text-overflow:ellipsis">' + escapeHtml(e.message) + '</td>' +
+            '<td>' + (e.correlationId ? '<code style="font-size:10px">' + escapeHtml(e.correlationId.substring(0, 12)) + '...</code>' : '-') + '</td>' +
+            '<td>' + new Date(e.createdAt).toLocaleString() + '</td>' +
+            '<td>' +
+            (e.isResolved
+                ? '<span class="badge badge-green">Resolved</span>'
+                : '<button class="btn btn-sm btn-outline" onclick="resolveErrorEvent(\'' + e.id + '\')">Acknowledge</button>') +
+            '</td>' +
+            '</tr>';
+    }).join('');
+
+    const trendCards = trends && trends.categoryBreakdown
+        ? trends.categoryBreakdown.slice(0, 8).map(function(c) {
+            return '<div class="stat-card" style="text-align:center;padding:12px">' +
+                '<div class="stat-label">' + escapeHtml(c.category) + '</div>' +
+                '<div class="stat-value ' + (c.criticalCount > 0 ? 'red' : '') + '" style="font-size:18px">' + c.count + '</div>' +
+                (c.criticalCount > 0 ? '<div class="stat-sub" style="color:var(--danger-text)">' + c.criticalCount + ' critical</div>' : '') +
+                '</div>';
+        }).join('')
+        : '';
+
+    main.innerHTML = `
+        <div class="section-header">
+            <h2>Error Events</h2>
+            <p class="section-subtitle">System-wide error monitoring and trend analysis for all sources (Admin API, User API, Mobile, Background Services).</p>
+        </div>
+        ${trends ? `
+        <div class="stats-grid" style="margin-bottom:20px">
+            <div class="stat-card">
+                <div class="stat-label">Total (30d)</div>
+                <div class="stat-value">${trends.totalErrors || 0}</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">Unresolved</div>
+                <div class="stat-value red">${trends.unresolvedCount || 0}</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">Unacknowledged</div>
+                <div class="stat-value yellow">${unresolvedCount}</div>
+            </div>
+        </div>
+        ${trendCards ? '<div class="section-header"><h3>Category Breakdown</h3></div><div class="stats-grid" style="margin-bottom:20px">' + trendCards + '</div>' : ''}
+        ` : ''}
+        <div class="search-bar" style="margin-bottom:16px">
+            <select id="severityFilter" class="form-select" style="width:auto;margin-right:8px">
+                <option value="">All Severities</option>
+                <option value="Critical">Critical</option>
+                <option value="Error">Error</option>
+                <option value="Warning">Warning</option>
+                <option value="Info">Info</option>
+            </select>
+            <button class="btn btn-sm btn-primary" onclick="applyErrorFilter()">Filter</button>
+            <button class="btn btn-sm btn-outline" onclick="clearErrorFilter()">Clear</button>
+        </div>
+        <div class="table-container">
+            <table>
+                <thead><tr><th>Severity</th><th>Source</th><th>Category</th><th>Message</th><th>Correlation ID</th><th>Time</th><th>Status</th></tr></thead>
+                <tbody>${rows.length > 0 ? rows : '<tr><td colspan="7" class="text-center text-muted">No error events found</td></tr>'}</tbody>
+            </table>
+        </div>
+        ${renderPagination()}`;
+}
+
+function applyErrorFilter() {
+    state.search = document.getElementById('severityFilter').value;
+    state.page = 1;
+    loadErrorEvents();
+}
+
+function clearErrorFilter() {
+    state.search = '';
+    state.page = 1;
+    document.getElementById('severityFilter').value = '';
+    loadErrorEvents();
+}
+
+async function resolveErrorEvent(id) {
+    var res = await apiPost('/error-events/' + id + '/resolve');
+    if (res) {
+        toast('Error event acknowledged', 'success');
+        loadErrorEvents();
+    }
 }

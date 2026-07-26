@@ -230,11 +230,12 @@ builder.Services.AddScoped<DashboardService>();
 builder.Services.AddScoped<ImmuDbAuditService>();
 builder.Services.AddScoped<TrustScoreEventService>();
 builder.Services.AddScoped<ConsolidatedAuditService>();
-builder.Services.AddSingleton<DependencyHealthMonitor>();
+builder.Services.AddScoped<DependencyHealthMonitor>();
 builder.Services.AddSingleton<UserConnectionTracker>();
 builder.Services.AddSingleton<ConfigChangeNotifier>();
 builder.Services.AddHostedService<ConfigChangeListenerService>();
 builder.Services.AddHostedService<AdminSessionRevocationListener>();
+builder.Services.AddHostedService<BreakGlassExpiryService>();
 builder.Services.AddHostedService<PayGuard.Identity.Infrastructure.SessionExpiryService>();
 
 // Adapter selectors with write delegates
@@ -621,6 +622,42 @@ using (var scope = app.Services.CreateScope())
                 ""CreatedAt"" timestamp with time zone NOT NULL, PRIMARY KEY (""Id""))");
         await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_approval_requests_Status ON admin.approval_requests (""Status"")");
         await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_approval_requests_RequestedBy ON admin.approval_requests (""RequestedBy"")");
+
+        // Break-Glass Access Table
+        await adminCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE TABLE IF NOT EXISTS admin.break_glass_access (
+                ""Id"" uuid NOT NULL, ""RequestedBy"" uuid NOT NULL,
+                ""Aspect"" integer NOT NULL, ""Reason"" character varying(1000) NOT NULL,
+                ""Status"" integer NOT NULL DEFAULT 0, ""ExpiresAt"" timestamp with time zone NOT NULL,
+                ""RevokedBy"" uuid, ""RevocationReason"" character varying(500),
+                ""ResolvedAt"" timestamp with time zone, ""IsDrill"" boolean NOT NULL DEFAULT false,
+                ""CreatedAt"" timestamp with time zone NOT NULL, ""UpdatedAt"" timestamp with time zone NOT NULL,
+                PRIMARY KEY (""Id""))");
+        await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_break_glass_access_Status ON admin.break_glass_access (""Status"")");
+        await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_break_glass_access_ExpiresAt ON admin.break_glass_access (""ExpiresAt"")");
+        await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_break_glass_access_RequestedBy ON admin.break_glass_access (""RequestedBy"")");
+
+        // Error Events Table
+        await adminCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE TABLE IF NOT EXISTS admin.error_events (
+                ""Id"" uuid NOT NULL, ""Source"" integer NOT NULL,
+                ""Category"" integer NOT NULL, ""Severity"" integer NOT NULL,
+                ""Message"" character varying(2000) NOT NULL,
+                ""ExceptionType"" character varying(200),
+                ""StackTrace"" text, ""CorrelationId"" character varying(64),
+                ""UserId"" uuid, ""HttpStatusCode"" integer,
+                ""Metadata"" character varying(4000),
+                ""IsResolved"" boolean NOT NULL DEFAULT false,
+                ""ResolvedBy"" uuid, ""ResolvedAt"" timestamp with time zone,
+                ""CreatedAt"" timestamp with time zone NOT NULL,
+                ""UpdatedAt"" timestamp with time zone NOT NULL,
+                PRIMARY KEY (""Id""))");
+        await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_error_events_Severity ON admin.error_events (""Severity"")");
+        await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_error_events_Source ON admin.error_events (""Source"")");
+        await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_error_events_Category ON admin.error_events (""Category"")");
+        await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_error_events_CreatedAt ON admin.error_events (""CreatedAt"")");
+        await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_error_events_IsResolved ON admin.error_events (""IsResolved"")");
+        await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_error_events_CorrelationId ON admin.error_events (""CorrelationId"")");
         Log.Information("Admin tables bootstrapped");
     }
     catch (Exception ex) { Log.Warning(ex, "Could not bootstrap admin tables"); }

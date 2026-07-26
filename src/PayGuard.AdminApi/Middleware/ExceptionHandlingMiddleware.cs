@@ -1,5 +1,7 @@
 using System.Net;
 using System.Text.Json;
+using PayGuard.Admin.Domain;
+using PayGuard.Admin.Infrastructure;
 using PayGuard.Shared.Middleware;
 using static PayGuard.AdminApi.Middleware.CorrelationIdHelper;
 
@@ -31,8 +33,57 @@ public class ExceptionHandlingMiddleware
         {
             var correlationId = context.GetCorrelationId();
             _logger.LogError(ex, "Unhandled exception occurred (CorrelationId: {CorrelationId})", correlationId);
+
+            // Log to error events for trend analysis (best-effort, non-blocking)
+            try
+            {
+                var errorService = context.RequestServices.GetService<ErrorEventsService>();
+                if (errorService is not null)
+                {
+                    var category = MapExceptionToCategory(ex);
+                    var userId = GetUserIdFromContext(context);
+                    await errorService.LogErrorAsync(
+                        ErrorSource.AdminApi,
+                        category,
+                        ErrorSeverity.Error,
+                        ex.Message,
+                        ex.GetType().Name,
+                        ex.StackTrace,
+                        correlationId,
+                        userId,
+                        context.Response.StatusCode > 0 ? context.Response.StatusCode : 500);
+                }
+            }
+            catch { /* Don't let error logging itself break the response */ }
+
             await HandleExceptionAsync(context, ex, correlationId);
         }
+    }
+
+    private static ErrorCategory MapExceptionToCategory(Exception ex)
+    {
+        // Use the exception type name to avoid requiring a direct Npgsql package reference
+        var typeName = ex.GetType().Name;
+        return typeName switch
+        {
+            "UnauthorizedAccessException" => ErrorCategory.Authorization,
+            "ArgumentException" or "ArgumentNullException" or "ArgumentOutOfRangeException" => ErrorCategory.Validation,
+            "KeyNotFoundException" => ErrorCategory.Internal,
+            "TimeoutException" => ErrorCategory.ExternalService,
+            "HttpRequestException" => ErrorCategory.ExternalService,
+            "InvalidOperationException" => ErrorCategory.Internal,
+            "NpgsqlException" or "PostgresException" => ErrorCategory.Database,
+            "DbException" => ErrorCategory.Database,
+            _ => ErrorCategory.Unknown
+        };
+    }
+
+    private static Guid? GetUserIdFromContext(HttpContext context)
+    {
+        var claim = context.User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier);
+        if (claim is not null && Guid.TryParse(claim.Value, out var userId))
+            return userId;
+        return null;
     }
 
     private static async Task HandleExceptionAsync(HttpContext context, Exception exception, string correlationId)

@@ -191,4 +191,151 @@ public class AdminRepository
             .OrderByDescending(a => a.CreatedAt)
             .FirstOrDefaultAsync();
     }
+
+    // ── Break-Glass Access ────────────────────────────────────────────
+
+    public async Task<IReadOnlyList<BreakGlassAccess>> GetActiveBreakGlassSessionsAsync()
+    {
+        return await _context.BreakGlassAccesses
+            .Where(b => b.Status == BreakGlassStatus.Active)
+            .OrderByDescending(b => b.CreatedAt)
+            .ToListAsync();
+    }
+
+    public async Task<IReadOnlyList<BreakGlassAccess>> GetAllBreakGlassSessionsAsync(int skip, int take)
+    {
+        return await _context.BreakGlassAccesses
+            .OrderByDescending(b => b.CreatedAt)
+            .Skip(skip)
+            .Take(take)
+            .ToListAsync();
+    }
+
+    public async Task<int> GetBreakGlassSessionCountAsync()
+    {
+        return await _context.BreakGlassAccesses.CountAsync();
+    }
+
+    public async Task<BreakGlassAccess?> GetBreakGlassSessionByIdAsync(Guid id)
+    {
+        return await _context.BreakGlassAccesses.FindAsync(id);
+    }
+
+    public async Task AddBreakGlassSessionAsync(BreakGlassAccess session)
+    {
+        await _context.BreakGlassAccesses.AddAsync(session);
+        await _context.SaveChangesAsync();
+    }
+
+    public async Task UpdateBreakGlassSessionAsync(BreakGlassAccess session)
+    {
+        _context.BreakGlassAccesses.Update(session);
+        await _context.SaveChangesAsync();
+    }
+
+    public async Task<bool> IsBreakGlassActiveForAspectAsync(BreakGlassAspect aspect)
+    {
+        return await _context.BreakGlassAccesses
+            .AnyAsync(b => b.Status == BreakGlassStatus.Active
+                && b.ExpiresAt > DateTime.UtcNow
+                && (b.Aspect == aspect || b.Aspect == BreakGlassAspect.All));
+    }
+
+    public async Task ExpireStaleBreakGlassSessionsAsync()
+    {
+        var stale = await _context.BreakGlassAccesses
+            .Where(b => b.Status == BreakGlassStatus.Active && b.ExpiresAt <= DateTime.UtcNow)
+            .ToListAsync();
+
+        foreach (var session in stale)
+        {
+            session.Expire();
+        }
+
+        if (stale.Count > 0)
+        {
+            await _context.SaveChangesAsync();
+            _logger.LogInformation("Expired {Count} stale break-glass session(s)", stale.Count);
+        }
+    }
+
+    // ── Error Events ──────────────────────────────────────────────────
+
+    public async Task AddErrorEventAsync(ErrorEvent errorEvent)
+    {
+        await _context.ErrorEvents.AddAsync(errorEvent);
+        await _context.SaveChangesAsync();
+    }
+
+    public async Task<IReadOnlyList<ErrorEvent>> GetErrorEventsAsync(
+        int skip, int take,
+        ErrorSeverity? minSeverity = null,
+        ErrorSource? source = null,
+        ErrorCategory? category = null,
+        bool? unresolvedOnly = null,
+        DateTime? fromDate = null,
+        DateTime? toDate = null)
+    {
+        IQueryable<ErrorEvent> query = _context.ErrorEvents;
+
+        if (minSeverity.HasValue)
+            query = query.Where(e => e.Severity >= minSeverity.Value);
+
+        if (source.HasValue)
+            query = query.Where(e => e.Source == source.Value);
+
+        if (category.HasValue)
+            query = query.Where(e => e.Category == category.Value);
+
+        if (unresolvedOnly == true)
+            query = query.Where(e => !e.IsResolved);
+
+        if (fromDate.HasValue)
+            query = query.Where(e => e.CreatedAt >= fromDate.Value);
+
+        if (toDate.HasValue)
+            query = query.Where(e => e.CreatedAt <= toDate.Value);
+
+        return await query
+            .OrderByDescending(e => e.Severity)
+            .ThenByDescending(e => e.CreatedAt)
+            .Skip(skip)
+            .Take(take)
+            .ToListAsync();
+    }
+
+    public async Task<int> GetErrorEventCountAsync(
+        bool? unresolvedOnly = null,
+        ErrorSeverity? minSeverity = null)
+    {
+        IQueryable<ErrorEvent> query = _context.ErrorEvents;
+
+        if (unresolvedOnly == true)
+            query = query.Where(e => !e.IsResolved);
+
+        if (minSeverity.HasValue)
+            query = query.Where(e => e.Severity >= minSeverity.Value);
+
+        return await query.CountAsync();
+    }
+
+    public async Task<ErrorEvent?> GetErrorEventByIdAsync(Guid id)
+    {
+        return await _context.ErrorEvents.FindAsync(id);
+    }
+
+    public async Task UpdateErrorEventAsync(ErrorEvent errorEvent)
+    {
+        _context.ErrorEvents.Update(errorEvent);
+        await _context.SaveChangesAsync();
+    }
+
+    public async Task<IReadOnlyList<ErrorEvent>> GetErrorEventsForTrendsAsync(int days)
+    {
+        var from = DateTime.UtcNow.AddDays(-days);
+        return await _context.ErrorEvents
+            .Where(e => e.CreatedAt >= from)
+            .OrderBy(e => e.CreatedAt)
+            .ToListAsync();
+    }
 }

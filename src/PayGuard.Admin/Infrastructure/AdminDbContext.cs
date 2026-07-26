@@ -9,6 +9,8 @@ public class AdminDbContext : DbContext
     public DbSet<SystemConfiguration> SystemConfigurations => Set<SystemConfiguration>();
     public DbSet<ApprovalRequest> ApprovalRequests => Set<ApprovalRequest>();
     public DbSet<SystemConfigurationHistory> ConfigurationHistory => Set<SystemConfigurationHistory>();
+    public DbSet<BreakGlassAccess> BreakGlassAccesses => Set<BreakGlassAccess>();
+    public DbSet<ErrorEvent> ErrorEvents => Set<ErrorEvent>();
 
     public AdminDbContext(DbContextOptions<AdminDbContext> options) : base(options) { }
 
@@ -78,6 +80,40 @@ public class AdminDbContext : DbContext
             entity.HasIndex(a => a.Status);
             entity.HasIndex(a => a.TransactionId);
             entity.HasIndex(a => a.RequestedBy);
+        });
+
+        builder.Entity<BreakGlassAccess>(entity =>
+        {
+            entity.ToTable("break_glass_access");
+
+            entity.HasKey(b => b.Id);
+            entity.Property(b => b.Reason).HasMaxLength(1000).IsRequired();
+            entity.Property(b => b.Status).HasConversion<int>().IsRequired();
+            entity.Property(b => b.Aspect).HasConversion<int>().IsRequired();
+            entity.Property(b => b.RevocationReason).HasMaxLength(500);
+            entity.HasIndex(b => b.Status);
+            entity.HasIndex(b => b.RequestedBy);
+            entity.HasIndex(b => b.ExpiresAt);
+        });
+
+        builder.Entity<ErrorEvent>(entity =>
+        {
+            entity.ToTable("error_events");
+
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Message).HasMaxLength(2000).IsRequired();
+            entity.Property(e => e.ExceptionType).HasMaxLength(200);
+            entity.Property(e => e.CorrelationId).HasMaxLength(64);
+            entity.Property(e => e.Source).HasConversion<int>().IsRequired();
+            entity.Property(e => e.Category).HasConversion<int>().IsRequired();
+            entity.Property(e => e.Severity).HasConversion<int>().IsRequired();
+            entity.Property(e => e.Metadata).HasMaxLength(4000);
+            entity.HasIndex(e => e.Source);
+            entity.HasIndex(e => e.Category);
+            entity.HasIndex(e => e.Severity);
+            entity.HasIndex(e => e.CreatedAt);
+            entity.HasIndex(e => e.IsResolved);
+            entity.HasIndex(e => e.CorrelationId);
         });
     }
 }
