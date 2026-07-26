@@ -169,11 +169,12 @@ public class LockdownController : AdminBaseController
         { ExpectedVersion = globalVersion, Tier = 2, IsSecret = false });
 
         var severity = request.Enable ? "CRITICAL" : "INFO";
-        _logger.LogWarning("[{Severity}] Global lockdown {(request.Enable ? "ACTIVATED" : "DEACTIVATED")} by admin {AdminId}",
-            severity, adminId);
+        var actionLabel = request.Enable ? "ACTIVATED" : "DEACTIVATED";
+        _logger.LogWarning("[{Severity}] Global lockdown {ActionLabel} by admin {AdminId}",
+            severity, actionLabel, adminId);
 
         await LogAdminActionAsync(adminId, "GlobalLockdown", "System", "lockdown.global",
-            $"Global lockdown {(request.Enable ? "ACTIVATED" : "DEACTIVATED")}. Affected: {string.Join(", ", results)}");
+            $"Global lockdown {actionLabel}. Affected: {string.Join(", ", results)}");
 
         return Ok(new
         {
