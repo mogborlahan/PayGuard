@@ -803,86 +803,11 @@ public class AdminController : AdminBaseController
         return Ok(result.Value);
     }
 
-    // ── Disputes ───────────────────────────────────────────────────
-
-    [HttpGet("disputes/pending")]
-    [Authorize(Policy = Permissions.DisputesView)]
-    [ProducesResponseType(typeof(IReadOnlyList<DisputeResult>), 200)]
-    public async Task<IActionResult> GetPendingDisputes()
-    {
-        var open = await _disputeService.GetDisputesByStatusAsync(DisputeStatus.Open);
-        var underReview = await _disputeService.GetDisputesByStatusAsync(DisputeStatus.UnderReview);
-        var all = new List<DisputeResult>();
-
-        if (open.IsSuccess && open.Value is not null) all.AddRange(open.Value);
-        if (underReview.IsSuccess && underReview.Value is not null) all.AddRange(underReview.Value);
-
-        return Ok(all.OrderByDescending(d => d.CreatedAt).ToList());
-    }
-
-    [HttpGet("disputes/{id:guid}")]
-    [Authorize(Policy = Permissions.DisputesView)]
-    [ProducesResponseType(typeof(DisputeResult), 200)]
-    [ProducesResponseType(typeof(ErrorResponse), 404)]
-    public async Task<IActionResult> GetDispute(Guid id)
-    {
-        var result = await _disputeService.GetDisputeAsync(id);
-        if (result.IsFailure)
-            return NotFound(new ErrorResponse(result.Error!, 404));
-
-        return Ok(result.Value);
-    }
-
-    [HttpPost("disputes/{id:guid}/escalate")]
-    [Authorize(Policy = Permissions.DisputesEscalate)]
-    [ProducesResponseType(typeof(DisputeResult), 200)]
-    [ProducesResponseType(typeof(ErrorResponse), 400)]
-    public async Task<IActionResult> EscalateDispute(Guid id, [FromBody] EscalateDisputeRequest request)
-    {
-        var adminId = GetUserId();
-        var result = await _disputeService.EscalateDisputeAsync(new EscalateDisputeCommand(id, adminId, request.Notes));
-        if (result.IsFailure)
-            return BadRequest(new ErrorResponse(result.Error!, 400));
-
-        await LogAsync(adminId, "EscalateDispute", "Dispute", id.ToString(), request.Notes);
-        return Ok(result.Value);
-    }
-
-    [HttpPost("disputes/{id:guid}/resolve")]
-    [Authorize(Policy = Permissions.DisputesResolve)]
-    [ProducesResponseType(typeof(DisputeResult), 200)]
-    [ProducesResponseType(typeof(ErrorResponse), 400)]
-    public async Task<IActionResult> ResolveDispute(Guid id, [FromBody] ResolveDisputeRequest request)
-    {
-        var adminId = GetUserId();
-        var result = await _disputeService.ResolveDisputeAsync(new ResolveDisputeCommand(
-            id, adminId, request.Resolution, request.Severity, request.FaultParty, request.AdminNotes));
-
-        if (result.IsFailure)
-            return BadRequest(new ErrorResponse(result.Error!, 400));
-
-        await LogAsync(adminId, "ResolveDispute", "Dispute", id.ToString(), request.Resolution);
-        return Ok(result.Value);
-    }
-
-    [HttpPost("disputes/{id:guid}/dismiss")]
-    [Authorize(Policy = Permissions.DisputesDismiss)]
-    [ProducesResponseType(typeof(DisputeResult), 200)]
-    [ProducesResponseType(typeof(ErrorResponse), 400)]
-    public async Task<IActionResult> DismissDispute(Guid id, [FromBody] DismissDisputeRequest request)
-    {
-        var adminId = GetUserId();
-        var result = await _disputeService.DismissDisputeAsync(new DismissDisputeCommand(
-            id, adminId, request.Reason, request.AdminNotes));
-
-        if (result.IsFailure)
-            return BadRequest(new ErrorResponse(result.Error!, 400));
-
-        await LogAsync(adminId, "DismissDispute", "Dispute", id.ToString(), request.Reason);
-        return Ok(result.Value);
-    }
-
     // ── Payments ───────────────────────────────────────────────────
+
+    // NOTE: Dispute endpoints (pending, get, escalate, resolve, dismiss) are
+    // handled by the dedicated DisputesController at api/v1/admin/disputes/*
+    // to avoid ambiguous route conflicts.
 
     [HttpGet("payments")]
     [Authorize(Policy = Permissions.PaymentsView)]

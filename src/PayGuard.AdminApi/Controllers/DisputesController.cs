@@ -79,6 +79,34 @@ public class DisputesController : AdminBaseController
     }
 
     /// <summary>
+    /// Admin escalates a dispute to a higher review level.
+    /// </summary>
+    [HttpPost("{id:guid}/escalate")]
+    [Authorize(Policy = Permissions.DisputesEscalate)]
+    [ProducesResponseType(typeof(DisputeResult), 200)]
+    [ProducesResponseType(400)]
+    public async Task<IActionResult> Escalate(Guid id, [FromBody] EscalateDisputeRequest request)
+    {
+        try
+        {
+            var adminId = GetUserId();
+            var command = new EscalateDisputeCommand(id, adminId, request.Notes);
+            var result = await _disputeService.EscalateDisputeAsync(command);
+
+            if (result.IsFailure)
+                return BadRequest(new { message = result.Error ?? "Failed to escalate dispute" });
+
+            _logger.LogInformation("Admin {AdminId} escalated dispute {Id} with notes: {Notes}", adminId, id, request.Notes);
+            return Ok(result.Value);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to escalate dispute {Id}", id);
+            return BadRequest(new { message = $"Failed to escalate dispute: {ex.Message}" });
+        }
+    }
+
+    /// <summary>
     /// Admin resolves a dispute with resolution details.
     /// </summary>
     [HttpPost("{id:guid}/resolve")]
