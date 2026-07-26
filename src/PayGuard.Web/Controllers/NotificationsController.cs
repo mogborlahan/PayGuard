@@ -20,16 +20,13 @@ namespace PayGuard.Web.Controllers;
 public class NotificationsController : BaseController
 {
     private readonly NotificationService _notificationService;
-    private readonly DeviceTokenRepository _deviceTokenRepository;
     private readonly NotificationDigestService _digestService;
 
     public NotificationsController(
         NotificationService notificationService,
-        DeviceTokenRepository deviceTokenRepository,
         NotificationDigestService digestService)
     {
         _notificationService = notificationService;
-        _deviceTokenRepository = deviceTokenRepository;
         _digestService = digestService;
     }
 
@@ -114,52 +111,8 @@ public class NotificationsController : BaseController
 
     #endregion
 
-    #region Push Notification Device Tokens
-
-    /// <summary>
-    /// Register a device token for push notifications (FCM).
-    /// Called by mobile/web clients on first launch and periodically to keep tokens fresh.
-    /// </summary>
-    [HttpPost("devices")]
-    [ProducesResponseType(200)]
-    [ProducesResponseType(typeof(ErrorResponse), 400)]
-    public async Task<IActionResult> RegisterDevice([FromBody] RegisterDeviceTokenRequest request)
-    {
-        var userId = GetUserId();
-
-        var validPlatforms = new[] { "android", "ios", "web" };
-        if (!validPlatforms.Contains(request.Platform.ToLowerInvariant()))
-            return BadRequest(new ErrorResponse(
-                $"Invalid platform. Allowed: {string.Join(", ", validPlatforms)}", 400));
-
-        var token = await _deviceTokenRepository.RegisterTokenAsync(userId, request.Token, request.Platform);
-        return Ok(new { id = token.Id, platform = token.Platform, isActive = token.IsActive });
-    }
-
-    /// <summary>
-    /// Unregister a device token (e.g., on logout or when the user disables push).
-    /// </summary>
-    [HttpDelete("devices/{token}")]
-    [ProducesResponseType(200)]
-    public async Task<IActionResult> UnregisterDevice(string token)
-    {
-        await _deviceTokenRepository.UnregisterTokenAsync(token);
-        return Ok(new { message = "Device token unregistered" });
-    }
-
-    /// <summary>
-    /// Unregister all device tokens for the current user (e.g., on logout-all).
-    /// </summary>
-    [HttpDelete("devices")]
-    [ProducesResponseType(200)]
-    public async Task<IActionResult> UnregisterAllDevices()
-    {
-        var userId = GetUserId();
-        await _deviceTokenRepository.UnregisterAllUserTokensAsync(userId);
-        return Ok(new { message = "All device tokens unregistered" });
-    }
-
-    #endregion
+    // Device token management has been removed from the user-facing API.
+    // Device registration is handled server-side or via admin endpoints only.
 
 }
 

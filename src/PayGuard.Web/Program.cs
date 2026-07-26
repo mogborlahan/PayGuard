@@ -18,7 +18,6 @@ using PayGuard.KYC;
 using PayGuard.Notifications;
 using PayGuard.Payments;
 using PayGuard.Shared.Enums;
-using PayGuard.Wallet;
 using PayGuard.Shared.Abstractions;
 using PayGuard.Shared.Middleware;
 using PayGuard.Web.Hubs;
@@ -153,7 +152,6 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy("AdminDispute", policy => policy.RequireRole("SuperAdmin", "SupportAgent", "Admin"));
     options.AddPolicy("AdminKYC", policy => policy.RequireRole("SuperAdmin", "SupportAgent", "Admin"));
     options.AddPolicy("AdminFraud", policy => policy.RequireRole("SuperAdmin", "FraudAnalyst", "Admin"));
-    options.AddPolicy("AdminWallet", policy => policy.RequireRole("SuperAdmin", "SupportAgent", "Admin"));
 });
 
 builder.Services.AddSingleton<IConnectionMultiplexer>(sp =>
@@ -250,7 +248,6 @@ builder.Services.AddHostedService<TrustScoreCalculationService>();
 builder.Services.AddHostedService<KycDocumentExpiryService>();
 builder.Services.AddHostedService<PayGuard.Identity.Infrastructure.SessionExpiryService>();
 builder.Services.AddHostedService<PaymentLinkEventConsumer>();
-builder.Services.AddWalletModule(builder.Configuration);
 builder.Services.AddKYCModule(builder.Configuration);
 builder.Services.AddDisputeModule(builder.Configuration);
 builder.Services.AddAdminModule(builder.Configuration);

@@ -60,11 +60,11 @@ public class SecurityHeadersMiddleware
         {
             context.Response.Headers["Content-Security-Policy"] =
                 "default-src 'self'; " +
-                "script-src 'self'; " +
+                "script-src 'self' 'unsafe-inline' 'unsafe-eval'; " +
                 "style-src 'self' 'unsafe-inline'; " +
                 "img-src 'self' data:; " +
                 "font-src 'self'; " +
-                "connect-src 'self'; " +
+                "connect-src 'self' https://cdn.jsdelivr.net ws:; " +
                 "frame-ancestors 'none'; " +
                 "base-uri 'self'; " +
                 "form-action 'self'";
@@ -74,9 +74,18 @@ public class SecurityHeadersMiddleware
         // Controls how much referrer info is sent with cross-origin requests.
         // strict-origin-when-cross-origin = full URL for same-origin,
         // origin-only for cross-origin, nothing on HTTPS→HTTP downgrade.
+        //
+        // §6 of buyer lock spec: /pay/{token} routes MUST use no-referrer to
+        // prevent the token from leaking via the Referer header when the page
+        // loads third-party resources or redirects to the payment gateway.
+        var path = context.Request.Path.Value ?? "";
+        var referrerPolicy = path.StartsWith("/pay/", StringComparison.OrdinalIgnoreCase)
+            ? "no-referrer"
+            : "strict-origin-when-cross-origin";
+
         if (!context.Response.Headers.ContainsKey("Referrer-Policy"))
         {
-            context.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+            context.Response.Headers["Referrer-Policy"] = referrerPolicy;
         }
 
         // ── Permissions-Policy ───────────────────────────────────────────────

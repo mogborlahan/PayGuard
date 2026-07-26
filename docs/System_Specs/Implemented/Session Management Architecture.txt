@@ -1,0 +1,229 @@
+Here's a hardened session management architecture, designed as a standalone Session Manager Service that sits in front of your existing escrow app's auth layer.
+
+---
+
+## 0. Design Principle
+
+For an app moving money, you cannot rely on stateless JWTs alone. A pure JWT is valid until it naturally expires — there's no way to instantly kill it mid-life without a server-side check on every request. Since you need instant revocation and a hard concurrency limit anyway, the architecture treats **the session record as the single source of truth**, and the JWT as nothing more than a short-lived, signed carrier of `user_id` + `session_id`. Every request re-validates against the live session record — the JWT's own expiry is a secondary, not primary, defense.
+
+This means: short-lived access tokens + longer-lived rotating refresh tokens + a server-side session store checked on every request. Slightly more overhead than pure stateless auth, negligible in practice (~1ms Redis round trip), and it's what actually makes requirements 2 and 3 possible at all.
+
+---
+
+## 1. Data Model
+
+```
+session
+  id (UUID, session_id)
+  user_id (FK)
+  status: enum [ACTIVE, EXPIRED_IDLE, EXPIRED_ABSOLUTE, REVOKED]
+  device_fingerprint_hash
+  device_label              -- "Chrome on Windows, Lagos" style, human-readable
+  ip_address
+  user_agent
+  created_at
+  last_activity_at
+  idle_expires_at           -- rolling, extended on each valid request, capped by absolute_expires_at
+  absolute_expires_at       -- fixed at creation, NEVER extended, forces full re-login when hit
+  revoked_at (nullable)
+  revoked_by: enum [USER, ADMIN, SYSTEM_CONCURRENT_LIMIT, SYSTEM_PASSWORD_CHANGE,
+                     SYSTEM_FRAUD_SCORE, SYSTEM_TOKEN_REUSE_DETECTED] nullable
+  revocation_reason (nullable, text)
+  refresh_token_hash
+  refresh_token_family_id   -- groups all rotated tokens from one login, for reuse detection
+  access_token_jti_current  -- current access token's JWT ID
+```
+
+```
+refresh_token_usage_log     -- append-only
+  id
+  session_id (FK)
+  token_family_id
+  jti
+  used_at
+  ip_address
+  result: enum [VALID, REUSE_DETECTED]
+```
+
+```
+session_event_log           -- append-only, audit trail
+  id
+  session_id (FK)
+  user_id
+  event_type: enum [CREATED, REFRESHED, EXPIRED_IDLE, EXPIRED_ABSOLUTE,
+                     REVOKED, CONCURRENT_KICKOUT, REUSE_DETECTED, STEP_UP_REQUIRED]
+  metadata (json: ip, device_label, reason)
+  created_at
+```
+
+**Enforce concurrency limit at the DB level, not just application logic:** a partial unique index — `UNIQUE(user_id) WHERE status = 'ACTIVE'` — so it's structurally impossible for two ACTIVE sessions to exist for one user even under a race condition (two simultaneous login attempts). Application logic handles the *graceful* kickout; the constraint is the backstop that makes it actually unbreakable.
+
+---
+
+## 2. Session Store Architecture
+
+- **DB (Postgres or equivalent) = source of truth**, durable, survives restarts, used for audit/dispute evidence.
+- **Redis = read-through cache** in front of it, keyed by `session_id`, storing `{status, user_id, idle_expires_at, absolute_expires_at}`, TTL matched to the shorter of idle/absolute remaining time.
+- On every session mutation (create, revoke, expire), write to DB first (authoritative), then immediately update/delete the Redis key in the same request — never let Redis and DB disagree about status for longer than one write cycle.
+- **No per-application-instance local caching of session validity.** Always hit shared Redis on every request. This removes an entire class of propagation-delay bugs where instance A revokes a session but instance B hasn't heard about it yet. The Redis round-trip cost (~1ms) is worth paying for correctness in a system moving money. If you scale to a point where this genuinely becomes a bottleneck, add Redis Pub/Sub to push invalidations to local caches then — don't pre-optimize for a problem you don't have yet.
+
+---
+
+## 3. Login Flow (Concurrency Limit = 1)
+
+```
+1. Credentials verified.
+2. BEGIN TRANSACTION
+3. SELECT existing session WHERE user_id = X AND status = 'ACTIVE' FOR UPDATE
+4. IF found:
+     - status → REVOKED, revoked_by = SYSTEM_CONCURRENT_LIMIT
+     - DELETE corresponding Redis key immediately
+     - log session_event_log: CONCURRENT_KICKOUT
+     - force-disconnect any live WebSocket tied to old session_id
+     - queue out-of-band notification (SMS/email/push) to user:
+       "Your session was ended because you logged in on another device.
+        If this wasn't you, secure your account immediately."
+5. Generate new session_id, refresh_token (opaque random, hashed before storage),
+   access_token (JWT: user_id, session_id, jti, short exp)
+6. idle_expires_at = now + IDLE_TIMEOUT
+   absolute_expires_at = now + ABSOLUTE_TIMEOUT
+7. INSERT session row (status = ACTIVE)
+8. COMMIT TRANSACTION
+9. Write-through to Redis: SET session:{id} {...} EX min(idle_ttl, absolute_ttl_remaining)
+10. Return access_token + refresh_token to client
+```
+
+The `FOR UPDATE` row lock plus the partial unique index together close the race window where two simultaneous login attempts (e.g., two devices logging in within the same millisecond) could both slip past a simple "check then insert" and end up with two ACTIVE sessions.
+
+**Policy decision to make explicit, not implicit:** kickout is silent-and-automatic, not "ask the user to confirm." The old session can't meaningfully consent anyway (it's not the one logging in), and requiring confirmation just adds friction without adding security. The out-of-band notification is what covers the "wasn't me" case.
+
+---
+
+## 4. Per-Request Validation
+
+```
+1. Extract + verify JWT signature and its own exp claim (fast, fails closed on tampering)
+2. GET session:{session_id} from Redis
+     - cache miss → SELECT from DB → if found and ACTIVE, repopulate cache → else reject (401)
+3. IF session.status != ACTIVE → reject (401), regardless of JWT's own exp validity
+4. IF now > idle_expires_at → status → EXPIRED_IDLE, reject, log event
+5. IF now > absolute_expires_at → status → EXPIRED_ABSOLUTE, reject, log event
+     (no refresh permitted past this point — full re-login required)
+6. Valid → update last_activity_at, extend idle_expires_at
+     = min(now + IDLE_TIMEOUT, absolute_expires_at)
+   → update Redis TTL to match
+```
+
+Step 3 is the entire mechanism that makes revocation instant — a revoked session's JWT might still be cryptographically "valid" for a few more minutes by its own exp claim, but it's rejected the moment the live status check fails, on the very next request.
+
+---
+
+## 5. Refresh Token Flow (Rotation + Theft Detection)
+
+```
+1. Client presents refresh_token at access token expiry (every ~10-15 min)
+2. Look up refresh_token_hash → matching session
+3. Checks: session.status == ACTIVE, absolute_expires_at not passed,
+   token not already marked used in refresh_token_usage_log
+4. IF checks pass:
+     - issue new access_token + new refresh_token
+     - mark old refresh_token as used
+     - log VALID to refresh_token_usage_log
+     - update Redis TTL
+5. IF the presented refresh_token was already marked used (reuse):
+     - this is a theft signal — someone has a copy of an old, already-rotated token
+     - immediately: session.status → REVOKED, revoked_by = SYSTEM_TOKEN_REUSE_DETECTED
+     - log REUSE_DETECTED
+     - notify user out-of-band, flag account for fraud review
+     - (optional, recommended for escrow): revoke ALL sessions for this user_id, not just this one
+```
+
+Refresh token rotation with reuse detection is what catches a stolen refresh token even after the legitimate user has already moved on to a newer one — a very standard and important pattern for a financial app.
+
+---
+
+## 6. Instant Revocation — All Trigger Sources
+
+| Trigger | Source | Scope |
+|---|---|---|
+| User taps "Log out" | User | Current session only |
+| User taps "Log out of all devices" (panic button) | User | All sessions for user_id |
+| Admin/fraud team action on dashboard | Admin | Specified session(s) or all sessions for user_id |
+| Password changed | System | All sessions except the one performing the change |
+| Email/phone/2FA method changed | System | All sessions except current |
+| Fraud engine risk score spike mid-session | System | Session(s) flagged, forces step-up re-auth or full revoke depending on severity |
+| Refresh token reuse detected | System | Session, optionally all sessions (§5) |
+| Dispute escalation on high-value transaction | System (policy-based, optional) | Doesn't necessarily kill session — see step-up auth, §7 |
+
+**Revocation mechanism, identical regardless of trigger source:**
+```
+1. UPDATE session SET status = 'REVOKED', revoked_at = now(),
+   revoked_by = <source>, revocation_reason = <text> WHERE id = X
+   -- durable write happens first, always
+2. DELETE Redis key session:{X}   -- synchronous, before returning success
+3. Force-close any live WebSocket connection bound to session_id X
+4. INSERT session_event_log (REVOKED, metadata)
+5. Trigger out-of-band notification to user, where applicable
+```
+Because every request already checks Redis/DB live (§4), deleting the key is sufficient — there is no propagation delay to reason about since there's no local caching layer to lag behind.
+
+---
+
+## 7. Step-Up Authentication for Sensitive Actions
+
+Session validity and *authorization to perform a high-stakes action* shouldn't be the same check. Even with an otherwise valid, non-expired session, require a fresh re-auth challenge (password or OTP) immediately before:
+
+- Releasing escrowed funds
+- Changing bank/payout details
+- Raising or resolving a dispute
+- Changing password/email/2FA method
+- Logging out all other sessions themselves (prevents an attacker with a hijacked session from using the panic button to lock the real user out)
+
+Implement as a short-lived `step_up_token` (e.g., valid 5 minutes, single-use, scoped to one specific action type) issued only after the challenge succeeds — the sensitive-action endpoint requires both the normal session validity check *and* a valid step-up token. This means even a fully-alive, non-revoked session can't move money without a second, recent proof of identity.
+
+---
+
+## 8. Device Fingerprinting & Anomaly Signal
+
+- At session creation, compute and store a `device_fingerprint_hash` (user-agent + rough TLS/client characteristics — don't over-rely on IP alone, since mobile networks rotate IPs constantly and that alone shouldn't trigger anything).
+- On each request, compare current fingerprint to the one bound at creation. A drastic mismatch (entirely different device class/browser, not just IP change) is a signal, not an automatic kill — feed it to your existing fraud engine and consider requiring step-up auth rather than outright revoking, to avoid false positives from things like OS/browser auto-updates changing the user-agent string.
+
+---
+
+## 9. Recommended Timeline Defaults (tune later, don't leave undefined)
+
+| Parameter | Default | Rationale |
+|---|---|---|
+| Idle timeout | 15 minutes | Standard for financial apps; balances usability and exposure window |
+| Absolute session lifetime | 8–12 hours | Forces periodic full re-auth regardless of activity, bounds worst-case exposure of a stolen token |
+| Access token lifetime | 10–15 minutes | Short enough that a leaked token alone isn't catastrophic before refresh cycle re-validates session status |
+| Refresh token lifetime | Capped at absolute session lifetime | Never allows a session to outlive its absolute cutoff via refresh |
+| Step-up token lifetime | 5 minutes, single-use | Sensitive actions need a *recent* proof, not just a valid one |
+| Max reissue attempts before lockout escalation (ties into delivery PIN pattern from earlier) | N/A here, but reuse same 3-strike philosophy for OTP/step-up entry | Consistency across your auth surfaces |
+
+---
+
+## 10. Edge Cases to Explicitly Handle
+
+| Scenario | Handling |
+|---|---|
+| Redis restarts / cache flushed | DB remains source of truth; next request on a cache-miss falls through to DB lookup and repopulates cache. No session should ever become "invisible-therefore-valid" — a cache miss must query DB, never default to allow. |
+| Two simultaneous logins (race condition) | Closed by `FOR UPDATE` row lock + partial unique index (§3) — one wins, one triggers the other's revocation transactionally. |
+| User loses network mid-session, reconnects after idle timeout | Correctly rejected, forced to re-login — this is intended behavior, not a bug. |
+| Admin revokes a session while user is mid-transaction (e.g., about to confirm fund release) | Revocation takes priority — reject the in-flight request at the next validation checkpoint. Consider showing a clear "session ended by security action" message client-side rather than a generic error. |
+| WebSocket/live connection open when revocation occurs | Must be force-closed as part of the revocation routine (§6, step 3) — don't leave it open just because it doesn't hit the HTTP validation path. |
+| Refresh token reuse from a legitimate client due to a race (e.g., retried request after timeout) | Design refresh endpoint to be idempotent for a very short window (e.g., accept the same request twice within 2 seconds without treating it as reuse) to avoid false-positive lockouts from network retries — but log and monitor this distinction carefully so it doesn't become a loophole. |
+
+---
+
+## 11. Build Order
+
+1. **Data model** (§1) + DB-only session CRUD, no Redis yet — verify correctness of expiration logic and the partial unique index under concurrent load tests before adding caching.
+2. **Redis cache layer** (§2) as a read-through/write-through cache in front of the DB.
+3. **Login flow with concurrency enforcement** (§3), including the row-lock/transaction pattern — test explicitly with simulated simultaneous logins.
+4. **Per-request validation middleware** (§4) — wire into every existing authenticated route.
+5. **Refresh token rotation + reuse detection** (§5).
+6. **Revocation triggers**: start with user-initiated (logout, logout-all), then admin-initiated, then system-initiated (password change, fraud score, reuse detection) (§6).
+7. **Step-up authentication** (§7) — wire specifically into fund-release, payout-detail-change, and dispute-resolution endpoints before this goes live, since this is the piece that actually protects money movement, not just login state.
+8. **Device fingerprinting** (§8) — lowest priority, purely additive fraud signal, safe to ship last.
+9. **Load/failure testing**: Redis restart mid-traffic, concurrent login race, revocation propagation latency, WebSocket force-close correctness — all before production rollout.

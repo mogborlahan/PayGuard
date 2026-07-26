@@ -1,0 +1,344 @@
+# Trust Score System — Hardened Architecture (v2)
+
+This supersedes the earlier single-axis version. It incorporates: fault-aware dispute penalties, smoothed curves, severity multipliers, tier-drop caps, hysteresis, and the two-axis Experience/Standing split. Feed this to your AI agent as a complete spec.
+
+---
+
+## 0. Design Principles
+
+1. **Experience and Standing are separate, independently computed axes.** Experience (how much history exists) never decreases and never derives from behavior quality. Standing (how well someone has behaved) is the score that disputes, KYC, and volume affect. Never merge them into one label.
+2. **The scoring engine and the display layer are fully decoupled.** The engine computes and stores real numbers internally; the display layer only ever renders tiers, directional factors, and trend — never raw weights or point values.
+3. **Every score change must be explainable and reconstructable after the fact.** Treat the score like financial ledger data — append-only, versioned, auditable — not like a cache.
+4. **Fault, not occurrence, drives every penalty.** No adjustment fires off "a dispute exists" — only off a dispute's *resolved outcome and severity*.
+5. **No single event should be able to produce a disproportionate label collapse**, except where severity genuinely warrants it (confirmed fraud can and should hit hard).
+
+---
+
+## 1. Data Model
+
+```
+trust_score_snapshot                    -- current materialized state, one row per user
+  user_id (PK)
+  standing_score (int, 0-100, clamped)  -- the real computed number
+  standing_tier: enum [POOR, FAIR, GOOD, STRONG, EXCELLENT]
+  displayed_standing_tier: enum [...]   -- post tier-drop-cap, what the user/counterparty sees
+  experience_level: enum [NEW, DEVELOPING, EXPERIENCED, VETERAN]
+  total_completed_transactions (lifetime, monotonic)
+  account_age_days
+  trend: enum [IMPROVING, STABLE, DECLINING]
+  last_computed_at
+  scoring_config_version (FK)
+```
+
+```
+trust_score_event_ledger                -- append-only, source of truth, never mutated
+  id
+  user_id
+  event_type: enum [
+    TRANSACTION_COMPLETED, DISPUTE_OPENED,
+    DISPUTE_RESOLVED_FOR_USER, DISPUTE_RESOLVED_AGAINST_USER, DISPUTE_RESOLVED_INDETERMINATE,
+    KYC_VERIFIED, KYC_REVOKED,
+    WINDOW_ROLLOFF, MANUAL_ADMIN_ADJUSTMENT, APPEAL_GRANTED,
+    TIER_DROP_CAP_APPLIED
+  ]
+  raw_score_delta (signed decimal, unrounded, pre-cap)
+  applied_score_delta (signed decimal, post-cap where relevant)
+  running_standing_score_after (int, post-clamp)
+  running_displayed_tier_after (enum)
+  dispute_severity: enum [MINOR_QUALITY_COMPLAINT, ITEM_NOT_AS_DESCRIBED,
+                           NON_DELIVERY_CONFIRMED, CONFIRMED_FRAUD, null]
+  related_transaction_id (nullable FK)
+  related_dispute_id (nullable FK)
+  scoring_config_version (FK)
+  admin_actor_id (nullable)
+  reason_text (human-readable, powers the change log UI)
+  created_at
+```
+
+```
+scoring_config_version                  -- versioned, never edit in place
+  id
+  version_label
+  base_score_formula_params (json)
+  volume_modifier_params (json)
+  dispute_penalty_curve_params (json)    -- {max_penalty, k}
+  severity_multiplier_table (json)       -- see §4
+  experience_dampening_params (json)     -- {floor, decay_rate}
+  kyc_boost_value
+  decay_window_days
+  standing_tier_thresholds (json)        -- includes hysteresis bands, see §6
+  experience_level_thresholds (json)
+  max_tier_drop_per_single_event (int, default 1)
+  effective_from
+  effective_to (nullable, null = current)
+  created_by
+  approved_by (required, see §8)
+```
+
+```
+dispute_fault_link                      -- bridges to existing dispute/return_record fault field
+  dispute_id (FK)
+  user_id
+  fault_party: enum [SELLER_FAULT, BUYER_FAULT, INDETERMINATE]
+  severity: enum [MINOR_QUALITY_COMPLAINT, ITEM_NOT_AS_DESCRIBED,
+                   NON_DELIVERY_CONFIRMED, CONFIRMED_FRAUD]
+  resolution_date
+  applied_to_score (boolean)            -- guards against double-application
+```
+
+```
+score_appeal
+  id
+  user_id
+  related_event_id (FK to ledger)
+  status: enum [OPEN, UNDER_REVIEW, GRANTED, DENIED]
+  user_statement
+  admin_notes
+  created_at / resolved_at
+```
+
+---
+
+## 2. Experience Level (Axis 1)
+
+Computed from **lifetime** totals only — never from the rolling window, never affected by disputes, never decreases.
+
+```
+experience_level_thresholds (in scoring_config_version):
+  NEW           < 5 completed transactions
+  DEVELOPING    5–49
+  EXPERIENCED   50–499
+  VETERAN       500+
+```
+
+```
+compute_experience_level(user_id):
+  total = trust_score_snapshot.total_completed_transactions   -- lifetime counter, incremented
+                                                                  on every TRANSACTION_COMPLETED,
+                                                                  never decremented
+  return threshold_lookup(total)
+```
+
+Recomputed on every `TRANSACTION_COMPLETED` event. This value is monotonic by construction — there is no code path that decreases it.
+
+---
+
+## 3. Standing Score (Axis 2) — Calculation Pipeline
+
+Pure function, versioned, unit-testable independent of storage:
+
+```
+compute_standing_score(user_id, config_version) -> {score, breakdown[]}
+
+1. BASE SCORE
+   - Pull last 30 transactions within a 90-day rolling window.
+   - If total_completed_transactions < 5 (i.e., experience_level == NEW):
+       assign DEFAULT_NEW_USER_SCORE (e.g. 50), flagged "insufficient history,"
+       never presented as a precisely computed number.
+   - Otherwise: weighted function of completion rate, on-time delivery rate
+     (from delivery_record confirmations), and count, normalized to 0-100.
+
+2. VOLUME MODIFIER
+   - Compare average transaction value (trailing window) vs. current value.
+   - Continuous function (e.g. log-scaled ratio, clamped to a max +/- band).
+     No fixed cliffs.
+
+3. DISPUTE ADJUSTMENT (fault-aware + severity-aware + experience-dampened)
+   - Only DISPUTE_RESOLVED_AGAINST_USER counts as negative.
+   - DISPUTE_RESOLVED_FOR_USER: zero penalty, optional small positive signal.
+   - DISPUTE_RESOLVED_INDETERMINATE: small capped penalty, less than against-user.
+   - For each against-user event:
+       base_penalty(n) = MAX_PENALTY * (1 - e^(-k * n))     -- n = count in window
+       severity_multiplier = severity_multiplier_table[dispute.severity]
+       experience_dampening = max(floor, 1 - decay_rate * log(total_completed_transactions))
+       effective_penalty = base_penalty * severity_multiplier * experience_dampening
+   - severity_multiplier_table (example, tune via config):
+       MINOR_QUALITY_COMPLAINT   → 0.5
+       ITEM_NOT_AS_DESCRIBED     → 1.0
+       NON_DELIVERY_CONFIRMED    → 1.75
+       CONFIRMED_FRAUD           → 3.0
+   - experience_dampening only softens the curve toward a floor (e.g. 0.7)
+     for high-volume users — it never zeroes out a penalty entirely, and
+     CONFIRMED_FRAUD severity should carry a dampening override (dampening = 1.0,
+     i.e. no softening at all) so a fraud case still hits at full force
+     regardless of transaction history.
+
+4. KYC BOOST
+   - Flat additive value, applied once per verification, reversed symmetrically
+     on KYC_REVOKED.
+
+5. COMBINE + CLAMP
+   - raw_score = clamp(base + volume_modifier + dispute_adjustment + kyc_boost, 0, 100)
+   - Round only at this final step. Ledger stores unrounded deltas internally.
+
+6. Return {raw_score, ordered breakdown[]}
+```
+
+---
+
+## 4. Severity Classification — Source of Truth
+
+`dispute_severity` must come from the existing dispute-resolution flow's outcome classification, not be inferred in the scoring engine. Your dispute resolution UI/admin flow needs to capture this explicitly as part of closing a dispute — add a required field at resolution time if it doesn't already exist. This is a dependency the scoring engine cannot function correctly without; treat it as a blocking prerequisite in build order (§12).
+
+---
+
+## 5. Standing Tier Mapping + Hysteresis
+
+```
+standing_tier_thresholds (in scoring_config_version):
+  POOR        0–29
+  FAIR        30–54
+  GOOD        55–74
+  STRONG      75–89
+  EXCELLENT   90–100
+
+  hysteresis_band: 2   -- points of dead zone at each boundary
+```
+
+```
+compute_standing_tier(raw_score, previous_tier):
+  # Moving up requires clearing the boundary + hysteresis band.
+  # Moving down requires falling below boundary - hysteresis band.
+  # Prevents flicker when score hovers near a threshold.
+  upper_thresholds = base_thresholds + hysteresis_band   (for upward moves)
+  lower_thresholds = base_thresholds - hysteresis_band   (for downward moves)
+  return tier_using_directional_thresholds(raw_score, previous_tier, upper_thresholds, lower_thresholds)
+```
+
+---
+
+## 6. Tier-Drop Cap (Display Pacing Layer)
+
+This governs `displayed_standing_tier`, separate from the real `standing_score`/`standing_tier`. The real values always reflect full math immediately — only the *displayed* label is paced.
+
+```
+apply_tier_drop_cap(previous_displayed_tier, raw_new_tier, event_severity, config):
+  max_drop = config.max_tier_drop_per_single_event
+  severity_override = {
+    MINOR_QUALITY_COMPLAINT: 0,
+    ITEM_NOT_AS_DESCRIBED: 0,
+    NON_DELIVERY_CONFIRMED: +1,
+    CONFIRMED_FRAUD: +2          -- effectively bypasses the cap
+  }[event_severity] or 0
+
+  allowed_drop = max_drop + severity_override
+  actual_drop = tier_index(previous_displayed_tier) - tier_index(raw_new_tier)
+
+  if actual_drop > allowed_drop:
+    displayed_tier = tier_at_index(tier_index(previous_displayed_tier) - allowed_drop)
+    log TIER_DROP_CAP_APPLIED event with the delta absorbed
+  else:
+    displayed_tier = raw_new_tier
+
+  return displayed_tier
+```
+
+The absorbed difference is not lost — it's already baked into the real `standing_score`, so if a second bad event follows shortly, the displayed tier catches down further because the underlying number was never artificially propped up. Recovery also happens naturally: as disputes age out via `WINDOW_ROLLOFF` or clean transactions accrue, the displayed tier converges back toward the real one.
+
+---
+
+## 7. Recompute Triggers
+
+**Event-driven (immediate):**
+- `TRANSACTION_COMPLETED` → increment lifetime counter, recompute experience_level, append standing ledger event, recompute standing snapshot.
+- `DISPUTE_RESOLVED_*` → fires exactly once from dispute-resolution flow's outcome write, guarded by `dispute_fault_link.applied_to_score`.
+- `KYC_VERIFIED` / `KYC_REVOKED` → from identity service callback.
+- `APPEAL_GRANTED` → from admin action (§10).
+
+**Scheduled (nightly job):**
+- `WINDOW_ROLLOFF` — recompute standing base/dispute components as items age out of the 90-day window. Emit a ledger event even for small deltas, filtered from user-facing display below a visibility threshold (§9) but always retained in the ledger itself.
+
+**Never recompute on read.** Snapshot table is what's read; computation happens only on these triggers.
+
+---
+
+## 8. Config Governance
+
+- Any change to `scoring_config_version` (weights, curves, thresholds, tier-drop caps) requires a two-person or logged admin approval (`approved_by` field, non-nullable) before `effective_from` can be set. This is the single highest-blast-radius change in the system — treat it accordingly.
+- New config versions never retroactively rewrite ledger history. Every ledger row references the `scoring_config_version` active at its own `created_at`. If you ever need to recompute-from-scratch, replay each event against the version that was live when it happened, not the current version.
+
+---
+
+## 9. Anti-Gaming Safeguards
+
+- Raw weights, curve constants (`k`, `MAX_PENALTY`), severity multipliers, and dampening factors are never exposed via API, logs, or client-side code — only factor *categories* are shown to users.
+- Rate-limit recompute-triggering actions per user (e.g., max N events/hour) to prevent probing the curve via rapid transaction/dispute cycling.
+- Displayed tier boundary jitter: deterministic (hash of `user_id + date`, not per-request random) so a user doesn't see tier flicker on every reload, while the underlying hysteresis (§5) does the real anti-flicker work.
+- `WINDOW_ROLLOFF` events below a visibility threshold are suppressed from the user-facing change log (still logged internally) to avoid a confusing stream of tiny automatic adjustments.
+
+---
+
+## 10. Appeal Path
+
+- Ledger events of type `DISPUTE_RESOLVED_AGAINST_USER` or `MANUAL_ADMIN_ADJUSTMENT` are appealable — inline "Appeal this" action next to the entry in the self-view change log.
+- Creates `score_appeal`, routed to the same admin review queue as disputes.
+- `APPEAL_GRANTED` inserts a **compensating ledger entry** reversing the original delta — never deletes or mutates history — and triggers a full recompute of both `standing_score` and `displayed_standing_tier`.
+
+---
+
+## 11. Display Layer
+
+**Self-view** (`GET /me/trust-score`):
+```json
+{
+  "experience_level": "VETERAN",
+  "experience_label": "Veteran Seller",
+  "standing_tier": "POOR",
+  "standing_label": "Poor Standing",
+  "trend": "DECLINING",
+  "total_completed_transactions": 5124,
+  "factors": [
+    {"type": "KYC", "direction": "POSITIVE", "label": "Identity verified"},
+    {"type": "DISPUTE", "direction": "NEGATIVE", "label": "4 disputes resolved against you (last 90 days)"}
+  ],
+  "recent_changes": [
+    {"date": "2024-10-03", "label": "Dispute resolved against you on Transaction #4471", "direction": "DOWN", "appealable": true, "event_id": "..."},
+    {"date": "2024-09-15", "label": "Identity verification completed", "direction": "UP"}
+  ],
+  "appeal_available": true
+}
+```
+
+**Counterparty-view** (`GET /users/{id}/trust-badge`) — deliberately minimal:
+```json
+{
+  "experience_level": "VETERAN",
+  "standing_tier": "POOR",
+  "verified": true,
+  "completed_transactions": 5124
+}
+```
+
+No raw score, no factor breakdown, no dispute count detail beyond what's implicit in the standing tier — a stranger needs a fast, coarse signal (experience + current standing), not an audit trail.
+
+---
+
+## 12. Edge Cases to Explicitly Handle
+
+| Scenario | Handling |
+|---|---|
+| Veteran user, multiple disputes, standing collapses | Displayed tier drops at most 1 level per event (or more if severity warrants) — never jumps straight to POOR from GOOD/STRONG on a single non-fraud dispute. Experience label stays VETERAN regardless — never regresses. |
+| Brand-new user, zero history | `standing_score` = DEFAULT_NEW_USER_SCORE, `experience_level` = NEW, factors show "Not enough history yet." |
+| Confirmed fraud case | Severity override bypasses tier-drop cap almost entirely and disables experience dampening — score and displayed tier can legitimately crater in one event. This is correct, not a bug. |
+| Dispute resolved, later overturned on appeal | Compensating ledger entry, full recompute, never a history deletion. |
+| Dispute severity field missing/unclassified | Block the resolution flow from closing without a severity value — do not let the scoring engine silently default to a guessed severity. |
+| Tier hovering at a boundary | Hysteresis band (§5) plus deterministic jitter (§9) prevent flicker. |
+| Config version changes mid-window | Ledger entries keep their original config reference; new events use new config; no retroactive rewrite. |
+| KYC revoked after boost applied | Symmetric reversal of the exact boost previously granted. |
+| User has several disputes, all resolved in their favor | Zero standing penalty — explicitly unit-test this, it's the core bug this design fixes. |
+
+---
+
+## 13. Build Order
+
+1. Data model (§1) including the split `experience_level` / `standing_score` fields, `dispute_severity` on the fault link, and `scoring_config_version` with hysteresis/tier-drop-cap params — seed one default config version.
+2. **Prerequisite check:** confirm the dispute-resolution flow captures `severity` at close time. Add this field there first if missing — the scoring engine cannot function correctly without it.
+3. Experience Level computation (§2) — pure lifetime counter logic, independent and simple, ship first.
+4. Standing Score pure function (§3) — unit-test extensively with fixtures covering: multiple favorable disputes (zero penalty), severity variation, experience dampening, and volume modifier smoothness — before wiring to real events.
+5. Tier mapping + hysteresis (§5) and tier-drop cap (§6) — unit-test the veteran-user collapse scenario explicitly as a named test case.
+6. Event-driven recompute triggers (§7) wired into transaction/dispute/KYC services as event emitters.
+7. Nightly `WINDOW_ROLLOFF` job.
+8. Self-view and counterparty-view APIs (§11) — build both from day one, never let counterparty-view accidentally inherit self-view's detail.
+9. Change log rendering from ledger `reason_text`, including `TIER_DROP_CAP_APPLIED` transparency in the self-view log.
+10. Anti-gaming safeguards (§9) and config governance approval gate (§8) — required before any public beta.
+11. Appeal flow (§10) — required before this score gates anything consequential (limits, fees, transaction eligibility).

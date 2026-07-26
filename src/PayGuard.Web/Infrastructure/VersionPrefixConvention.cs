@@ -6,7 +6,7 @@ namespace PayGuard.Web.Infrastructure;
 /// Route convention that prepends <c>api/v1/</c> to all controller routes.
 ///
 /// All existing controllers use <c>[Route("api/[controller]")]</c>, so this
-/// convention transforms <c>/api/transactions</c> → <c>/api/v1/transactions</c>,
+/// convention transforms <c>/api/escrow</c> → <c>/api/v1/escrow</c>,
 /// <c>/api/auth/register</c> → <c>/api/v1/auth/register</c>, etc.
 ///
 /// Registration in Program.cs:

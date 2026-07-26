@@ -11,6 +11,7 @@ public class DisputeDbContext : DbContext
     public DbSet<Dispute> Disputes => Set<Dispute>();
     public DbSet<DisputeEvidence> DisputeEvidence => Set<DisputeEvidence>();
     public DbSet<DisputeMessage> DisputeMessages => Set<DisputeMessage>();
+    public DbSet<DisputeFaultLink> DisputeFaultLinks => Set<DisputeFaultLink>();
 
     public DisputeDbContext(DbContextOptions<DisputeDbContext> options) : base(options) { }
 
@@ -60,6 +61,21 @@ public class DisputeDbContext : DbContext
             entity.Property(e => e.FileUrl).HasMaxLength(2048).IsRequired();
             entity.Property(e => e.Description).HasMaxLength(500);
             entity.HasIndex(e => e.DisputeId);
+        });
+
+        builder.Entity<DisputeFaultLink>(entity =>
+        {
+            entity.ToTable("dispute_fault_links");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.FaultParty).HasConversion<int>().IsRequired();
+            entity.Property(e => e.Severity).HasConversion<int>().IsRequired();
+            entity.HasOne(e => e.Dispute)
+                .WithMany()
+                .HasForeignKey(e => e.DisputeId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => e.DisputeId).IsUnique();
+            entity.HasIndex(e => e.UserId);
+            entity.HasIndex(e => e.AppliedToScore);
         });
     }
 }

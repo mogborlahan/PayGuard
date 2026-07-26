@@ -1,10 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using PayGuard.Escrow.Application;
 using PayGuard.Escrow.Domain;
 using PayGuard.Escrow.Infrastructure;
+using PayGuard.Escrow.Services;
 using PayGuard.Shared.Abstractions;
 using RabbitMQ.Client;
 
@@ -17,17 +19,77 @@ public static class DependencyInjection
         IConfiguration configuration)
     {
         services.AddDbContext<EscrowDbContext>(options =>
-            options.UseNpgsql(configuration.GetConnectionString("Default")));
+            options.UseNpgsql(configuration.GetConnectionString("Default"),
+                o => o.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)));
 
         services.AddScoped<EscrowRepository>();
         services.AddScoped<EscrowService>();
         services.AddScoped<FraudDetectionService>();
+        services.AddScoped<DeliveryService>();
+
+        // IVR Delivery Verification Services
+        services.AddSingleton<PinSplitService>();
+        services.AddSingleton<MockIvrGateway>();
+
+        // Africa's Talking Voice gateway (primary IVR provider)
+        services.AddHttpClient("AfricaTalkingVoice", client =>
+        {
+            client.BaseAddress = new Uri("https://voice.africastalking.com");
+            client.Timeout = TimeSpan.FromSeconds(30);
+            client.DefaultRequestHeaders.Add("Accept", "application/json");
+        });
+        services.AddSingleton<AfricaTalkingVoiceGateway>(sp =>
+        {
+            var httpClientFactory = sp.GetRequiredService<IHttpClientFactory>();
+            var logger = sp.GetRequiredService<ILogger<AfricaTalkingVoiceGateway>>();
+            var cfg = configuration;
+            return new AfricaTalkingVoiceGateway(
+                httpClientFactory.CreateClient("AfricaTalkingVoice"),
+                logger,
+                cfg["AfricaTalking:Username"] ?? "sandbox",
+                cfg["AfricaTalking:ApiKey"] ?? string.Empty,
+                cfg["AfricaTalking:VoicePhoneNumber"] ?? "+234000000000");
+        });
+
+        // Twilio Voice gateway (backup IVR provider)
+        services.AddHttpClient("TwilioVoice", client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(30);
+        });
+        services.AddSingleton<TwilioVoiceGateway>(sp =>
+        {
+            var httpClientFactory = sp.GetRequiredService<IHttpClientFactory>();
+            var logger = sp.GetRequiredService<ILogger<TwilioVoiceGateway>>();
+            var cfg = configuration;
+            return new TwilioVoiceGateway(
+                httpClientFactory.CreateClient("TwilioVoice"),
+                logger,
+                cfg["Twilio:AccountSid"] ?? string.Empty,
+                cfg["Twilio:AuthToken"] ?? string.Empty,
+                cfg["Twilio:FromPhoneNumber"] ?? "+15005550006");
+        });
+
+        // Register all IIvrGateway implementations for the adapter selector pattern.
+        // The adapter selector uses IEnumerable<IIvrGateway> to get all registered gateways.
+        // IMPORTANT: Mock is registered LAST so that non-IEnumerable resolution returns Mock by default.
+        // The AdminApi/Web Program.cs wires IAdapterSelector<IIvrGateway> to enable runtime switching.
+        services.AddSingleton<IIvrGateway>(sp => sp.GetRequiredService<AfricaTalkingVoiceGateway>());
+        services.AddSingleton<IIvrGateway>(sp => sp.GetRequiredService<TwilioVoiceGateway>());
+        services.AddSingleton<IIvrGateway>(sp => sp.GetRequiredService<MockIvrGateway>());
+
+        services.AddScoped<IvrRateLimiter>();
+        services.AddScoped<EscrowRuleOverrideService>();
+
+        // IVR recording storage — downloads from provider URL and stores in MinIO.
+        // The named client is used by IvrRecordingService to download recordings from
+        // the telephony provider (Africa's Talking / Twilio) before re-uploading to MinIO.
+        services.AddHttpClient("IvrRecordingDownload", client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(60);
+        });
+        services.AddScoped<IvrRecordingService>();
 
         // RabbitMQ event bus — connection and bus are singletons.
-        // RabbitMQ.Client 7.x is async-only.
-        // Resilient connection: retries with exponential backoff on startup,
-        // then returns a connection with AutomaticRecoveryEnabled so transient
-        // failures after startup are handled by the client library automatically.
         services.AddSingleton<IConnection>(sp =>
         {
             var config = configuration.GetConnectionString("RabbitMQ");
@@ -41,8 +103,6 @@ public static class DependencyInjection
                 NetworkRecoveryInterval = TimeSpan.FromSeconds(10)
             };
 
-            // Retry up to 5 times with exponential backoff (1s, 2s, 4s, 8s).
-            // The first 4 failures are caught and retried; the 5th lets the exception propagate.
             var loggerFactory = sp.GetRequiredService<ILoggerFactory>();
             var logger = loggerFactory.CreateLogger("PayGuard.Escrow.RabbitMQ");
 
@@ -63,18 +123,28 @@ public static class DependencyInjection
                 }
             }
 
-            // Final attempt — let it throw if truly unreachable
             return factory.CreateConnectionAsync()
                 .GetAwaiter().GetResult();
         });
+        // Primary event bus: RabbitMQ
         services.AddSingleton<IEventBus, RabbitMqEventBus>();
 
-        // Background services for transaction lifecycle management
+        // Backup event bus: InMemoryEventBus (for development or when RabbitMQ is down)
+        services.AddSingleton<InMemoryEventBus>();
+        services.TryAddSingleton<IEventBus>(sp => sp.GetRequiredService<InMemoryEventBus>());
+
+        // Mock event bus (for testing — logs events but does not publish)
+        services.AddSingleton<MockEventBus>();
+        services.TryAddSingleton<IEventBus>(sp => sp.GetRequiredService<MockEventBus>());
+
+        // Background services
         services.AddHostedService<TransactionAutoCancelService>();
         services.AddHostedService<TransactionAutoReleaseService>();
-
-        // Consumer that dispatches notifications based on transaction events
         services.AddHostedService<TransactionEventConsumer>();
+        services.AddHostedService<DeliveryOverdueCheckService>();
+        services.AddHostedService<ReturnDeadlineCheckService>();
+        services.AddHostedService<RiderReputationRollupService>();
+        services.AddHostedService<IvrRecordingCleanupService>();
 
         return services;
     }

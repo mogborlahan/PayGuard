@@ -9,7 +9,16 @@ public record CreatePaymentLinkCommand(
     decimal UnitPrice,
     string Currency,
     DateTime? ExpiresAt,
-    int InspectionWindowHours = 48);
+    int InspectionWindowHours = 48,
+    IReadOnlyList<string>? ImageUrls = null,
+    decimal DeliveryFee = 0)
+{
+    /// <summary>
+    /// The buyer's internal account ID, locked at link creation time (§2).
+    /// Resolved from the seller-provided public buyer ID.
+    /// </summary>
+    public Guid? LockedBuyerId { get; init; }
+}
 
 public record PaymentLinkResult(
     Guid Id,
@@ -34,7 +43,16 @@ public record PaymentLinkResult(
     DateTime ExpiresAt,
     Guid? BuyerUserId,
     Guid? TransactionId,
-    DateTime? PaidAt);
+    DateTime? PaidAt,
+    // Seller info enriched by controller
+    string? SellerName = null,
+    string? SellerUsername = null,
+    string? SellerPhone = null,
+    decimal? SellerTrustScore = null,
+    // Product images (data URLs or URLs)
+    IReadOnlyList<string>? ImageUrls = null,
+    // Delivery fee (exempt from 1% platform fee)
+    decimal DeliveryFee = 0);
 
 public record PaymentLinkAnalyticsResult(
     int TotalLinks,
@@ -52,6 +70,7 @@ public record PaymentLinkListItemResult(
     string Description,
     string Category,
     decimal TotalPrice,
+    decimal EscrowAmount,
     string Currency,
     string Status,
     int ViewCount,
@@ -59,7 +78,8 @@ public record PaymentLinkListItemResult(
     DateTime ExpiresAt,
     Guid? TransactionId,
     DateTime? PaidAt,
-    string ShareUrl);
+    string ShareUrl,
+    decimal DeliveryFee = 0);
 
 /// <summary>
 /// Fee preview — computed breakdown shown to the seller before generating a link.
@@ -71,4 +91,6 @@ public record FeePreviewResult(
     decimal SellerFee,
     decimal SellerPayout,
     decimal TotalFee,
-    string Currency);
+    string Currency,
+    decimal DeliveryFee = 0,
+    decimal SellerPayoutAfterDelivery = 0);

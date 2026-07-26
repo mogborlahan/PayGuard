@@ -10,6 +10,7 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="referrer" content="no-referrer" />
     <title>@ViewData["Title"]</title>
     <link href="https://fonts.googleapis.com/css2?family=Ubuntu:wght@300;400;500;700&display=swap" rel="stylesheet" />
     <style>
@@ -85,6 +86,49 @@
         .success-banner .icon { font-size: 32px; margin-bottom: 8px; }
         .success-banner .title { color: #10B981; font-size: 16px; font-weight: 600; margin-bottom: 4px; }
         .success-banner .desc { color: #A7F3D0; font-size: 13px; }
+
+        /* Auth-gated generic preview (§4) */
+        .auth-preview {
+            text-align: center;
+            padding: 20px 0;
+        }
+        .auth-preview .lock-icon {
+            font-size: 48px;
+            color: #6366F1;
+            margin-bottom: 16px;
+        }
+        .auth-preview h2 {
+            font-size: 18px;
+            color: #FFFFFF;
+            margin-bottom: 8px;
+            font-weight: 500;
+        }
+        .auth-preview p {
+            font-size: 14px;
+            color: #C7D2FE;
+            line-height: 1.6;
+            margin-bottom: 24px;
+        }
+
+        .already-paid-banner {
+            background: rgba(99, 102, 241, 0.12);
+            border: 1px solid rgba(99, 102, 241, 0.3);
+            border-radius: 8px;
+            padding: 16px;
+            margin-bottom: 20px;
+            text-align: center;
+        }
+        .already-paid-banner .title {
+            color: #6366F1;
+            font-size: 16px;
+            font-weight: 600;
+            margin-bottom: 4px;
+        }
+        .already-paid-banner .desc {
+            color: #C7D2FE;
+            font-size: 13px;
+        }
+
         .btn {
             display: inline-flex;
             align-items: center;
@@ -156,92 +200,117 @@
                 <div class="subtitle">Secure Escrow Transaction</div>
             </div>
 
-            @if (Model.RedeemedSuccessfully)
+            @if (Model.RequiresAuth)
             {
-                <div class="success-banner">
-                    <div class="icon">🎉</div>
-                    <div class="title">Escrow Created Successfully!</div>
-                    <div class="desc">
-                        Your escrow transaction has been initiated.
-                        @if (Model.TransactionId.HasValue)
-                        {
-                            <text>Transaction ID: @Model.TransactionId.Value.ToString("N")[..8]...</text>
-                        }
-                        Proceed to make payment to complete the transaction.
+                @* §4.1 step 3: Unauthenticated — generic preview only, no details disclosed *@
+                <div class="auth-preview">
+                    <div class="lock-icon">&#128274;</div>
+                    <h2>Escrow Transaction Waiting For You</h2>
+                    <p>An escrow transaction has been created with your account. Sign in to view the details and complete your payment securely.</p>
+                    <div class="actions">
+                        <a href="/api/v1/auth/login" class="btn btn-primary">Sign In to View Details</a>
+                        <a href="/api/v1/auth/register" class="btn btn-secondary">Create an Account</a>
                     </div>
                 </div>
             }
-
-            <div class="item-details">
-                <h2>@link.Description</h2>
-                <div class="detail-row">
-                    <span class="detail-label">Quantity</span>
-                    <span class="detail-value">@link.Quantity</span>
+            else if (Model.AlreadyPaid)
+            {
+                @* Already funded — show "already paid" status *@
+                <div class="already-paid-banner">
+                    <div class="title">Transaction Already Completed</div>
+                    <div class="desc">This payment link has already been paid. If you have any questions, please contact support.</div>
                 </div>
-                <div class="detail-row">
-                    <span class="detail-label">Unit Price</span>
-                    <span class="detail-value">@link.UnitPrice.ToString("N2") @link.Currency</span>
+                <div class="footer">
+                    <p>Powered by <a href="#">PayGuard</a> — Secure Transaction Platform</p>
                 </div>
-                <div class="detail-row">
-                    <span class="detail-label">Escrow Amount</span>
-                    <span class="detail-value">@link.EscrowAmount.ToString("N2") @link.Currency</span>
+            }
+            else if (!string.IsNullOrEmpty(Model.ErrorMessage))
+            {
+                @* Error state *@
+                <div class="auth-preview">
+                    <h2>Link Unavailable</h2>
+                    <p>@Model.ErrorMessage</p>
                 </div>
-                <div class="detail-row fee">
-                    <span class="detail-label">Buyer Fee (1%)</span>
-                    <span class="detail-value">+@link.BuyerFee.ToString("N2") @link.Currency</span>
+                <div class="footer">
+                    <p>Powered by <a href="#">PayGuard</a> — Secure Transaction Platform</p>
                 </div>
-                <div class="detail-row total">
-                    <span class="detail-label">Total You Pay</span>
-                    <span class="detail-value">@link.TotalPrice.ToString("N2") @link.Currency</span>
-                </div>
-            </div>
-
-            <div class="info-box">
-                <strong>🔒 Escrow Protected</strong><br />
-                Your payment is held securely by a licensed partner bank. Funds are released to the seller only after you confirm delivery.
-            </div>
-
-            <div class="actions">
-                @if (link.Status == "Active" && !string.IsNullOrEmpty(link.ShareUrl))
+            }
+            else
+            {
+                @* Full details — only shown to authenticated, matched buyer *@
+                @if (Model.RedeemedSuccessfully)
                 {
-                    @if (User.Identity?.IsAuthenticated == true)
+                    <div class="success-banner">
+                        <div class="icon" style="font-size:32px;margin-bottom:8px;color:#10B981">&#10003;</div>
+                        <div class="title">Escrow Created Successfully!</div>
+                        <div class="desc">
+                            Your escrow transaction has been initiated.
+                            @if (Model.TransactionId.HasValue)
+                            {
+                                <text>Transaction ID: @Model.TransactionId.Value.ToString("N")[..8]...</text>
+                            }
+                            Proceed to make payment to complete the transaction.
+                        </div>
+                    </div>
+                }
+
+                <div class="item-details">
+                    <h2>@link.Description</h2>
+                    <div class="detail-row">
+                        <span class="detail-label">Quantity</span>
+                        <span class="detail-value">@link.Quantity</span>
+                    </div>
+                    <div class="detail-row">
+                        <span class="detail-label">Unit Price</span>
+                        <span class="detail-value">@link.UnitPrice.ToString("N2") @link.Currency</span>
+                    </div>
+                    <div class="detail-row">
+                        <span class="detail-label">Escrow Amount</span>
+                        <span class="detail-value">@link.EscrowAmount.ToString("N2") @link.Currency</span>
+                    </div>
+                    <div class="detail-row fee">
+                        <span class="detail-label">Buyer Fee (1%)</span>
+                        <span class="detail-value">+@link.BuyerFee.ToString("N2") @link.Currency</span>
+                    </div>
+                    <div class="detail-row total">
+                        <span class="detail-label">Total You Pay</span>
+                        <span class="detail-value">@link.TotalPrice.ToString("N2") @link.Currency</span>
+                    </div>
+                </div>
+
+                <div class="info-box">
+                    <strong>Escrow Protected</strong><br />
+                    Your payment is held securely by a licensed partner bank. Funds are released to the seller only after you confirm delivery.
+                </div>
+
+                <div class="actions">
+                    @if (link.Status == "Active" && !string.IsNullOrEmpty(link.ShareUrl))
                     {
                         var token = link.ShareUrl.Split('/').Last();
                         <form method="post" action="/api/v1/payment-links/@token/redeem" style="width:100%;">
-                            <button type="submit" class="btn btn-primary">
-                                Proceed to Payment
-                            </button>
+                            <button type="submit" class="btn btn-primary">Proceed to Payment</button>
                         </form>
+                    }
+                    else if (link.Status == "Used")
+                    {
+                        <div class="info-box" style="border-color: #6366F1; color: #6366F1;">
+                            <strong>Payment Link Redeemed</strong><br />
+                            This link has been used. @if (link.TransactionId.HasValue) { <text>Transaction ID: @link.TransactionId.Value.ToString("N")[..8]...</text> }
+                        </div>
                     }
                     else
                     {
-                        <a href="/api/v1/auth/login" class="btn btn-primary">
-                            Sign In to Continue
-                        </a>
-                        <a href="/api/v1/auth/register" class="btn btn-secondary">
-                            Create an Account
-                        </a>
+                        <div class="info-box" style="border-color: #EF4444; color: #EF4444;">
+                            <strong>Link @link.Status</strong><br />
+                            This payment link is no longer active.
+                        </div>
                     }
-                }
-                else if (link.Status == "Used")
-                {
-                    <div class="info-box" style="border-color: #6366F1; color: #6366F1;">
-                        <strong>✅ Payment Link Redeemed</strong><br />
-                        This link has been used. @if (link.TransactionId.HasValue) { <text>Transaction ID: @link.TransactionId.Value.ToString("N")[..8]...</text> }
-                    </div>
-                }
-                else
-                {
-                    <div class="info-box" style="border-color: #EF4444; color: #EF4444;">
-                        <strong>⛔ Link @link.Status</strong><br />
-                        This payment link is no longer active.
-                    </div>
-                }
-            </div>
+                </div>
 
-            <div class="footer">
-                <p>Powered by <a href="#">PayGuard</a> — Secure Transaction Platform</p>
-            </div>
+                <div class="footer">
+                    <p>Powered by <a href="#">PayGuard</a> — Secure Transaction Platform</p>
+                </div>
+            }
         </div>
     </div>
 </body>

@@ -1,0 +1,60 @@
+PayGuard — Features Inventory
+==============================
+
+1. Under transaction, new escrow routes to escrow section
+2. Profile appears as a full page, not a modal
+3. Single device login enforcement — users cannot login to more than one device
+4. Generated payment link appears as a modal with copy and close buttons
+5. Payment link includes buyer details including thumbnail of profile picture
+6. Product images must be added by seller before payment link generation
+7. Buyer payment link verification — paste seller's link/HMAC for verification, accept/reject transaction
+8. Transaction status shows proper labels (not "Awaiting Funding" combined with "Type" column)
+9. Description category split — category displayed as gray smaller text above item name
+10. TableView for multi-column layouts — ensures proper alignment
+11. Active transactions on dashboard — table format with Item, Seller, Date, Status, Amount
+12. Transaction detail modal — clickable timeline with green/yellow/gray dots, stage summaries
+13. Dispute button role-aware — buyers dispute after delivery, sellers dispute after dispatch
+14. Seller "dispatch" button — renamed from "start delivery", appears after funding
+15. Pending Payment Reminder background service — sends reminders for unpaid transactions after 24h
+16. Short item name extraction — only item name shown in list views (no condition notes)
+17. Completed date column — shows release date for completed transactions
+18. View button — solid primary color for visibility in transactions table
+19. Paystack test credentials — usable for testing payments end-to-end
+20. Admin configurations with search and categories — real-time search, prefix-based grouping
+21. KYC reset from admin — admin can expire KYC documents and reset user KYC status
+22. Admin user management — View button visible, Disable text in red
+23. Payment links card alignment — evenly spaced, large values shortened (e.g. 20.00M)
+24. Configurations restricted to SuperAdmin — app configuration toggle section
+25. EscrowID auto-generation after KYC — users get escrowID once KYC is verified
+26. Buyer verification by seller — seller verifies buyer via escrowID before creating payment link
+27. HMAC-based payment link security — buyer/seller details in HMAC, verifies intended buyer
+28. NIN-only registration — Registration requires only NIN. Multi-step flow:
+    NIN → email+OTP verification → username+password setup. FirstName defaults to "User"
+    and LastName to empty string on the backend. Registration progress saved to sessionStorage
+    for page refresh resilience. Stale/expired registration tokens auto-clear on server error.
+29. Password complexity UI — Real-time validation indicators on the credential setup step
+    (step 4 of 4), showing checkmarks as each criterion is met.
+30. Seller must be KYC-verified to generate payment links — unverified accounts blocked
+31. NIN verification during registration — Optional NIN field, +20 KYC points
+32. BVN verification inside user app — Third verification step, +50 KYC points
+33. Face match / liveness check — +20 KYC points
+34. Payout bank account setup — post-BVN verification
+35. Component-based KYC scoring — NIN=20, Phone=10, FaceMatch=20, BVN=50
+36. Mock test mode — 5 auto-verify test profiles, mock payment approval
+37. Mock test data — Memorizable NINs (91234567891-5), BVNs (22123456781-5), phones (09012345671-5)
+38. Inline field-level validation errors — Errors appear beneath each form input
+39. Clear device binding from admin — Admin can reset a user's device binding
+40. Seller/Buyer contact info in transaction detail — Circular thumbnails, trust scores
+41. Password reveal toggle — Eye icon in password fields toggles visibility
+42. Login with username OR email — The login `login` field accepts either an email or a username
+43. Registration progress persistence — Multi-step registration state saved to sessionStorage,
+    auto-resumed on page refresh with stale-token auto-clear
+44. Dev startup script — Use `bash scripts/start-dev.sh` to auto-kill stale dotnet processes,
+    rebuild, and start both User API (port 5001) and Admin API (port 5002). Run with `user` or
+    `admin` arguments to start only one. The script prevents "address already in use" and
+    "old code serving stale endpoints" issues.
+45. Stale server process troubleshooting — If registration returns "email is invalid" or other
+    validation errors for fields that no longer exist (e.g. Email, FirstName), the old server
+    process is still running. Use `bash scripts/start-dev.sh` which auto-kills stale processes,
+    or manually kill via `taskkill /f /im dotnet.exe`. The new RegisterRequest DTO only accepts
+    `nin` and `deviceId` — no email/password fields.

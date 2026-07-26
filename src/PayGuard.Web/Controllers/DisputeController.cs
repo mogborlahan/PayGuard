@@ -9,6 +9,7 @@ using PayGuard.Shared.Enums;
 using PayGuard.Shared.Extensions;
 using PayGuard.Shared.DTOs;
 using PayGuard.Web.DTOs;
+using PayGuard.Web.Middleware;
 
 namespace PayGuard.Web.Controllers;
 
@@ -42,6 +43,7 @@ public class DisputeController : BaseController
     }
 
     [HttpPost("{transactionId:guid}")]
+    [RequireStepUp(ActionType = "open_dispute")]
     [ProducesResponseType(typeof(DisputeResult), 200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> Open(Guid transactionId, [FromBody] OpenDisputeRequest request)
@@ -61,8 +63,15 @@ public class DisputeController : BaseController
     public async Task<IActionResult> List()
     {
         var userId = GetUserId();
-        var result = await _disputeService.GetDisputesByUserAsync(userId);
-        return Ok(result.Value ?? []);
+        try
+        {
+            var result = await _disputeService.GetDisputesByUserAsync(userId);
+            return Ok(result.Value ?? Array.Empty<DisputeResult>());
+        }
+        catch (Exception)
+        {
+            return Ok(Array.Empty<DisputeResult>());
+        }
     }
 
     [HttpGet("{id:guid}")]
@@ -179,7 +188,8 @@ public class DisputeController : BaseController
     public async Task<IActionResult> Resolve(Guid id, [FromBody] ResolveDisputeRequest request)
     {
         var adminId = GetUserId();
-        var command = new ResolveDisputeCommand(id, adminId, request.Resolution, request.AdminNotes);
+        var command = new ResolveDisputeCommand(id, adminId, request.Resolution,
+            request.Severity, request.FaultParty, request.AdminNotes);
         var result = await _disputeService.ResolveDisputeAsync(command);
 
         if (result.IsFailure)
@@ -275,11 +285,18 @@ public class DisputeController : BaseController
 
     private async Task<bool> CanAccessTransactionAsync(Guid userId, Guid transactionId)
     {
-        var transaction = await _escrowService.GetTransactionAsync(transactionId);
-        if (transaction.IsFailure || transaction.Value is null)
-            return false;
+        try
+        {
+            var transaction = await _escrowService.GetTransactionAsync(transactionId);
+            if (transaction.IsFailure || transaction.Value is null)
+                return false;
 
-        return transaction.Value.BuyerId == userId || transaction.Value.SellerId == userId;
+            return transaction.Value.BuyerId == userId || transaction.Value.SellerId == userId;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
 }

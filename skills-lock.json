@@ -1,119 +1,65 @@
 {
   "version": 1,
   "skills": {
-    "ponytail": {
-      "source": "DietrichGebert/ponytail",
+    "brandkit": {
+      "source": "Leonxlnx/taste-skill",
       "sourceType": "github",
-      "skillPath": "skills/ponytail/SKILL.md",
-      "computedHash": "491ccdc2c13a29cebabbac6bbe37f39e2e21ddff890c0b3fcf83b53b05dcc5c8"
+      "skillPath": "skills/brandkit/SKILL.md",
+      "computedHash": "735007879f5110aeae1e981a53fe74a12afde70347f9773dacd50e4697a091bf"
     },
-    "ponytail-audit": {
-      "source": "DietrichGebert/ponytail",
+    "design-taste-frontend": {
+      "source": "Leonxlnx/taste-skill",
       "sourceType": "github",
-      "skillPath": "skills/ponytail-audit/SKILL.md",
-      "computedHash": "0406899b920175367e43ca6bf3c2e5b9ba676a9bcf1fe35b57dc75fd15cfa1e2"
+      "skillPath": "skills/taste-skill/SKILL.md",
+      "computedHash": "899b84384f74f540ea5284d9b2e9234e050998b42eacc805410b518d4226c0b3"
     },
-    "ponytail-debt": {
-      "source": "DietrichGebert/ponytail",
+    "full-output-enforcement": {
+      "source": "Leonxlnx/taste-skill",
       "sourceType": "github",
-      "skillPath": "skills/ponytail-debt/SKILL.md",
-      "computedHash": "8e7448ee88cb22234f73d1b9b8ad5f815ee32bc33ada062281b9723a961e6d92"
+      "skillPath": "skills/output-skill/SKILL.md",
+      "computedHash": "524f7c7950c3fde726101613f630140411c7d080e63be718687f4b38f919be81"
     },
-    "ponytail-gain": {
-      "source": "DietrichGebert/ponytail",
+    "image-to-code": {
+      "source": "Leonxlnx/taste-skill",
       "sourceType": "github",
-      "skillPath": "skills/ponytail-gain/SKILL.md",
-      "computedHash": "88b962b5a1af59f7a663c4f219763bbdc9ac1983ff428186d0e69d43fe8e3753"
+      "skillPath": "skills/image-to-code-skill/SKILL.md",
+      "computedHash": "3d2ac14d956fdafc5500d2108b90895e134d847f9f199e7f1d18bf1f814cf7c8"
     },
-    "ponytail-help": {
-      "source": "DietrichGebert/ponytail",
+    "imagegen-frontend-mobile": {
+      "source": "Leonxlnx/taste-skill",
       "sourceType": "github",
-      "skillPath": "skills/ponytail-help/SKILL.md",
-      "computedHash": "52565f3dc387c320ca6da9dc3a73e5a9abddc7a28f8a3c944d25009db2eaaa9c"
+      "skillPath": "skills/imagegen-frontend-mobile/SKILL.md",
+      "computedHash": "7c1d1dc59cd0df4063b8621af543bf5dea1d576b261507e17b0323c69680b048"
     },
-    "ponytail-review": {
-      "source": "DietrichGebert/ponytail",
+    "imagegen-frontend-web": {
+      "source": "Leonxlnx/taste-skill",
       "sourceType": "github",
-      "skillPath": "skills/ponytail-review/SKILL.md",
-      "computedHash": "d68b62a2fb83972ca8a9f7f20851baf6563bb7908bc81002214c6c1141486c25"
+      "skillPath": "skills/imagegen-frontend-web/SKILL.md",
+      "computedHash": "27255c7c50181e58add156b2aa2bd5325285b85f04027e4c8b73742d98d7be0a"
     },
-    "supabase": {
-      "source": "supabase/agent-skills",
+    "industrial-brutalist-ui": {
+      "source": "Leonxlnx/taste-skill",
       "sourceType": "github",
-      "skillPath": "skills/supabase/SKILL.md",
-      "computedHash": "61638e85394d2e39d1109cbf607593afb9733e0de19cdf0b52ec9bc32d95ea74"
+      "skillPath": "skills/brutalist-skill/SKILL.md",
+      "computedHash": "e66e5a2a8b73cef79ab6546459c665e8b983645689c5f3772f7eed8b9f1e8e0e"
     },
-    "supabase-postgres-best-practices": {
-      "source": "supabase/agent-skills",
+    "minimalist-ui": {
+      "source": "Leonxlnx/taste-skill",
       "sourceType": "github",
-      "skillPath": "skills/supabase-postgres-best-practices/SKILL.md",
-      "computedHash": "3639bed1f40b3fbadae79fee631c42c89b2d1f5c30b05d5aa3cca06422a6bbbc"
+      "skillPath": "skills/minimalist-skill/SKILL.md",
+      "computedHash": "7e88897e0371184e97a82b8d9ef080323c13f21eb067b58ef71eb05173a08ac2"
     },
-    "upstash": {
-      "source": "upstash/skills",
+    "redesign-existing-projects": {
+      "source": "Leonxlnx/taste-skill",
       "sourceType": "github",
-      "skillPath": "skills/upstash/SKILL.md",
-      "computedHash": "8222369bfc06abbae7fa51755e8b26246c1039389ea9589874e1514ea2e62c41"
+      "skillPath": "skills/redesign-skill/SKILL.md",
+      "computedHash": "47eced3e960a2c961d3cbee11fa1216264f589344b586a5cbd03967cd6b9c54b"
     },
-    "upstash-box-js": {
-      "source": "upstash/skills",
+    "stitch-design-taste": {
+      "source": "Leonxlnx/taste-skill",
       "sourceType": "github",
-      "skillPath": "skills/upstash-box-js/SKILL.md",
-      "computedHash": "4440ac735386df461e1780139342f8b35591b933bd8899f94149e3da10caf3fd"
-    },
-    "upstash-box-py": {
-      "source": "upstash/skills",
-      "sourceType": "github",
-      "skillPath": "skills/upstash-box-py/SKILL.md",
-      "computedHash": "7e8d5ba8ae286cad5490bf32913a4a9a30643e00fc064a4d92653e2a05f20c1c"
-    },
-    "upstash-cli": {
-      "source": "upstash/skills",
-      "sourceType": "github",
-      "skillPath": "skills/upstash-cli/SKILL.md",
-      "computedHash": "84b0a7d6ff02c7a516084c5959f9135dde262c0801cf403059cac21f21ab87ce"
-    },
-    "upstash-qstash-js": {
-      "source": "upstash/skills",
-      "sourceType": "github",
-      "skillPath": "skills/upstash-qstash-js/SKILL.md",
-      "computedHash": "f424be4379efd2eff54be4c0b9f93d35e2d75aaec9fe7740b663cb1a41cf00e2"
-    },
-    "upstash-ratelimit-js": {
-      "source": "upstash/skills",
-      "sourceType": "github",
-      "skillPath": "skills/upstash-ratelimit-js/SKILL.md",
-      "computedHash": "2a37a13b265f48f302e3591082b070513dc97307dba55ac8e43eee7ddb64d0c1"
-    },
-    "upstash-redis-js": {
-      "source": "upstash/skills",
-      "sourceType": "github",
-      "skillPath": "skills/upstash-redis-js/SKILL.md",
-      "computedHash": "f170c81c26f7a45410377d04e9c3305bb238cc13f6f4b5daf7ae92896e89b458"
-    },
-    "upstash-redis-start": {
-      "source": "upstash/skills",
-      "sourceType": "github",
-      "skillPath": "skills/upstash-redis-start/SKILL.md",
-      "computedHash": "15a1695e7de4097c7c4518f47e080f7d76fe77fc76de3fbf7f002fbf5ab6fedc"
-    },
-    "upstash-search-js": {
-      "source": "upstash/skills",
-      "sourceType": "github",
-      "skillPath": "skills/upstash-search-js/SKILL.md",
-      "computedHash": "8e789180482009fededcbc4f94b2743c3a65c157c08a17541a630973ddab0e55"
-    },
-    "upstash-vector-js": {
-      "source": "upstash/skills",
-      "sourceType": "github",
-      "skillPath": "skills/upstash-vector-js/SKILL.md",
-      "computedHash": "6871d5ef301822ece2be97294089210e87d57f1a50f62b47c6f92bed17ca5233"
-    },
-    "upstash-workflow-js": {
-      "source": "upstash/skills",
-      "sourceType": "github",
-      "skillPath": "skills/upstash-workflow-js/SKILL.md",
-      "computedHash": "9fc129de728dacdefea043933adfe7230776da35b6c698e3ea8c7795568b1472"
+      "skillPath": "skills/stitch-skill/SKILL.md",
+      "computedHash": "c96b580192b34167efa01f460bbc669ff4315cf97f3cf6ff85ded8029aa720b8"
     }
   }
 }

@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using PayGuard.Identity.Application;
 using PayGuard.Identity.Domain;
 using PayGuard.Identity.Infrastructure;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using PayGuard.Shared.Abstractions;
 
 namespace PayGuard.Identity;
@@ -16,7 +17,8 @@ public static class DependencyInjection
         IConfiguration configuration)
     {
         services.AddDbContext<IdentityDbContext>(options =>
-            options.UseNpgsql(configuration.GetConnectionString("Default")));
+            options.UseNpgsql(configuration.GetConnectionString("Default"),
+                o => o.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)));
 
         services.AddIdentity<ApplicationUser, IdentityRole<Guid>>(options =>
         {
@@ -46,26 +48,78 @@ public static class DependencyInjection
         services.AddScoped<JwtService>();
         services.AddScoped<OtpService>();
 
-        // Email service: Mailgun when API key is configured, falls back to logging
-        services.AddHttpClient<IEmailService, MailgunEmailService>(client =>
+        // ── Email Services ────────────────────────────────────────────
+        // Primary: Mailgun — also registered as the default IEmailService for direct resolution
+        services.AddHttpClient("MailgunEmail", client =>
         {
             client.Timeout = TimeSpan.FromSeconds(15);
         });
+        services.AddSingleton<MailgunEmailService>();
+        services.AddSingleton<IEmailService>(sp => sp.GetRequiredService<MailgunEmailService>());
 
-        // SMS service: Termii when API key is configured, falls back to logging
-        services.AddHttpClient<ISmsService, TermiiSmsService>(client =>
+        // Backup: SendGrid — added to IEnumerable<IEmailService> for adapter selector
+        services.AddHttpClient("SendGridEmail", client =>
         {
             client.Timeout = TimeSpan.FromSeconds(15);
         });
+        services.AddSingleton<SendGridEmailService>();
+        services.TryAddSingleton<IEmailService>(sp => sp.GetRequiredService<SendGridEmailService>());
 
-        // Voice OTP service: WiFicall.ng when API key is configured, falls back to logging
-        services.AddHttpClient<IVoiceOtpService, WiFicallNgService>(client =>
+        // Mock: MockEmailService — for dev/test, picked by adapter selector when enabled
+        services.AddSingleton<MockEmailService>();
+        services.TryAddSingleton<IEmailService>(sp => sp.GetRequiredService<MockEmailService>());
+
+        // ── SMS Services ──────────────────────────────────────────────
+        // Primary: Termii — registered as default ISmsService
+        services.AddHttpClient("TermiiSms", client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(15);
+        });
+        services.AddSingleton<TermiiSmsService>();
+        services.AddSingleton<ISmsService>(sp => sp.GetRequiredService<TermiiSmsService>());
+
+        // Backup: Twilio SMS
+        services.AddHttpClient("TwilioSms", client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(15);
+        });
+        services.AddSingleton<TwilioSmsService>();
+        services.TryAddSingleton<ISmsService>(sp => sp.GetRequiredService<TwilioSmsService>());
+
+        // Mock: MockSmsService
+        services.AddSingleton<MockSmsService>();
+        services.TryAddSingleton<ISmsService>(sp => sp.GetRequiredService<MockSmsService>());
+
+        // ── Voice OTP Services ────────────────────────────────────────
+        // Primary: WiFicall.ng — registered as default IVoiceOtpService
+        services.AddHttpClient("WiFicallNg", client =>
         {
             client.Timeout = TimeSpan.FromSeconds(30);
         });
+        services.AddSingleton<WiFicallNgService>();
+        services.AddSingleton<IVoiceOtpService>(sp => sp.GetRequiredService<WiFicallNgService>());
+
+        // Backup: Twilio Voice OTP
+        services.AddHttpClient("TwilioVoiceOtp", client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(30);
+        });
+        services.AddSingleton<TwilioVoiceOtpService>();
+        services.TryAddSingleton<IVoiceOtpService>(sp => sp.GetRequiredService<TwilioVoiceOtpService>());
+
+        // Mock: MockVoiceOtpService
+        services.AddSingleton<MockVoiceOtpService>();
+        services.TryAddSingleton<IVoiceOtpService>(sp => sp.GetRequiredService<MockVoiceOtpService>());
 
         services.AddScoped<EmailTemplateService>();
         services.AddScoped<AuthService>();
+
+        // Redis read-through session cache — stores session status with TTL,
+        // checked on every authenticated request (~1ms) before falling back to DB.
+        services.AddScoped<RedisSessionCacheService>();
+
+        // Register KYC status check abstraction for cross-module enforcement (§2, §7)
+        services.AddScoped<IKycStatusCheck, KycStatusCheck>();
 
         return services;
     }

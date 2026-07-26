@@ -15,3 +15,7 @@ public record ReleaseFundsRequest(
 
 public record CancelTransactionRequest(
     [Required, StringLength(1000)] string Reason);
+
+public record ReassignBuyerRequest(
+    [NotEmptyGuid] Guid NewBuyerId,
+    [Required, StringLength(500)] string Reason);

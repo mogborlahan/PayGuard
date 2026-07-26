@@ -1,11 +1,12 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using PayGuard.Escrow.Application;
+using PayGuard.Escrow.Domain;
 using PayGuard.Escrow.Infrastructure;
+using PayGuard.Identity.Domain;
 using PayGuard.Shared.Extensions;
-using PayGuard.Wallet.Application;
-using PayGuard.Wallet.Infrastructure;
 
 using PayGuard.Shared.DTOs;
 using PayGuard.Web.DTOs;
@@ -19,23 +20,23 @@ namespace PayGuard.Web.Controllers;
 /// release, cancellation, and dispute initiation with real-time SignalR updates.
 /// </summary>
 [ApiController]
-[Route("api/[controller]")]
+[Route("api/escrow")]
 [Authorize]
 [EnableRateLimiting("Global")]
 public class TransactionsController : BaseController
 {
     private readonly EscrowService _escrowService;
-    private readonly WalletService _walletService;
     private readonly IHubContext<TransactionHub> _hubContext;
+    private readonly UserManager<ApplicationUser> _userManager;
 
     public TransactionsController(
         EscrowService escrowService,
-        WalletService walletService,
-        IHubContext<TransactionHub> hubContext)
+        IHubContext<TransactionHub> hubContext,
+        UserManager<ApplicationUser> userManager)
     {
         _escrowService = escrowService;
-        _walletService = walletService;
         _hubContext = hubContext;
+        _userManager = userManager;
     }
 
     [HttpPost]
@@ -65,11 +66,45 @@ public class TransactionsController : BaseController
         var userId = GetUserId();
         var result = await _escrowService.GetUserTransactionsAsync(userId);
 
-        return Ok(result.Value ?? []);
+        if (result.IsFailure || result.Value is null)
+            return Ok(Array.Empty<TransactionResult>());
+
+        // Enrich with counterparty names and trust scores from Identity
+        // Collect all unique user IDs from transactions
+        var allUserIds = result.Value
+            .SelectMany(t => new[] { t.BuyerId, t.SellerId })
+            .Where(id => id != Guid.Empty)
+            .Distinct()
+            .ToList();
+
+        // Batch-load all users in one go
+        var users = new Dictionary<Guid, ApplicationUser>();
+        foreach (var id in allUserIds)
+        {
+            var user = await _userManager.FindByIdAsync(id.ToString());
+            if (user is not null)
+                users[id] = user;
+        }
+
+        var enrichedList = result.Value.Select(t =>
+        {
+            var buyer = users.GetValueOrDefault(t.BuyerId);
+            var seller = users.GetValueOrDefault(t.SellerId);
+
+            return t with
+            {
+                BuyerName = buyer?.FirstName != null ? $"{buyer.FirstName} {buyer.LastName}" : buyer?.UserName ?? "Unknown",
+                BuyerTrustScore = buyer?.TrustScore ?? 0,
+                SellerName = seller?.FirstName != null ? $"{seller.FirstName} {seller.LastName}" : seller?.UserName ?? "Unknown",
+                SellerTrustScore = seller?.TrustScore ?? 0,
+            };
+        }).ToList();
+
+        return Ok(enrichedList);
     }
 
     [HttpGet("{id:guid}")]
-    [ProducesResponseType(typeof(TransactionResult), 200)]
+    [ProducesResponseType(typeof(TransactionDetailResult), 200)]
     [ProducesResponseType(typeof(ErrorResponse), 404)]
     public async Task<IActionResult> GetById(Guid id)
     {
@@ -83,7 +118,21 @@ public class TransactionsController : BaseController
         if (detail.BuyerId != userId && detail.SellerId != userId)
             return Forbid();
 
-        return Ok(detail);
+        // Enrich with seller and buyer info from Identity
+        var seller = await _userManager.FindByIdAsync(detail.SellerId.ToString());
+        var buyer = await _userManager.FindByIdAsync(detail.BuyerId.ToString());
+
+        var enriched = detail with
+        {
+            SellerName = seller?.FirstName != null ? $"{seller.FirstName} {seller.LastName}" : seller?.UserName ?? "Unknown",
+            SellerPhone = seller?.PhoneNumber,
+            SellerTrustScore = seller?.TrustScore ?? 0,
+            BuyerName = buyer?.FirstName != null ? $"{buyer.FirstName} {buyer.LastName}" : buyer?.UserName ?? "Unknown",
+            BuyerPhone = buyer?.PhoneNumber,
+            BuyerTrustScore = buyer?.TrustScore ?? 0,
+        };
+
+        return Ok(enriched);
     }
 
     [HttpPost("{id:guid}/fund")]
@@ -148,22 +197,12 @@ public class TransactionsController : BaseController
         if (result.IsFailure)
             return BadRequest(new ErrorResponse(result.Error!, 400));
 
-        var detail = await _escrowService.GetTransactionAsync(id);
-        if (detail.IsSuccess && detail.Value is not null)
-        {
-            var creditRef = $"RLS-{detail.Value.Reference}";
-            await _walletService.CreditAsync(new CreditWalletCommand(
-                detail.Value.SellerId, detail.Value.Amount, detail.Value.Currency, creditRef,
-                $"Funds released for transaction {detail.Value.Reference}"));
-        }
-
         await NotifyTransactionUpdate(id.ToString(), "released", result.Value!);
         return Ok(result.Value);
     }
 
     [HttpPost("{id:guid}/cancel")]
     [RequireScope("escrow:cancel")]
-    [RequireStepUp]
     [ProducesResponseType(typeof(TransactionResult), 200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> Cancel(Guid id, [FromBody] CancelTransactionRequest request)
@@ -174,15 +213,6 @@ public class TransactionsController : BaseController
 
         if (result.IsFailure)
             return BadRequest(new ErrorResponse(result.Error!, 400));
-
-        var detail = await _escrowService.GetTransactionAsync(id);
-        if (detail.IsSuccess && detail.Value is not null)
-        {
-            var creditRef = $"CNL-{detail.Value.Reference}";
-            await _walletService.CreditAsync(new CreditWalletCommand(
-                detail.Value.BuyerId, detail.Value.Amount, detail.Value.Currency, creditRef,
-                $"Refund for cancelled transaction {detail.Value.Reference}"));
-        }
 
         await NotifyTransactionUpdate(id.ToString(), "cancelled", result.Value!);
         return Ok(result.Value);
@@ -207,6 +237,27 @@ public class TransactionsController : BaseController
         return Ok(result.Value);
     }
 
+    /// <summary>
+    /// Reassigns the locked buyer on a transaction (§2.3 of buyer lock spec).
+    /// Only allowed while the transaction is AwaitingFunding.
+    /// Every reassignment is audited via the buyer_reassignments table.
+    /// </summary>
+    [HttpPut("{id:guid}/buyer")]
+    [ProducesResponseType(typeof(TransactionResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> ReassignBuyer(Guid id, [FromBody] ReassignBuyerRequest request)
+    {
+        var userId = GetUserId();
+        var command = new ReassignBuyerCommand(id, request.NewBuyerId, userId, request.Reason);
+        var result = await _escrowService.ReassignBuyerAsync(command);
+
+        if (result.IsFailure)
+            return BadRequest(new ErrorResponse(result.Error!, 400));
+
+        await NotifyTransactionUpdate(id.ToString(), "buyer_reassigned", result.Value!);
+        return Ok(result.Value);
+    }
+
     [HttpPost("{id:guid}/auto-release")]
     [RequireScope("escrow:auto-release")]
     [RequireStepUp]
@@ -219,15 +270,6 @@ public class TransactionsController : BaseController
 
         if (result.IsFailure)
             return BadRequest(new ErrorResponse(result.Error!, 400));
-
-        var detail = await _escrowService.GetTransactionAsync(id);
-        if (detail.IsSuccess && detail.Value is not null)
-        {
-            var creditRef = $"ARL-{detail.Value.Reference}";
-            await _walletService.CreditAsync(new CreditWalletCommand(
-                detail.Value.SellerId, detail.Value.Amount, detail.Value.Currency, creditRef,
-                $"Funds auto-released for transaction {detail.Value.Reference}"));
-        }
 
         await NotifyTransactionUpdate(id.ToString(), "auto_released", result.Value!);
         return Ok(result.Value);

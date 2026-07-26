@@ -1,0 +1,39 @@
+A good sales call for something like this isn't really about extracting information — it's about demonstrating you've already done the architecture work, so they treat you as a real infrastructure customer rather than someone kicking tires. Lead with a one-line framing of what PayGuard is (escrow orchestration platform, no fund custody, identity-first onboarding via NIN/BVN/face-match) before you get into questions — that alone puts you ahead of most calls they take.
+Here's how I'd organize the questions:
+Institutional backing & continuity (the thing you flagged as your real worry)
+
+Which specific licensed bank(s) sit behind our accounts today — and could that change without notice to us?
+If Anchor were to cease operating, be acquired, or lose its partner-bank relationship, what happens to customer funds and our API access? Is there a documented continuity or wind-down process, and could we get direct account continuity with the underlying bank if that ever happened?
+Can you share your uptime/incident history for the last 12 months, not just an SLA number on paper?
+Do you have existing marketplace or escrow customers running a similar hold-and-release model we could speak to as references?
+
+Regulatory & licensing clarity
+
+Given our platform never holds customer funds directly — we only instruct on release/refund — does your structure genuinely keep us outside CBN's custody-licensing perimeter? Can that be reflected explicitly in our agreement, not just implied?
+What CBN license category governs the underlying accounts, and does anything change contractually or operationally once we cross a certain transaction volume?
+Who is the regulated entity of record for AML/KYC/CTF reporting on transactions — you, the partner bank, or does any obligation pass to us?
+If we're running our own NIN/BVN/face-match identity verification (via Prembly) before a user ever transacts, do you still require your own separate KYC on our end users? If so, how do we avoid making people verify twice?
+
+Product fit for escrow specifically
+
+Your managed accounts feature is described for permissioned third-party money movement — can you walk through exactly how that maps to a buyer-pays-in, platform-holds, seller-gets-paid-on-release flow?
+For a transaction-level virtual account (not a persistent wallet top-up), can we provision a dynamic virtual account per transaction and tie it directly to a specific escrow record?
+Can payouts go to any Nigerian bank account, or only within your own network of partner institutions?
+
+Money movement mechanics
+
+What are your transfer limits — per transaction, daily, monthly — and do they scale automatically with volume or require manual review to raise?
+Is there an OTP or manual finalization step on transfers, or can the full flow be automated via API for a high-volume, fully server-driven release process?
+What's typical NIP settlement time, and what failure rate should we design around — what happens on a failed transfer (bad account details, receiving bank down), and is there a standard requery/retry mechanism?
+Do you guarantee webhook delivery, and is there a polling/status-check endpoint we can use if a webhook is ever missed — this matters a lot for reconciliation on our end.
+
+Commercial terms
+
+What's the actual fee structure at our expected volume — per-transaction, percentage-based, or tiered — and is there a minimum monthly commitment?
+What's the contract term, and what does exit look like — can we leave with reasonable notice, and is there a defined process for exporting our full transaction/ledger history if we ever needed to migrate?
+
+Multi-provider readiness
+
+Is there anything contractually or technically that would prevent us from running you alongside a second BaaS provider concurrently, for redundancy? (This is worth asking plainly — some providers get uneasy about not being your sole rail, and it's better to know that now than after you've built around them.)
+
+One tactical note: ask the continuity question (funds/access if Anchor ceased operating) plainly and watch how confidently they answer it — a well-prepared BaaS partner should have a real answer, not a deflection. That single question will tell you more about how seriously to weight them long-term than most of the rest of the call combined.

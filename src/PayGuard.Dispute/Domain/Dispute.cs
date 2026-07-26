@@ -14,6 +14,13 @@ public class Dispute : BaseEntity
     public string? Resolution { get; private set; }
     public string? AdminNotes { get; private set; }
 
+    // ── Trust Score Integration (§4) ────────────────────────────────
+    /// <summary>Severity classification set at resolve time. Required by the scoring engine.</summary>
+    public DisputeSeverity? Severity { get; private set; }
+
+    /// <summary>Which party was found at fault. Required by the scoring engine.</summary>
+    public FaultParty? FaultParty { get; private set; }
+
     private readonly List<DisputeEvidence> _evidence = [];
     public IReadOnlyCollection<DisputeEvidence> Evidence => _evidence.AsReadOnly();
 
@@ -54,7 +61,7 @@ public class Dispute : BaseEntity
         UpdatedAt = DateTime.UtcNow;
     }
 
-    public void Resolve(Guid resolvedBy, string resolution, string? notes = null)
+    public void Resolve(Guid resolvedBy, string resolution, DisputeSeverity severity, FaultParty faultParty, string? notes = null)
     {
         if (Status is not (DisputeStatus.Open or DisputeStatus.UnderReview))
             throw new InvalidOperationException(
@@ -64,6 +71,8 @@ public class Dispute : BaseEntity
         ResolvedBy = resolvedBy;
         ResolvedAt = DateTime.UtcNow;
         Resolution = resolution;
+        Severity = severity;
+        FaultParty = faultParty;
         AdminNotes = notes;
         UpdatedAt = DateTime.UtcNow;
     }

@@ -3,7 +3,7 @@ namespace PayGuard.AdminApi.Authorization;
 /// <summary>
 /// Permission constants for admin authorization.
 /// Format: {Entity}.{Action}
-/// These are checked by <see cref="RequirePermissionAttribute"/> and matched
+/// These are checked by the admin authorization middleware and matched
 /// against the permissions granted to each admin role.
 /// </summary>
 public static class Permissions
@@ -16,9 +16,11 @@ public static class Permissions
     public const string UsersSuspend = "Users.Suspend";
     public const string UsersManageRoles = "Users.ManageRoles";
     public const string UsersRevokeTokens = "Users.RevokeTokens";
+    public const string UsersDelete = "Users.Delete";
 
     // Transactions
     public const string TransactionsView = "Transactions.View";
+    public const string TransactionsManage = "Transactions.Manage";
     public const string TransactionsCancel = "Transactions.Cancel";
     public const string TransactionsRefund = "Transactions.Refund";
     public const string TransactionsRelease = "Transactions.Release";
@@ -38,21 +40,27 @@ public static class Permissions
     public const string PaymentsView = "Payments.View";
     public const string VirtualAccountsView = "VirtualAccounts.View";
 
-    // Wallet
-    public const string WalletFreeze = "Wallet.Freeze";
-    public const string WalletUnfreeze = "Wallet.Unfreeze";
-    public const string WalletClose = "Wallet.Close";
-
     // Audit
     public const string AuditView = "Audit.View";
 
-    // Config
+    // Config — SuperAdmin only (legacy names kept for backward compat but unused by new code)
     public const string ConfigView = "Config.View";
     public const string ConfigEdit = "Config.Edit";
+
+    // SystemConfig — granular tier-based permissions, SuperAdmin ONLY (§9.1, §13.1)
+    public const string SystemConfigView = "SystemConfig.View";
+    public const string SystemConfigEdit = "SystemConfig.Edit";
+    public const string SystemConfigTier2Approve = "SystemConfig.Tier2.Approve";
+    public const string SystemConfigTier3Approve = "SystemConfig.Tier3.Approve";
+    public const string SystemConfigKillSwitch = "SystemConfig.KillSwitch";
 
     // Notifications
     public const string NotificationBroadcast = "Notification.Broadcast";
 
     // Reports
     public const string ReportsView = "Reports.View";
+
+    // Maker-Checker (§9.2)
+    public const string MakerCheckerApprove = "MakerChecker.Approve";
+    public const string MakerCheckerThreshold = "MakerChecker.Threshold";
 }

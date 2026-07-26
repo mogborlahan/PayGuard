@@ -7,21 +7,21 @@ public class TransactionsControllerTests : IntegrationTestBase
     [Fact]
     public async Task List_WithAuth_ReturnsOk()
     {
-        var response = await BuyerClient.GetAsync("/api/v1/transactions");
+        var response = await BuyerClient.GetAsync("/api/v1/escrow");
         response.EnsureSuccessStatusCode();
     }
 
     [Fact]
     public async Task List_WithoutAuth_ReturnsUnauthorized()
     {
-        var result = await AnonymousClient.GetAsync("/api/v1/transactions");
+        var result = await AnonymousClient.GetAsync("/api/v1/escrow");
         Assert.Equal(System.Net.HttpStatusCode.Unauthorized, result.StatusCode);
     }
 
     [Fact]
     public async Task GetById_NotFound_Returns404()
     {
-        var response = await BuyerClient.GetAsync($"/api/v1/transactions/{Guid.NewGuid()}");
+        var response = await BuyerClient.GetAsync($"/api/v1/escrow/{Guid.NewGuid()}");
         await AssertNotFound(response);
     }
 
@@ -37,7 +37,7 @@ public class TransactionsControllerTests : IntegrationTestBase
             timelineDays = 7
         };
 
-        var response = await BuyerClient.PostAsync("/api/v1/transactions", ToJson(request));
+        var response = await BuyerClient.PostAsync("/api/v1/escrow", ToJson(request));
         response.EnsureSuccessStatusCode();
     }
 
@@ -53,7 +53,7 @@ public class TransactionsControllerTests : IntegrationTestBase
             timelineDays = 7
         };
 
-        var response = await BuyerClient.PostAsync("/api/v1/transactions", ToJson(request));
+        var response = await BuyerClient.PostAsync("/api/v1/escrow", ToJson(request));
         await AssertBadRequest(response, "Buyer and seller must be different");
     }
 
@@ -69,7 +69,7 @@ public class TransactionsControllerTests : IntegrationTestBase
             timelineDays = 7
         };
 
-        var response = await BuyerClient.PostAsync("/api/v1/transactions", ToJson(request));
+        var response = await BuyerClient.PostAsync("/api/v1/escrow", ToJson(request));
         // Amount=0 fails [Range(0.01, ...)] validation before reaching the controller
         Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
     }
@@ -86,7 +86,7 @@ public class TransactionsControllerTests : IntegrationTestBase
             timelineDays = 7
         };
 
-        var result = await AnonymousClient.PostAsync("/api/v1/transactions", ToJson(request));
+        var result = await AnonymousClient.PostAsync("/api/v1/escrow", ToJson(request));
         Assert.Equal(System.Net.HttpStatusCode.Unauthorized, result.StatusCode);
     }
 }

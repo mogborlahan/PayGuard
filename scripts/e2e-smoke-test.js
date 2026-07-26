@@ -178,7 +178,7 @@ export default function () {
       description: `E2E smoke test transaction ${RUN_ID}`,
       timelineDays: 7,
     });
-    const res = http.post(`${BASE_URL}/api/v1/transactions`, payload, { headers: authHeaders(token), tags: { name: 'create_txn' } });
+    const res = http.post(`${BASE_URL}/api/v1/escrow`, payload, { headers: authHeaders(token), tags: { name: 'create_txn' } });
     allPassed = checkAndCount('Create transaction', res, {
       'status is 200': (r) => r.status === 200,
     }) && allPassed;
@@ -204,7 +204,7 @@ export default function () {
   // Step 6: Get Transaction Details
   // ═══════════════════════════════════════════════════════════════════════
   group('06_get_transaction', function () {
-    const res = http.get(`${BASE_URL}/api/v1/transactions/${transactionId}`, { headers: authHeaders(token), tags: { name: 'get_txn' } });
+    const res = http.get(`${BASE_URL}/api/v1/escrow/${transactionId}`, { headers: authHeaders(token), tags: { name: 'get_txn' } });
     allPassed = checkAndCount('Get transaction', res, {
       'status is 200': (r) => r.status === 200,
       'has status field': (r) => JSON.parse(r.body).status !== undefined,
@@ -223,7 +223,7 @@ export default function () {
   // Step 7: List User Transactions
   // ═══════════════════════════════════════════════════════════════════════
   group('07_list_transactions', function () {
-    const res = http.get(`${BASE_URL}/api/v1/transactions`, { headers: authHeaders(token), tags: { name: 'list_txns' } });
+    const res = http.get(`${BASE_URL}/api/v1/escrow`, { headers: authHeaders(token), tags: { name: 'list_txns' } });
     allPassed = checkAndCount('List transactions', res, { 'status is 200': (r) => r.status === 200 }) && allPassed;
     if (res.status === 200) {
       try {

@@ -13,7 +13,6 @@ using PayGuard.KYC.Infrastructure;
 using PayGuard.Notifications.Infrastructure;
 using PayGuard.Payments.Infrastructure;
 using PayGuard.Shared.Abstractions;
-using PayGuard.Wallet.Infrastructure;
 using StackExchange.Redis;
 
 namespace PayGuard.AdminApi.Tests.IntegrationTests;
@@ -40,7 +39,6 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
             RemoveNpgsqlServices(services);
 
             ReplaceWithInMemory<EscrowDbContext>(services, "AdminTestEscrow");
-            ReplaceWithInMemory<WalletDbContext>(services, "AdminTestWallet");
             ReplaceWithInMemory<PaymentDbContext>(services, "AdminTestPayment");
             ReplaceWithInMemory<NotificationDbContext>(services, "AdminTestNotification");
             ReplaceWithInMemory<DisputeDbContext>(services, "AdminTestDispute");
@@ -57,6 +55,7 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
             services.AddSingleton(redisMock.Object);
 
             services.AddScoped<ITokenBlacklistService>(_ => new NoOpTokenBlacklistService());
+            services.AddScoped<IDistributedLockService>(_ => new NoOpDistributedLockService());
 
             // Register TestAuthHandler
             services.AddAuthentication()
@@ -136,4 +135,20 @@ public class NoOpTokenBlacklistService : ITokenBlacklistService
     public Task<bool> IsUserBlacklistedAsync(Guid userId) => Task.FromResult(false);
     public Task RevokeAllUserTokensAsync(Guid userId) => Task.CompletedTask;
     public Task ClearUserBlacklistAsync(Guid userId) => Task.CompletedTask;
+}
+
+/// <summary>
+/// No-op distributed lock service for tests. Always succeeds.
+/// </summary>
+public class NoOpDistributedLockService : IDistributedLockService
+{
+    public Task<IAsyncDisposable?> AcquireLockAsync(string resource, TimeSpan expiry, CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult<IAsyncDisposable?>(new NoOpLockHandle());
+    }
+}
+
+public class NoOpLockHandle : IAsyncDisposable
+{
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }

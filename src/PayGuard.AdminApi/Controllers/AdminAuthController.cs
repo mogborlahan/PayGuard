@@ -1,11 +1,13 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using PayGuard.Admin.Application;
 using PayGuard.Identity.Application;
 using PayGuard.Identity.Domain;
 using PayGuard.Identity.Infrastructure;
 using PayGuard.Shared.DTOs;
 using PayGuard.Shared.Extensions;
+using PayGuard.AdminApi.Infrastructure;
 
 namespace PayGuard.AdminApi.Controllers;
 
@@ -21,13 +23,16 @@ public class AdminAuthController : Controller
 {
     private readonly AuthService _authService;
     private readonly UserManager<ApplicationUser> _userManager;
+    private readonly ImmuDbAuditService _immudb;
 
     public AdminAuthController(
         AuthService authService,
-        UserManager<ApplicationUser> userManager)
+        UserManager<ApplicationUser> userManager,
+        ImmuDbAuditService immudb)
     {
         _authService = authService;
         _userManager = userManager;
+        _immudb = immudb;
     }
 
     [AllowAnonymous]
@@ -37,7 +42,8 @@ public class AdminAuthController : Controller
     public async Task<IActionResult> Login([FromBody] LoginRequest request)
     {
         // Attempt authentication via the shared Identity service
-        var result = await _authService.LoginAsync(new LoginCommand(request.Email, request.Password));
+        // LoginRequest.Login accepts either email or username
+        var result = await _authService.LoginAsync(new LoginCommand(request.Login, request.Password));
 
         if (result.IsFailure)
             return Unauthorized(new ErrorResponse("Invalid email or password.", 401));
@@ -56,13 +62,22 @@ public class AdminAuthController : Controller
         if (!isAdmin)
             return Unauthorized(new ErrorResponse("Access denied. Admin privileges required.", 401));
 
-        // Admin-audit the login
+        // Verify the user is a backend team member, not an app user
+        if (user.UserType != PayGuard.Shared.Enums.UserType.Backend)
+            return Unauthorized(new ErrorResponse("Access denied. Backend team member account required.", 401));
+
+        // Admin-audit the login (DB audit log + immudb immutable audit)
         var adminActionService = HttpContext.RequestServices
             .GetRequiredService<PayGuard.Admin.Infrastructure.AdminService>();
         await adminActionService.LogAdminActionAsync(
             new PayGuard.Admin.Application.LogAdminActionCommand(
                 authResult.UserId, "AdminLogin", "Auth", "",
                 $"Admin login from {HttpContext.Connection.RemoteIpAddress}"));
+
+        // immudb immutable audit (fire-and-forget, never blocks response)
+        _ = _immudb.WriteAuditAsync(
+            authResult.UserId, "AdminLogin", "Auth", "",
+            $"Admin login from {HttpContext.Connection.RemoteIpAddress}");
 
         return Ok(Map(authResult));
     }

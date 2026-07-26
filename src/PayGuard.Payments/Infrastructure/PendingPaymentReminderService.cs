@@ -51,8 +51,20 @@ public class PendingPaymentReminderService : BackgroundService
             {
                 _logger.LogError(ex, "Error occurred while processing pending payment reminders");
             }
+            catch (OperationCanceledException)
+            {
+                _logger.LogInformation("Pending payment reminder service stopping");
+                break;
+            }
 
-            await Task.Delay(CheckInterval, stoppingToken);
+            try
+            {
+                await Task.Delay(CheckInterval, stoppingToken);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
         }
     }
 

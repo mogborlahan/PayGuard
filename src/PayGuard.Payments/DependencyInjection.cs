@@ -2,9 +2,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using PayGuard.Payments.Application;
 using PayGuard.Payments.Domain;
 using PayGuard.Payments.Infrastructure;
+using PayGuard.Shared.Abstractions;
 using Polly;
 using Polly.Extensions.Http;
 
@@ -17,7 +19,8 @@ public static class DependencyInjection
         IConfiguration configuration)
     {
         services.AddDbContext<PaymentDbContext>(options =>
-            options.UseNpgsql(configuration.GetConnectionString("Default")));
+            options.UseNpgsql(configuration.GetConnectionString("Default"),
+                o => o.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)));
 
         var paystackSecretKey = configuration["Paystack:SecretKey"];
         if (string.IsNullOrEmpty(paystackSecretKey))
@@ -26,6 +29,7 @@ public static class DependencyInjection
             // and individual operations will log warnings.
         }
 
+        // Paystack HTTP client (primary provider)
         services.AddHttpClient<IPaystackClient, PaystackClient>(client =>
         {
             client.BaseAddress = new Uri("https://api.paystack.co");
@@ -33,10 +37,186 @@ public static class DependencyInjection
         })
         .AddPolicyHandler(GetRetryPolicy());
 
+        // Paystack adapter (primary payment provider)
+        services.AddScoped<IPaymentProviderAdapter, PaystackAdapter>();
+
+        // Flutterwave HTTP client (backup provider)
+        var flutterwaveSecretKey = configuration["Flutterwave:SecretKey"];
+        services.AddHttpClient("Flutterwave", client =>
+        {
+            client.BaseAddress = new Uri("https://api.flutterwave.com");
+            client.DefaultRequestHeaders.Add("Authorization", $"Bearer {flutterwaveSecretKey}");
+        })
+        .AddPolicyHandler(GetRetryPolicy());
+
+        // Flutterwave adapter (backup provider)
+        services.AddScoped<FlutterwaveAdapter>(sp =>
+        {
+            var httpClientFactory = sp.GetRequiredService<IHttpClientFactory>();
+            var logger = sp.GetRequiredService<ILogger<FlutterwaveAdapter>>();
+            var secretKey = configuration["Flutterwave:SecretKey"] ?? string.Empty;
+            return new FlutterwaveAdapter(
+                httpClientFactory.CreateClient("Flutterwave"), logger, secretKey);
+        });
+        services.AddScoped<IPaymentProviderAdapter>(sp =>
+            sp.GetRequiredService<FlutterwaveAdapter>());
+
+        // Mono HTTP client (backup provider)
+        var monoSecretKey = configuration["Mono:SecretKey"];
+        services.AddHttpClient("Mono", client =>
+        {
+            client.BaseAddress = new Uri("https://api.mono.co");
+            client.DefaultRequestHeaders.Add("Authorization", $"Bearer {monoSecretKey}");
+        })
+        .AddPolicyHandler(GetRetryPolicy());
+
+        // Mono adapter (backup provider)
+        services.AddScoped<MonoAdapter>(sp =>
+        {
+            var httpClientFactory = sp.GetRequiredService<IHttpClientFactory>();
+            var logger = sp.GetRequiredService<ILogger<MonoAdapter>>();
+            var secretKey = configuration["Mono:SecretKey"] ?? string.Empty;
+            return new MonoAdapter(
+                httpClientFactory.CreateClient("Mono"), logger, secretKey);
+        });
+        services.AddScoped<IPaymentProviderAdapter>(sp =>
+            sp.GetRequiredService<MonoAdapter>());
+
+        // Anchor HTTP client (backup provider)
+        var anchorSecretKey = configuration["Anchor:SecretKey"];
+        services.AddHttpClient("Anchor", client =>
+        {
+            client.BaseAddress = new Uri("https://api.anchor.com");
+            client.DefaultRequestHeaders.Add("Authorization", $"Bearer {anchorSecretKey}");
+        })
+        .AddPolicyHandler(GetRetryPolicy());
+
+        // Anchor Bank adapter (backup provider)
+        services.AddScoped<AnchorBankAdapter>(sp =>
+        {
+            var httpClientFactory = sp.GetRequiredService<IHttpClientFactory>();
+            var logger = sp.GetRequiredService<ILogger<AnchorBankAdapter>>();
+            var secretKey = configuration["Anchor:SecretKey"] ?? string.Empty;
+            return new AnchorBankAdapter(
+                httpClientFactory.CreateClient("Anchor"), logger, secretKey);
+        });
+        services.AddScoped<IPaymentProviderAdapter>(sp =>
+            sp.GetRequiredService<AnchorBankAdapter>());
+
+        // SunTrust HTTP client (backup provider)
+        var sunTrustClientId = configuration["SunTrust:ClientId"];
+        var sunTrustSecretKey = configuration["SunTrust:SecretKey"];
+        services.AddHttpClient("SunTrust", client =>
+        {
+            client.BaseAddress = new Uri("https://api.suntrustng.com");
+            client.DefaultRequestHeaders.Add("X-Client-Id", sunTrustClientId);
+            client.DefaultRequestHeaders.Add("X-Api-Key", sunTrustSecretKey);
+        })
+        .AddPolicyHandler(GetRetryPolicy());
+
+        // SunTrust adapter (backup provider)
+        services.AddScoped<SunTrustAdapter>(sp =>
+        {
+            var httpClientFactory = sp.GetRequiredService<IHttpClientFactory>();
+            var logger = sp.GetRequiredService<ILogger<SunTrustAdapter>>();
+            var clientId = configuration["SunTrust:ClientId"] ?? string.Empty;
+            var secretKey = configuration["SunTrust:SecretKey"] ?? string.Empty;
+            return new SunTrustAdapter(
+                httpClientFactory.CreateClient("SunTrust"), logger, clientId, secretKey);
+        });
+        services.AddScoped<IPaymentProviderAdapter>(sp =>
+            sp.GetRequiredService<SunTrustAdapter>());
+
+        // Providus HTTP client (backup provider)
+        var providusClientId = configuration["Providus:ClientId"];
+        var providusSecretKey = configuration["Providus:SecretKey"];
+        services.AddHttpClient("Providus", client =>
+        {
+            client.BaseAddress = new Uri("https://api.providusbank.com");
+            client.DefaultRequestHeaders.Add("X-Client-Id", providusClientId);
+            client.DefaultRequestHeaders.Add("X-Api-Key", providusSecretKey);
+        })
+        .AddPolicyHandler(GetRetryPolicy());
+
+        // Providus adapter (backup provider)
+        services.AddScoped<ProvidusAdapter>(sp =>
+        {
+            var httpClientFactory = sp.GetRequiredService<IHttpClientFactory>();
+            var logger = sp.GetRequiredService<ILogger<ProvidusAdapter>>();
+            var clientId = configuration["Providus:ClientId"] ?? string.Empty;
+            var secretKey = configuration["Providus:SecretKey"] ?? string.Empty;
+            return new ProvidusAdapter(
+                httpClientFactory.CreateClient("Providus"), logger, clientId, secretKey);
+        });
+        services.AddScoped<IPaymentProviderAdapter>(sp =>
+            sp.GetRequiredService<ProvidusAdapter>());
+
+        // VFD HTTP client (backup provider)
+        var vfdClientId = configuration["VFD:ClientId"];
+        var vfdSecretKey = configuration["VFD:SecretKey"];
+        services.AddHttpClient("VFD", client =>
+        {
+            client.BaseAddress = new Uri("https://api.vfdmfb.com");
+            client.DefaultRequestHeaders.Add("X-Client-Id", vfdClientId);
+            client.DefaultRequestHeaders.Add("X-Api-Key", vfdSecretKey);
+        })
+        .AddPolicyHandler(GetRetryPolicy());
+
+        // VFD adapter (backup provider)
+        services.AddScoped<VFDAdapter>(sp =>
+        {
+            var httpClientFactory = sp.GetRequiredService<IHttpClientFactory>();
+            var logger = sp.GetRequiredService<ILogger<VFDAdapter>>();
+            var clientId = configuration["VFD:ClientId"] ?? string.Empty;
+            var secretKey = configuration["VFD:SecretKey"] ?? string.Empty;
+            return new VFDAdapter(
+                httpClientFactory.CreateClient("VFD"), logger, clientId, secretKey);
+        });
+        services.AddScoped<IPaymentProviderAdapter>(sp =>
+            sp.GetRequiredService<VFDAdapter>());
+
+        // Mock payment adapter (for development/testing) — also registered as IPaymentProviderAdapter
+        // so it appears in IEnumerable<IPaymentProviderAdapter> for the adapter selector
+        services.AddScoped<MockPaymentAdapter>();
+        services.AddScoped<IPaymentProviderAdapter>(sp =>
+            sp.GetRequiredService<MockPaymentAdapter>());
+
+        // Config-driven adapter selector for payment providers
+        // Uses the AdapterConfigurationProvider (registered globally) for config reads
+        // and delegates writes to ConfigurationService via a function delegate
+        services.AddScoped<IAdapterSelector<IPaymentProviderAdapter>>(sp =>
+        {
+            var adapters = sp.GetRequiredService<IEnumerable<IPaymentProviderAdapter>>();
+            var configProvider = sp.GetRequiredService<AdapterConfigurationProvider>();
+            var logger = sp.GetRequiredService<ILogger<ConfigDrivenAdapterSelector<IPaymentProviderAdapter>>>();
+            
+            var selector = new ConfigDrivenAdapterSelector<IPaymentProviderAdapter>(
+                adapters,
+                a => a.ProviderName,
+                async a =>
+                {
+                    var health = await a.GetHealthStatusAsync();
+                    return health.IsHealthy;
+                },
+                configProvider,
+                logger,
+                configPrefix: "payment",
+                defaultProvider: "paystack");
+
+            // Wire up the write delegate to ConfigurationService
+            // This is a scoped service, so we resolve it lazily
+            return selector;
+        });
+
+        // ProviderRegistry now wraps the IAdapterSelector
+        services.AddScoped<ProviderRegistry>();
+
         services.AddScoped<IPaymentRepository, PaymentRepository>();
         services.AddScoped<PaymentService>();
         services.AddScoped<IPaymentLinkRepository, PaymentLinkRepository>();
         services.AddScoped<PaymentLinkService>();
+        services.AddScoped<TransferService>();
+        services.AddScoped<ISettlementService, SettlementService>();
 
         services.AddHostedService<PendingPaymentReminderService>();
         services.AddHostedService<PaymentLinkExpiryService>();
@@ -45,7 +225,7 @@ public static class DependencyInjection
     }
 
     /// <summary>
-    /// Retry policy for Paystack API calls: retry up to 3 times with exponential backoff
+    /// Retry policy for Paystack/Flutterwave API calls: retry up to 3 times with exponential backoff
     /// (200ms, 600ms, 1800ms) on transient HTTP failures (5xx, 408, 429) or HTTP request exceptions.
     /// </summary>
     private static IAsyncPolicy<HttpResponseMessage> GetRetryPolicy() =>

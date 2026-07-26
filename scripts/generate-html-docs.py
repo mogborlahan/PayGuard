@@ -172,6 +172,94 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         .content li {{
             margin-bottom: 0.3rem;
         }}
+        .content ol {{
+            list-style: none;
+            counter-reset: item;
+            padding-left: 0;
+        }}
+        .content ol > li {{
+            counter-increment: item;
+            margin-bottom: 0.5rem;
+            padding-left: 2.2rem;
+            position: relative;
+            line-height: 1.6;
+        }}
+        .content ol > li::before {{
+            content: counter(item) ".";
+            position: absolute;
+            left: 0;
+            font-weight: 700;
+            color: var(--accent);
+            font-size: 0.9em;
+        }}
+        .content ol ol {{
+            counter-reset: subitem;
+            margin: 0.4rem 0 0.2rem 0.5rem;
+            padding-left: 0;
+        }}
+        .content ol ol > li {{
+            counter-increment: subitem;
+            padding-left: 2rem;
+            margin-bottom: 0.3rem;
+        }}
+        .content ol ol > li::before {{
+            content: counter(item) "." counter(subitem) ".";
+            font-weight: 500;
+            font-size: 0.85em;
+            color: var(--accent-dim);
+        }}
+        .content ol ol ol {{
+            counter-reset: subsubitem;
+        }}
+        .content ol ol ol > li {{
+            counter-increment: subsubitem;
+            padding-left: 2rem;
+        }}
+        .content ol ol ol > li::before {{
+            content: counter(item) "." counter(subitem) "." counter(subsubitem) ".";
+            font-weight: 400;
+            font-size: 0.8em;
+            color: var(--text-muted);
+        }}
+        .content ul {{
+            padding-left: 1.5rem;
+            list-style: none;
+        }}
+        .content ul > li {{
+            position: relative;
+            padding-left: 1.2rem;
+            margin-bottom: 0.35rem;
+        }}
+        .content ul > li::before {{
+            content: "";
+            position: absolute;
+            left: 0;
+            top: 0.65em;
+            width: 6px;
+            height: 6px;
+            background: var(--accent);
+            border-radius: 50%;
+            opacity: 0.7;
+        }}
+        .content ul ul > li::before {{
+            width: 5px;
+            height: 5px;
+            border: 1.5px solid var(--accent-dim);
+            background: transparent;
+        }}
+        .content ul ul ul > li::before {{
+            width: 4px;
+            height: 4px;
+            background: var(--text-muted);
+            opacity: 0.5;
+        }}
+        .content li > p {{
+            margin-bottom: 0.3rem;
+        }}
+        .content li > ul,
+        .content li > ol {{
+            margin-bottom: 0.2rem;
+        }}
         .content blockquote {{
             border-left: 4px solid var(--accent-dim);
             padding: 0.75rem 1rem;
@@ -382,7 +470,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     </div>
     <footer>
         PayGuard - Pay First Without Risk<br>
-        Generated from markdown documentation
+        Last updated: July 12, 2026 &bull; Generated from markdown documentation
     </footer>
     <button class="theme-toggle" onclick="toggleTheme()" id="themeBtn">Light Mode</button>
     <script>
@@ -488,14 +576,16 @@ def main():
         print(f"Error: docs directory not found at {DOCS_DIR}")
         return 1
 
+    # Only process consolidated PAYGARD_*.md files (the old individual .md files
+    # were merged into these consolidated documents on July 20, 2026)
     md_files = [f for f in os.listdir(DOCS_DIR)
-                if f.endswith('.md') and f.lower() != 'readme.md']
+                if f.startswith('PAYGARD_') and f.endswith('.md')]
 
     if not md_files:
-        print("No markdown files found in docs/")
+        print("No PAYGARD_*.md files found in docs/")
         return 0
 
-    print(f"Found {len(md_files)} markdown files in docs/")
+    print(f"Found {len(md_files)} consolidated documentation files in docs/")
 
     for filename in sorted(md_files):
         md_path = os.path.join(DOCS_DIR, filename)

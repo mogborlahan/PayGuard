@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -29,7 +30,9 @@ public class PaymentLinkExpiryServiceTests : IDisposable
             .Options;
         _ctx = new PaymentDbContext(options);
         _repo = new PaymentLinkRepository(_ctx);
-        _service = new PaymentLinkService(_repo, Mock.Of<IEventBus>(), Mock.Of<ILogger<PaymentLinkService>>());
+        var configuration = new Mock<IConfiguration>();
+        configuration.Setup(c => c["PaymentLink:SigningKey"]).Returns("test-signing-key-for-unit-tests");
+        _service = new PaymentLinkService(_repo, Mock.Of<IEventBus>(), configuration.Object, Mock.Of<ILogger<PaymentLinkService>>());
 
         _scopeFactory = new Mock<IServiceScopeFactory>();
         _scope = new Mock<IServiceScope>();

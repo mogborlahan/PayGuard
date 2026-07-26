@@ -49,8 +49,20 @@ public class DisputeAutoEscalationService : BackgroundService
             {
                 _logger.LogError(ex, "Error occurred while processing expired disputes");
             }
+            catch (OperationCanceledException)
+            {
+                _logger.LogInformation("Dispute auto-escalation service stopping");
+                break;
+            }
 
-            await Task.Delay(CheckInterval, stoppingToken);
+            try
+            {
+                await Task.Delay(CheckInterval, stoppingToken);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
         }
     }
 

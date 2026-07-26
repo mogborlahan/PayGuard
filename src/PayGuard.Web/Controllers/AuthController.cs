@@ -5,9 +5,9 @@ using PayGuard.Identity.Application;
 using PayGuard.Identity.Infrastructure;
 using PayGuard.Shared.Abstractions;
 using PayGuard.Shared.Extensions;
-using PayGuard.Wallet.Application;
-using PayGuard.Wallet.Infrastructure;
 using PayGuard.Shared.DTOs;
+using PayGuard.Identity.Domain;
+using Microsoft.AspNetCore.Identity;
 using PayGuard.Web.DTOs;
 using PayGuard.Web.Middleware;
 
@@ -25,45 +25,85 @@ public class AuthController : BaseController
 {
     private readonly AuthService _authService;
     private readonly IStepUpService _stepUpService;
-    private readonly WalletService _walletService;
+    private readonly IKillSwitchCheck _killSwitchCheck;
+    private readonly UserManager<ApplicationUser> _userManager;
     private readonly ILogger<AuthController> _logger;
 
     public AuthController(
         AuthService authService,
         IStepUpService stepUpService,
-        WalletService walletService,
+        IKillSwitchCheck killSwitchCheck,
+        UserManager<ApplicationUser> userManager,
         ILogger<AuthController> logger)
     {
         _authService = authService;
         _stepUpService = stepUpService;
-        _walletService = walletService;
+        _killSwitchCheck = killSwitchCheck;
+        _userManager = userManager;
         _logger = logger;
     }
 
     [AllowAnonymous]
     [HttpPost("register")]
     [EnableRateLimiting("AuthRegister")]
-    [ProducesResponseType(typeof(AuthResponse), 200)]
+    [ProducesResponseType(typeof(RegisterResponse), 200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> Register([FromBody] RegisterRequest request)
     {
-        var command = new RegisterCommand(
-            request.Email, request.Phone,
-            request.Password, request.FirstName, request.LastName);
+        // Kill switch check (§13.6): halt new registrations
+        if (await _killSwitchCheck.IsNewRegistrationsHaltedAsync())
+            return BadRequest(new ErrorResponse(
+                "New account registration is temporarily disabled. Please try again later.", 400));
 
-        var result = await _authService.RegisterAsync(command);
+        var result = await _authService.RegisterAsync(new RegisterCommand(request.Nin, request.DeviceId));
+
+        return result.IsSuccess
+            ? Ok(new RegisterResponse(result.Value!))
+            : BadRequest(new ErrorResponse(result.Error!, 400));
+    }
+
+    [AllowAnonymous]
+    [HttpPost("set-email")]
+    [EnableRateLimiting("Auth")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> SetEmail([FromBody] SetEmailRequest request)
+    {
+        var result = await _authService.SetEmailAsync(
+            new SetEmailCommand(request.RegistrationToken, request.Email));
+
+        return result.IsSuccess
+            ? Ok(new { message = "A verification code has been sent to your email." })
+            : BadRequest(new ErrorResponse(result.Error!, 400));
+    }
+
+    [AllowAnonymous]
+    [HttpPost("set-phone")]
+    [EnableRateLimiting("Auth")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> SetPhone([FromBody] SetPhoneRequest request)
+    {
+        var result = await _authService.SetPhoneAsync(
+            new SetPhoneCommand(request.RegistrationToken, request.Phone));
+
+        return result.IsSuccess
+            ? Ok(new { message = "A verification code has been sent to your phone via voice call." })
+            : BadRequest(new ErrorResponse(result.Error!, 400));
+    }
+
+    [AllowAnonymous]
+    [HttpPost("setup-credentials")]
+    [EnableRateLimiting("Auth")]
+    [ProducesResponseType(typeof(AuthResponse), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> SetupCredentials([FromBody] SetupCredentialsRequest request)
+    {
+        var result = await _authService.SetupCredentialsAsync(
+            new SetupCredentialsCommand(request.RegistrationToken, request.Username, request.Password));
 
         if (result.IsFailure)
             return BadRequest(new ErrorResponse(result.Error!, 400));
-
-        // Auto-create a wallet for the new user with default currency (NGN)
-        var walletResult = await _walletService.EnsureWalletExistsAsync(result.Value!.UserId, "NGN");
-
-        if (walletResult.IsFailure)
-        {
-            _logger.LogWarning("Failed to auto-create wallet for user {UserId}: {Error}",
-                result.Value.UserId, walletResult.Error);
-        }
 
         return Ok(Map(result.Value!));
     }
@@ -75,7 +115,11 @@ public class AuthController : BaseController
     [ProducesResponseType(typeof(ErrorResponse), 401)]
     public async Task<IActionResult> Login([FromBody] LoginRequest request)
     {
-        var result = await _authService.LoginAsync(new LoginCommand(request.Email, request.Password));
+        // Generate device fingerprint from request headers for anomaly detection
+        var fingerprintHash = GenerateDeviceFingerprint(HttpContext);
+
+        var result = await _authService.LoginAsync(
+            new LoginCommand(request.Login, request.Password, request.DeviceId, fingerprintHash));
 
         return result.IsSuccess
             ? Ok(Map(result.Value!))
@@ -218,6 +262,36 @@ public class AuthController : BaseController
     }
 
     [Authorize]
+    [HttpPost("change-password")]
+    [RequireStepUp(ActionType = "change_password")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest request)
+    {
+        var userId = GetUserId();
+        var user = await _userManager.FindByIdAsync(userId.ToString());
+
+        if (user is null)
+            return BadRequest(new ErrorResponse("User not found.", 400));
+
+        if (string.IsNullOrWhiteSpace(request.CurrentPassword))
+            return BadRequest(new ErrorResponse("Current password is required.", 400));
+
+        if (string.IsNullOrWhiteSpace(request.NewPassword) || request.NewPassword.Length < 8)
+            return BadRequest(new ErrorResponse("New password must be at least 8 characters.", 400));
+
+        var result = await _userManager.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword);
+
+        if (!result.Succeeded)
+        {
+            var errors = string.Join("; ", result.Errors.Select(e => e.Description));
+            return BadRequest(new ErrorResponse(errors, 400));
+        }
+
+        return Ok(new { message = "Password changed successfully." });
+    }
+
+    [Authorize]
     [HttpGet("profile")]
     [ProducesResponseType(typeof(UserProfileResult), 200)]
     [ProducesResponseType(typeof(ErrorResponse), 404)]
@@ -231,6 +305,63 @@ public class AuthController : BaseController
             : NotFound(new ErrorResponse(result.Error!, 404));
     }
 
+    /// <summary>
+    /// Switches the user's active role (Buyer ↔ Seller) and returns a new JWT.
+    /// The user must have both roles assigned to switch. This enables users to
+    /// act as either a buyer or a seller from within the same app/account.
+    /// </summary>
+    [Authorize]
+    [HttpPost("switch-role")]
+    [ProducesResponseType(typeof(AuthResponse), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> SwitchRole([FromBody] SwitchRoleRequest request)
+    {
+        var userId = GetUserId();
+        var result = await _authService.SwitchRoleAsync(userId, request.Role);
+
+        return result.IsSuccess
+            ? Ok(Map(result.Value!))
+            : BadRequest(new ErrorResponse(result.Error!, 400));
+    }
+
+    /// <summary>
+    /// Generates a privacy-preserving device fingerprint hash from request headers.
+    /// Combines User-Agent, Accept-Language, Sec-CH-UA (client hints), and IP address
+    /// into a SHA-256 hash. Used for anomaly detection across sessions.
+    /// Never stores raw header values — only the hash is persisted.
+    /// </summary>
+    private static string? GenerateDeviceFingerprint(HttpContext httpContext)
+    {
+        try
+        {
+            var headers = httpContext.Request.Headers;
+            var parts = new List<string>();
+
+            // Core browser/device signals that vary between distinct devices
+            if (headers.TryGetValue("User-Agent", out var ua) && ua.Count > 0)
+                parts.Add(ua[0] ?? string.Empty);
+            if (headers.TryGetValue("Accept-Language", out var al) && al.Count > 0)
+                parts.Add(al[0] ?? string.Empty);
+            if (headers.TryGetValue("Sec-CH-UA", out var ch) && ch.Count > 0)
+                parts.Add(ch[0] ?? string.Empty);
+            if (headers.TryGetValue("Sec-CH-UA-Platform", out var pl) && pl.Count > 0)
+                parts.Add(pl[0] ?? string.Empty);
+            if (headers.TryGetValue("Sec-CH-UA-Mobile", out var mb) && mb.Count > 0)
+                parts.Add(mb[0] ?? string.Empty);
+
+            if (parts.Count == 0) return null;
+
+            var input = string.Join("|", parts);
+            var bytes = System.Security.Cryptography.SHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes(input));
+            return Convert.ToHexString(bytes).ToLowerInvariant();
+        }
+        catch
+        {
+            return null; // Non-critical — fingerprint is best-effort
+        }
+    }
+
     private static AuthResponse Map(AuthResult result) => new(
         result.AccessToken,
         result.RefreshToken,
@@ -239,5 +370,6 @@ public class AuthController : BaseController
         result.Email,
         result.FirstName,
         result.LastName,
-        result.Roles);
+        result.Roles,
+        result.Username);
 }

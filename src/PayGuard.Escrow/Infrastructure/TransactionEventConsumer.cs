@@ -128,7 +128,10 @@ public class TransactionEventConsumer : BackgroundService
             if (channel is { IsOpen: true })
             {
                 try { await channel.CloseAsync(); }
-                catch { }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to close transaction consumer channel gracefully");
+                }
             }
             channel?.Dispose();
         }
@@ -275,23 +278,29 @@ public class TransactionEventConsumer : BackgroundService
         }
     }
 
-    private static async Task AckAsync(IChannel channel, BasicDeliverEventArgs args)
+    private async Task AckAsync(IChannel channel, BasicDeliverEventArgs args)
     {
         try
         {
             if (channel is { IsOpen: true })
                 await channel.BasicAckAsync(args.DeliveryTag, multiple: false);
         }
-        catch { }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to ACK transaction message {DeliveryTag}", args.DeliveryTag);
+        }
     }
 
-    private static async Task NackAsync(IChannel channel, BasicDeliverEventArgs args)
+    private async Task NackAsync(IChannel channel, BasicDeliverEventArgs args)
     {
         try
         {
             if (channel is { IsOpen: true })
                 await channel.BasicNackAsync(args.DeliveryTag, multiple: false, requeue: true);
         }
-        catch { }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to NACK transaction message {DeliveryTag}", args.DeliveryTag);
+        }
     }
 }

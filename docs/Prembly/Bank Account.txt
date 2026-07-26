@@ -1,0 +1,159 @@
+Bank Account (Basic)
+
+# Bank Account (Basic)
+
+# OpenAPI definition
+
+```json
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "LIVE",
+    "version": "2.0"
+  },
+  "servers": [
+    {
+      "url": "https://api.prembly.com"
+    }
+  ],
+  "security": [
+    {}
+  ],
+  "paths": {
+    "/verification/bank_account/basic": {
+      "post": {
+        "summary": "Bank Account (Basic)",
+        "description": "",
+        "operationId": "account-number-10-1",
+        "parameters": [
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "description": "Your Secrey Key",
+            "schema": {
+              "type": "string",
+              "default": "{{API_KEY}}"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "number": {
+                    "type": "string",
+                    "description": "Bank account number",
+                    "default": "4444444444"
+                  },
+                  "bank_code": {
+                    "type": "string",
+                    "description": "Code of the user's bank",
+                    "default": "214"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "200",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "Result": {
+                    "value": "{\n    \"status\": true,\n    \"detail\": \"Verification Successful\",\n    \"account data\": {\n        \"account_number\": \"4444444444\",\n        \"account_name\": \"Test Account\"\n    }\n}"
+                  }
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "boolean",
+                      "example": true,
+                      "default": true
+                    },
+                    "detail": {
+                      "type": "string",
+                      "example": "Verification Successful"
+                    },
+                    "account data": {
+                      "type": "object",
+                      "properties": {
+                        "account_number": {
+                          "type": "string",
+                          "example": "4444444444"
+                        },
+                        "account_name": {
+                          "type": "string",
+                          "example": "Test Account"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "400",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "Result": {
+                    "value": "{}"
+                  }
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {}
+                }
+              }
+            }
+          }
+        },
+        "deprecated": false
+      }
+    }
+  },
+  "x-readme": {
+    "headers": [],
+    "explorer-enabled": true,
+    "proxy-enabled": true
+  },
+  "x-readme-fauxas": true,
+  "_id": "6422a5e1423d41007a73a53a:647096054d727410600e8d78"
+}
+```
+
+
+dotnet add package RestSharp
+
+using RestSharp;
+
+
+var options = new RestClientOptions("https://api.prembly.com/verification/bank_account/basic");
+var client = new RestClient(options);
+var request = new RestRequest("");
+request.AddHeader("x-api-key", "{{API_KEY}}");
+request.AddHeader("accept", "application/json");
+request.AddJsonBody("{\"number\":\"4444444444\",\"bank_code\":\"214\"}", false);
+var response = await client.PostAsync(request);
+
+Console.WriteLine("{0}", response.Content);
+
+
+200 Result:
+{
+  "status": true,
+  "detail": "Verification Successful",
+  "account data": {
+    "account_number": "4444444444",
+    "account_name": "Test Account"
+  }
+}
+
+400 Result:
+{}

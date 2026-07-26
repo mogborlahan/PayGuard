@@ -109,7 +109,43 @@ VALUES
     ('a0000002-0000-0000-0000-000000000002', 'escrow.auto_release_days', '14', 'Days after delivery confirmation before auto-release', NOW(), NOW()),
     ('a0000003-0000-0000-0000-000000000003', 'dispute.auto_escalation_days', '7', 'Days before an open dispute is auto-escalated to UnderReview', NOW(), NOW()),
     ('a0000004-0000-0000-0000-000000000004', 'kyc.document_expiry_days', '365', 'Days before a verified KYC document expires', NOW(), NOW()),
-    ('a0000005-0000-0000-0000-000000000005', 'transaction.max_amount', '50000000', 'Maximum transaction amount in default currency', NOW(), NOW())
+    ('a0000005-0000-0000-0000-000000000005', 'transaction.max_amount', '50000000', 'Maximum transaction amount in default currency', NOW(), NOW()),
+
+    -- Payment adapter config keys (for ConfigDrivenAdapterSelector)
+    ('a0000101-0000-0000-0000-000000000001', 'payment.adapter.paystack_enabled', 'true', 'Paystack payment provider enabled', NOW(), NOW()),
+    ('a0000101-0000-0000-0000-000000000002', 'payment.adapter.paystack_priority', '1', 'Paystack priority order', NOW(), NOW()),
+    ('a0000102-0000-0000-0000-000000000001', 'payment.adapter.flutterwave_enabled', 'true', 'Flutterwave payment provider enabled', NOW(), NOW()),
+    ('a0000102-0000-0000-0000-000000000002', 'payment.adapter.flutterwave_priority', '2', 'Flutterwave priority order', NOW(), NOW()),
+    ('a0000103-0000-0000-0000-000000000001', 'payment.adapter.mono_enabled', 'false', 'Mono payment provider enabled (backup)', NOW(), NOW()),
+    ('a0000103-0000-0000-0000-000000000002', 'payment.adapter.mono_priority', '3', 'Mono priority order', NOW(), NOW()),
+    ('a0000104-0000-0000-0000-000000000001', 'payment.adapter.anchor_enabled', 'false', 'Anchor Bank payment provider enabled (backup)', NOW(), NOW()),
+    ('a0000104-0000-0000-0000-000000000002', 'payment.adapter.anchor_priority', '4', 'Anchor priority order', NOW(), NOW()),
+    ('a0000105-0000-0000-0000-000000000001', 'payment.adapter.suntrust_enabled', 'false', 'SunTrust Bank payment provider enabled (backup)', NOW(), NOW()),
+    ('a0000105-0000-0000-0000-000000000002', 'payment.adapter.suntrust_priority', '5', 'SunTrust priority order', NOW(), NOW()),
+    ('a0000106-0000-0000-0000-000000000001', 'payment.adapter.providus_enabled', 'false', 'Providus Bank payment provider enabled (backup)', NOW(), NOW()),
+    ('a0000106-0000-0000-0000-000000000002', 'payment.adapter.providus_priority', '6', 'Providus priority order', NOW(), NOW()),
+    ('a0000107-0000-0000-0000-000000000001', 'payment.adapter.vfd_enabled', 'false', 'VFD Microfinance Bank payment provider enabled (backup)', NOW(), NOW()),
+    ('a0000107-0000-0000-0000-000000000002', 'payment.adapter.vfd_priority', '7', 'VFD priority order', NOW(), NOW()),
+    ('a0000108-0000-0000-0000-000000000001', 'payment.adapter.mock_enabled', 'true', 'Mock payment provider enabled (dev/testing)', NOW(), NOW()),
+    ('a0000108-0000-0000-0000-000000000002', 'payment.adapter.mock_priority', '99', 'Mock priority order (lowest)', NOW(), NOW()),
+    ('a0000109-0000-0000-0000-000000000001', 'payment.routing_mode', 'single', 'Payment routing mode: single|manual|auto|user_choice', NOW(), NOW()),
+    ('a0000109-0000-0000-0000-000000000002', 'payment.active_provider', 'paystack', 'Active payment provider name (for SingleActive/ManualFailover modes)', NOW(), NOW()),
+
+    -- Identity adapter config keys (KYC provider switching)
+    ('a0000201-0000-0000-0000-000000000001', 'identity.adapter.Prembly_enabled', 'true', 'Prembly identity vendor enabled', NOW(), NOW()),
+    ('a0000201-0000-0000-0000-000000000002', 'identity.adapter.Prembly_priority', '1', 'Prembly priority order', NOW(), NOW()),
+    ('a0000202-0000-0000-0000-000000000001', 'identity.adapter.MockIdentity_enabled', 'true', 'Mock identity vendor enabled (dev/testing)', NOW(), NOW()),
+    ('a0000202-0000-0000-0000-000000000002', 'identity.adapter.MockIdentity_priority', '99', 'Mock identity priority order', NOW(), NOW()),
+    ('a0000203-0000-0000-0000-000000000001', 'identity.routing_mode', 'single', 'Identity routing mode: single|manual|auto|user_choice', NOW(), NOW()),
+    ('a0000203-0000-0000-0000-000000000002', 'identity.active_provider', 'Prembly', 'Active identity provider name', NOW(), NOW()),
+
+    -- IVR adapter config keys
+    ('a0000301-0000-0000-0000-000000000001', 'ivr.adapter.AfricaTalking_enabled', 'true', 'Africa Talking IVR provider enabled', NOW(), NOW()),
+    ('a0000301-0000-0000-0000-000000000002', 'ivr.adapter.AfricaTalking_priority', '1', 'Africa Talking IVR priority', NOW(), NOW()),
+    ('a0000302-0000-0000-0000-000000000001', 'ivr.adapter.Twilio_enabled', 'false', 'Twilio Voice IVR provider enabled (backup)', NOW(), NOW()),
+    ('a0000302-0000-0000-0000-000000000002', 'ivr.adapter.Twilio_priority', '2', 'Twilio Voice IVR priority', NOW(), NOW()),
+    ('a0000303-0000-0000-0000-000000000001', 'ivr.routing_mode', 'single', 'IVR routing mode: single|manual|auto', NOW(), NOW()),
+    ('a0000303-0000-0000-0000-000000000002', 'ivr.active_provider', 'AfricaTalking', 'Active IVR provider name', NOW(), NOW())
 ON CONFLICT (key) DO NOTHING;
 
 -- ============================================================================

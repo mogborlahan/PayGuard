@@ -5,8 +5,6 @@ using PayGuard.Escrow.Infrastructure;
 using PayGuard.Payments.Application;
 using PayGuard.Payments.Infrastructure;
 using PayGuard.Shared.Extensions;
-using PayGuard.Wallet.Application;
-using PayGuard.Wallet.Infrastructure;
 using PayGuard.Shared.DTOs;
 using PayGuard.Web.DTOs;
 using PayGuard.Web.Middleware;
@@ -25,16 +23,13 @@ public class PaymentsController : BaseController
 {
     private readonly PaymentService _paymentService;
     private readonly EscrowService _escrowService;
-    private readonly WalletService _walletService;
 
     public PaymentsController(
         PaymentService paymentService,
-        EscrowService escrowService,
-        WalletService walletService)
+        EscrowService escrowService)
     {
         _paymentService = paymentService;
         _escrowService = escrowService;
-        _walletService = walletService;
     }
 
     [HttpPost("initialize")]

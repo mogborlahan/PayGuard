@@ -144,7 +144,7 @@ export default function () {
 
       // ── Phase 4: List transactions (auth required) ──────────────────
       group('list_transactions', function () {
-        const listRes = http.get(`${BASE_URL}/api/v1/transactions`,
+        const listRes = http.get(`${BASE_URL}/api/v1/escrow`,
           { headers: authHeaders(token), tags: { name: 'list_txns' } });
         check(listRes, {
           'list transactions returns 200': (r) => r.status === 200,

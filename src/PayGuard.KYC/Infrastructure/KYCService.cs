@@ -92,9 +92,16 @@ public class KYCService
 
     public async Task<Result<IReadOnlyList<KycDocumentResult>>> GetPendingReviewsAsync()
     {
+        // Only return BusinessRegistration documents for KYB review —
+        // individual identity docs (NIN, BVN, face match, etc.) are auto-verified
+        // through the Prembly integration during registration and do not require
+        // manual admin review.
         var documents = await _repository.GetByStatusAsync(KYCStatus.Pending);
-        return Result.Success<IReadOnlyList<KycDocumentResult>>(
-            documents.Select(Map).ToList());
+        var filtered = documents
+            .Where(d => d.DocumentType == DocumentType.BusinessRegistration)
+            .Select(Map)
+            .ToList();
+        return Result.Success<IReadOnlyList<KycDocumentResult>>(filtered);
     }
 
     /// <summary>
@@ -113,6 +120,30 @@ public class KYCService
     {
         document.MarkExpired();
         await _repository.UpdateAsync(document);
+    }
+
+    /// <summary>
+    /// Resets a user's KYC by marking all their documents as Expired.
+    /// This allows the user to resubmit fresh documents from scratch.
+    /// Does NOT modify the user's ApplicationUser record (KYCStatus/EscrowId)
+    /// — that is handled by the caller (AdminController).
+    /// </summary>
+    public async Task<Result> ResetUserKycAsync(Guid userId)
+    {
+        var documents = await _repository.GetByUserIdAsync(userId);
+        if (documents.Count == 0)
+            return Result.Success();
+
+        foreach (var doc in documents)
+        {
+            if (doc.Status != KYCStatus.Expired)
+            {
+                doc.MarkExpired();
+                await _repository.UpdateAsync(doc);
+            }
+        }
+
+        return Result.Success();
     }
 
     private static KycDocumentResult Map(KYCDocument d) => new(

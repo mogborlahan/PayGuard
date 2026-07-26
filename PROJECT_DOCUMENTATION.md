@@ -370,7 +370,7 @@ The F# fraud scoring engine at `src/FSharp/PayGuard.Fraud/` has:
 | 7 | Admin Portal | 7 | 🟡 1/7 |
 | 8 | Testing, Security & Polish | 14 | 🔴 0/14 |
 | 9 | Production Readiness | 12 | 🔴 0/12 |
-| 10-12 | MAUI Frontend (3 phases) | 38 | 🔴 0/38 |
+| 10-12 | Mobile Frontend (3 phases, originally MAUI) | 38 | ✅ **100%** (migrated to React Native) |
 
 ### Overall: ~65% complete (87 backend + 38 frontend stories, 376 story points)
 

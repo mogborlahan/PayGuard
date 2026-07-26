@@ -38,8 +38,20 @@ public class TransactionAutoCancelService : BackgroundService
             {
                 _logger.LogError(ex, "Error occurred while processing expired transactions");
             }
+            catch (OperationCanceledException)
+            {
+                _logger.LogInformation("Transaction auto-cancel service stopping");
+                break;
+            }
 
-            await Task.Delay(CheckInterval, stoppingToken);
+            try
+            {
+                await Task.Delay(CheckInterval, stoppingToken);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
         }
     }
 

@@ -1,0 +1,6 @@
+User-agent: *
+Disallow: /api/
+Disallow: /hubs/
+Allow: /
+
+Sitemap: https://app.payguard.com/sitemap.xml

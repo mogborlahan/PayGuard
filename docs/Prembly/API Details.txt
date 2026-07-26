@@ -1,0 +1,73 @@
+Secret Key: test_sk_a5cfa8871a284834984cd77d67644cad
+Public Key: test_pk_b356bc3ce4bc42ca89c32c61dc391355
+
+base URL: https://api.prembly.com
+
+Integration Guide
+1. REST API:
+			Identity Verification API
+			
+			Authentication
+			curl -X GET https://api.prembly.com/v1/auth/verify \
+			  -H "x-api-key: test_sk_a5cfa8871a284834984cd77d67644cad" \
+			  -H "Content-Type: application/json"
+
+			
+			Execute Verification (e.g. BVN)
+			curl -X POST https://api.prembly.com/identitypass/verification/bvn \
+			  -H "x-api-key: test_sk_a5cfa8871a284834984cd77d67644cad" \
+			  -H "Content-Type: application/json" \
+			  -d '{
+				"number": "12345678901"
+			  }'
+
+			
+			Handle Response
+			{
+			  "status": true,
+			  "detail": "Verification Successful",
+			  "data": {
+				"first_name": "JOHN",
+				"last_name": "DOE",
+				"dob": "1990-01-01",
+				"verification_reference": "REF_123456"
+			  }
+			}
+
+2. React Native:
+			React Native Integration
+		
+			Installation
+			npm install react-native-identity-kyc
+			# Required peer dependency
+			npm install react-native-webview
+
+
+			Configuration
+			<IdentityKyc 
+			  merchant_key="test_pk_b356bc3ce4bc42ca89c32c61dc391355" // (Required) Public API Key
+			  config_id="YOUR_CONFIG_ID" // (Required) Configuration ID
+			  first_name="John" // (Required) User first name
+			  last_name="Doe" // (Required) User last name
+			  email="john.doe@example.com" // (Required) User email
+			  user_ref="UNIQUE_USER_REF" // (Required) Unique identifier 
+			  is_test={true} // (Optional) Set to true for test mode
+			  onCancel={(data) => console.log('Cancelled', data)}
+			  onVerified={(data) => console.log('Verified', data)}
+			  onError={(data) => console.log('Error', data)}
+			/>
+
+
+			Android Setup
+			<!-- android/app/src/main/AndroidManifest.xml -->
+			<uses-permission android:name="android.permission.CAMERA" />
+			<uses-permission android:name="android.permission.RECORD_AUDIO" />
+			<uses-permission android:name="android.permission.VIDEO_CAPTURE" />
+
+
+			iOS Setup
+			<!-- ios/ProjectName/Info.plist -->
+			<key>NSPhotoLibraryUsageDescription</key>
+			<string>App needs access to photo lib</string>
+			<key>NSCameraUsageDescription</key>
+			<string>App needs access to camera</string>			

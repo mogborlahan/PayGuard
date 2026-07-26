@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using PayGuard.Shared.Abstractions;
 
 namespace PayGuard.Admin.Domain;
@@ -10,6 +12,10 @@ public class AuditLog : BaseEntity
     public string EntityId { get; private set; }
     public string? Details { get; private set; }
     public string ActorType { get; private set; }
+    /// <summary>Hash of the previous audit record in the chain (SHA-256 hex). Null for first record.</summary>
+    public string? PreviousHash { get; private set; }
+    /// <summary>Hash of (this record's content + PreviousHash) for tamper detection.</summary>
+    public string RecordHash { get; private set; }
 
     private AuditLog()
     {
@@ -17,18 +23,20 @@ public class AuditLog : BaseEntity
         EntityType = string.Empty;
         EntityId = string.Empty;
         ActorType = "Admin";
+        RecordHash = string.Empty;
     }
 
     /// <summary>
-    /// Creates an audit log entry.
+    /// Creates an audit log entry with hash chaining for tamper detection.
     /// </summary>
     /// <param name="adminId">The ID of the actor (admin or user).</param>
     /// <param name="action">The action performed.</param>
     /// <param name="entityType">The type of entity affected.</param>
     /// <param name="entityId">The ID of the entity affected.</param>
     /// <param name="details">Optional details about the action.</param>
+    /// <param name="previousHash">Hash of the previous audit record, or null if first record.</param>
     /// <param name="actorType">The type of actor: "Admin", "User", or "System". Defaults to "Admin" for backward compatibility.</param>
-    public AuditLog(Guid adminId, string action, string entityType, string entityId, string? details = null, string actorType = "Admin")
+    public AuditLog(Guid adminId, string action, string entityType, string entityId, string? details = null, string? previousHash = null, string actorType = "Admin")
     {
         AdminId = adminId;
         Action = action;
@@ -36,5 +44,28 @@ public class AuditLog : BaseEntity
         EntityId = entityId;
         Details = details;
         ActorType = actorType;
+        PreviousHash = string.IsNullOrEmpty(previousHash) ? null : previousHash;
+        RecordHash = ComputeHash(adminId, action, entityType, entityId, details, actorType, PreviousHash);
+    }
+
+    /// <summary>
+    /// Computes the SHA-256 hash for this audit record.
+    /// The hash includes all content fields plus the previous record's hash.
+    /// </summary>
+    public static string ComputeHash(
+        Guid adminId, string action, string entityType, string entityId,
+        string? details, string? actorType, string? previousHash)
+    {
+        var sb = new StringBuilder();
+        sb.Append(adminId.ToString("N"));
+        sb.Append('|').Append(action ?? "");
+        sb.Append('|').Append(entityType ?? "");
+        sb.Append('|').Append(entityId ?? "");
+        sb.Append('|').Append(details ?? "");
+        sb.Append('|').Append(actorType ?? "Admin");
+        sb.Append('|').Append(previousHash ?? "");
+
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()));
+        return Convert.ToHexString(bytes).ToLowerInvariant();
     }
 }

@@ -1,0 +1,826 @@
+# PayGuard — Setup & Operations Guide
+
+> **Consolidated guide** covering development setup, local runbook, mobile app setup, QA test plan, production deployment, operations runbook, and contributing guidelines.
+>
+> **Generated:** July 20, 2026
+>
+> **Source documents merged:** `README.md`, `CONTRIBUTING.md`, `RUNBOOK.md`, `DEV_SETUP.md`, `QA_TEST_PLAN.md`, `PRODUCTION_DEPLOYMENT.md`, `operational-runbook.md`
+>
+> | Old File | Content Now In |
+> |----------|---------------|
+> | `README.md` | Sections 1, 2, 4, 6, 7 |
+> | `RUNBOOK.md` | Sections 1, 2, 3, 4, 6, 7, 8 |
+> | `CONTRIBUTING.md` | Section 12 |
+> | `DEV_SETUP.md` | Section 5 |
+> | `QA_TEST_PLAN.md` | Section 9 |
+> | `PRODUCTION_DEPLOYMENT.md` | Section 10 |
+> | `operational-runbook.md` | Section 11
+
+---
+
+## Table of Contents
+
+1. [Quick Start](#1-quick-start)
+2. [Prerequisites](#2-prerequisites)
+3. [Start Infrastructure (Docker)](#3-start-infrastructure-docker)
+4. [Run the APIs](#4-run-the-apis)
+5. [Mobile App Setup](#5-mobile-app-setup)
+6. [Run Tests](#6-run-tests)
+7. [Common Commands Reference](#7-common-commands-reference)
+8. [Troubleshooting](#8-troubleshooting)
+9. [QA Test Plan](#9-qa-test-plan)
+10. [Production Deployment](#10-production-deployment)
+11. [Operations Runbook](#11-operations-runbook)
+12. [Contributing Guidelines](#12-contributing-guidelines)
+13. [Environment Variables Reference](#13-environment-variables-reference)
+
+---
+
+## 1. Quick Start
+
+One-liner to get everything running:
+
+```bash
+# Clone and enter project
+git clone git@github.com:mogborlahan/PayGuard.git
+cd PayGuard
+
+# Copy environment config
+copy .env.example .env
+
+# Start Docker services (PostgreSQL, Redis, RabbitMQ, MinIO)
+docker compose up -d
+
+# Apply database migrations
+dotnet ef database update --project src/PayGuard.Web
+
+# Build and run
+dotnet build PayGuard.User.slnx
+
+# Start the User API (in terminal 1)
+dotnet run --project src/PayGuard.Web
+
+# Start the Admin API (in terminal 2)
+dotnet run --project src/PayGuard.AdminApi
+```
+
+> **🚀 Recommended startup:** Use `bash scripts/start-dev.sh` to auto-kill stale processes, rebuild, and start both APIs with a single command. See [Section 4.5](#45-startup-script-recommended) for details.
+
+### Verify Everything Works
+
+| Check | Command/URL |
+|-------|------------|
+| Health Check | `curl http://localhost:5001/api/health` |
+| Readiness Check | `curl http://localhost:5002/api/health/ready` |
+| Swagger UI | Open `http://localhost:5001/swagger` in browser |
+| Admin Health | `curl http://localhost:5002/api/health/ready` |
+
+### All Running Services
+
+| Service | URL | How to Start |
+|---------|-----|-------------|
+| PostgreSQL | `localhost:5432` | `docker compose up -d` |
+| Redis | `localhost:6379` | `docker compose up -d` |
+| RabbitMQ | `localhost:5672` / `15672` | `docker compose up -d` |
+| MinIO | `localhost:9000` / `9001` | `docker compose up -d` |
+| PayGuard.Web (User API) | `localhost:5001` | `dotnet run --project src/PayGuard.Web` |
+| PayGuard.AdminApi | `localhost:5002` | `dotnet run --project src/PayGuard.AdminApi` |
+
+---
+
+## 2. Prerequisites
+
+| Tool | Version | Check Command |
+|------|---------|---------------|
+| .NET SDK | 10.0+ | `dotnet --version` |
+| Docker Desktop | Latest | `docker --version` |
+| Git | Latest | `git --version` |
+
+### Installing .NET 10 SDK
+
+```bash
+# Windows (winget)
+winget install Microsoft.DotNet.SDK.10
+
+# macOS (homebrew)
+brew install dotnet-sdk
+
+# Ubuntu/Debian
+wget https://dot.net/v1/dotnet-install.sh
+chmod +x dotnet-install.sh
+./dotnet-install.sh --channel 10.0
+```
+
+### Installing Docker Desktop
+
+Download from [docker.com/products/docker-desktop](https://www.docker.com/products/docker-desktop/)
+
+### Mobile App Prerequisites
+
+| Tool | Version | Check Command |
+|------|---------|---------------|
+| Node.js | 22.11+ | `node --version` |
+| npm | 10+ | `npm --version` |
+| Java JDK | **17+** | `java -version` |
+| Android SDK | 34+ | See SDK setup below |
+
+---
+
+## 3. Start Infrastructure (Docker)
+
+### 3.1 Start All Services
+
+```bash
+docker compose up -d
+```
+
+### 3.2 Verify Services Are Healthy
+
+```bash
+docker compose ps
+# All services should show 'healthy' status
+```
+
+### 3.3 View Logs
+
+```bash
+docker compose logs --tail=50
+docker compose logs postgres --tail=20
+```
+
+### 3.4 Stop Infrastructure
+
+```bash
+docker compose down          # Stop containers
+docker compose down -v      # Stop and delete volumes (data loss!)
+```
+
+### 3.5 Access Management UIs
+
+| Service | URL | Credentials |
+|---------|-----|-------------|
+| RabbitMQ Dashboard | http://localhost:15672 | `payguard` / `payguard_dev` |
+| MinIO Console | http://localhost:9001 | `payguard` / `payguard_dev` |
+
+---
+
+## 4. Run the APIs
+
+### 4.1 Apply Database Migrations
+
+```bash
+dotnet ef database update --project src/PayGuard.Web
+```
+
+### 4.2 Start the User API
+
+```bash
+dotnet run --project src/PayGuard.Web
+```
+
+The User API starts on **http://localhost:5001** (via `launchSettings.json`).
+
+Key URLs:
+| Page | URL |
+|------|-----|
+| Swagger UI | `http://localhost:5001/swagger` |
+| Health Check | `http://localhost:5001/api/health` |
+| Readiness | `http://localhost:5001/api/health/ready` |
+| Escrow Landing | `http://localhost:5001/pay/{token}` |
+
+### 4.3 Start the Admin API
+
+```bash
+dotnet run --project src/PayGuard.AdminApi
+```
+
+The Admin API starts on **http://localhost:5002** (via `launchSettings.json`).
+
+All admin endpoints are at `/api/admin/*` and require JWT authentication with an admin role.
+
+### 4.4 Hot Reload (Optional)
+
+```bash
+dotnet watch run --project src/PayGuard.Web
+dotnet watch run --project src/PayGuard.AdminApi
+```
+
+### 4.5 Startup Script (Recommended)
+
+The `scripts/start-dev.sh` script provides a single-command startup that:
+- Auto-kills stale `dotnet.exe` and `VBCSCompiler.exe` processes
+- Checks that ports 5001 and 5002 are free (force-kills any conflicting processes)
+- Rebuilds the User API and optionally the Admin API
+- Starts both servers in background with `--no-build`
+- Waits for health checks to pass before reporting success
+- Saves PIDs to `/tmp/payguard_user.pid` and `/tmp/payguard_admin.pid`
+
+```bash
+# Start both User + Admin APIs
+bash scripts/start-dev.sh
+
+# Start only the User API
+bash scripts/start-dev.sh user
+```
+
+> **Why use this?** The script prevents the common "stale server" issue where an old process continues serving old code. This was the root cause of registration returning "Email is invalid" errors after the NIN-only registration update (see §8.6).
+
+### 4.6 Seed Demo Data
+
+```bash
+psql -h localhost -U payguard -d payguard -f scripts/seed-data.sql
+```
+
+**Test Credentials:**
+```json
+{
+  "buyer": { "email": "buyer@test.com", "password": "Test@123" },
+  "seller": { "email": "seller@test.com", "password": "Test@123" },
+  "admin": { "email": "admin@payguard.com", "password": "Admin@123" }
+}
+```
+
+---
+
+## 5. Mobile App Setup
+
+> *Source: DEV_SETUP.md*
+
+### 5.1 Quick Start
+
+```bash
+# Navigate to the mobile app
+cd src/PayGuard.Mobile
+
+# Install npm dependencies
+npm install
+
+# Link font assets to native projects
+npx react-native-asset
+
+# Start Metro bundler (keep this terminal open)
+npx react-native start
+
+# In another terminal, run the app:
+npx react-native run-android   # for Android
+# or
+npx react-native run-ios       # for iOS (macOS only)
+```
+
+### 5.2 Java 17+ JDK Installation
+
+React Native 0.86 requires **Java 17 or later**.
+
+**Windows:**
+```powershell
+winget install Microsoft.OpenJDK.17
+[Environment]::SetEnvironmentVariable("JAVA_HOME", "C:\\Program Files\\Microsoft\\jdk-17.0.19.10-hotspot", "User")
+```
+
+**macOS:**
+```bash
+brew install openjdk@17
+export JAVA_HOME=$(/usr/libexec/java_home -v 17)
+```
+
+### 5.3 Android SDK Installation
+
+**Option A: Via Android Studio (Recommended)**
+1. Install [Android Studio](https://developer.android.com/studio)
+2. Open SDK Manager → Install **Android 13/14 (API 33/34)** + **Build-Tools 34.0.0**
+
+**Option B: Via Command Line**
+```powershell
+mkdir C:\Android
+cd C:\Android
+curl -L -o cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-win-11076708_latest.zip
+# Extract and install SDK components
+cmdline-tools\latest\bin\sdkmanager.bat --sdk_root=C:\Android "platforms;android-34" "build-tools;34.0.0"
+```
+
+### 5.4 Font Assets
+
+Ubuntu fonts are pre-installed in the repository:
+
+| File | Font Name | Weight |
+|------|-----------|--------|
+| `assets/fonts/Ubuntu-Regular.ttf` | `Ubuntu-Regular` | 400 (Regular) |
+| `assets/fonts/Ubuntu-Medium.ttf` | `Ubuntu-Medium` | 500 (Medium) |
+| `assets/fonts/Ubuntu-Bold.ttf` | `Ubuntu-Bold` | 700 (Bold) |
+
+Link with: `npx react-native-asset`
+
+### 5.5 Building the APK
+
+```bash
+# Debug build
+cd src/PayGuard.Mobile/android
+./gradlew assembleDebug
+# APK: android/app/build/outputs/apk/debug/app-debug.apk
+
+# Release build (first time: generate signing key)
+keytool -genkey -v -keystore app/release.keystore -alias payguard -keyalg RSA -keysize 2048 -validity 10000
+./gradlew assembleRelease
+# APK: android/app/build/outputs/apk/release/app-release.apk
+```
+
+---
+
+## 6. Run Tests
+
+### 6.1 By Solution
+
+```bash
+dotnet test PayGuard.User.slnx        # User API + shared tests
+dotnet test PayGuard.Admin.slnx       # Admin API + shared tests
+dotnet test PayGuard.slnx             # Everything
+```
+
+### 6.2 Specific Test Projects
+
+```bash
+dotnet test tests/PayGuard.Web.Tests
+dotnet test tests/PayGuard.AdminApi.Tests
+dotnet test tests/PayGuard.Payments.Tests
+dotnet test tests/PayGuard.SignalR.Tests
+```
+
+### 6.3 With Code Coverage
+
+```bash
+dotnet test --collect:"XPlat Code Coverage"
+```
+
+### 6.4 Mobile Tests
+
+```bash
+cd src/PayGuard.Mobile
+npx jest --passWithNoTests --verbose
+npx tsc --noEmit
+```
+
+### 6.5 E2E Smoke Tests
+
+```bash
+# Ensure both APIs are running, then:
+k6 run scripts/e2e-smoke-test.js
+k6 run scripts/e2e-mobile-flow-test.js
+k6 run scripts/load-test.js
+```
+
+### 6.6 Expected Test Results
+
+| Test Suite | Expected |
+|------------|----------|
+| Backend unit tests | **578+ passing** |
+| Mobile Jest tests | **38 tests passing** |
+| TypeScript compilation | **0 errors** |
+| E2E smoke tests | **17/17 passing** |
+
+---
+
+## 7. Common Commands Reference
+
+### Build & Restore
+
+```bash
+dotnet restore PayGuard.User.slnx
+dotnet restore PayGuard.Admin.slnx
+dotnet build PayGuard.User.slnx
+dotnet build PayGuard.Admin.slnx
+dotnet build PayGuard.User.slnx -p:TreatWarningsAsErrors=true  # CI mode
+```
+
+### Docker Management
+
+```bash
+docker compose up -d                    # Start infra services
+docker compose down                     # Stop services
+docker compose down -v                  # Stop and delete volumes (data loss!)
+docker compose logs -f                  # Follow logs
+docker compose ps                       # Check health
+docker compose restart postgres         # Restart specific service
+```
+
+### Database Migrations
+
+```bash
+dotnet ef migrations list --project src/PayGuard.Web
+dotnet ef database update --project src/PayGuard.Web
+dotnet ef migrations add MigrationName --project src/PayGuard.Payments --context PaymentDbContext
+dotnet ef migrations remove --project src/PayGuard.Payments --context PaymentDbContext
+```
+
+### Clean Build
+
+```bash
+dotnet clean && dotnet restore && dotnet build
+```
+
+---
+
+## 8. Troubleshooting
+
+### 8.1 Port Already in Use
+
+```bash
+netstat -ano | findstr :5001
+taskkill /PID <PID> /F
+dotnet run --project src/PayGuard.Web --urls "http://localhost:5050"
+```
+
+### 8.2 Docker Services Won't Start
+
+```bash
+docker info                              # Check Docker is running
+docker compose up -d --force-recreate    # Rebuild containers
+docker compose logs postgres             # Check logs
+```
+
+### 8.3 Database Connection Error
+
+```bash
+docker compose ps postgres               # Check PG is running
+docker compose exec postgres psql -U payguard -d payguard -c "SELECT 1;"
+```
+
+### 8.4 Build Errors
+
+```bash
+dotnet clean && dotnet restore && dotnet build
+```
+
+### 8.5 Migration Errors
+
+```bash
+dotnet ef migrations list --project src/PayGuard.Web
+dotnet ef database update <PreviousMigration> --project src/PayGuard.Web
+```
+
+### 8.6 Stale Server Process
+
+If the API runs but returns errors about fields that no longer exist (e.g., `"Email '' is invalid"` after the NIN-only registration update), an old server process is still running with stale DLLs.
+
+**Quick fix:**
+```bash
+# Kill all stale dotnet processes
+taskkill /f /im dotnet.exe
+# Or on PowerShell:
+Get-Process dotnet | Stop-Process -Force
+
+# Rebuild and restart using the startup script
+bash scripts/start-dev.sh
+```
+
+**Prevention:** Always use `bash scripts/start-dev.sh` instead of manual `dotnet run`. The script automatically kills stale processes before starting new ones.
+
+### 8.7 API Won't Start — Common Issues
+
+| Issue | Fix |
+|-------|-----|
+| Stale server process | Kill old `dotnet.exe` processes, then use `bash scripts/start-dev.sh` |
+| Missing .env file | Copy `.env.example` to `.env` |
+| Docker not running | Start Docker Desktop |
+| Wrong .NET version | Check with `dotnet --version` |
+| Missing packages | Run `dotnet restore` |
+| Port in use | Kill existing process or run `bash scripts/start-dev.sh` (auto-kills) |
+
+### 8.8 Redis Connection Error
+
+```bash
+docker compose ps redis
+docker compose exec redis redis-cli PING
+# Expected: PONG
+```
+
+### 8.9 Mobile App Issues
+
+**Gradle fails with "JVM 17 required":** Set `JAVA_HOME` to Java 17+ path in `android/local.properties`.
+
+**TLS "bad_record_mac" errors:** Try different network, disable VPN, or use offline mode: `./gradlew assembleDebug --offline`.
+
+**Metro bundler won't start:** `npx react-native start --reset-cache`
+
+**Android emulator not showing:** `emulator -list-avds` then `emulator -avd Pixel_6_API_34`
+
+---
+
+## 9. QA Test Plan
+
+> *Source: QA_TEST_PLAN.md*
+
+### 9.1 Test Environment
+
+| Component | URL |
+|-----------|-----|
+| PostgreSQL | `localhost:5432` (Docker) |
+| Redis | `localhost:6379` (Docker) |
+| RabbitMQ | `localhost:5672` (Docker) |
+| MinIO | `localhost:9000` (Docker) |
+| User API | `http://localhost:5001` |
+| Admin API | `http://localhost:5002` |
+| Mobile App | Emulator → `http://10.0.2.2:5001` (Android) |
+| Swagger UI | `http://localhost:5001/swagger` |
+
+### 9.2 Backend API Test Categories
+
+| Category | Test Count | Key Tests |
+|----------|-----------|-----------|
+| Health Check | 2 | Basic + readiness probes |
+| Auth | 17 | Register, login, refresh, email/phone verify, forgot/reset password, profile |
+| Escrow | 10 | Create, fund, deliver, confirm, cancel, release, refund, dispute |
+| Wallet | 5 | Balance, transactions, transfer, withdraw, errors |
+| KYC | 4 | Upload, list, status, resubmit |
+| Dispute | 6 | Open, list, detail, evidence, messages, escalate |
+| Notifications | 5 | List, unread count, mark-read, preferences |
+| Payment Links | 6 | Create, list, get, redeem, analytics, fee preview |
+
+### 9.3 Mobile App Test Categories
+
+| Category | Tests | Description |
+|----------|-------|-------------|
+| App Launch & Navigation | M1-M7 | Splash, login, dashboard, tabs, pull-to-refresh, offline, theme |
+| Auth Flow | M8-M14 | Register, login, errors, admin block, logout, session restore, token refresh |
+| Escrow Flow | M15-M19 | Dashboard, detail, create, fund, delivery |
+| Wallet Flow | M20-M22 | Balance, history, transfer |
+| Dispute Flow | M23-M26 | List, open, detail, messages |
+| Notifications | M27-M29 | List, mark-read, real-time |
+| KYC Flow | M30-M32 | Status, upload, resubmit |
+| Payment Links | M33-M35 | List, create, copy |
+| Settings & Profile | M36-M38 | Toggles, profile, about |
+
+### 9.4 Auth & Security Tests
+
+| # | Test | Expected |
+|---|------|----------|
+| S1 | Rate limiting on auth endpoints | 429 after limit |
+| S2-S3 | Invalid/expired JWT | 401 Unauthorized |
+| S4 | Admin endpoint with user JWT | 403 Forbidden |
+| S5 | Endpoint without JWT | 401 Unauthorized |
+| S6 | Refresh token rotation | Second use rejected |
+| S7 | SQL injection attempt | Rejected (parameterized) |
+| S8 | XSS attempt | Sanitized |
+| S9 | Rate limiting on payment links | 429 after limit |
+| S10 | Admin host restriction | 403 from external IP |
+
+### 9.5 SignalR Real-Time Tests
+
+| # | Test |
+|---|------|
+| R1 | Connect to `/hubs/transaction` — authenticated |
+| R2 | Transaction status update → notification received |
+| R3 | Connect to `/hubs/notification` — authenticated |
+| R4 | New notification → alert received |
+| R5 | Disconnect → auto-reconnect within 5s |
+| R6 | Join transaction group → receives group events |
+
+### 9.6 Admin API Tests
+
+| # | Test |
+|---|------|
+| A1 | Admin login → JWT with admin role |
+| A2 | Dashboard endpoint → stats returned |
+| A3 | List all users → paginated result |
+| A4 | Update user KYC status → changed |
+| A5 | Review pending KYC → approve/reject |
+| A6 | List all transactions → paginated + filters |
+| A7 | Cancel any transaction → Cancelled |
+| A8 | Release any escrow → Released |
+| A9 | View dispute details → messages + evidence |
+| A10 | Resolve dispute as admin → Resolved |
+| A11 | Audit log → paginated event list |
+| A12 | System configuration → get/set |
+| A13 | Non-admin trying admin → 403 |
+
+### 9.7 Payment Flow Tests
+
+| # | Test |
+|---|------|
+| P1 | Initialize payment → Paystack URL returned |
+| P2 | Verify payment → transaction funded |
+| P3 | Payment receipt → receipt generated |
+| P4 | Paystack webhook → HMAC-verified |
+| P5 | Virtual account assignment → DVA returned |
+| P6 | Payment link creation → link generated |
+| P7 | Payment link redemption → redirect to payment |
+| P8 | Payment link expiry → Expired |
+| P9 | Payment link cancellation → Cancelled |
+| P10 | Fee preview → correct calculation |
+
+### 9.8 Test Data
+
+```json
+{
+  "buyer": { "email": "buyer@test.com", "password": "Test@123" },
+  "seller": { "email": "seller@test.com", "password": "Test@123" },
+  "admin": { "email": "admin@payguard.com", "password": "Admin@123" }
+}
+```
+
+---
+
+## 10. Production Deployment
+
+> *Source: PRODUCTION_DEPLOYMENT.md*
+
+### 10.1 Architecture
+
+Production uses a **high-availability multi-VPS infrastructure**:
+
+```
+Internet → Cloudflare → VPS 1 (Nginx, User API, Admin API)
+                           ├── VPS 2 (PostgreSQL replica, Redis replica)
+                           └── VPS 3 (RabbitMQ, MinIO, monitoring)
+
+Managed Services:
+├── PostgreSQL → Supabase (IPv4 Session Pooler)
+├── Redis → Upstash (TLS encrypted)
+├── RabbitMQ → CloudAMQP (HA cluster)
+└── Object Storage → Supabase Storage (S3-compatible)
+```
+
+### 10.2 Docker Deployment
+
+```bash
+# Build images
+docker compose -f docker-compose.prod.yml build
+
+# Deploy
+docker compose -f docker-compose.prod.yml up -d
+
+# Run migrations
+docker compose exec payguard-web dotnet ef database update
+```
+
+### 10.3 Production Checklist
+
+| Item | Status |
+|------|--------|
+| JWT secret (min 32 chars) | ⬜ Set in .env |
+| Paystack production keys | ⬜ Set in .env |
+| Supabase connection pooler | ⬜ Configured |
+| Upstash Redis connection | ⬜ TLS enabled |
+| CloudAMQP RabbitMQ | ⬜ HA cluster |
+| Supabase Storage buckets | ⬜ Created (kyc, evidence, receipts) |
+| CORS origins | ⬜ Restricted to domain |
+| Rate limiting tuned | ⬜ Production values |
+| SSL/TLS termination | ⬜ Nginx/Caddy |
+
+### 10.4 Environment Variables (Production)
+
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `ConnectionStrings__Default` | Yes | Supabase pooler connection string |
+| `ConnectionStrings__Redis` | Yes | Upstash Redis with TLS |
+| `Jwt__Secret` | Yes | Min 32 chars, production value |
+| `Paystack__SecretKey` | Yes | Production Paystack key |
+| `Paystack__PublicKey` | Yes | Production Paystack key |
+| `RabbitMQ__Host` | Yes | CloudAMQP endpoint |
+| `MinIO__Endpoint` | Yes | Supabase Storage S3 endpoint |
+| `Otlp__Endpoint` | No | OpenTelemetry endpoint |
+
+---
+
+## 11. Operations Runbook
+
+> *Source: operational-runbook.md*
+
+### 11.1 Deployment Procedures
+
+**Standard Deployment:**
+```bash
+git pull origin main
+docker compose -f docker-compose.prod.yml build
+docker compose -f docker-compose.prod.yml up -d --no-deps payguard-web payguard-admin-api
+docker compose exec payguard-web dotnet ef database update
+```
+
+**Rollback:**
+```bash
+git checkout <previous-tag>
+docker compose -f docker-compose.prod.yml build
+docker compose -f docker-compose.prod.yml up -d --no-deps payguard-web payguard-admin-api
+```
+
+### 11.2 Database Backup & Restore
+
+```bash
+# Backup
+docker compose exec postgres pg_dump -U payguard -d payguard > backup_$(date +%Y%m%d_%H%M%S).sql
+
+# Restore
+cat backup.sql | docker compose exec -T postgres psql -U payguard -d payguard
+```
+
+### 11.3 Monitoring & Alerting
+
+| Check | Threshold | Action |
+|-------|-----------|--------|
+| PostgreSQL health | Failed 3× | Alert on-call |
+| Redis ping | Failed 3× | Alert on-call |
+| Error rate | >10 errors/5min | PagerDuty alert |
+| P95 latency | >5s | Performance review |
+| Disk usage | >80% | Scale up storage |
+| Failed login attempts | >50/min | Investigate possible attack |
+
+### 11.4 Incident Response
+
+| Severity | Definition | Response Time |
+|----------|------------|---------------|
+| P1 | Core flow broken (login, payment, escrow release) | Immediate |
+| P2 | Major feature broken (KYC, disputes, notifications) | Within 1 hour |
+| P3 | Non-critical feature issue | Within 1 day |
+| P4 | Cosmetic (typo, alignment) | Next sprint |
+
+### 11.5 Security Incident Handling
+
+1. **Isolate** — Suspend affected accounts via admin panel
+2. **Investigate** — Check audit logs, authentication events
+3. **Contain** — Rotate API keys, revoke JWT tokens
+4. **Recover** — Restore from backup if needed
+5. **Post-mortem** — Document root cause and preventive measures
+
+---
+
+## 12. Contributing Guidelines
+
+> *Source: CONTRIBUTING.md*
+
+### 12.1 Git Hooks
+
+This project uses version-controlled Git hooks in `.githooks/`:
+
+**Pre-Push Hook:** Runs `dotnet restore` → `dotnet build -p:TreatWarningsAsErrors=true` → `dotnet test`. Blocks push if any step fails.
+
+**Commit-Msg Hook:** Validates Conventional Commits format.
+
+Enable hooks: `git config core.hooksPath .githooks`
+
+### 12.2 Commit Message Convention
+
+```
+<type>(<scope>): <description>
+```
+
+Types: `feat`, `fix`, `refactor`, `test`, `docs`, `chore`, `style`, `perf`, `ci`, `build`
+
+### 12.3 Branch Naming
+
+```
+feat/story-number-description
+fix/issue-description
+refactor/area-description
+```
+
+### 12.4 Pull Request Process
+
+1. Create feature branch from `main`
+2. Make changes following existing conventions
+3. Ensure `dotnet build` passes with 0 warnings
+4. Run `dotnet test` — all tests must pass
+5. Create PR against `main`
+6. Ensure CI pipeline passes
+7. Request review from at least one team member
+
+### 12.5 Coding Standards
+
+- **Nullable reference types** enabled for all projects
+- **XML documentation** on all public APIs
+- **FluentValidation** for all request DTOs
+- **Async all the way** — no `.Result` or `.Wait()`
+- **Result<T> pattern** — never throw for expected failures
+- **Domain entities** use private setters with behavior methods
+
+---
+
+## 13. Environment Variables Reference
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `ConnectionStrings__Default` | ✅ Yes | localhost PG | PostgreSQL connection |
+| `ConnectionStrings__Redis` | ✅ Yes | localhost Redis | Redis connection |
+| `Jwt__Secret` | ✅ Yes | (min 32 chars) | JWT signing key |
+| `Jwt__Issuer` | ✅ Yes | PayGuard | JWT issuer |
+| `Jwt__Audience` | ✅ Yes | PayGuard | JWT audience |
+| `Paystack__SecretKey` | ⬜ Dev | — | Paystack secret |
+| `Paystack__PublicKey` | ⬜ Dev | — | Paystack public key |
+| `Prembly__SecretKey` | ⬜ Dev | — | Prembly identity verification key |
+| `Prembly__PublicKey` | ⬜ Dev | — | Prembly public key |
+| `RabbitMQ__Host` | ⬜ Dev | localhost | RabbitMQ host |
+| `RabbitMQ__Username` | ⬜ Dev | guest | RabbitMQ username |
+| `RabbitMQ__Password` | ⬜ Dev | payguard_dev | RabbitMQ password |
+| `MinIO__Endpoint` | ⬜ Dev | localhost:9000 | MinIO endpoint |
+| `MinIO__AccessKey` | ⬜ Dev | payguard | MinIO access key |
+| `MinIO__SecretKey` | ⬜ Dev | payguard_dev | MinIO secret key |
+| `Firebase__CredentialsPath` | ⬜ Dev | — | FCM service account JSON path |
+| `Seq__ServerUrl` | ⬜ | — | Seq log server URL |
+| `Otlp__Endpoint` | ⬜ | — | OpenTelemetry OTLP endpoint |
+| `ASPNETCORE_ENVIRONMENT` | ⬜ | Development | Environment name |
+
+> **For local development**, most defaults from `.env.example` work out of the box. Only `Jwt__Secret` needs a custom value (at least 32 characters).
+
+---
+
+> **Document Version:** 1.0
+> **Last Updated:** July 20, 2026
+> **See Also:** `PAYGARD_COMPLETE_REFERENCE.md` | `PAYGARD_SPECIFICATIONS.md` | `PAYGARD_ARCHIVED_MAUI.md`

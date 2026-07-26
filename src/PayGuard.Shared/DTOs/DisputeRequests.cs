@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using PayGuard.Shared.Enums;
 
 namespace PayGuard.Shared.DTOs;
 
@@ -11,7 +12,9 @@ public record AddEvidenceRequest(
 
 public record ResolveDisputeRequest(
     [Required, StringLength(500)] string Resolution,
-    [StringLength(2000)] string? AdminNotes);
+    [Required] DisputeSeverity Severity,
+    [Required] FaultParty FaultParty,
+    [StringLength(2000)] string? AdminNotes = null);
 
 public record DismissDisputeRequest(
     [Required, StringLength(1000)] string Reason,

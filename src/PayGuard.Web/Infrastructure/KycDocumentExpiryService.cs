@@ -43,8 +43,20 @@ public class KycDocumentExpiryService : BackgroundService
             {
                 _logger.LogError(ex, "Error occurred while expiring KYC documents");
             }
+            catch (OperationCanceledException)
+            {
+                _logger.LogInformation("KYC document expiry service stopping");
+                break;
+            }
 
-            await Task.Delay(_checkInterval, stoppingToken);
+            try
+            {
+                await Task.Delay(_checkInterval, stoppingToken);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
         }
     }
 

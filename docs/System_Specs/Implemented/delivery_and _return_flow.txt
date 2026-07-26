@@ -1,0 +1,155 @@
+Here's a build-ready implementation procedure, structured so you can hand it to your AI agent in phases. It translates the discussion into concrete data models, state machines, and build order.
+
+---
+
+## Phase 0 — Data Model Additions
+
+Add these entities (adjust naming to match your existing schema conventions):
+
+**`delivery_record`**
+```
+id
+transaction_id (FK)
+status: enum [AWAITING_DISPATCH, DISPATCH_SUBMITTED, DELIVERY_CONFIRMED, DELIVERY_OVERDUE, DELIVERY_DISPUTED]
+dispatch_type: enum [INFORMAL_RIDER, BUS_PARK, FORMAL_COURIER]
+rider_or_bus_name
+rider_or_bus_phone
+pickup_station_name (nullable)
+pickup_station_address (nullable)
+formal_courier_name (nullable)
+formal_courier_tracking_code (nullable)
+delivery_pin (6-digit code, generated on dispatch)
+handoff_photo_url
+handoff_photo_taken_at
+dispatched_at
+confirmed_at (nullable)
+still_waiting_pinged_at (nullable, array/log)
+created_at / updated_at
+```
+
+**`return_record`**
+```
+id
+transaction_id (FK)
+dispute_id (FK)
+status: enum [RETURN_REQUIRED, RETURN_DISPATCH_SUBMITTED, RETURN_RECEIPT_CONFIRMED, RETURN_OVERDUE, RETURN_ESCALATED]
+fault_party: enum [SELLER_FAULT, BUYER_REMORSE, INDETERMINATE]  // pulled from resolution outcome
+cost_responsibility: enum [SELLER, BUYER, SPLIT]
+return_deadline (timestamp, set on RETURN_REQUIRED)
+rider_or_bus_name
+rider_or_bus_phone
+pickup_station_name (nullable)
+return_pin
+handoff_photo_url (mandatory, unlike delivery)
+handoff_photo_taken_at
+dispatched_at
+confirmed_at (nullable)
+created_at / updated_at
+```
+
+**`rider_reputation`**
+```
+id
+phone_number (unique index)
+total_deliveries_count
+disputed_deliveries_count
+last_used_at
+first_seen_at
+```
+
+---
+
+## Phase 1 — Delivery Flow (MVP)
+
+**Trigger:** transaction status moves to `PAYMENT_CONFIRMED` + seller notified → auto-create `delivery_record` with status `AWAITING_DISPATCH`.
+
+**Step 1.1 — Seller dispatch submission**
+- Form fields: dispatch type selector (informal rider / bus park / formal courier), name, phone, pickup station (conditional field, only if bus/park selected), photo upload.
+- Validation: name + phone required always. Phone must pass basic format check. Photo required if `dispatch_type != FORMAL_COURIER` (make mandatory for informal from day one — don't make it optional, per the discussion's fraud-gap concern).
+- On submit:
+  - Generate `delivery_pin` (6-digit, random, unique per transaction).
+  - Store photo with metadata linking to `transaction_id` (embed transaction ref as required visible text in photo — instruct seller UI to show "write this code on a slip and include it in the photo").
+  - Set status → `DISPATCH_SUBMITTED`.
+  - Send PIN + dispatch details to buyer via notification.
+  - Upsert `rider_reputation` row for this phone number (increment `total_deliveries_count`, update `last_used_at`).
+
+**Step 1.2 — Buyer confirmation**
+- Buyer enters PIN in-app on receipt (not a bare "confirm" button).
+- On correct PIN entry: status → `DELIVERY_CONFIRMED`, `confirmed_at` = now, trigger inspection-window start (per your existing flow).
+- On incorrect PIN (repeated failures): flag transaction for manual review, don't hard-block — could be legitimate confusion.
+
+**Step 1.3 — Grace / "still waiting" mechanism**
+- Do not auto-escalate silence to dispute. Add a "Still Waiting" button, distinct from "Raise Dispute", available to buyer once a configurable time has passed since `dispatched_at` (e.g., 24–48h depending on dispatch type).
+- Each tap logs a timestamp to `still_waiting_pinged_at` and resets/extends the overdue timer — does not change status.
+- Only after a longer, clearly communicated window with zero confirmation *and* zero "still waiting" activity does status auto-flip to `DELIVERY_OVERDUE`, which surfaces a prompt to raise a formal dispute.
+
+**Step 1.4 — Value-based tiering**
+- On dispatch submission, check transaction value against a configurable threshold.
+- Below threshold: informal flow above is sufficient.
+- Above threshold: either require `dispatch_type = FORMAL_COURIER` with tracking code, or trigger a manual "courtesy call" task assigned to support staff (log outcome as a note on `delivery_record`). Reuse your existing fraud-engine trigger (first-time seller + high value) to also route into this path regardless of value.
+
+**Step 1.5 — User acknowledgment**
+- If seller selects informal dispatch type, show a non-blocking acknowledgment modal before allowing submission: informal dispatch disclosure + "clear photo and accurate rider details protect you" messaging. Log acknowledgment (boolean + timestamp) — no need to gate submission on it, just record it.
+
+---
+
+## Phase 2 — Return Flow (mirrors Phase 1, with deltas below)
+
+**Trigger:** dispute resolution outcome = "buyer must return item" → auto-create `return_record` with status `RETURN_REQUIRED`, populate `fault_party` and `cost_responsibility` from the resolution decision, and set `return_deadline` (e.g., resolution timestamp + 7 days, configurable).
+
+**Deltas from delivery flow — implement these explicitly, don't copy-paste:**
+
+1. **Photo is mandatory, not conditional** — no exception for formal courier on the return leg.
+2. **Deadline enforcement job** (see Phase 3 background jobs) — if `RETURN_DISPATCH_SUBMITTED` isn't reached by `return_deadline`:
+   - Status → `RETURN_OVERDUE`
+   - Configurable consequence: either auto-reverse the resolution (release funds to seller) or auto-escalate to manual admin review. Implement as a policy flag so you can choose without redeploying logic.
+3. **Seller must confirm receipt to close the loop** — mirror of buyer's PIN confirmation in delivery flow, but on the seller side:
+   - Seller enters `return_pin` on receiving the returned item → status → `RETURN_RECEIPT_CONFIRMED` → this is what actually finalizes the refund (not just "buyer submitted dispatch info").
+   - If seller disputes that the item arrived / arrived damaged, this reopens into a secondary review — this can piggyback on your existing dispute sub-state machine rather than needing new infrastructure.
+4. **Cost responsibility surfaces in UI** — return form displays `cost_responsibility` so the buyer/seller know upfront who's paying for the return shipping, pulled from the fault-based refund matrix already in your resolution logic.
+
+---
+
+## Phase 3 — Background Jobs / Timers
+
+Implement as scheduled jobs (cron or queue-delayed tasks):
+
+| Job | Frequency | Action |
+|---|---|---|
+| `delivery_overdue_check` | hourly | Flag `delivery_record`s past grace window with no confirmation/ping → `DELIVERY_OVERDUE` |
+| `return_deadline_check` | hourly | Flag `return_record`s past `return_deadline` with status still `RETURN_REQUIRED` → `RETURN_OVERDUE`, apply configured consequence |
+| `rider_reputation_rollup` | daily | Recompute `disputed_deliveries_count` per phone number from linked disputes |
+
+---
+
+## Phase 4 — Rider Reputation Signal
+
+- On any dispute linked to a `delivery_record` or `return_record`, increment `disputed_deliveries_count` on the matching `rider_reputation` row.
+- Expose a simple derived score (`disputed_deliveries_count / total_deliveries_count`) to your existing fraud engine as an additional input — no new UI needed initially, just a field the fraud scoring logic can read.
+- No KYC needed on riders — this is passive, phone-number-keyed tracking only.
+
+---
+
+## Phase 5 — Edge Cases to Explicitly Handle
+
+Build these as test cases before considering the feature done:
+
+1. Buyer enters wrong PIN repeatedly → don't lock them out; flag for review after N attempts.
+2. Seller marks dispatched but never uploads photo → block submission at validation, not after the fact.
+3. Return deadline hits exactly when buyer has already submitted but seller hasn't confirmed → deadline logic should only apply to the buyer's submission step, not seller's confirmation step. Use separate timers if needed (submission deadline vs. confirmation SLA).
+4. Dispute raised *during* an active delivery (before confirmation) → decide precedence: does raising a dispute freeze the delivery timers? (Recommend: yes, pause overdue checks while a dispute is open on that transaction.)
+5. Rider phone number reused across an unrelated dispute on a different transaction → reputation score should reflect this correctly even across sellers.
+6. Indeterminate-fault resolution (the "wash" case from the discussion) → `return_record.fault_party = INDETERMINATE` should map to a predefined default `cost_responsibility` per your policy, not a null/unhandled state.
+
+---
+
+## Suggested Build Order
+
+1. Data model (Phase 0) + delivery flow happy path (Phase 1, steps 1.1–1.2) with mandatory photo.
+2. PIN generation/verification end-to-end, tested.
+3. Overdue/grace timers (1.3) + background jobs (Phase 3).
+4. Value-based tiering (1.4) + acknowledgment modal (1.5).
+5. Return flow (Phase 2) — reuse delivery components, add the four deltas.
+6. Rider reputation (Phase 4) — lowest priority, purely additive signal, safe to ship last.
+
+This order gets you a working, dispute-reducing delivery flow fast, then layers the return flow and reputation scoring on top without blocking launch on the harder parts.

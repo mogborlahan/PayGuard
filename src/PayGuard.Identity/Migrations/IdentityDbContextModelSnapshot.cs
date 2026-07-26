@@ -18,7 +18,7 @@ namespace PayGuard.Identity.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("identity")
-                .HasAnnotation("ProductVersion", "10.0.8")
+                .HasAnnotation("ProductVersion", "10.0.9")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -162,12 +162,36 @@ namespace PayGuard.Identity.Migrations
                     b.Property<int>("AccessFailedCount")
                         .HasColumnType("integer");
 
+                    b.Property<string>("BankAccountName")
+                        .HasColumnType("text");
+
+                    b.Property<string>("BankAccountNumber")
+                        .HasColumnType("text");
+
+                    b.Property<string>("BankName")
+                        .HasColumnType("text");
+
+                    b.Property<string>("BankVerificationRef")
+                        .HasColumnType("text");
+
+                    b.Property<string>("BvnVerificationRef")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("BvnVerified")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("BvnVerifiedOptimized")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("ConcurrencyStamp")
                         .IsConcurrencyToken()
                         .HasColumnType("text");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DeviceId")
+                        .HasColumnType("text");
 
                     b.Property<string>("Email")
                         .HasMaxLength(256)
@@ -177,6 +201,16 @@ namespace PayGuard.Identity.Migrations
                         .HasColumnType("boolean");
 
                     b.Property<bool>("EmailVerified")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("EscrowId")
+                        .HasMaxLength(9)
+                        .HasColumnType("character varying(9)");
+
+                    b.Property<string>("FaceMatchRef")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("FaceMatched")
                         .HasColumnType("boolean");
 
                     b.Property<string>("FirstName")
@@ -200,6 +234,18 @@ namespace PayGuard.Identity.Migrations
 
                     b.Property<DateTimeOffset?>("LockoutEnd")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("NinNumber")
+                        .HasColumnType("text");
+
+                    b.Property<string>("NinVerificationRef")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("NinVerified")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("NinVerifiedOptimized")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("NormalizedEmail")
                         .HasMaxLength(256)
@@ -235,7 +281,19 @@ namespace PayGuard.Identity.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
 
+                    b.Property<int>("UserType")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<string>("Username")
+                        .HasColumnType("text");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("EscrowId")
+                        .IsUnique()
+                        .HasFilter("\"EscrowId\" IS NOT NULL");
 
                     b.HasIndex("NormalizedEmail")
                         .HasDatabaseName("EmailIndex");
@@ -243,6 +301,8 @@ namespace PayGuard.Identity.Migrations
                     b.HasIndex("NormalizedUserName")
                         .IsUnique()
                         .HasDatabaseName("UserNameIndex");
+
+                    b.HasIndex("UserType");
 
                     b.ToTable("AspNetUsers", "identity");
                 });

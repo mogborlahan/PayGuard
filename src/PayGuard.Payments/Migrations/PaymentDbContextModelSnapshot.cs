@@ -104,6 +104,12 @@ namespace PayGuard.Payments.Migrations
                         .HasMaxLength(3)
                         .HasColumnType("character varying(3)");
 
+                    b.Property<decimal>("DeliveryFee")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m);
+
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasMaxLength(500)
@@ -119,6 +125,9 @@ namespace PayGuard.Payments.Migrations
 
                     b.Property<int>("InspectionWindowHours")
                         .HasColumnType("integer");
+
+                    b.Property<Guid?>("LockedBuyerId")
+                        .HasColumnType("uuid");
 
                     b.Property<DateTime?>("PaidAt")
                         .HasColumnType("timestamp with time zone");
@@ -156,6 +165,8 @@ namespace PayGuard.Payments.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("LockedBuyerId");
+
                     b.HasIndex("SellerUserId");
 
                     b.HasIndex("Status");
@@ -164,6 +175,65 @@ namespace PayGuard.Payments.Migrations
                         .IsUnique();
 
                     b.ToTable("payment_links", "payments");
+                });
+
+            modelBuilder.Entity("PayGuard.Payments.Domain.PayoutAccount", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AccountName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("AccountNumber")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("BankCode")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("BankName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DeactivatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("RecipientCode")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("VerifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecipientCode")
+                        .IsUnique()
+                        .HasFilter("\"RecipientCode\" IS NOT NULL");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("payout_accounts", "payments");
                 });
 
             modelBuilder.Entity("PayGuard.Payments.Domain.VirtualAccount", b =>

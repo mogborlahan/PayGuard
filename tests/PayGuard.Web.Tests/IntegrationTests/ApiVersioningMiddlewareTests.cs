@@ -56,8 +56,9 @@ public class ApiVersioningMiddlewareTests : IntegrationTestBase
     [Fact]
     public async Task ApiRequest_DoesNotThrow_ForNormalResponse()
     {
-        // Ensures the middleware doesn't interfere with normal API responses
-        var response = await AdminClient.GetAsync("/api/v1/admin/dashboard");
+        // Ensures the middleware doesn't interfere with normal API responses.
+        // Uses a valid customer endpoint (admin endpoints were moved to PayGuard.AdminApi).
+        var response = await BuyerClient.GetAsync("/api/v1/dispute");
         response.EnsureSuccessStatusCode();
     }
 

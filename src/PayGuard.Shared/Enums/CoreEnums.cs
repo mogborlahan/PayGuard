@@ -29,15 +29,8 @@ public enum UserRole
     Auditor = 7
 }
 
-public enum WalletStatus
+public enum UserType
 {
-    Active = 0,
-    Frozen = 1,
-    Closed = 2
-}
-
-public enum WalletTransactionType
-{
-    Credit = 0,
-    Debit = 1
+    App = 0,
+    Backend = 1
 }

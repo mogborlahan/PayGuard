@@ -469,14 +469,14 @@ Escrow transactions are time-sensitive. Users need immediate updates when transa
 
 3. **Group-based routing** — Users join groups by userId and transactionId, receiving only relevant updates.
 
-4. **Mobile-ready** — SignalR client available for .NET MAUI, supporting the future mobile app.
+4. **Mobile-ready** — SignalR client available for React Native, supporting the mobile app.
 
 ### Consequences
 
 **Positive:**
 - Instant updates without polling
 - Server-side push reduces API load
-- Works with MAUI mobile app
+- Works with React Native mobile app
 - No third-party cost
 
 **Negative:**
@@ -622,7 +622,7 @@ Each module has its own DbContext and PostgreSQL schema:
 - **Rapid development** — Modular monolith + EF Core + CPM enables fast feature delivery
 - **Correctness** — F# state machine + Result monad + FluentValidation prevent entire classes of bugs
 - **Production readiness** — Paystack, PostgreSQL, Redis, RabbitMQ, MinIO form a production-grade stack
-- **Mobile-ready** — JWT + SignalR + clean REST API enable the future MAUI frontend
+- **Mobile-ready** — JWT + SignalR + clean REST API enable the React Native frontend
 - **Migratable** — Module boundaries and S3-compatible storage support future extraction
 
 ### 14.2 Overall Negative

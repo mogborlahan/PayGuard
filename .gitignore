@@ -32,13 +32,18 @@ docs/*.html
 !docs/PAYGUARD_REPORT.html
 
 # Build / debug artifacts
-build_output.txt
-output.txt
+*output*.txt
+*-final*.txt
+*-v4.txt
 reg_output.json
 response.txt
+edit_*.txt
+edit_*.py
 
 # Log files
 *.log
+*.startup.log
+swagger-debug.log
 
 # Windows junk
 NUL

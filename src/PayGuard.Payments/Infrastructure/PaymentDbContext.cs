@@ -8,6 +8,7 @@ public class PaymentDbContext : DbContext
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<VirtualAccount> VirtualAccounts => Set<VirtualAccount>();
     public DbSet<PaymentLink> PaymentLinks => Set<PaymentLink>();
+    public DbSet<PayoutAccount> PayoutAccounts => Set<PayoutAccount>();
 
     public PaymentDbContext(DbContextOptions<PaymentDbContext> options) : base(options) { }
 
@@ -46,6 +47,20 @@ public class PaymentDbContext : DbContext
             entity.HasIndex(v => v.UserId);
         });
 
+        builder.Entity<PayoutAccount>(entity =>
+        {
+            entity.ToTable("payout_accounts");
+
+            entity.HasKey(p => p.Id);
+            entity.Property(p => p.BankName).HasMaxLength(100).IsRequired();
+            entity.Property(p => p.BankCode).HasMaxLength(10).IsRequired();
+            entity.Property(p => p.AccountNumber).HasMaxLength(20).IsRequired();
+            entity.Property(p => p.AccountName).HasMaxLength(200).IsRequired();
+            entity.Property(p => p.RecipientCode).HasMaxLength(50);
+            entity.HasIndex(p => p.UserId);
+            entity.HasIndex(p => p.RecipientCode).IsUnique().HasFilter("\"RecipientCode\" IS NOT NULL");
+        });
+
         builder.Entity<PaymentLink>(entity =>
         {
             entity.ToTable("payment_links");
@@ -65,6 +80,13 @@ public class PaymentDbContext : DbContext
             entity.Property(p => p.ViewCount).IsRequired();
             entity.HasIndex(p => p.SellerUserId);
             entity.HasIndex(p => p.Status);
+
+            // Delivery Fee (exempt from 1% platform fee)
+            entity.Property(p => p.DeliveryFee).HasPrecision(18, 2).HasDefaultValue(0);
+
+            // Buyer Lock (§2): LockedBuyerId
+            entity.Property(p => p.LockedBuyerId);
+            entity.HasIndex(p => p.LockedBuyerId);
         });
     }
 }

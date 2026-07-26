@@ -70,7 +70,24 @@ let applyTransition (state: EscrowState) (transition: Transition) : Result<Escro
     | AwaitingFunding, _ ->
         Error(InvalidTransition(state.ToString(), transition.ToString()))
 
-    | Released _, _ | Refunded _, _ | Cancelled _, _ ->
+    // Payout state transitions (§3 spec — payout follows release/refund)
+    | Released _, InitiatePayout ->
+        Ok(PayoutInitiated("", DateTime.UtcNow))
+
+    | PayoutInitiated _, ConfirmPayoutSettled ->
+        Ok(PayoutSettled(DateTime.UtcNow))
+
+    | PayoutInitiated _, ConfirmPayoutFailed reason ->
+        Ok(PayoutFailed(DateTime.UtcNow, reason))
+
+    // Refund can also go through direct refund (if not yet funded) or payout (if funded)
+    | Released _, _ ->
+        Error(InvalidTransition(state.ToString(), "terminal state except payout"))
+
+    | PayoutSettled _, _ | PayoutFailed _, _ ->
+        Error(InvalidTransition(state.ToString(), "terminal payout state"))
+
+    | Refunded _, _ | Cancelled _, _ ->
         Error(InvalidTransition(state.ToString(), "terminal state"))
 
     | _, _ ->
@@ -93,7 +110,11 @@ let nextStates (state: EscrowState) : EscrowState list =
         [ UnderReview ]
     | UnderReview ->
         [ Released(DateTime.UtcNow, ""); Refunded(DateTime.UtcNow, "") ]
-    | Released _ | Refunded _ | Cancelled _ ->
+    | Released _ ->
+        [ PayoutInitiated("", DateTime.UtcNow) ]
+    | PayoutInitiated _ ->
+        [ PayoutSettled(DateTime.UtcNow); PayoutFailed(DateTime.UtcNow, "") ]
+    | PayoutSettled _ | PayoutFailed _ | Refunded _ | Cancelled _ ->
         []
 
 /// Check if a transition is valid without applying it.
@@ -117,6 +138,9 @@ let statusCodeToState (code: int) : EscrowState =
     | 7 -> Released(DateTime.MinValue, "")
     | 8 -> Refunded(DateTime.MinValue, "")
     | 9 -> Cancelled(DateTime.MinValue)
+    | 10 -> PayoutInitiated("", DateTime.MinValue)
+    | 11 -> PayoutSettled(DateTime.MinValue)
+    | 12 -> PayoutFailed(DateTime.MinValue, "")
     | _ -> Created
 
 /// Maps a transition name and optional parameters to a Transition.
@@ -131,6 +155,9 @@ let parseTransition (name: string) (amount: decimal) (disputeId: Guid) (settleme
     | "dispute" -> OpenDispute disputeId
     | "resolve_seller" -> ResolveDispute(ReleaseToSeller settlementRef)
     | "resolve_buyer" -> ResolveDispute(RefundToBuyer settlementRef)
+    | "initiate_payout" -> InitiatePayout
+    | "confirm_payout_settled" -> ConfirmPayoutSettled
+    | "confirm_payout_failed" -> ConfirmPayoutFailed settlementRef
     | _ -> Cancel "unknown"
 
 /// C#-friendly: applies a transition given a status code and transition name.
@@ -146,7 +173,8 @@ let applyTransitionByCode (statusCode: int) (transitionName: string) (amount: de
             | Created -> 0 | AwaitingFunding -> 1 | Funded _ -> 2
             | InProgress -> 3 | Delivered _ -> 4 | Disputed _ -> 5
             | UnderReview -> 6 | Released _ -> 7 | Refunded _ -> 8
-            | Cancelled _ -> 9
+            | Cancelled _ -> 9 | PayoutInitiated _ -> 10
+            | PayoutSettled _ -> 11 | PayoutFailed _ -> 12
         Ok newCode
     | Error err ->
         let msg =

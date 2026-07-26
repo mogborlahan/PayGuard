@@ -15,6 +15,7 @@ public class PaymentService
 {
     private readonly IPaymentRepository _repository;
     private readonly IPaystackClient _paystackClient;
+    private readonly ProviderRegistry _providerRegistry;
     private readonly IDistributedLockService _lockService;
     private readonly IConnectionMultiplexer _redis;
     private readonly IConfiguration _configuration;
@@ -24,6 +25,7 @@ public class PaymentService
     public PaymentService(
         IPaymentRepository repository,
         IPaystackClient paystackClient,
+        ProviderRegistry providerRegistry,
         IDistributedLockService lockService,
         IConnectionMultiplexer redis,
         IConfiguration configuration,
@@ -32,6 +34,7 @@ public class PaymentService
     {
         _repository = repository;
         _paystackClient = paystackClient;
+        _providerRegistry = providerRegistry;
         _lockService = lockService;
         _redis = redis;
         _configuration = configuration;
@@ -58,21 +61,22 @@ public class PaymentService
 
         await _repository.AddAsync(payment);
 
+        var provider = _providerRegistry.GetActiveProvider();
         var paystackRef = $"PG-{payment.Id:N}"[..20];
-        var response = await _paystackClient.InitializeAsync(new PaystackInitializeRequest(
+        var result = await provider.InitializePaymentAsync(new PaymentRequest(
             command.Amount, command.Email, paystackRef, command.CallbackUrl));
 
-        if (response is null || !response.Status)
+        if (!result.Success)
         {
-            payment.MarkFailed(response?.Message ?? "Paystack initialization failed");
+            payment.MarkFailed(result.ErrorMessage ?? "Payment initialization failed");
             await _repository.UpdateAsync(payment);
-            return Result.Failure<PaymentResult>(response?.Message ?? "Payment gateway unavailable");
+            return Result.Failure<PaymentResult>(result.ErrorMessage ?? "Payment gateway unavailable");
         }
 
         payment.Initialize(
-            response.Data!.Reference,
-            response.Data.AccessCode,
-            response.Data.AuthorizationUrl);
+            result.ProviderReference ?? paystackRef,
+            result.AccessCode ?? string.Empty,
+            result.AuthorizationUrl ?? string.Empty);
 
         await _repository.UpdateAsync(payment);
 
@@ -101,25 +105,27 @@ public class PaymentService
         if (payment.Status == PaymentStatus.Success)
             return Result.Success(Map(payment));
 
-        var response = await _paystackClient.VerifyAsync(command.Reference);
-        if (response is null || !response.Status)
+        var provider = _providerRegistry.GetActiveProvider();
+        var verifyResult = await provider.VerifyPaymentAsync(command.Reference);
+
+        if (!verifyResult.Success)
         {
-            payment.MarkFailed(response?.Message ?? "Verification failed");
+            payment.MarkFailed(verifyResult.ErrorMessage ?? "Verification failed");
             await _repository.UpdateAsync(payment);
-            return Result.Failure<PaymentResult>(response?.Message ?? "Payment verification failed");
+            return Result.Failure<PaymentResult>(verifyResult.ErrorMessage ?? "Payment verification failed");
         }
 
-        if (response.Data!.Status == "success")
+        if (verifyResult.Status == "success")
         {
             payment.MarkSuccess();
             await _repository.UpdateAsync(payment);
             return Result.Success(Map(payment));
         }
 
-        payment.MarkFailed($"Paystack status: {response.Data.Status}");
+        payment.MarkFailed($"Provider status: {verifyResult.Status}");
         await _repository.UpdateAsync(payment);
 
-        return Result.Failure<PaymentResult>($"Payment {response.Data.Status}");
+        return Result.Failure<PaymentResult>($"Payment {verifyResult.Status}");
     }
 
     public async Task<Result<IReadOnlyList<PaymentResult>>> GetPaymentsAsync(
@@ -150,6 +156,10 @@ public class PaymentService
         if (payment.Status != PaymentStatus.Success)
             return Result.Failure<PaymentReceiptResult>("Receipt is only available for completed payments");
 
+        // Compute platform fee (2% flat rate) and net amount
+        var platformFee = Math.Round(payment.Amount * 0.02m, 2);
+        var netAmount = payment.Amount - platformFee;
+
         var receipt = new PaymentReceiptResult(
             payment.Id,
             payment.TransactionId,
@@ -160,7 +170,11 @@ public class PaymentService
             payment.PaystackReference,
             payment.PaidAt,
             ReceiptReference: $"RCPT-{payment.Id:N}"[..20],
-            GeneratedAt: DateTime.UtcNow);
+            GeneratedAt: DateTime.UtcNow)
+        {
+            PlatformFee = platformFee,
+            NetAmount = netAmount
+        };
 
         return Result.Success(receipt);
     }

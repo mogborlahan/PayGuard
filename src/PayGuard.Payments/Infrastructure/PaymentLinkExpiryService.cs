@@ -36,8 +36,20 @@ public class PaymentLinkExpiryService : BackgroundService
             {
                 _logger.LogError(ex, "Error occurred while processing expired payment links");
             }
+            catch (OperationCanceledException)
+            {
+                _logger.LogInformation("Payment link expiry service stopping");
+                break;
+            }
 
-            await Task.Delay(CheckInterval, stoppingToken);
+            try
+            {
+                await Task.Delay(CheckInterval, stoppingToken);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
         }
     }
 

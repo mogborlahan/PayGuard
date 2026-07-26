@@ -3,16 +3,25 @@ using System.ComponentModel.DataAnnotations;
 namespace PayGuard.Shared.DTOs;
 
 public record RegisterRequest(
-    [Required, EmailAddress, StringLength(256)] string Email,
-    [Required, RegularExpression(@"^\+?[\d\s\-()]{7,20}$", ErrorMessage = "A valid phone number is required (7-20 digits)")] string Phone,
+    [Required, StringLength(11, MinimumLength = 11, ErrorMessage = "NIN must be exactly 11 digits"), RegularExpression(@"^\d{11}$", ErrorMessage = "NIN must be exactly 11 digits")]
+    string Nin,
+    string? DeviceId = null);
+
+public record SetEmailRequest(
+    [Required] string RegistrationToken,
+    [Required, EmailAddress, StringLength(256)] string Email);
+
+public record SetupCredentialsRequest(
+    [Required] string RegistrationToken,
     [Required, StringLength(128, MinimumLength = 8), RegularExpression(@"^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)(?=.*[^\da-zA-Z]).*$", ErrorMessage = "Password must contain at least one uppercase letter, one lowercase letter, one digit, and one special character")]
     string Password,
-    [Required, StringLength(100)] string FirstName,
-    [Required, StringLength(100)] string LastName);
+    [Required, StringLength(20, MinimumLength = 3), RegularExpression(@"^[a-z0-9_-]{3,20}$", ErrorMessage = "Username must be 3-20 characters (letters, digits, underscore, hyphen)")]
+    string Username);
 
 public record LoginRequest(
-    [Required, EmailAddress] string Email,
-    [Required] string Password);
+    [Required] string Login,
+    [Required] string Password,
+    string? DeviceId = null);
 
 public record RefreshTokenRequest(
     [Required] string RefreshToken);
@@ -34,8 +43,16 @@ public record ResetPasswordRequest(
     [Required, StringLength(128, MinimumLength = 8), RegularExpression(@"^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)(?=.*[^\da-zA-Z]).*$", ErrorMessage = "Password must contain at least one uppercase letter, one lowercase letter, one digit, and one special character")]
     string NewPassword);
 
+public record SetPhoneRequest(
+    [Required] string RegistrationToken,
+    [Required, RegularExpression(@"^\+?[\d\s\-()]{7,20}$", ErrorMessage = "A valid phone number is required (7-20 digits)")] string Phone);
+
 public record SendVoiceOtpRequest(
     [Required, RegularExpression(@"^\+?[\d\s\-()]{7,20}$", ErrorMessage = "A valid phone number is required (7-20 digits)")] string Phone);
 
 public record VerifyStepUpRequest(
     [Required, StringLength(6, MinimumLength = 6), RegularExpression(@"^\d{6}$", ErrorMessage = "OTP must be a 6-digit code")] string Otp);
+
+public record ChangePasswordRequest(
+    [Required] string CurrentPassword,
+    [Required, StringLength(128, MinimumLength = 8)] string NewPassword);

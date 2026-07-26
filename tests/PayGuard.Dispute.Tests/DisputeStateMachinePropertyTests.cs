@@ -123,7 +123,7 @@ public class DisputeStateMachinePropertyTests
         var dispute = new DisputeEntity(TransactionId, UserId, "Test");
         MoveToState(dispute, fromStatus);
 
-        var ex1 = Record.Exception((Action)(() => dispute.Resolve(UserId, "Refund", "Notes")));
+        var ex1 = Record.Exception((Action)(() => dispute.Resolve(UserId, "Refund", DisputeSeverity.MinorQualityComplaint, FaultParty.SellerFault, "Notes")));
         Assert.NotNull(ex1);
 
         var ex2 = Record.Exception((Action)(() => dispute.Dismiss(UserId, "No evidence", "Notes")));
@@ -211,7 +211,7 @@ public class DisputeStateMachinePropertyTests
                 dispute.Escalate(UserId, "Auto-escalated for test setup");
                 break;
             case DisputeStatus.Resolved:
-                dispute.Resolve(UserId, "Refund", "Test setup");
+                dispute.Resolve(UserId, "Refund", DisputeSeverity.MinorQualityComplaint, FaultParty.SellerFault, "Test setup");
                 break;
             case DisputeStatus.Dismissed:
                 dispute.Dismiss(UserId, "No evidence", "Test setup");
@@ -230,7 +230,7 @@ public class DisputeStateMachinePropertyTests
                 dispute.Escalate(UserId, "Escalating for review");
                 break;
             case "Resolve":
-                dispute.Resolve(UserId, "Refund to buyer", "Admin approved");
+                dispute.Resolve(UserId, "Refund to buyer", DisputeSeverity.MinorQualityComplaint, FaultParty.SellerFault, "Admin approved");
                 break;
             case "Dismiss":
                 dispute.Dismiss(UserId, "No evidence provided", "Admin notes");

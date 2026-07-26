@@ -70,15 +70,6 @@ public record RegisterDeviceTokenRequest(
     [Required, StringLength(512)] string Token,
     [Required, StringLength(20)] string Platform);
 
-public record FreezeWalletRequest(
-    [StringLength(1000)] string? Reason);
-
-public record UnfreezeWalletRequest(
-    [StringLength(1000)] string? Reason);
-
-public record CloseWalletRequest(
-    [StringLength(1000)] string? Reason);
-
 public record BroadcastNotificationRequest(
     [Required, StringLength(500)] string Subject,
     [Required, StringLength(5000)] string Body,

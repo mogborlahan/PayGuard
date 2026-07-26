@@ -11,16 +11,26 @@ public static class RolePermissions
         ["SuperAdmin"] = new HashSet<string>
         {
             Permissions.DashboardView,
-            Permissions.UsersView, Permissions.UsersSuspend, Permissions.UsersManageRoles, Permissions.UsersRevokeTokens,
-            Permissions.TransactionsView, Permissions.TransactionsCancel, Permissions.TransactionsRefund, Permissions.TransactionsRelease,
+            Permissions.UsersView, Permissions.UsersSuspend, Permissions.UsersManageRoles, Permissions.UsersRevokeTokens, Permissions.UsersDelete,
+            Permissions.TransactionsView, Permissions.TransactionsManage, Permissions.TransactionsCancel, Permissions.TransactionsRefund, Permissions.TransactionsRelease,
             Permissions.KycView, Permissions.KycApprove, Permissions.KycReject,
             Permissions.DisputesView, Permissions.DisputesResolve, Permissions.DisputesDismiss, Permissions.DisputesEscalate,
             Permissions.PaymentsView, Permissions.VirtualAccountsView,
-            Permissions.WalletFreeze, Permissions.WalletUnfreeze, Permissions.WalletClose,
             Permissions.AuditView,
             Permissions.ConfigView, Permissions.ConfigEdit,
             Permissions.NotificationBroadcast,
             Permissions.ReportsView,
+
+            // SystemConfig — SuperAdmin ONLY per §9.1, §13.1
+            Permissions.SystemConfigView,
+            Permissions.SystemConfigEdit,
+            Permissions.SystemConfigTier2Approve,
+            Permissions.SystemConfigTier3Approve,
+            Permissions.SystemConfigKillSwitch,
+
+            // Maker-Checker (§9.2)
+            Permissions.MakerCheckerApprove,
+            Permissions.MakerCheckerThreshold,
         },
         ["SupportAgent"] = new HashSet<string>
         {
@@ -30,7 +40,6 @@ public static class RolePermissions
             Permissions.KycView, Permissions.KycApprove, Permissions.KycReject,
             Permissions.DisputesView, Permissions.DisputesResolve, Permissions.DisputesDismiss, Permissions.DisputesEscalate,
             Permissions.PaymentsView,
-            Permissions.WalletFreeze, Permissions.WalletUnfreeze,
             Permissions.ReportsView,
         },
         ["FraudAnalyst"] = new HashSet<string>
@@ -66,13 +75,13 @@ public static class RolePermissions
         {
             Permissions.DashboardView,
             Permissions.UsersView, Permissions.UsersSuspend, Permissions.UsersManageRoles,
-            Permissions.TransactionsView, Permissions.TransactionsCancel, Permissions.TransactionsRefund, Permissions.TransactionsRelease,
+            Permissions.TransactionsView, Permissions.TransactionsManage, Permissions.TransactionsCancel, Permissions.TransactionsRefund, Permissions.TransactionsRelease,
             Permissions.KycView, Permissions.KycApprove, Permissions.KycReject,
             Permissions.DisputesView, Permissions.DisputesResolve, Permissions.DisputesDismiss, Permissions.DisputesEscalate,
             Permissions.PaymentsView,
-            Permissions.WalletFreeze, Permissions.WalletUnfreeze, Permissions.WalletClose,
             Permissions.AuditView,
-            Permissions.ConfigView, Permissions.ConfigEdit,
+            // NOTE: ConfigView/ConfigEdit intentionally removed per §9.1.
+            // Only SuperAdmin can view or edit system configuration.
         },
     };
 

@@ -1,0 +1,785 @@
+/* 
+   JS  PayGuard Test App  Transactions
+    */
+
+async function loadTransactions() {
+    renderLoading();
+    const main = $('mainContent');
+    const isBuyer = state.activeRole === 'Buyer';
+    main.innerHTML =
+    '<div class="section-header"><h2>Transactions</h2><div class="subtitle">Escrow transactions &amp; account activity</div>'+
+        '<div class="actions">'+
+            // "New Escrow" routes to escrow section for seller (Requirement #1)
+            (!isBuyer ? '<button class="btn btn-sm btn-primary" onclick="switchView(\'payment-links\')">'+iconSvg('plus-circle')+' New Escrow</button>' : '')+
+            '<button class="btn btn-sm btn-outline" onclick="loadTransactions()">'+iconSvg('refresh')+' Refresh</button></div></div>'+
+    '<div class="filter-bar">'+
+        '<span class="filter-label">Status:</span>'+
+        '<select id="statusFilter" onchange="doFilter()">'+
+            '<option value="">All Statuses</option>'+
+            '<option value="Created">Created</option><option value="AwaitingFunding">Awaiting Funding</option>'+
+            '<option value="Funded">Funded</option><option value="InProgress">In Progress</option>'+
+            '<option value="Delivered">Delivered</option><option value="Disputed">Disputed</option>'+
+            '<option value="Released">Released</option><option value="Cancelled">Cancelled</option>'+
+        '</select>'+
+    '</div>'+
+    '<div class="loading"><div class="spinner"></div></div>';
+
+    const [txns] = await Promise.all([
+        apiGet('/escrow'),
+    ]);
+
+    const items = Array.isArray(txns) ? txns : [];
+
+    let filtered = items;
+    if (state.statusFilter) filtered = filtered.filter(t => t.status === state.statusFilter);
+
+    const totalCount = filtered.length;
+    const pages = Math.ceil(totalCount/state.pageSize)||1;
+    const paged = filtered.slice((state.page-1)*state.pageSize, state.page*state.pageSize);
+
+    function canDisputeFromStatus(s, isBuyerRole) {
+        if (isBuyerRole) return s === 'Delivered';
+        return s === 'InProgress' || s === 'Delivered';
+    }
+
+    const rows = paged.length === 0 ? '<tr><td colspan="8" style="text-align:center;padding:32px;color:var(--text-muted)">No transactions found</td></tr>'
+        : paged.map(t => {
+            // Replace "Parties" with "Seller" for buyer view, "Buyer" for seller view (Req #8)
+            const partyName = isBuyer 
+                ? esc(t.sellerName || t.sellerUsername || shortId(t.sellerId)) + 
+                  (t.sellerTrustScore != null ? ' <span style="font-size:11px;font-weight:400;color:var(--text-muted)">'+Math.round(t.sellerTrustScore)+'</span>' : '')
+                : esc(t.buyerName || t.buyerUsername || shortId(t.buyerId)) + 
+                  (t.buyerTrustScore != null ? ' <span style="font-size:11px;font-weight:400;color:var(--text-muted)">'+Math.round(t.buyerTrustScore)+'</span>' : '');
+            var parsed = parseDescription(t.description);
+            var completedDate = (t.status === 'Released' || t.status === 'Completed') ? (t.releasedAt || t.updatedAt || '') : '';
+            return '<tr>'+
+                '<td class="cell-mono">'+esc(t.reference||shortId(t.id))+'</td>'+
+                '<td class="dash-txn-item"><span class="dash-txn-name">'+esc(parsed.shortText||shortId(t.id))+'</span></td>'+
+                '<td><strong>'+formatMoney(t.amount)+'</strong></td>'+
+                '<td>'+statusBadge(t.status)+'</td>'+
+                '<td>'+partyName+'</td>'+
+                '<td>'+formatDate(t.createdAt)+'</td>'+
+                '<td>'+(completedDate ? formatDate(completedDate) : '-')+'</td>'+
+                '<td><div class="btn-group">'+
+                    '<button class="btn btn-sm btn-primary" onclick="showTransactionDetail(\''+t.id+'\')">View</button>'+
+                    (canDisputeFromStatus(t.status, isBuyer) ? 
+                    '<button class="btn btn-sm btn-danger" onclick="showDisputeForm(\''+t.id+'\')">Dispute</button>' : '')+
+                '</div></td>'+
+            '</tr>';
+        }).join('');
+
+    // Transaction type summary - buyer-specific statuses (Requirement #8)
+    const buyerStatuses = () => {
+        const received = items.filter(t => t.status === 'Funded').length;
+        const released = items.filter(t => t.status === 'Released').length;
+        const credited = items.filter(t => t.status === 'Released').length;
+        return '<div class="stats-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:20px">'+
+            '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('lock')+'<div class="stat-label">Payment Received</div></div><div class="stat-value blue">'+received+'</div><div class="stat-sub">Received in escrow</div></div>'+
+            '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('check-circle')+'<div class="stat-label">Payment Released</div></div><div class="stat-value green">'+released+'</div><div class="stat-sub">Confirmed &amp; released</div></div>'+
+            '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('dollar-sign')+'<div class="stat-label">Credited</div></div><div class="stat-value purple">'+credited+'</div><div class="stat-sub">Released to '+(isBuyer?'seller':'your account')+'</div></div>'+
+        '</div>';
+    };
+
+    // Transaction type summary - show for sellers only (buyers don't need these cards, Requirement #2)
+    const txnTypeSummary = isBuyer ? '' : buyerStatuses();
+
+    // Table headers: replace "Parties" with "Seller"/"Buyer" (Requirement #8)
+    const partyHeader = isBuyer ? 'Seller' : 'Buyer';
+
+    main.innerHTML = main.innerHTML.replace('<div class="loading"><div class="spinner"></div></div>',
+        txnTypeSummary +
+        '<div class="table-container"><table><thead><tr><th>Reference</th><th>Item</th><th>Amount</th><th>Status</th><th>'+partyHeader+'</th><th>Created</th><th>Completed</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
+        '<div class="pagination"><span class="page-info">'+totalCount+' total  Page '+state.page+' of '+pages+'</span>'+
+        '<div class="page-buttons"><button onclick="goPage('+(state.page-1)+')" '+(state.page<=1?'disabled':'')+'>Prev</button>'+
+        Array.from({length:pages},(_,i)=>i+1).filter(p=>Math.abs(p-state.page)<=2||p===1||p===pages).map(p=>
+            '<button class="'+(p===state.page?'active-page':'')+'" onclick="goPage('+p+')">'+p+'</button>'
+        ).join('')+
+        '<button onclick="goPage('+(state.page+1)+')" '+(state.page>=pages?'disabled':'')+'>Next</button></div></div>');
+}
+
+// ── Build Counterparty Profile Card ─────────────────────────────────
+// Renders a visual profile with circular avatar, trust score ring gauge,
+// and name/phone below — used in transaction detail modal.
+function buildPartyProfileHTML(name, phone, trustScore) {
+    if (!name) return ''; // no data, skip
+    var initials = (name || '?').split(' ').filter(function(n){ return n.length > 0; }).map(function(n){ return n[0]; }).join('').toUpperCase().slice(0, 2);
+    if (initials.length === 0) initials = '?';
+    var trustVal = Math.round(trustScore != null ? trustScore : 0);
+    var trustColor = trustVal >= 75 ? '#22c55e' : trustVal >= 40 ? '#f59e0b' : '#f87171';
+    var trustLabel = trustVal >= 75 ? 'Verified' : trustVal >= 40 ? 'Average' : 'Low';
+
+    return '<tr class="party-profile-row"><td colspan="2">'+
+        '<div class="party-profile">'+
+            '<div class="party-profile-badges">'+
+                '<div class="party-avatar-circle">'+initials+'</div>'+
+                '<div class="party-trust-ring">'+
+                    '<svg width="50" height="50" viewBox="0 0 36 36">'+
+                        '<circle cx="18" cy="18" r="15.9155" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="3.5"/>'+
+                        '<circle cx="18" cy="18" r="15.9155" fill="none" stroke="'+trustColor+'" stroke-width="3.5" stroke-dasharray="'+trustVal+' 100" stroke-linecap="round" transform="rotate(-90 18 18)"/>'+
+                    '</svg>'+
+                    '<span class="party-trust-value">'+trustVal+'</span>'+
+                '</div>'+
+            '</div>'+
+            '<div class="party-profile-details">'+
+                '<div class="party-profile-name">'+esc(name)+'</div>'+
+                (phone ? '<div class="party-profile-phone">'+esc(phone)+'</div>' : '')+
+                '<div class="party-profile-trust-label" style="color:'+trustColor+'">'+trustLabel+'</div>'+
+            '</div>'+
+        '</div>'+
+    '</td></tr>';
+}
+
+//  Transaction Detail Modal 
+async function showTransactionDetail(id) {
+    const t = await apiGet('/escrow/'+id);
+    if (!t) return;
+
+    const isBuyer = t.buyerId === state.user?.id;
+    const isSeller = t.sellerId === state.user?.id;
+    const canFund = t.status === 'AwaitingFunding' && isBuyer && !isSeller;
+    const canCancel = (t.status === 'Created' || t.status === 'AwaitingFunding') && isBuyer;
+    const canDispute = (isBuyer && t.status === 'Delivered') || (isSeller && (t.status === 'InProgress' || t.status === 'Delivered'));
+
+    // Load delivery/return records in parallel
+    const [delivery, ret] = await Promise.all([
+        apiGet('/delivery/'+id+'/delivery'),
+        apiGet('/delivery/'+id+'/return'),
+    ]);
+
+    const canDispatch = t.status === 'Funded' && isSeller && (!delivery || delivery.status === 'AwaitingDispatch');
+    const canConfirmDelivery = t.status === 'InProgress' && isBuyer && delivery && delivery.status === 'DispatchSubmitted';
+    const canStillWait = t.status === 'InProgress' && isBuyer && delivery && delivery.status === 'DispatchSubmitted';
+    const canConfirmReturn = ret && ret.status === 'ReturnDispatchSubmitted' && isSeller;
+    const canSubmitReturn = ret && ret.status === 'ReturnRequired' && isBuyer;
+    const canDisputeReturn = ret && (ret.status === 'ReturnDispatchSubmitted' || ret.status === 'ReturnReceiptConfirmed') && isSeller && !ret.sellerDisputedCondition;
+    const canRelease = t.status === 'Delivered' && isSeller;
+
+    // Build delivery info section
+    var deliveryHtml = '';
+    // Delivery details: only show for buyers once seller has dispatched (status >= InProgress)
+    // For sellers, only show after the transaction has been funded
+    var canShowDelivery = (isSeller && ['Funded','InProgress','Delivered','Released','Disputed','Cancelled','Refunded'].includes(t.status)) ||
+                          (isBuyer && ['InProgress','Delivered','Released','Disputed','Cancelled','Refunded'].includes(t.status));
+    if (delivery && delivery.status !== 'AwaitingDispatch' && canShowDelivery) {
+        var lastPing = delivery.lastStillWaitingPing ? formatDateTime(delivery.lastStillWaitingPing) : 'None';
+        deliveryHtml = '<div class="modal-section"><div class="modal-section-title"> Delivery Details</div>'+
+            '<table class="detail-table">'+
+                '<tr><td class="dt-label">Dispatch Type</td><td class="dt-value">'+esc(delivery.dispatchType)+'</td></tr>'+
+                '<tr><td class="dt-label">Rider / Bus</td><td class="dt-value">'+esc(delivery.riderOrBusName)+' ('+esc(delivery.riderOrBusPhone)+')</td></tr>'+
+                (delivery.pickupStationName ? '<tr><td class="dt-label">Pickup Station</td><td class="dt-value">'+esc(delivery.pickupStationName)+'</td></tr>' : '')+
+                (delivery.formalCourierName ? '<tr><td class="dt-label">Courier</td><td class="dt-value">'+esc(delivery.formalCourierName)+' ('+esc(delivery.formalCourierTrackingCode||'')+')</td></tr>' : '')+
+                (delivery.handoffPhotoUrl ? '<tr><td class="dt-label">Handoff Photo</td><td class="dt-value"><a href="'+esc(delivery.handoffPhotoUrl)+'" target="_blank">View Photo</a></td></tr>' : '')+
+                '<tr><td class="dt-label">Status</td><td class="dt-value">'+statusBadge(delivery.status)+'</td></tr>'+
+                '<tr><td class="dt-label">Dispatched</td><td class="dt-value">'+formatDateTime(delivery.dispatchedAt)+'</td></tr>'+
+                (delivery.confirmedAt ? '<tr><td class="dt-label">Confirmed</td><td class="dt-value">'+formatDateTime(delivery.confirmedAt)+'</td></tr>' : '')+
+                '<tr><td class="dt-label">Still Waiting Pings</td><td class="dt-value">'+delivery.stillWaitingPingCount+' (last: '+lastPing+')</td></tr>'+
+            '</table></div>';
+    }
+
+    // Build return info section
+    var returnHtml = '';
+    if (ret) {
+        returnHtml = '<div class="modal-section"><div class="modal-section-title"> Return Details</div>'+
+            '<table class="detail-table">'+
+                '<tr><td class="dt-label">Status</td><td class="dt-value">'+statusBadge(ret.status)+'</td></tr>'+
+                '<tr><td class="dt-label">Fault Party</td><td class="dt-value">'+esc(ret.faultParty)+'</td></tr>'+
+                '<tr><td class="dt-label">Cost Responsibility</td><td class="dt-value">'+esc(ret.costResponsibility)+'</td></tr>'+
+                '<tr><td class="dt-label">Return Deadline</td><td class="dt-value">'+formatDateTime(ret.returnDeadline)+'</td></tr>'+
+                (ret.riderOrBusName ? '<tr><td class="dt-label">Rider / Bus</td><td class="dt-value">'+esc(ret.riderOrBusName)+' ('+esc(ret.riderOrBusPhone)+')</td></tr>' : '')+
+                (ret.handoffPhotoUrl ? '<tr><td class="dt-label">Handoff Photo</td><td class="dt-value"><a href="'+esc(ret.handoffPhotoUrl)+'" target="_blank">View Photo</a></td></tr>' : '')+
+                (ret.dispatchedAt ? '<tr><td class="dt-label">Dispatched</td><td class="dt-value">'+formatDateTime(ret.dispatchedAt)+'</td></tr>' : '')+
+                (ret.confirmedAt ? '<tr><td class="dt-label">Confirmed</td><td class="dt-value">'+formatDateTime(ret.confirmedAt)+'</td></tr>' : '')+
+                (ret.sellerDisputedCondition ? '<tr><td class="dt-label">Condition Disputed</td><td class="dt-value"><span class="badge badge-red">Yes — Item Condition Disputed</span></td></tr>' : '')+
+            '</table></div>';
+    }
+
+    openModal(640,
+        // Redesigned header with stat cards (Amount, Status, Reference)
+        '<div class="stats-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:16px">'+
+            '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('dollar-sign')+'<div class="stat-label">Amount</div></div><div class="stat-value blue">'+formatMoney(t.amount)+'</div><div class="stat-sub">'+(t.currency||'NGN')+'</div></div>'+
+            '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('flag')+'<div class="stat-label">Status</div></div><div class="stat-value" style="padding:0">'+statusBadge(t.status)+'</div><div class="stat-sub">Transaction status</div></div>'+
+            '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('transactions')+'<div class="stat-label">Reference</div></div><div class="stat-value cell-mono" style="font-size:14px">'+esc(t.reference||shortId(t.id))+'</div><div class="stat-sub">Created '+formatDate(t.createdAt)+'</div></div>'+
+        '</div>'+
+        // Description
+        '<div style="margin-bottom:16px">'+
+            (function(){ var dp=parseDescription(t.description); return (dp.category?'<span style="font-size:11px;color:var(--text-muted);display:block">'+esc(dp.category)+'</span>':'')+'<span>'+esc(dp.text)+'</span>'; })()+
+        '</div>'+
+        // Counterparty profile cards — circular avatar + trust score ring + name/phone below
+        (!isSeller ? '<table class="detail-table" style="margin-bottom:12px">'+buildPartyProfileHTML(t.sellerName, t.sellerPhone, t.sellerTrustScore)+'</table>' : '')+
+        (!isBuyer ? '<table class="detail-table" style="margin-bottom:12px">'+buildPartyProfileHTML(t.buyerName, t.buyerPhone, t.buyerTrustScore)+'</table>' : '')+
+
+        // Delivery & Return summary stat cards
+        (delivery && delivery.status !== 'AwaitingDispatch' ? '<div class="stats-grid" style="grid-template-columns:repeat('+(ret?3:2)+',1fr);margin-bottom:16px">'+
+            '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('lock')+'<div class="stat-label">Delivery</div></div><div class="stat-value" style="padding:0;font-size:14px">'+statusBadge(delivery.status)+'</div><div class="stat-sub">'+(delivery.riderOrBusName?esc(delivery.riderOrBusName):'')+'</div></div>'+
+            '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('clock')+'<div class="stat-label">Elapsed</div></div><div class="stat-value" style="font-size:18px">'+(function(){ if(!delivery.dispatchedAt) return '-'; var d=Math.floor((Date.now()-new Date(delivery.dispatchedAt).getTime())/86400000); return d+' day'+(d!==1?'s':'')+' ago'; })()+'</div><div class="stat-sub">Since dispatch</div></div>'+
+            (ret ? '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('refresh')+'<div class="stat-label">Return</div></div><div class="stat-value" style="padding:0;font-size:14px">'+statusBadge(ret.status)+'</div><div class="stat-sub">'+(ret.faultParty?'Fault: '+esc(ret.faultParty):'')+'</div></div>' : '')+
+        '</div>' : '')+
+
+        // Timeline
+        '<div class="modal-section"><div class="modal-section-title">Timeline</div>'+
+        buildTimelineHtml(t) +
+        '</div>'+
+
+        // Delivery Details
+        deliveryHtml +
+
+        // Return Details
+        returnHtml +
+
+        // Actions
+        (canFund||canDispatch||canConfirmDelivery||canStillWait||canRelease||canCancel||canDispute||canSubmitReturn||canConfirmReturn||canDisputeReturn ?
+            '<div class="modal-section"><div class="modal-section-title">Actions</div>'+
+            '<div class="btn-group">'+
+                (canFund ? '<button class="btn btn-sm btn-primary" onclick="fundTransaction(\''+id+'\')"> Fund Escrow</button>' : '')+
+                (canDispatch ? '<button class="btn btn-sm btn-success" onclick="showDispatchForm(\''+id+'\')"> Submit Dispatch</button>' : '')+
+                (canConfirmDelivery ? '<button class="btn btn-sm btn-success" onclick="showConfirmDeliveryPinForm(\''+id+'\')"> Enter PIN to Confirm</button>' : '')+
+                (canStillWait ? '<button class="btn btn-sm btn-outline" onclick="pingStillWaiting(\''+id+'\')"> Still Waiting</button>' : '')+
+                (canRelease ? '<button class="btn btn-sm btn-info" onclick="releaseFunds(\''+id+'\')"> Release Funds</button>' : '')+
+                (canCancel ? '<button class="btn btn-sm btn-warning" onclick="cancelTransaction(\''+id+'\')"> Cancel</button>' : '')+
+                (canDispute ? '<button class="btn btn-sm btn-danger" onclick="showDisputeForm(\''+id+'\')"> Open Dispute</button>' : '')+
+                (canSubmitReturn ? '<button class="btn btn-sm btn-warning" onclick="showReturnDispatchForm(\''+id+'\')"> Submit Return Dispatch</button>' : '')+
+                (canConfirmReturn ? '<button class="btn btn-sm btn-success" onclick="showConfirmReturnPinForm(\''+id+'\')"> Enter Return PIN</button>' : '')+
+                (canDisputeReturn ? '<button class="btn btn-sm btn-danger" onclick="disputeReturnCondition(\''+id+'\')"> Dispute Item Condition</button>' : '')+
+            '</div></div>' : '')+
+
+        '<div class="modal-actions"><button class="btn btn-outline" onclick="closeModal()">Close</button></div>'
+    );
+}
+
+// Build chained timeline HTML
+function buildTimelineHtml(t) {
+    // Define the ordered stages
+    const stageDefs = [
+        { key: 'Created', label: 'Created', icon: 'file',
+            descActive: 'Transaction created by the seller',
+            descUpcoming: 'The seller creates an escrow transaction for the item',
+            getDetailCompleted: function(evt) {
+                const sellerName = t.sellerName || t.sellerUsername || 'Seller';
+                return '<div class="tl-detail-row"><span class="tl-detail-label">Created by:</span><span class="tl-detail-value">'+esc(sellerName)+'</span></div>'+
+                    '<div class="tl-detail-row"><span class="tl-detail-label">Item:</span><span class="tl-detail-value">'+(function(){ var dp=parseDescription(t.description); return (dp.category?'<div style="font-size:11px;color:var(--text-muted);line-height:1.3">'+esc(dp.category)+'</div>':'')+'<div>'+esc(dp.text)+'</div>'; })()+'</span></div>';
+            },
+            getDescActiveExtra: function() {
+                const sellerName = t.sellerName || t.sellerUsername || 'Seller';
+                return 'by '+esc(sellerName);
+            }
+        },
+        { key: 'AwaitingFunding', label: 'Awaiting Funding', icon: 'dollar',
+            descActive: 'Buyer needs to deposit funds into escrow to secure the transaction',
+            descUpcoming: 'The buyer deposits the full amount into escrow. Once confirmed, the seller can proceed with dispatch.',
+            getDetailCompleted: function(evt) {
+                return '<div class="tl-detail-row"><span class="tl-detail-label">Funded by:</span><span class="tl-detail-value">'+esc(t.buyerName||t.buyerUsername||'Buyer')+'</span></div>'+
+                    '<div class="tl-detail-row"><span class="tl-detail-label">Amount:</span><span class="tl-detail-value">'+formatMoney(t.amount)+'</span></div>';
+            },
+            getDescActiveExtra: function() { return ''; }
+        },
+        { key: 'Funded', label: 'Funded', icon: 'lock',
+            descActive: 'Funds secured in escrow! Seller should now dispatch the item',
+            descUpcoming: 'The seller dispatches the item to the buyer after funds are secured',
+            getDetailCompleted: function(evt) {
+                return '<div class="tl-detail-row"><span class="tl-detail-label">Status:</span><span class="tl-detail-value">Funds secured in escrow</span></div>';
+            },
+            getDescActiveExtra: function() { return ''; }
+        },
+        { key: 'InProgress', label: 'Dispatched', icon: 'truck',
+            descActive: 'Item has been dispatched. Buyer should confirm delivery upon receipt',
+            descUpcoming: 'The seller dispatches the item. The buyer inspects and confirms delivery.',
+            getDetailCompleted: function(evt) {
+                return '<div class="tl-detail-row"><span class="tl-detail-label">Dispatched by:</span><span class="tl-detail-value">'+esc(t.sellerName||t.sellerUsername||'Seller')+'</span></div>';
+            },
+            getDescActiveExtra: function() { return ''; }
+        },
+        { key: 'Delivered', label: 'Delivered', icon: 'package',
+            descActive: 'Delivery confirmed! Seller can now release funds',
+            descUpcoming: 'The buyer confirms delivery. Funds are then released to the seller.',
+            getDetailCompleted: function(evt) {
+                return '<div class="tl-detail-row"><span class="tl-detail-label">Confirmed by:</span><span class="tl-detail-value">'+esc(t.buyerName||t.buyerUsername||'Buyer')+'</span></div>';
+            },
+            getDescActiveExtra: function() { return ''; }
+        },
+        { key: 'Released', label: 'Released', icon: 'check',
+            descActive: 'Transaction complete! Funds have been released to the seller',
+            descUpcoming: 'Funds are released to the seller, completing the transaction.',
+            getDetailCompleted: function(evt) {
+                return '<div class="tl-detail-row"><span class="tl-detail-label">Released by:</span><span class="tl-detail-value">'+esc(t.sellerName||t.sellerUsername||'Seller')+'</span></div>';
+            },
+            getDescActiveExtra: function() { return ''; }
+        },
+    ];
+
+    const statusOrder = ['Created', 'AwaitingFunding', 'Funded', 'InProgress', 'Delivered', 'Released'];
+    const currentIdx = statusOrder.indexOf(t.status);
+
+    // Build event map: ToStatus -> { actorId, createdAt }
+    var eventMap = {};
+    if (t.events && Array.isArray(t.events)) {
+        t.events.forEach(function(e) {
+            if (e.toStatus && !eventMap[e.toStatus]) {
+                eventMap[e.toStatus] = { actorId: e.actorId, createdAt: e.createdAt };
+            }
+        });
+    }
+
+    function getEventTime(statusKey) {
+        var evt = eventMap[statusKey];
+        if (evt && evt.createdAt) return formatDateTime(evt.createdAt);
+        // Fallback: use direct fields on the transaction
+        if (statusKey === 'Created') return formatDateTime(t.createdAt);
+        if (statusKey === 'Funded' && t.fundedAt) return formatDateTime(t.fundedAt);
+        if (statusKey === 'Delivered' && t.deliveredAt) return formatDateTime(t.deliveredAt);
+        if (statusKey === 'Released' && t.releasedAt) return formatDateTime(t.releasedAt);
+        return '';
+    }
+
+    var html = '<div class="tl-chain">';
+
+    stageDefs.forEach(function(s, i) {
+        var isCompleted = i < currentIdx;
+        var isActive = i === currentIdx && currentIdx >= 0;
+        var isUpcoming = i > currentIdx;
+        var isCancelledOrRefunded = (t.status === 'Cancelled' || t.status === 'Refunded');
+
+        // For cancelled/refunded transactions, mark stages up to current as completed, everything after as skipped
+        var dotClass, itemClass;
+        if (isCancelledOrRefunded && i <= currentIdx && currentIdx >= 0) {
+            dotClass = 'tl-dot-green';
+            itemClass = 'completed';
+            isCompleted = true;
+            isActive = false;
+            isUpcoming = false;
+        } else if (isCompleted) {
+            dotClass = 'tl-dot-green';
+            itemClass = 'completed';
+        } else if (isActive) {
+            dotClass = 'tl-dot-yellow';
+            itemClass = 'active';
+        } else if (isCancelledOrRefunded && i > currentIdx) {
+            // Skip future stages for cancelled/refunded
+            return; // skip this iteration
+        } else {
+            dotClass = 'tl-dot-gray';
+            itemClass = 'upcoming';
+        }
+
+        var dotContent = isCompleted ? '<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>' : '';
+        var eventTime = getEventTime(s.key);
+        var detailId = 'tl-detail-' + i;
+        var isViewerBuyer = state.user?.id === t.buyerId;
+
+        // Description text (plain text only - no HTML, will be safely escaped)
+        var descText = '';
+        if (isCompleted) {
+            // Show a brief summary inline for completed stages
+            if (s.key === 'Created') {
+                var sName = t.sellerName || t.sellerUsername || 'Seller';
+                var dp = parseDescription(t.description);
+                descText = 'by ' + sName + (dp.category ? ' - ' + dp.category : '') + (dp.text && dp.text !== '-' ? ': ' + trunc(dp.text, 30) : '');
+            } else if (s.key === 'AwaitingFunding') {
+                descText = 'Funded by ' + (t.buyerName || t.buyerUsername || 'Buyer');
+            } else if (s.key === 'Funded') {
+                descText = 'Funds secured in escrow';
+            } else if (s.key === 'InProgress') {
+                descText = 'Dispatched by ' + (t.sellerName || t.sellerUsername || 'Seller');
+            } else if (s.key === 'Delivered') {
+                descText = 'Confirmed by ' + (t.buyerName || t.buyerUsername || 'Buyer');
+            } else if (s.key === 'Released') {
+                descText = 'Released to seller';
+            }
+        } else if (isActive) {
+            descText = s.descActive;
+            var extra = s.getDescActiveExtra ? s.getDescActiveExtra() : '';
+            if (extra) descText = descText + ' ' + extra;
+        }
+
+        html += '<div class="tl-chain-item '+itemClass+'" onclick="toggleTlDetail(\''+detailId+'\')">'+
+            '<div class="tl-chain-dot '+dotClass+'">'+dotContent+'</div>'+
+            '<div class="tl-chain-line"></div>'+
+            '<div class="tl-chain-content">'+
+                '<div class="tl-chain-title">'+esc(s.label)+'</div>'+
+                (eventTime ? '<div class="tl-chain-meta">'+eventTime+'</div>' : '')+
+                '<div class="tl-chain-desc">'+esc(descText)+'</div>'+
+                '<div class="tl-chain-detail'+(isCompleted?' open':'')+'" id="'+detailId+'">'+
+                    (isCompleted ? s.getDetailCompleted(eventMap[s.key]) : 
+                        '<div class="tl-detail-text">'+
+                            (isActive ? getActiveDetailText(s.key, t, isViewerBuyer) : getUpcomingDetailText(s.key, t, isViewerBuyer)) +
+                        '</div>')+
+                '</div>'+
+            '</div>'+
+        '</div>';
+    });
+
+    // Handle Cancelled/Refunded/Disputed terminal state
+    if (t.status === 'Cancelled' || t.status === 'Refunded' || t.status === 'Disputed') {
+        var terminalLabel = t.status === 'Disputed' ? 'Disputed' : t.status;
+        var terminalDesc = t.status === 'Disputed' ? 'Transaction disputed' : 'Transaction '+t.status.toLowerCase();
+        var terminalDetail = '';
+        if (t.status === 'Disputed') {
+            terminalDetail = '<div class="tl-detail-text">A dispute has been opened on this transaction. An admin will review the case.</div>';
+        } else if (t.status === 'Cancelled') {
+            terminalDetail = '<div class="tl-detail-text">The transaction was cancelled. No funds were transferred.</div>';
+        } else {
+            terminalDetail = '<div class="tl-detail-text">The funds have been refunded to the buyer.</div>';
+        }
+        html += '<div class="tl-chain-item completed" onclick="toggleTlDetail(\'tl-detail-terminal\')">'+
+            '<div class="tl-chain-dot tl-dot-red"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></div>'+
+            '<div class="tl-chain-content">'+
+                '<div class="tl-chain-title">'+esc(terminalLabel)+'</div>'+
+                '<div class="tl-chain-desc">'+esc(terminalDesc)+'</div>'+
+                '<div class="tl-chain-detail open" id="tl-detail-terminal">'+terminalDetail+'</div>'+
+            '</div>'+
+        '</div>';
+    }
+
+    html += '</div>';
+    return html;
+}
+
+function getActiveDetailText(key, t, isBuyer) {
+    var buyerTexts = {
+        'Created': 'The seller created this escrow transaction. You now need to fund the escrow to proceed with the purchase.',
+        'AwaitingFunding': 'You need to pay the full amount into escrow to secure this transaction. Once funds are confirmed, the seller will dispatch the item.',
+        'Funded': 'Your funds are secured in escrow. The seller has been notified to dispatch the item. You will be able to confirm delivery once it arrives.',
+        'InProgress': 'The seller has dispatched the item. Once you receive and inspect the item, please confirm delivery. If the item is not as described, you can open a dispute.',
+        'Delivered': 'You have confirmed delivery. The seller will now release the funds to complete this transaction.',
+        'Released': 'This transaction is complete. The seller has received the funds.',
+    };
+    var sellerTexts = {
+        'Created': 'This escrow transaction was created. The buyer needs to fund the escrow before you can dispatch the item.',
+        'AwaitingFunding': 'The buyer needs to pay the full amount into escrow. You will be notified once funds are confirmed so you can dispatch the item.',
+        'Funded': 'The buyer has deposited funds into escrow. You should now dispatch the item to the buyer. Package securely and obtain a delivery receipt.',
+        'InProgress': 'You have dispatched the item. The buyer will confirm delivery upon receipt. If there are issues, a dispute may be opened.',
+        'Delivered': 'The buyer has confirmed delivery. Release the funds to complete the transaction. Your payout minus the platform fee will be credited to your wallet.',
+        'Released': 'This transaction is complete. Funds have been released to your account.',
+    };
+    return (isBuyer ? buyerTexts : sellerTexts)[key] || 'Awaiting action at this stage.';
+}
+
+function getUpcomingDetailText(key, t, isBuyer) {
+    var buyerTexts = {
+        'Created': 'The seller initiates an escrow by creating a transaction with item details. You review and decide to fund the escrow.',
+        'AwaitingFunding': 'You pay the full amount into escrow. Your funds are held securely by the platform until you confirm satisfactory delivery.',
+        'Funded': 'Your funds are confirmed in escrow. The seller prepares and dispatches the item to you.',
+        'InProgress': 'The seller has dispatched the item. You receive and inspect it, then confirm delivery. You have an inspection window to verify the item.',
+        'Delivered': 'You confirm satisfactory delivery. The seller then releases the funds from escrow to complete the transaction.',
+        'Released': 'The transaction is complete. You receive a receipt and the seller gets paid minus platform fees.',
+    };
+    var sellerTexts = {
+        'Created': 'You create an escrow transaction with the item details. The buyer is notified to fund the escrow.',
+        'AwaitingFunding': 'The buyer pays the full amount into escrow. Funds are held securely until both parties meet their obligations.',
+        'Funded': 'Funds are confirmed in escrow. You prepare and dispatch the item to the buyer. Share tracking information with the buyer.',
+        'InProgress': 'You have dispatched the item. The buyer receives and inspects it, then confirms delivery. They have an inspection window to verify.',
+        'Delivered': 'The buyer confirms satisfactory delivery. You release the funds from escrow to complete the transaction.',
+        'Released': 'The transaction is complete. Funds are transferred to your wallet minus the platform fee. A receipt is available.',
+    };
+    return (isBuyer ? buyerTexts : sellerTexts)[key] || 'This stage is yet to be reached.';
+}
+
+// Toggle timeline detail section visibility
+function toggleTlDetail(id) {
+    var el = document.getElementById(id);
+    if (el) {
+        var isOpening = !el.classList.contains('open');
+        el.classList.toggle('open');
+        toast(isOpening ? 'Details expanded' : 'Details collapsed', 'info');
+    }
+}
+
+async function fundTransaction(id) {
+    toast('Funding escrow...', 'info');
+    const res = await apiPost('/escrow/'+id+'/fund');
+    if (res) { toast('Escrow funded!', 'success'); closeModal(); loadTransactions(); }
+}
+
+async function startDelivery(id) {
+    const res = await apiPost('/escrow/'+id+'/start-delivery');
+    if (res) { toast('Delivery started!', 'success'); closeModal(); loadTransactions(); }
+}
+
+async function confirmDelivery(id) {
+    const res = await apiPost('/escrow/'+id+'/confirm-delivery');
+    if (res) { toast('Delivery confirmed!', 'success'); closeModal(); loadTransactions(); }
+}
+
+async function releaseFunds(id) {
+    if (!confirm('Release funds to seller? This cannot be undone.')) return;
+    const settlementRef = 'RLS-'+Date.now();
+    const res = await apiPost('/escrow/'+id+'/release', { settlementRef });
+    if (res) { toast('Funds released to seller!', 'success'); closeModal(); loadTransactions(); }
+}
+
+async function cancelTransaction(id) {
+    const reason = prompt('Reason for cancellation:');
+    if (!reason) return;
+    const res = await apiPost('/escrow/'+id+'/cancel', { reason });
+    if (res) { toast('Transaction cancelled.', 'success'); closeModal(); loadTransactions(); }
+}
+
+//  Dispute Form (auto-populated) 
+async function showDisputeForm(id) {
+    const t = await apiGet('/escrow/'+id);
+    if (!t) return;
+    const isBuyer = t.buyerId === state.user?.id;
+    const otherName = isBuyer ? esc(t.sellerUsername||t.sellerName||shortId(t.sellerId)) : esc(t.buyerUsername||t.buyerName||shortId(t.buyerId));
+
+    clearFieldErrors();
+    openModal(560,
+        '<h3> Open Dispute</h3>'+
+        '<div class="alert alert-warning" style="margin-bottom:16px">'+
+            'Opening dispute on: <strong>'+esc(t.reference||shortId(t.id))+'</strong>'+
+        '</div>'+
+        '<div class="modal-section"><div class="modal-section-title">Transaction Details</div>'+
+        '<table class="detail-table" style="margin-bottom:16px">'+
+            '<tr><td class="dt-label">Amount</td><td class="dt-value">'+formatMoney(t.amount)+'</td></tr>'+
+            '<tr><td class="dt-label">Description</td><td class="dt-value">'+(function(){ var dp=parseDescription(t.description); return (dp.category?'<span style="font-size:11px;color:var(--text-muted);display:block">'+esc(dp.category)+'</span>':'')+'<span>'+esc(dp.text)+'</span>'; })()+'</td></tr>'+
+            '<tr><td class="dt-label">Status</td><td class="dt-value">'+statusBadge(t.status)+'</td></tr>'+
+            '<tr><td class="dt-label">Counterparty</td><td class="dt-value">'+otherName+'</td></tr>'+
+            '<tr><td class="dt-label">Trust Score</td><td class="dt-value">'+(state.user?.trustScore||'?')+'/100</td></tr>'+
+        '</table></div>'+
+        '<div class="form-group"><label>Reason for Dispute</label>'+
+        '<textarea id="disputeReason" rows="3" placeholder="Describe what went wrong..." required></textarea><div class="field-error" id="FE_disputeReason"></div></div>'+
+        '<div class="modal-actions">'+
+            '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'+
+            '<button class="btn btn-danger" onclick="submitDispute(\''+t.id+'\')"> Open Dispute</button></div>'
+    );
+}
+
+async function submitDispute(id) {
+    clearFieldErrors();
+    const reason = $('disputeReason')?.value?.trim();
+    if (!reason) { toast('Please describe the reason for the dispute', 'warning'); return; }
+    const res = await apiPost('/escrow/'+id+'/dispute', { reason });
+    if (res) { toast('Dispute opened! An admin will review it.', 'warning'); closeModal(); loadTransactions(); }
+    else if (state.lastValidationErrors) { showFieldErrors(state.lastValidationErrors); }
+}
+
+async function openDispute(id) { showDisputeForm(id); }
+
+function parseDescription(desc) {
+    if (!desc) return { category: null, text: '-', shortText: '-' };
+    var match = desc.match(/^\[([^\]]+)\]\s*(.*)/);
+    var fullText = '-';
+    if (match) {
+        fullText = match[2] || '-';
+    } else {
+        fullText = desc;
+    }
+    // Extract short text (before " — " or " - " separator)
+    var shortText = fullText;
+    var sepMatch = fullText.match(/^(.*?)\s*(?:—|–|-)\s/);
+    if (sepMatch) {
+        shortText = sepMatch[1];
+    }
+    return { category: match ? match[1] : null, text: fullText, shortText: shortText.trim() };
+}
+
+// ── Dispatch Form ────────────────────────────────────────────────
+
+async function showDispatchForm(id) {
+    const t = await apiGet('/escrow/'+id);
+    if (!t) return;
+
+    clearFieldErrors();
+    openModal(580,
+        '<h3> Submit Dispatch Details</h3>'+
+        '<div class="alert alert-info" style="margin-bottom:16px">'+
+            'Dispatch for: <strong>'+esc(t.reference||shortId(t.id))+'</strong> — '+formatMoney(t.amount)+'</div>'+
+        '<div class="form-group"><label>Dispatch Type</label>'+
+        '<select id="dispType" onchange="toggleDispatchFields()">'+
+            '<option value="InformalRider">Informal Rider (okada/keke)</option>'+
+            '<option value="BusPark">Bus Park / Dropoff</option>'+
+            '<option value="FormalCourier">Formal Courier (e.g., DHL, GIG)</option>'+
+        '</select></div>'+
+        '<div id="dispHighValueWarning" class="alert alert-warning" style="display:none;margin-bottom:12px">'+
+            '⚠️ This is a high-value transaction. Formal courier with tracking code is required for items ≥ ₦500,000.'+
+        '</div>'+
+        '<div class="form-group"><label>Rider / Driver Name</label>'+
+        '<input id="dispRiderName" required placeholder="e.g., John Doe"><div class="field-error" id="FE_dispRiderName"></div></div>'+
+        '<div class="form-group"><label>Rider / Driver Phone</label>'+
+        '<input id="dispRiderPhone" required placeholder="e.g., 08012345678"><div class="field-error" id="FE_dispRiderPhone"></div></div>'+
+        '<div id="dispPickupFields" style="display:none">'+
+            '<div class="form-group"><label>Pickup Station Name</label>'+
+            '<input id="dispStationName" placeholder="e.g., Mile 2 Park"></div>'+
+            '<div class="form-group"><label>Pickup Station Address</label>'+
+            '<input id="dispStationAddr" placeholder="e.g., 123 Lagos Rd"></div></div>'+
+        '<div id="dispCourierFields" style="display:none">'+
+            '<div class="form-group"><label>Courier Company</label>'+
+            '<input id="dispCourierName" placeholder="e.g., DHL, GIG Logistics"></div>'+
+            '<div class="form-group"><label>Tracking Code</label>'+
+            '<input id="dispTrackingCode" placeholder="Tracking number"></div></div>'+
+        '<div class="form-group"><label>Handoff Photo URL</label>'+
+        '<input id="dispPhotoUrl" placeholder="https://..."><div class="field-error" id="FE_dispPhotoUrl"></div>'+
+        '<div class="help-text">Photo is required for informal rider/bus-park dispatch. Include a slip with the transaction reference written on it.</div></div>'+
+        '<div class="form-group" id="dispAckGroup" style="display:none">'+
+            '<label class="checkbox-label"><input type="checkbox" id="dispAck"> '+
+            'I understand: Informal dispatch has no tracking. A clear photo and accurate rider details protect me in case of dispute. I confirm the rider details are correct.</label></div>'+
+        '<div class="modal-actions">'+
+            '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'+
+            '<button class="btn btn-success" onclick="submitDispatch(\''+id+'\')"> Submit Dispatch</button></div>'
+    );
+    toggleDispatchFields();
+}
+
+function toggleDispatchFields() {
+    const type = $('dispType')?.value;
+    const isBus = type === 'BusPark';
+    const isCourier = type === 'FormalCourier';
+    const isInformal = type === 'InformalRider';
+    $('dispPickupFields').style.display = isBus ? 'block' : 'none';
+    $('dispCourierFields').style.display = isCourier ? 'block' : 'none';
+    $('dispAckGroup').style.display = isInformal || isBus ? 'block' : 'none';
+    // Show warning for high-value
+    var amount = parseFloat(state._currentTxnAmount || '0');
+    $('dispHighValueWarning').style.display = (amount >= 500000 && !isCourier) ? 'block' : 'none';
+}
+
+async function submitDispatch(id) {
+    clearFieldErrors();
+    const dispatchType = $('dispType')?.value;
+    const riderName = $('dispRiderName')?.value?.trim();
+    const riderPhone = $('dispRiderPhone')?.value?.trim();
+    const stationName = $('dispStationName')?.value?.trim() || null;
+    const stationAddr = $('dispStationAddr')?.value?.trim() || null;
+    const courierName = $('dispCourierName')?.value?.trim() || null;
+    const trackingCode = $('dispTrackingCode')?.value?.trim() || null;
+    const photoUrl = $('dispPhotoUrl')?.value?.trim() || null;
+    const ack = $('dispAck')?.checked || false;
+
+    if (!riderName) { toast('Rider name is required', 'warning'); return; }
+    if (!riderPhone) { toast('Rider phone is required', 'warning'); return; }
+    if (!photoUrl && dispatchType !== 'FormalCourier') { toast('Handoff photo is required for this dispatch type', 'warning'); return; }
+
+    toast('Submitting dispatch...', 'info');
+    const res = await apiPost('/delivery/'+id+'/submit-dispatch', {
+        dispatchType, riderOrBusName: riderName, riderOrBusPhone: riderPhone,
+        pickupStationName: stationName, pickupStationAddress: stationAddr,
+        formalCourierName: courierName, formalCourierTrackingCode: trackingCode,
+        handoffPhotoUrl: photoUrl, informalAcknowledged: ack
+    });
+    if (res) { toast('Dispatch submitted! PIN sent to buyer.', 'success'); closeModal(); showTransactionDetail(id); }
+}
+
+// ── Delivery PIN Confirmation ──────────────────────────────────────
+
+async function showConfirmDeliveryPinForm(id) {
+    openModal(460,
+        '<h3> Confirm Delivery</h3>'+
+        '<p style="color:var(--text-muted);margin-bottom:16px">Enter the 6-digit delivery PIN you received from the rider. '+
+        'Only confirm when you have inspected the item and it matches the description.</p>'+
+        '<div class="form-group"><label>Delivery PIN (6 digits)</label>'+
+        '<input id="delPin" type="text" maxlength="6" pattern="[0-9]{6}" inputmode="numeric" autocomplete="off" '+
+        'style="font-size:24px;letter-spacing:8px;text-align:center;font-family:monospace" placeholder="000000">'+
+        '<div class="field-error" id="FE_delPin"></div></div>'+
+        '<div class="modal-actions">'+
+            '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'+
+            '<button class="btn btn-success" onclick="confirmDeliveryByPin(\''+id+'\')"> Confirm Delivery</button></div>'
+    );
+}
+
+async function confirmDeliveryByPin(id) {
+    clearFieldErrors();
+    const pin = $('delPin')?.value?.trim();
+    if (!pin || pin.length !== 6 || !/^[0-9]{6}$/.test(pin)) {
+        toast('Please enter a valid 6-digit PIN', 'warning');
+        return;
+    }
+    const res = await apiPost('/delivery/'+id+'/confirm-delivery', { pin });
+    if (res) { toast('Delivery confirmed! Thank you.', 'success'); closeModal(); showTransactionDetail(id); }
+}
+
+// ── Still Waiting ─────────────────────────────────────────────────
+
+async function pingStillWaiting(id) {
+    toast('Sending still-waiting ping...', 'info');
+    const res = await apiPost('/delivery/'+id+'/still-waiting');
+    if (res) { toast('Still waiting recorded. Overdue timer extended.', 'info'); showTransactionDetail(id); }
+}
+
+// ── Return Dispatch Form ───────────────────────────────────────────
+
+async function showReturnDispatchForm(id) {
+    openModal(560,
+        '<h3> Submit Return Dispatch</h3>'+
+        '<p style="color:var(--text-muted);margin-bottom:16px">Please submit return dispatch details. A photo of the handoff is mandatory. '+
+        'Make sure the item is securely packaged.</p>'+
+        '<div class="form-group"><label>Rider / Driver Name</label>'+
+        '<input id="retRiderName" required placeholder="e.g., John Doe"><div class="field-error" id="FE_retRiderName"></div></div>'+
+        '<div class="form-group"><label>Rider / Driver Phone</label>'+
+        '<input id="retRiderPhone" required placeholder="e.g., 08012345678"><div class="field-error" id="FE_retRiderPhone"></div></div>'+
+        '<div class="form-group"><label>Pickup Station (optional)</label>'+
+        '<input id="retStation" placeholder="e.g., Mile 2 Park"></div>'+
+        '<div class="form-group"><label>Handoff Photo URL (required)</label>'+
+        '<input id="retPhotoUrl" required placeholder="https://..."><div class="field-error" id="FE_retPhotoUrl"></div>'+
+        '<div class="help-text">Include a slip with the transaction reference written on it in the photo.</div></div>'+
+        '<div class="modal-actions">'+
+            '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'+
+            '<button class="btn btn-warning" onclick="submitReturnDispatch(\''+id+'\')"> Submit Return</button></div>'
+    );
+}
+
+async function submitReturnDispatch(id) {
+    clearFieldErrors();
+    const riderName = $('retRiderName')?.value?.trim();
+    const riderPhone = $('retRiderPhone')?.value?.trim();
+    const station = $('retStation')?.value?.trim() || null;
+    const photoUrl = $('retPhotoUrl')?.value?.trim();
+
+    if (!riderName) { toast('Rider name is required', 'warning'); return; }
+    if (!riderPhone) { toast('Rider phone is required', 'warning'); return; }
+    if (!photoUrl) { toast('Handoff photo is required for returns', 'warning'); return; }
+
+    toast('Submitting return dispatch...', 'info');
+    const res = await apiPost('/delivery/'+id+'/submit-return', {
+        riderOrBusName: riderName, riderOrBusPhone: riderPhone,
+        pickupStationName: station, handoffPhotoUrl: photoUrl,
+        handoffPhotoTakenAt: new Date().toISOString()
+    });
+    if (res) { toast('Return dispatched! PIN sent to seller.', 'success'); closeModal(); showTransactionDetail(id); }
+}
+
+// ── Return PIN Confirmation ───────────────────────────────────────
+
+async function showConfirmReturnPinForm(id) {
+    openModal(460,
+        '<h3> Confirm Return Receipt</h3>'+
+        '<p style="color:var(--text-muted);margin-bottom:16px">Enter the 6-digit return PIN you received from the buyer. '+
+        'Confirm only after inspecting the returned item.</p>'+
+        '<div class="form-group"><label>Return PIN (6 digits)</label>'+
+        '<input id="retPin" type="text" maxlength="6" pattern="[0-9]{6}" inputmode="numeric" autocomplete="off" '+
+        'style="font-size:24px;letter-spacing:8px;text-align:center;font-family:monospace" placeholder="000000">'+
+        '<div class="field-error" id="FE_retPin"></div></div>'+
+        '<div class="modal-actions">'+
+            '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'+
+            '<button class="btn btn-success" onclick="confirmReturnByPin(\''+id+'\')"> Confirm Receipt</button></div>'
+    );
+}
+
+async function confirmReturnByPin(id) {
+    clearFieldErrors();
+    const pin = $('retPin')?.value?.trim();
+    if (!pin || pin.length !== 6 || !/^[0-9]{6}$/.test(pin)) {
+        toast('Please enter a valid 6-digit PIN', 'warning');
+        return;
+    }
+    const res = await apiPost('/delivery/'+id+'/confirm-return', { pin });
+    if (res) { toast('Return confirmed! Refund will proceed.', 'success'); closeModal(); showTransactionDetail(id); }
+}
+
+// ── Dispute Return Condition ──────────────────────────────────────
+
+async function disputeReturnCondition(id) {
+    if (!confirm('Are you sure? This will flag the returned item for review. An admin will investigate.')) return;
+    const res = await apiPost('/delivery/'+id+'/dispute-return');
+    if (res) { toast('Return condition disputed. Admin will review.', 'warning'); closeModal(); showTransactionDetail(id); }
+}
+
+Object.assign(window, {
+    loadTransactions, showTransactionDetail, parseDescription,
+    fundTransaction, releaseFunds, cancelTransaction,
+    showDisputeForm, submitDispute, openDispute,
+    toggleTlDetail, buildTimelineHtml, buildPartyProfileHTML,
+    showDispatchForm, toggleDispatchFields, submitDispatch,
+    showConfirmDeliveryPinForm, confirmDeliveryByPin,
+    pingStillWaiting,
+    showReturnDispatchForm, submitReturnDispatch,
+    showConfirmReturnPinForm, confirmReturnByPin,
+    disputeReturnCondition,
+});

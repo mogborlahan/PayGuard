@@ -22,8 +22,6 @@ using PayGuard.Payments.Infrastructure;
 using PayGuard.Payments.Domain;
 using PayGuard.Shared.Enums;
 using PayGuard.Shared.Extensions;
-using PayGuard.Wallet.Application;
-using PayGuard.Wallet.Infrastructure;
 using PayGuard.Shared.DTOs;
 
 namespace PayGuard.AdminApi.Controllers;
@@ -49,7 +47,6 @@ public class AdminController : AdminBaseController
     private readonly KYCService _kycService;
     private readonly DisputeService _disputeService;
     private readonly PaymentService _paymentService;
-    private readonly WalletService _walletService;
     private readonly RedisTokenBlacklistService _tokenBlacklist;
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly RoleManager<IdentityRole<Guid>> _roleManager;
@@ -66,7 +63,6 @@ public class AdminController : AdminBaseController
         KYCService kycService,
         DisputeService disputeService,
         PaymentService paymentService,
-        WalletService walletService,
         RedisTokenBlacklistService tokenBlacklist,
         UserManager<ApplicationUser> userManager,
         RoleManager<IdentityRole<Guid>> roleManager,
@@ -82,7 +78,6 @@ public class AdminController : AdminBaseController
         _kycService = kycService;
         _disputeService = disputeService;
         _paymentService = paymentService;
-        _walletService = walletService;
         _tokenBlacklist = tokenBlacklist;
         _userManager = userManager;
         _roleManager = roleManager;
@@ -661,14 +656,6 @@ public class AdminController : AdminBaseController
             return BadRequest(new ErrorResponse(result.Error!, 400));
 
         var detail = await _escrowService.GetTransactionAsync(id);
-        if (detail.IsSuccess && detail.Value is not null && detail.Value.Status == TransactionStatus.Refunded.ToString())
-            await _walletService.CreditAsync(new CreditWalletCommand(
-                detail.Value.BuyerId,
-                detail.Value.Amount,
-                detail.Value.Currency,
-                $"ADM-CNL-{detail.Value.Reference}",
-                $"Admin cancelled transaction {detail.Value.Reference}: {request.Reason}"));
-
         await LogAsync(GetUserId(), "CancelTransaction", "Transaction", id.ToString(), request.Reason);
         return Ok(result.Value);
     }
@@ -684,14 +671,6 @@ public class AdminController : AdminBaseController
             return BadRequest(new ErrorResponse(result.Error!, 400));
 
         var detail = await _escrowService.GetTransactionAsync(id);
-        if (detail.IsSuccess && detail.Value is not null)
-            await _walletService.CreditAsync(new CreditWalletCommand(
-                detail.Value.BuyerId,
-                detail.Value.Amount,
-                detail.Value.Currency,
-                $"ADM-RFD-{detail.Value.Reference}",
-                $"Admin refunded transaction {detail.Value.Reference}: {request.Reason}"));
-
         await LogAsync(GetUserId(), "RefundTransaction", "Transaction", id.ToString(), request.Reason);
         return Ok(result.Value);
     }
@@ -707,14 +686,6 @@ public class AdminController : AdminBaseController
             return BadRequest(new ErrorResponse(result.Error!, 400));
 
         var detail = await _escrowService.GetTransactionAsync(id);
-        if (detail.IsSuccess && detail.Value is not null)
-            await _walletService.CreditAsync(new CreditWalletCommand(
-                detail.Value.SellerId,
-                detail.Value.Amount,
-                detail.Value.Currency,
-                $"ADM-RLS-{detail.Value.Reference}",
-                $"Admin released transaction {detail.Value.Reference}: {request.SettlementRef}"));
-
         await LogAsync(GetUserId(), "ReleaseTransactionFunds", "Transaction", id.ToString(), request.SettlementRef);
         return Ok(result.Value);
     }
@@ -757,14 +728,6 @@ public class AdminController : AdminBaseController
             return BadRequest(new ErrorResponse(disputeResult.Error!, 400));
 
         var detail = await _escrowService.GetTransactionAsync(id);
-        if (detail.IsSuccess && detail.Value is not null)
-            await _walletService.CreditAsync(new CreditWalletCommand(
-                detail.Value.SellerId,
-                detail.Value.Amount,
-                detail.Value.Currency,
-                $"ADM-DSR-{detail.Value.Reference}",
-                $"Admin resolved dispute {disputeId} for seller on transaction {detail.Value.Reference}"));
-
         await LogAsync(adminId, "ResolveDisputeForSeller", "Dispute", disputeId.ToString(), $"Transaction {id} released to seller");
         return Ok(new { transaction = escrowResult.Value, dispute = disputeResult.Value });
     }
@@ -789,14 +752,6 @@ public class AdminController : AdminBaseController
             return BadRequest(new ErrorResponse(disputeResult.Error!, 400));
 
         var detail = await _escrowService.GetTransactionAsync(id);
-        if (detail.IsSuccess && detail.Value is not null)
-            await _walletService.CreditAsync(new CreditWalletCommand(
-                detail.Value.BuyerId,
-                detail.Value.Amount,
-                detail.Value.Currency,
-                $"ADM-DBR-{detail.Value.Reference}",
-                $"Admin resolved dispute {disputeId} for buyer on transaction {detail.Value.Reference}"));
-
         await LogAsync(adminId, "ResolveDisputeForBuyer", "Dispute", disputeId.ToString(), request.Reason);
         return Ok(new { transaction = escrowResult.Value, dispute = disputeResult.Value });
     }
@@ -1145,50 +1100,6 @@ public class AdminController : AdminBaseController
             "ApprovalRequest", approvalId.ToString(),
             $"Config change approval: {request.Reason}"));
 
-        return Ok(result.Value);
-    }
-
-    // ── Wallet Management ──────────────────────────────────────────
-
-    [HttpPost("wallet/{userId:guid}/freeze")]
-    [Authorize(Policy = Permissions.WalletFreeze)]
-    [ProducesResponseType(typeof(WalletResult), 200)]
-    [ProducesResponseType(typeof(ErrorResponse), 400)]
-    public async Task<IActionResult> FreezeWallet(Guid userId, [FromBody] FreezeWalletRequest request)
-    {
-        var result = await _walletService.FreezeWalletAsync(userId);
-        if (result.IsFailure)
-            return BadRequest(new ErrorResponse(result.Error!, 400));
-
-        await LogAsync(GetUserId(), "FreezeWallet", "Wallet", userId.ToString(), request.Reason);
-        return Ok(result.Value);
-    }
-
-    [HttpPost("wallet/{userId:guid}/unfreeze")]
-    [Authorize(Policy = Permissions.WalletUnfreeze)]
-    [ProducesResponseType(typeof(WalletResult), 200)]
-    [ProducesResponseType(typeof(ErrorResponse), 400)]
-    public async Task<IActionResult> UnfreezeWallet(Guid userId, [FromBody] UnfreezeWalletRequest request)
-    {
-        var result = await _walletService.UnfreezeWalletAsync(userId);
-        if (result.IsFailure)
-            return BadRequest(new ErrorResponse(result.Error!, 400));
-
-        await LogAsync(GetUserId(), "UnfreezeWallet", "Wallet", userId.ToString(), request.Reason);
-        return Ok(result.Value);
-    }
-
-    [HttpPost("wallet/{userId:guid}/close")]
-    [Authorize(Policy = Permissions.WalletClose)]
-    [ProducesResponseType(typeof(WalletResult), 200)]
-    [ProducesResponseType(typeof(ErrorResponse), 400)]
-    public async Task<IActionResult> CloseWallet(Guid userId, [FromBody] CloseWalletRequest request)
-    {
-        var result = await _walletService.CloseWalletAsync(userId);
-        if (result.IsFailure)
-            return BadRequest(new ErrorResponse(result.Error!, 400));
-
-        await LogAsync(GetUserId(), "CloseWallet", "Wallet", userId.ToString(), request.Reason);
         return Ok(result.Value);
     }
 

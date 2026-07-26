@@ -1,3 +1,5 @@
+using PayGuard.Shared.Enums;
+
 namespace PayGuard.Dispute.Application;
 
 public record OpenDisputeCommand(
@@ -20,6 +22,8 @@ public record ResolveDisputeCommand(
     Guid DisputeId,
     Guid ResolvedBy,
     string Resolution,
+    DisputeSeverity Severity,
+    FaultParty FaultParty,
     string? AdminNotes);
 
 public record DismissDisputeCommand(

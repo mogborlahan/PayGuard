@@ -1,10 +1,13 @@
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Moq;
 using PayGuard.Escrow.Application;
 using PayGuard.Escrow.Infrastructure;
+using PayGuard.Identity.Domain;
 using PayGuard.Notifications.Infrastructure;
 using PayGuard.Payments.Application;
 using PayGuard.Payments.Domain;
@@ -21,6 +24,7 @@ public class PaymentLinksControllerTests
 {
     private readonly Mock<PaymentLinkService> _paymentLinkService;
     private readonly Mock<EscrowService> _escrowService;
+    private readonly Mock<UserManager<ApplicationUser>> _userManager;
     private readonly Mock<ILogger<PaymentLinksController>> _logger;
     private readonly PaymentLinksController _controller;
 
@@ -53,9 +57,24 @@ public class PaymentLinksControllerTests
             new FraudDetectionService(Mock.Of<ILogger<FraudDetectionService>>()),
             Mock.Of<ILogger<EscrowService>>());
 
+        var userStore = Mock.Of<IUserStore<ApplicationUser>>();
+        var identityOptions = Mock.Of<IOptions<IdentityOptions>>();
+        var passwordHasher = Mock.Of<IPasswordHasher<ApplicationUser>>();
+        var userValidators = new List<IUserValidator<ApplicationUser>>();
+        var passwordValidators = new List<IPasswordValidator<ApplicationUser>>();
+        var keyNormalizer = Mock.Of<ILookupNormalizer>();
+        var errorDescriber = new IdentityErrorDescriber();
+        var serviceProvider = Mock.Of<IServiceProvider>();
+        var userManagerLogger = Mock.Of<ILogger<UserManager<ApplicationUser>>>();
+
+        _userManager = new Mock<UserManager<ApplicationUser>>(
+            userStore, identityOptions, passwordHasher,
+            userValidators, passwordValidators, keyNormalizer,
+            errorDescriber, serviceProvider, userManagerLogger);
+
         _logger = new Mock<ILogger<PaymentLinksController>>();
         _controller = new PaymentLinksController(
-            _paymentLinkService.Object, _escrowService.Object, _logger.Object);
+            _paymentLinkService.Object, _escrowService.Object, escrowRepo, _userManager.Object, _logger.Object);
 
         // Set up a default authenticated user
         SetupUser(SellerUserId, "Seller");
@@ -253,9 +272,9 @@ public class PaymentLinksControllerTests
         // Arrange
         var links = new List<PaymentLinkListItemResult>
         {
-            new(Guid.NewGuid(), "Link1", "Electronics", 1010m, "NGN", "Active", 0,
+            new(Guid.NewGuid(), "Link1", "Electronics", 1010m, 1000m, "NGN", "Active", 0,
                 DateTime.UtcNow, DateTime.UtcNow.AddDays(7), null, null, "/pay/token1"),
-            new(Guid.NewGuid(), "Link2", "Fashion", 2020m, "NGN", "Active", 5,
+            new(Guid.NewGuid(), "Link2", "Fashion", 2020m, 2000m, "NGN", "Active", 5,
                 DateTime.UtcNow, DateTime.UtcNow.AddDays(14), null, null, "/pay/token2"),
         };
 
@@ -360,6 +379,33 @@ public class PaymentLinksControllerTests
         Assert.Contains("Payment link not found", model.Error);
     }
 
+    [Fact]
+    public async Task LandingPage_WhenBuyerMismatch_ReturnsErrorView()
+    {
+        // Arrange — link is locked to a different buyer than current user
+        var linkResult = MakeLinkResult();
+        _paymentLinkService.Setup(s => s.GetLinkAsync("token"))
+            .ReturnsAsync(Result.Success(linkResult));
+
+        // The link is locked to BuyerUserId, but the current user is SellerUserId
+        _paymentLinkService.Setup(s => s.GetLockedBuyerIdAsync("token"))
+            .ReturnsAsync(BuyerUserId);
+
+        // Setup user manager to return a user for the lookup in LandingPage's match+recheck
+        var buyerUser = new ApplicationUser { KYCStatus = Shared.Enums.KYCStatus.Verified };
+        _userManager.Setup(m => m.FindByIdAsync(BuyerUserId.ToString()))
+            .ReturnsAsync(buyerUser);
+
+        // Act
+        var response = await _controller.LandingPage("token", null, null);
+
+        // Assert — should return HTML error view, not JSON
+        var viewResult = Assert.IsType<ViewResult>(response);
+        Assert.Equal("PaymentLinkError", viewResult.ViewName);
+        var model = Assert.IsType<ErrorResponse>(viewResult.Model);
+        Assert.Contains("not provisioned for you", model.Error);
+    }
+
     // ── Dashboard ─────────────────────────────────────────────────────────
 
     [Fact]
@@ -368,7 +414,7 @@ public class PaymentLinksControllerTests
         // Arrange
         var links = new List<PaymentLinkListItemResult>
         {
-            new(Guid.NewGuid(), "Item", "Electronics", 1010m, "NGN", "Active", 3,
+            new(Guid.NewGuid(), "Item", "Electronics", 1010m, 1000m, "NGN", "Active", 3,
                 DateTime.UtcNow, DateTime.UtcNow.AddDays(7), null, null, "/pay/tok"),
         };
         var analytics = new PaymentLinkAnalyticsResult(1, 1, 0, 0, 3, 0, 0, 0m, 0m);

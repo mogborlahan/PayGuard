@@ -70,7 +70,7 @@ public class DisputeRepositoryTests
         var repo = new DisputeRepository(ctx);
         var open = new PayGuard.Dispute.Domain.Dispute(Guid.NewGuid(), Guid.NewGuid(), "Open dispute");
         var resolved = new PayGuard.Dispute.Domain.Dispute(Guid.NewGuid(), Guid.NewGuid(), "Resolved");
-        resolved.Resolve(Guid.NewGuid(), "Resolved");
+        resolved.Resolve(Guid.NewGuid(), "Resolved", DisputeSeverity.MinorQualityComplaint, FaultParty.SellerFault);
         ctx.Disputes.Add(open);
         ctx.Disputes.Add(resolved);
         await ctx.SaveChangesAsync();

@@ -26,8 +26,8 @@ public class TermiiSmsService : ISmsService
         _configuration = configuration;
         _logger = logger;
 
-        _apiKey = configuration["SmsProvider:ApiKey"];
-        _senderId = configuration["SmsProvider:SenderId"] ?? "PayGuard";
+        _apiKey = configuration["Termii:ApiKey"];
+        _senderId = configuration["Termii:SenderId"] ?? "PayGuard";
     }
 
     public async Task SendSmsAsync(string phoneNumber, string message, CancellationToken cancellationToken = default)

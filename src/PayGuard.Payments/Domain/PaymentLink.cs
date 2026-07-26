@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Security.Cryptography;
 using System.Text;
 using PayGuard.Shared.Abstractions;
@@ -23,6 +24,24 @@ public class PaymentLink : BaseEntity
     public Guid? TransactionId { get; private set; }
     public DateTime? PaidAt { get; private set; }
 
+    // ── Delivery Fee (exempt from 1% platform fee) ────────────────
+    /// <summary>
+    /// Optional shipping/delivery fee charged to the buyer.
+    /// This amount is NOT subject to the 1% platform fee — the seller keeps 100%.
+    /// </summary>
+    public decimal DeliveryFee { get; private set; }
+
+    // ── Buyer Lock (§2) ─────────────────────────────────────────────
+    /// <summary>
+    /// The buyer's internal account ID, locked at link creation time.
+    /// Set when the seller creates the link with a resolved buyer public ID.
+    /// </summary>
+    public Guid? LockedBuyerId { get; private set; }
+
+    /// <summary>Product image URLs (data URLs or hosted URLs).</summary>
+    [NotMapped]
+    public IReadOnlyList<string> ImageUrls { get; private set; } = [];
+
     private PaymentLink()
     {
         Description = string.Empty;
@@ -41,7 +60,11 @@ public class PaymentLink : BaseEntity
         decimal unitPrice,
         string currency,
         DateTime expiresAt,
-        int inspectionWindowHours = 48)
+        int inspectionWindowHours = 48,
+        IReadOnlyList<string>? imageUrls = null,
+        Guid? lockedBuyerId = null,
+        string? preGeneratedToken = null,
+        decimal deliveryFee = 0)
     {
         SellerUserId = sellerUserId;
         Description = description;
@@ -49,14 +72,19 @@ public class PaymentLink : BaseEntity
         Category = ValidateCategory(category);
         Quantity = quantity;
         UnitPrice = unitPrice;
+        DeliveryFee = Math.Max(deliveryFee, 0);
         InspectionWindowHours = Math.Clamp(inspectionWindowHours, 1, 720); // 1h – 30 days
         Currency = currency.ToUpperInvariant();
         var escrowAmount = unitPrice * quantity;
-        TotalPrice = escrowAmount * 1.01m; // 1% buyer fee included
+        TotalPrice = escrowAmount * 1.01m + DeliveryFee; // 1% buyer fee + delivery fee (not charged 1%)
         Status = PaymentLinkStatus.Active;
-        Token = GenerateToken();
+        // If a pre-generated HMAC token is provided (embedding buyer+seller IDs), use it;
+        // otherwise fall back to a random token.
+        Token = preGeneratedToken ?? GenerateToken();
         ViewCount = 0;
         ExpiresAt = expiresAt;
+        ImageUrls = imageUrls?.ToList().AsReadOnly() ?? [];
+        LockedBuyerId = lockedBuyerId; // Lock buyer at creation (§2.1 step 4)
     }
 
     /// <summary>The actual escrow amount (excludes the 1% buyer fee).</summary>
@@ -65,10 +93,10 @@ public class PaymentLink : BaseEntity
     /// <summary>The 1% buyer fee added to the displayed total.</summary>
     public decimal BuyerFee => EscrowAmount * 0.01m;
 
-    /// <summary>The seller's payout after 1% seller fee deduction at release.</summary>
-    public decimal SellerPayout => EscrowAmount * 0.99m;
+    /// <summary>The seller's payout after 1% seller fee deduction at release, including full delivery fee.</summary>
+    public decimal SellerPayout => (EscrowAmount * 0.99m) + DeliveryFee;
 
-    /// <summary>The 1% seller fee deducted at release.</summary>
+    /// <summary>The 1% seller fee deducted at release (only on escrow amount, not delivery fee).</summary>
     public decimal SellerFee => EscrowAmount * 0.01m;
 
     /// <summary>Total platform revenue from this payment link (buyer fee + seller fee).</summary>
@@ -145,6 +173,24 @@ public class PaymentLink : BaseEntity
         "Health", "Sports", "Books", "Music", "Toys",
         "Home", "Office", "Other"
     ];
+
+    /// <summary>
+    /// Generates an HMAC-SHA256 token that cryptographically binds the buyer ID
+    /// and seller ID to a signing key. This makes the token a verifiable
+    /// "contract credential" — only the intended buyer can use it, and tampering
+    /// with any embedded ID invalidates the signature.
+    /// The token embeds both party IDs so the server can verify at access time
+    /// that the clicking user matches the intended buyer (see /pay/{token}).
+    /// </summary>
+    public static string GenerateHmacToken(
+        Guid buyerId, Guid sellerId, string signingKey)
+    {
+        var data = $"{buyerId:N}:{sellerId:N}";
+        var keyBytes = Encoding.UTF8.GetBytes(signingKey);
+        var dataBytes = Encoding.UTF8.GetBytes(data);
+        var hash = HMACSHA256.HashData(keyBytes, dataBytes);
+        return Convert.ToHexString(hash).ToLowerInvariant();
+    }
 
     private static string GenerateToken()
     {

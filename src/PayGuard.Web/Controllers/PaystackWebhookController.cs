@@ -8,8 +8,6 @@ using PayGuard.Shared.Extensions;
 using PayGuard.Shared.DTOs;
 using PayGuard.Web.DTOs;
 using PayGuard.Web.Middleware;
-using PayGuard.Wallet.Application;
-using PayGuard.Wallet.Infrastructure;
 using PayGuard.Payments.Domain;
 
 namespace PayGuard.Web.Controllers;
@@ -36,20 +34,17 @@ public class PaystackWebhookController : ControllerBase
 {
     private readonly PaymentService _paymentService;
     private readonly EscrowService _escrowService;
-    private readonly WalletService _walletService;
     private readonly PaymentLinkService _paymentLinkService;
     private readonly ILogger<PaystackWebhookController> _logger;
 
     public PaystackWebhookController(
         PaymentService paymentService,
         EscrowService escrowService,
-        WalletService walletService,
         PaymentLinkService paymentLinkService,
         ILogger<PaystackWebhookController> logger)
     {
         _paymentService = paymentService;
         _escrowService = escrowService;
-        _walletService = walletService;
         _paymentLinkService = paymentLinkService;
         _logger = logger;
     }
@@ -97,12 +92,7 @@ public class PaystackWebhookController : ControllerBase
             webhookResult.UserId.HasValue &&
             webhookResult.Amount.HasValue)
         {
-            if (webhookResult.IsVirtualAccountFunding)
-            {
-                // Virtual account deposit — credit the user's wallet directly
-                await CreditWalletFromVirtualAccountFundingAsync(webhookResult);
-            }
-            else if (webhookResult.TransactionId.HasValue)
+            if (webhookResult.TransactionId.HasValue)
             {
                 // Standard escrow payment — fund the escrow transaction
                 // Note: payment-link.paid events are published by PaymentService.HandleWebhookAsync
@@ -125,36 +115,6 @@ public class PaystackWebhookController : ControllerBase
         });
     }
 
-    /// <summary>
-    /// Credits the user's wallet from a virtual account deposit.
-    /// The payment record has already been created by <see cref="PaymentService.HandleWebhookAsync"/>.
-    /// </summary>
-    private async Task CreditWalletFromVirtualAccountFundingAsync(WebhookResult webhookResult)
-    {
-        try
-        {
-            var creditCmd = new CreditWalletCommand(
-                webhookResult.UserId!.Value,
-                webhookResult.Amount!.Value,
-                "NGN",
-                $"DVA-{webhookResult.PaystackReference}"[..20],
-                $"Virtual account deposit — ref: {webhookResult.PaystackReference}");
-
-            var creditResult = await _walletService.CreditAsync(creditCmd);
-
-            _logger.LogInformation(
-                "Virtual account wallet credit: User={UserId}, Amount={Amount}, Result={Result}",
-                webhookResult.UserId.Value,
-                webhookResult.Amount.Value,
-                creditResult.IsSuccess ? "success" : creditResult.Error);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex,
-                "Failed to credit wallet from virtual account deposit for user {UserId}, ref {Ref}",
-                webhookResult.UserId!.Value, webhookResult.PaystackReference);
-        }
-    }
 
     /// <summary>
     /// Funds an escrow transaction after a standard Paystack payment is confirmed.

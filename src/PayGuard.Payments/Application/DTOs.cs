@@ -57,7 +57,13 @@ public record PaymentReceiptResult(
     string? PaystackReference,
     DateTime? PaidAt,
     string ReceiptReference,
-    DateTime GeneratedAt);
+    DateTime GeneratedAt)
+{
+    /// <summary>Platform fee (e.g., 2% of Amount).</summary>
+    public decimal PlatformFee { get; init; }
+    /// <summary>Amount after fees (Amount - PlatformFee).</summary>
+    public decimal NetAmount { get; init; }
+}
 
 public record WebhookResult(
     string Event,

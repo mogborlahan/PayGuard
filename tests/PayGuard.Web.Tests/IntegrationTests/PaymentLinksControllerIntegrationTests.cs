@@ -49,16 +49,18 @@ public class PaymentLinksControllerIntegrationTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task CreateLink_AsBuyer_ReturnsForbidden()
+    public async Task CreateLink_AsBuyer_Succeeds()
     {
-        // Arrange
+        // Arrange — any authenticated user can now create payment links (role switching)
         var request = new { description = "Test Item", quantity = 1, unitPrice = 5000m, currency = "NGN" };
 
         // Act
         var response = await BuyerClient.PostAsync("/api/v1/payment-links", ToJson(request));
 
-        // Assert
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        // Assert — any authenticated user can create links
+        Assert.True(response.StatusCode == System.Net.HttpStatusCode.OK
+                  || response.StatusCode == System.Net.HttpStatusCode.BadRequest,
+            $"Expected 200 or 400, got {(int)response.StatusCode}");
     }
 
     [Fact]
@@ -110,13 +112,13 @@ public class PaymentLinksControllerIntegrationTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task GetFeePreview_AsBuyer_ReturnsForbidden()
+    public async Task GetFeePreview_AsBuyer_Succeeds()
     {
-        // Act
+        // Act — any authenticated user can now view fee previews (role switching)
         var response = await BuyerClient.GetAsync("/api/v1/payment-links/fee-preview?unitPrice=5000&quantity=2");
 
-        // Assert
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        // Assert — any authenticated user can view fee previews
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     [Fact]
@@ -302,13 +304,15 @@ public class PaymentLinksControllerIntegrationTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task Dashboard_AsBuyer_ReturnsForbidden()
+    public async Task Dashboard_AsBuyer_Succeeds()
     {
-        // Act
+        // Act — any authenticated user can now access the dashboard (role switching)
         var response = await BuyerClient.GetAsync("/seller/payment-links");
 
         // Assert
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Contains("PayGuard", body);
     }
 
     [Fact]

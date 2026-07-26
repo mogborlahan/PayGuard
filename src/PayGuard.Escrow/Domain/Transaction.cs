@@ -20,6 +20,20 @@ public class Transaction : BaseEntity
     public DateTime? RefundedAt { get; private set; }
     public Guid? DisputeId { get; private set; }
 
+    // Payout state tracking (§3, §4)
+    public string? PayoutTransferRef { get; private set; }
+    public DateTime? PayoutInitiatedAt { get; private set; }
+    public DateTime? PayoutSettledAt { get; private set; }
+    public string? PayoutFailedReason { get; private set; }
+
+    // ── Buyer Lock & Public ID Hardening (§2.3) ─────────────────────
+    /// <summary>
+    /// The internal account ID of the buyer locked at link-creation time.
+    /// Mutable only while status IN (AwaitingFunding) — never once Funded or later.
+    /// This is what gets checked at /pay/{token} access time, not the public ID.
+    /// </summary>
+    public Guid? LockedBuyerAccountId { get; private set; }
+
     private readonly List<TransactionEvent> _events = [];
     public IReadOnlyCollection<TransactionEvent> Events => _events.AsReadOnly();
 
@@ -47,8 +61,36 @@ public class Transaction : BaseEntity
         TimelineDays = timelineDays;
         Status = TransactionStatus.AwaitingFunding;
 
+        // Lock the buyer at creation time (§2.1 step 4)
+        LockedBuyerAccountId = buyerId;
+
         AddEvent(TransactionStatus.Created, TransactionStatus.AwaitingFunding, buyerId);
     }
+
+    /// <summary>
+    /// Reassigns the locked buyer — allowed only while status is AwaitingFunding (§2.3).
+    /// Every reassignment should be accompanied by an audit log entry (handled by caller).
+    /// </summary>
+    public void ReassignBuyer(Guid newBuyerId)
+    {
+        if (Status != TransactionStatus.AwaitingFunding)
+            throw new InvalidOperationException(
+                $"Cannot reassign buyer: transaction is in {Status} status. " +
+                "Reassignment is only allowed while AwaitingFunding.");
+
+        var oldBuyerId = LockedBuyerAccountId;
+        LockedBuyerAccountId = newBuyerId;
+        UpdatedAt = DateTime.UtcNow;
+
+        AddEvent(TransactionStatus.AwaitingFunding, TransactionStatus.AwaitingFunding, newBuyerId,
+            $"Buyer reassigned from {oldBuyerId:N} to {newBuyerId:N}");
+    }
+
+    /// <summary>
+    /// Returns true if the given user ID matches the locked buyer and the transaction is still mutable.
+    /// </summary>
+    public bool IsLockedBuyer(Guid userId) =>
+        LockedBuyerAccountId.HasValue && LockedBuyerAccountId.Value == userId;
 
     public void MarkFunded()
     {
@@ -81,6 +123,32 @@ public class Transaction : BaseEntity
         UpdatedAt = DateTime.UtcNow;
     }
 
+    public void MarkPayoutInitiated(string transferRef)
+    {
+        var previousStatus = Status;
+        PayoutTransferRef = transferRef;
+        PayoutInitiatedAt = DateTime.UtcNow;
+        Status = TransactionStatus.PayoutInitiated;
+        UpdatedAt = DateTime.UtcNow;
+        AddEvent(previousStatus, TransactionStatus.PayoutInitiated, SellerId, transferRef);
+    }
+
+    public void MarkPayoutSettled()
+    {
+        PayoutSettledAt = DateTime.UtcNow;
+        Status = TransactionStatus.PayoutSettled;
+        UpdatedAt = DateTime.UtcNow;
+        AddEvent(TransactionStatus.PayoutInitiated, TransactionStatus.PayoutSettled, SellerId);
+    }
+
+    public void MarkPayoutFailed(string reason)
+    {
+        PayoutFailedReason = reason;
+        Status = TransactionStatus.PayoutFailed;
+        UpdatedAt = DateTime.UtcNow;
+        AddEvent(TransactionStatus.PayoutInitiated, TransactionStatus.PayoutFailed, SellerId, reason);
+    }
+
     public void MarkRefunded(string reason)
     {
         AddEvent(Status, TransactionStatus.Refunded, BuyerId, reason);
@@ -91,13 +159,13 @@ public class Transaction : BaseEntity
 
     public void MarkCancelled(string reason)
     {
+        var previousStatus = Status;
         Status = TransactionStatus.Cancelled;
         CancelledAt = DateTime.UtcNow;
         UpdatedAt = DateTime.UtcNow;
-        AddEvent(Status, TransactionStatus.Cancelled, BuyerId, reason);
+        AddEvent(previousStatus, TransactionStatus.Cancelled, BuyerId, reason);
     }
 
-    /// <summary>Attaches fraud detection results to the most recent event in the transaction's event list.</summary>
     public void SetFraudOnLastEvent(int? score, string? level, string? action)
     {
         var lastEvent = _events.LastOrDefault();
@@ -109,10 +177,11 @@ public class Transaction : BaseEntity
 
     public void OpenDispute(Guid disputeId)
     {
+        var previousStatus = Status;
         DisputeId = disputeId;
         Status = TransactionStatus.Disputed;
         UpdatedAt = DateTime.UtcNow;
-        AddEvent(Status, TransactionStatus.Disputed, BuyerId);
+        AddEvent(previousStatus, TransactionStatus.Disputed, BuyerId);
     }
 
     public void MarkUnderReview()

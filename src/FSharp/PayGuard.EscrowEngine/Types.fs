@@ -12,6 +12,9 @@ type EscrowState =
     | Disputed of disputeId: System.Guid * openedAt: System.DateTime
     | UnderReview
     | Released of releasedAt: System.DateTime * settlementRef: string
+    | PayoutInitiated of transferRef: string * initiatedAt: System.DateTime
+    | PayoutSettled of settledAt: System.DateTime
+    | PayoutFailed of failedAt: System.DateTime * reason: string
     | Refunded of refundedAt: System.DateTime * reason: string
     | Cancelled of cancelledAt: System.DateTime
 
@@ -25,6 +28,10 @@ type Transition =
     | Cancel of reason: string
     | OpenDispute of disputeId: System.Guid
     | ResolveDispute of resolution: DisputeResolution
+    // Payout transitions (§3): follow release/refund — webhook-driven
+    | InitiatePayout
+    | ConfirmPayoutSettled
+    | ConfirmPayoutFailed of reason: string
 
 and DisputeResolution =
     | ReleaseToSeller of settlementRef: string

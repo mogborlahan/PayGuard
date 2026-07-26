@@ -31,8 +31,22 @@ public class PaymentLinkRepository : IPaymentLinkRepository
             .ToListAsync();
     }
 
+    public async Task<(IReadOnlyList<PaymentLink> Items, int TotalCount)> GetAllAsync(int page, int pageSize)
+    {
+        var query = _context.PaymentLinks.OrderByDescending(p => p.CreatedAt);
+        var total = await query.CountAsync();
+        var items = await query.Skip((Math.Max(page, 1) - 1) * pageSize).Take(pageSize).ToListAsync();
+        return (items, total);
+    }
+
     public async Task<PaymentLink?> GetByTransactionIdAsync(Guid transactionId) =>
         await _context.PaymentLinks.FirstOrDefaultAsync(p => p.TransactionId == transactionId);
+
+    public async Task<Guid?> GetLockedBuyerByTokenAsync(string token) =>
+        await _context.PaymentLinks
+            .Where(p => p.Token == token)
+            .Select(p => p.LockedBuyerId)
+            .FirstOrDefaultAsync();
 
     public async Task<IReadOnlyList<PaymentLink>> GetExpiredLinksAsync() =>
         await _context.PaymentLinks

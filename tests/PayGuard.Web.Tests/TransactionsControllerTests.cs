@@ -1,9 +1,11 @@
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Moq;
+using PayGuard.Identity.Domain;
 using PayGuard.Escrow.Application;
 using PayGuard.Escrow.Infrastructure;
 using PayGuard.Notifications.Infrastructure;
@@ -62,7 +64,8 @@ public class TransactionsControllerTests
         var controller = new TransactionsController(
             _escrowService.Object,
             _walletService.Object,
-            _hubContext.Object);
+            _hubContext.Object,
+            Mock.Of<UserManager<ApplicationUser>>());
 
         // Set the user principal with an admin user ID claim
         var identity = new System.Security.Claims.ClaimsIdentity(new[]
@@ -164,7 +167,7 @@ public class TransactionsControllerTests
         _walletService
             .Setup(w => w.CreditAsync(It.IsAny<CreditWalletCommand>()))
             .ReturnsAsync(Result.Success(new WalletResult(
-                Guid.NewGuid(), 1000m, "NGN", "Active", DateTime.UtcNow)));
+                Guid.NewGuid(), 1000m, null, null, "NGN", "Active", DateTime.UtcNow)));
 
         var controller = CreateController();
 

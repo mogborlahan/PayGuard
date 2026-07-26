@@ -1,0 +1,171 @@
+# =============================================================================
+# PayGuard Mobile (React Native) — Docker Compose
+# =============================================================================
+# Starts the Metro bundler for React Native development alongside the
+# PayGuard.Web API and all backing services for local development.
+#
+# Usage:
+#   cp .env.example .env                    # Configure secrets
+#   cp src/PayGuard.Mobile.RN/.env.example src/PayGuard.Mobile.RN/.env
+#   docker compose -f docker-compose.mobile.yml up --build
+#
+# Services:
+#   - metro-bundler   : React Native Metro dev server (port 8081)
+#   - payguard-api    : PayGuard.Web API (port 5000)
+#   - postgres        : PostgreSQL database
+#   - redis           : Redis cache
+#   - rabbitmq        : Message broker (port 5672, mgmt: 15672)
+#   - minio           : S3-compatible storage (port 9000, console: 9001)
+#   - immudb          : Immutable audit log (port 3322, web: 8082)
+#
+# The native mobile app must be run on a physical device or emulator,
+# pointing to the Metro bundler's host machine IP address.
+# =============================================================================
+
+services:
+  # ── React Native Metro Bundler ────────────────────────────────────────
+  metro-bundler:
+    build:
+      context: ./src/PayGuard.Mobile.RN
+      target: dev
+    container_name: payguard-metro
+    ports:
+      - "${METRO_PORT:-8081}:8081"
+    volumes:
+      # Mount source files for Metro hot-reloading
+      # node_modules is NOT volume-mounted — the image's pre-built
+      # node_modules from `npm ci` is used directly
+      - ./src/PayGuard.Mobile.RN/src:/app/src
+      - ./src/PayGuard.Mobile.RN/App.tsx:/app/App.tsx
+      - ./src/PayGuard.Mobile.RN/index.js:/app/index.js
+      - ./src/PayGuard.Mobile.RN/tsconfig.json:/app/tsconfig.json
+      - ./src/PayGuard.Mobile.RN/babel.config.js:/app/babel.config.js
+    env_file:
+      - ./src/PayGuard.Mobile.RN/.env
+    environment:
+      - NODE_ENV=development
+    stdin_open: true
+    tty: true
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8081/status"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  # ── PayGuard.Web API ──────────────────────────────────────────────────
+  payguard-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: payguard-mobile-api
+    ports:
+      - "${WEB_API_PORT:-5000}:8080"
+    env_file:
+      - .env
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/api/health/ready"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    restart: unless-stopped
+
+  # ── PostgreSQL ─────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: payguard-mobile-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-payguard}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-payguard_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-payguard}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - mobile_postgres_data:/var/lib/postgresql/data
+      - ./scripts/seed-data.sql:/docker-entrypoint-initdb.d/seed-data.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U payguard"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ── Redis ─────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: payguard-mobile-redis
+    command: redis-server --requirepass ${REDIS_PASSWORD:-payguard_dev}
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - mobile_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "--raw", "incr", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ── RabbitMQ ──────────────────────────────────────────────────────────
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: payguard-mobile-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-payguard}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-payguard_dev}
+    ports:
+      - "${RABBITMQ_PORT:-5672}:5672"
+      - "${RABBITMQ_MGMT_PORT:-15672}:15672"
+    volumes:
+      - mobile_rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "check_port_connectivity"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── MinIO (S3-compatible Storage) ────────────────────────────────────
+  minio:
+    image: minio/minio:latest
+    container_name: payguard-mobile-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-payguard}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-payguard_dev}
+    ports:
+      - "${MINIO_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - mobile_minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── immudb (Immutable Audit Log) ────────────────────────────────────
+  immudb:
+    image: codenotary/immudb:latest
+    container_name: payguard-mobile-immudb
+    environment:
+      IMMUDB_ADMIN_USER: ${IMMUDB_USER:-immudb}
+      IMMUDB_ADMIN_PASSWORD: ${IMMUDB_PASSWORD:-immudb_dev}
+    ports:
+      - "${IMMUDB_PORT:-3322}:3322"
+      - "${IMMUDB_WEB_PORT:-8082}:8082"
+    volumes:
+      - mobile_immudb_data:/var/lib/immudb
+
+volumes:
+  mobile_postgres_data:
+  mobile_redis_data:
+  mobile_rabbitmq_data:
+  mobile_minio_data:
+  mobile_immudb_data:

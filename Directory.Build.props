@@ -1,8 +1,6 @@
 <Project>
-  <PropertyGroup Condition="'$(UseMaui)' != 'true'">
-    <TargetFramework>net10.0</TargetFramework>
-  </PropertyGroup>
   <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

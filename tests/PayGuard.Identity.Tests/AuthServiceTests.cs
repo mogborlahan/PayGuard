@@ -62,6 +62,8 @@ public class AuthServiceTests
     private readonly Mock<IDatabase> _redisDb;
     private readonly Mock<ILogger<AuthService>> _logger;
     private readonly Mock<ITokenBlacklistService> _tokenBlacklist;
+    private readonly Mock<IIdentityVendorAdapter> _identityVendor;
+    private readonly IdentityDbContext _dbContext;
     private readonly AuthService _authService;
 
     public AuthServiceTests()
@@ -78,9 +80,19 @@ public class AuthServiceTests
         _redisDb = new Mock<IDatabase>();
         _logger = new Mock<ILogger<AuthService>>();
         _tokenBlacklist = new Mock<ITokenBlacklistService>();
+        _identityVendor = new Mock<IIdentityVendorAdapter>();
+        _dbContext = new IdentityDbContext(
+            new DbContextOptionsBuilder<IdentityDbContext>()
+                .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
+                .Options);
 
         _redis.Setup(r => r.GetDatabase(It.IsAny<int>(), It.IsAny<object?>()))
               .Returns(_redisDb.Object);
+
+        var sessionCacheMock = new Mock<RedisSessionCacheService>(
+            _redis.Object,
+            _dbContext,
+            Mock.Of<ILogger<RedisSessionCacheService>>());
 
         _authService = new AuthService(
             _userManager.Object,
@@ -93,51 +105,49 @@ public class AuthServiceTests
             _templateService.Object,
             _redis.Object,
             _tokenBlacklist.Object,
+            _identityVendor.Object,
+            _dbContext,
+            sessionCacheMock.Object,
+            Mock.Of<UserConnectionTracker>(),
             _logger.Object);
     }
 
     // ── Register ───────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task RegisterAsync_WhenEmailAlreadyExists_ReturnsFailure()
+    public async Task RegisterAsync_WhenNinAlreadyExists_ReturnsFailure()
     {
-        _userManager.Setup(x => x.FindByEmailAsync("existing@test.com"))
-                    .ReturnsAsync(new ApplicationUser());
+        // Seed a user with the same NIN
+        var existingUser = new ApplicationUser
+        {
+            UserName = "existing@test.com",
+            Email = "existing@test.com",
+            NinNumber = "12345678901",
+            PasswordHash = "hash" // not abandoned
+        };
+        _dbContext.Users.Add(existingUser);
+        await _dbContext.SaveChangesAsync();
 
-        var command = new RegisterCommand("existing@test.com", "+2348012345678", "Pass123!", "John", "Doe");
+        var command = new RegisterCommand("12345678901");
         var result = await _authService.RegisterAsync(command);
 
         Assert.True(result.IsFailure);
-        Assert.Equal("Email already registered", result.Error);
+        Assert.Equal("This NIN is already registered on another account", result.Error);
     }
 
     [Fact]
-    public async Task RegisterAsync_WhenValid_CreatesUserAndReturnsTokens()
+    public async Task RegisterAsync_WhenValid_ReturnsRegistrationToken()
     {
-        var users = new List<ApplicationUser>().AsQueryable();
-        _userManager.Setup(x => x.Users).Returns(() => new TestAsyncEnumerable<ApplicationUser>(users));
-        _userManager.Setup(x => x.FindByEmailAsync(It.IsAny<string>()))
-                    .ReturnsAsync((ApplicationUser?)null);
         _userManager.Setup(x => x.CreateAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>()))
                     .ReturnsAsync(IdentityResult.Success);
-        _userManager.Setup(x => x.AddToRoleAsync(It.IsAny<ApplicationUser>(), "Buyer"))
-                    .ReturnsAsync(IdentityResult.Success);
-        _otpService.Setup(x => x.GenerateOtpAsync(It.IsAny<string>(), It.IsAny<TimeSpan>()))
-                   .ReturnsAsync("123456");
-        _jwtService.Setup(x => x.GenerateAccessTokenAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>()))
-                   .ReturnsAsync(("access-token", DateTime.UtcNow.AddHours(1)));
-        _jwtService.Setup(x => x.GenerateRefreshToken())
-                   .Returns("refresh-token");
         _redisDb.Setup(x => x.StringSetAsync(It.IsAny<RedisKey>(), It.IsAny<RedisValue>(), It.IsAny<TimeSpan>(), It.IsAny<bool>(), It.IsAny<When>(), It.IsAny<CommandFlags>()))
                 .ReturnsAsync(true);
 
-        var command = new RegisterCommand("new@test.com", "+2348012345678", "Pass123!", "John", "Doe");
+        var command = new RegisterCommand("12345678901");
         var result = await _authService.RegisterAsync(command);
 
         Assert.True(result.IsSuccess);
-        Assert.NotNull(result.Value);
-        Assert.Equal("access-token", result.Value.AccessToken);
-        Assert.Equal("refresh-token", result.Value.RefreshToken);
+        Assert.False(string.IsNullOrEmpty(result.Value)); // Returns a registration token
     }
 
     // ── Login ──────────────────────────────────────────────────────────────

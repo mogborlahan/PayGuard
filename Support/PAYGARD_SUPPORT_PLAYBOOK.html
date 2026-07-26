@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PayGuard – Holistic Support Playbook</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0a0e14; color: #e6edf3; line-height: 1.7; padding: 2rem; font-size: 14px; }
+        .container { max-width: 960px; margin: 0 auto; }
+        h1 { color: #d4af37; font-size: 1.8rem; margin-bottom: 0.75rem; border-bottom: 2px solid #d4af37; padding-bottom: 0.5rem; }
+        h2 { color: #d4af37; font-size: 1.4rem; margin: 1.5rem 0 0.75rem; border-bottom: 1px solid #30363d; padding-bottom: 0.3rem; }
+        h3 { color: #e6edf3; font-size: 1.15rem; margin: 1.25rem 0 0.5rem; }
+        h4 { color: #8b949e; font-size: 1rem; margin: 1rem 0 0.5rem; }
+        p { margin-bottom: 0.75rem; }
+        a { color: #d4af37; text-decoration: none; }
+        a:hover { text-decoration: underline; }
+        ul, ol { margin-bottom: 1rem; padding-left: 1.5rem; }
+        li { margin-bottom: 0.3rem; }
+        code { background: #161b22; padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.85em; color: #d4af37; border: 1px solid #21262d; font-family: 'SF Mono', Consolas, monospace; }
+        pre { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 1rem; margin: 1rem 0; overflow-x: auto; font-size: 0.8rem; line-height: 1.6; font-family: 'SF Mono', Consolas, monospace; }
+        pre code { background: none; padding: 0; border: none; color: #e6edf3; }
+        table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: 0.875rem; }
+        th { background: #161b22; text-align: left; padding: 0.6rem 0.75rem; border-bottom: 2px solid #9a8028; font-weight: 600; color: #d4af37; }
+        td { padding: 0.5rem 0.75rem; border-bottom: 1px solid #30363d; }
+        tr:hover td { background: #0d1117; }
+        blockquote { border-left: 4px solid #9a8028; padding: 0.75rem 1rem; margin: 1rem 0; background: #0d1117; border-radius: 0 8px 8px 0; }
+        hr { border: none; border-top: 1px solid #30363d; margin: 2rem 0; }
+        footer { text-align: center; padding: 2rem; color: #6e7681; font-size: 0.8rem; border-top: 1px solid #30363d; margin-top: 2rem; }
+        @media (max-width: 640px) { body { padding: 1rem; } h1 { font-size: 1.3rem; } }
+        .toc { background: #0d1117; border: 1px solid #30363d; border-radius: 8px; padding: 1.25rem 1.5rem; margin-bottom: 1.5rem; }
+        .toc h2 { margin-top: 0; border: none; }
+        .toc ul { list-style: none; padding: 0; }
+        .toc li { margin-bottom: 0.3rem; }
+        .toc a { color: #8b949e; font-size: 0.875rem; }
+        .toc a:hover { color: #d4af37; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>PayGuard — Holistic Support Playbook</h1>
+        <p style="color:#8b949e;margin-bottom:1.5rem">Comprehensive support reference covering every feature in the PayGuard platform.</p>
+        <p style="color:#6e7681;font-size:0.85rem;margin-bottom:1.5rem">Version 1.0 · July 22, 2026</p>
+
+        <div class="toc">
+            <h2>Table of Contents</h2>
+            <ol>
+                <li><a href="#s1">Platform Overview</a></li>
+                <li><a href="#s2">User Registration &amp; Authentication</a></li>
+                <li><a href="#s3">KYC &amp; Identity Verification</a></li>
+                <li><a href="#s4">Escrow Transactions</a></li>
+                <li><a href="#s5">Payment Links</a></li>
+                <li><a href="#s6">Payment Processing</a></li>
+                <li><a href="#s7">Wallet Management</a></li>
+                <li><a href="#s8">Dispute Resolution</a></li>
+                <li><a href="#s9">Delivery &amp; Return Tracking</a></li>
+                <li><a href="#s10">Seller Settlement Rules &amp; KYB</a></li>
+                <li><a href="#s11">Rider Reputations</a></li>
+                <li><a href="#s12">Notifications</a></li>
+                <li><a href="#s13">Admin Portal</a></li>
+                <li><a href="#s14">Growth KYB &amp; Volume Limits</a></li>
+                <li><a href="#s15">Mock Test Mode</a></li>
+                <li><a href="#s16">Real-Time SignalR</a></li>
+                <li><a href="#s17">Security &amp; Monitoring</a></li>
+                <li><a href="#s18">Database &amp; Infrastructure</a></li>
+                <li><a href="#s19">Error Code Reference</a></li>
+                <li><a href="#s20">FAQ &amp; Common Issues</a></li>
+            </ol>
+        </div>
+
+        <h2 id="s1">1. Platform Overview</h2>
+        <p>PayGuard is a modular monolith — a .NET 10 ASP.NET Core application with bounded modules:</p>
+        <table>
+            <tr><th>Module</th><th>Schema</th><th>Purpose</th></tr>
+            <tr><td>Identity</td><td><code>identity</code></td><td>Auth, users, roles, JWT</td></tr>
+            <tr><td>Escrow</td><td><code>escrow</code></td><td>Transaction lifecycle</td></tr>
+            <tr><td>Wallet</td><td><code>wallet</code></td><td>Balances, transfers</td></tr>
+            <tr><td>Payments</td><td><code>payments</code></td><td>Payment processing, Paystack</td></tr>
+            <tr><td>KYC</td><td><code>kyc</code></td><td>Identity verification</td></tr>
+            <tr><td>Dispute</td><td><code>dispute</code></td><td>Dispute resolution</td></tr>
+            <tr><td>Notifications</td><td><code>notifications</code></td><td>In-app, push, email, SMS</td></tr>
+            <tr><td>Admin</td><td><code>admin</code></td><td>Audit, config, dashboard</td></tr>
+        </table>
+        <p><strong>API URLs:</strong> User API on <code>http://localhost:5001</code>, Admin API on <code>http://localhost:5002</code></p>
+        <p><strong>Infrastructure:</strong> PostgreSQL (5432), Redis (6379), RabbitMQ (5672/15672), MinIO (9000/9001)</p>
+        <hr>
+
+        <h2 id="s2">2. User Registration &amp; Authentication</h2>
+        <h3>2.1 NIN-Only Registration Flow (4 Steps)</h3>
+        <p><strong>Step 1:</strong> <code>POST /api/auth/register</code> with <code>{ "nin": "91234567891" }</code> — returns <code>registrationToken</code></p>
+        <p><strong>Step 2:</strong> <code>POST /api/auth/set-email</code> — set email, receives OTP</p>
+        <p><strong>Step 3:</strong> <code>POST /api/auth/verify-email</code> — verify OTP</p>
+        <p><strong>Step 4:</strong> <code>POST /api/auth/setup-credentials</code> — set username + password, returns JWT</p>
+        <h3>2.2 Login</h3>
+        <p><code>POST /api/auth/login</code> with <code>{ "login": "email-or-username", "password": "..." }</code></p>
+        <h3>2.3 Common Auth Issues</h3>
+        <table>
+            <tr><th>Issue</th><th>Cause</th><th>Resolution</th></tr>
+            <tr><td>"Invalid NIN format"</td><td>NIN not 11 digits</td><td>Test NINs: 91234567891–91234567895</td></tr>
+            <tr><td>"Registration token expired"</td><td>Session timed out</td><td>Restart from step 1</td></tr>
+            <tr><td>"Invalid OTP"</td><td>Wrong/expired OTP</td><td>Request new OTP (expires 10 min)</td></tr>
+            <tr><td>"Login field is required"</td><td>Wrong field name</td><td>Use <code>login</code> field</td></tr>
+            <tr><td>"Invalid credentials"</td><td>Wrong password/locked</td><td>Wait 15 min or contact admin</td></tr>
+            <tr><td>Stale server errors</td><td>Old process running</td><td><code>taskkill /f /im dotnet.exe</code> then restart</td></tr>
+        </table>
+        <hr>
+
+        <h2 id="s3">3. KYC &amp; Identity Verification</h2>
+        <h3>3.1 Component-Based Scoring</h3>
+        <table>
+            <tr><th>Component</th><th>Points</th><th>Method</th></tr>
+            <tr><td>NIN Verification</td><td>20</td><td>Prembly identity verification</td></tr>
+            <tr><td>Face Match / Liveness</td><td>20</td><td>Prembly liveness check</td></tr>
+            <tr><td>Phone Number</td><td>5</td><td>OTP verification</td></tr>
+            <tr><td>Email</td><td>5</td><td>OTP verification</td></tr>
+            <tr><td>BVN Verification</td><td>10</td><td>Prembly bank verification</td></tr>
+            <tr><td>Bank Account Setup</td><td>5</td><td>Bank account name verification</td></tr>
+        </table>
+        <p><strong>Buyer Max Score:</strong> 40 · <strong>Seller Max Score:</strong> 60</p>
+        <h3>3.2 Trust Score Color Bands</h3>
+        <table>
+            <tr><th>Score</th><th>Color</th><th>Meaning</th></tr>
+            <tr><td>0–39</td><td style="color:#f85149">Red</td><td>CRITICAL: Profile doesn't match transaction value</td></tr>
+            <tr><td>40–74</td><td style="color:#d29922">Yellow</td><td>NOTICE: Reliable for small trades</td></tr>
+            <tr><td>75–100</td><td style="color:#3fb950">Green</td><td>VERIFIED: Proven track record</td></tr>
+        </table>
+        <h3>3.3 Common KYC Issues</h3>
+        <table>
+            <tr><th>Issue</th><th>Resolution</th></tr>
+            <tr><td>"NIN verification failed"</td><td>Check NIN format (11 digits). Retry.</td></tr>
+            <tr><td>"BVN verification failed"</td><td>Ensure BVN matches NIN name exactly</td></tr>
+            <tr><td>"Face match failed"</td><td>Retake photo in good lighting</td></tr>
+            <tr><td>"Bank account name mismatch"</td><td>Account name must match verified identity</td></tr>
+            <tr><td>"Only sellers can upload"</td><td>Buyers verify via NIN/BVN/Face — no docs needed</td></tr>
+        </table>
+        <hr>
+
+        <h2 id="s4">4. Escrow Transactions</h2>
+        <h3>4.1 Lifecycle</h3>
+        <p><code>Created → AwaitingFunding → Funded → InProgress → Delivered → Released</code></p>
+        <h3>4.2 CBN Tier 3 Limits (Sellers without KYB)</h3>
+        <table>
+            <tr><th>Limit</th><th>Value</th></tr>
+            <tr><td>Per-transaction max</td><td>₦2,000,000</td></tr>
+            <tr><td>Daily cumulative max</td><td>₦5,000,000</td></tr>
+            <tr><td>Monthly cumulative max</td><td>₦20,000,000</td></tr>
+        </table>
+        <h3>4.3 Common Issues</h3>
+        <table>
+            <tr><th>Issue</th><th>Resolution</th></tr>
+            <tr><td>"Buyer/Seller identity verification required"</td><td>Complete KYC (NIN+Face verification)</td></tr>
+            <tr><td>"Per-transaction limit exceeded"</td><td>Max ₦2M without KYB. Complete business verification.</td></tr>
+            <tr><td>"Monthly limit exceeded" / "Milestone reached"</td><td>Seller must complete KYB to continue</td></tr>
+        </table>
+        <hr>
+
+        <h2 id="s5">5. Payment Links</h2>
+        <h3>5.1 Fee Structure</h3>
+        <p><code>Escrow Amount = UnitPrice × Quantity</code></p>
+        <p><code>Buyer Fee (1%) = Escrow Amount × 0.01</code></p>
+        <p><code>Total Price = Escrow Amount + Buyer Fee + Delivery Fee</code></p>
+        <p><code>Seller Payout = (Escrow Amount × 0.99) + Delivery Fee</code></p>
+        <p><strong>Delivery fee is exempt from the 1% platform charge.</strong></p>
+        <h3>5.2 Common Issues</h3>
+        <table>
+            <tr><th>Issue</th><th>Resolution</th></tr>
+            <tr><td>"A buyer must be locked"</td><td>Provide <code>buyerPublicId</code></td></tr>
+            <tr><td>"This link is not provisioned for you"</td><td>Wrong buyer account. Link is locked to specific buyer.</td></tr>
+            <tr><td>"Payment link expired"</td><td>Seller can extend expiry via <code>/extend</code></td></tr>
+        </table>
+        <hr>
+
+        <h2 id="s6">6. Payment Processing</h2>
+        <p>Paystack integration for payment initialization, verification, webhooks, transfers, and virtual accounts.</p>
+        <h3>6.1 Common Issues</h3>
+        <table>
+            <tr><th>Issue</th><th>Resolution</th></tr>
+            <tr><td>"Payment initialization failed"</td><td>Check Paystack secret key and network</td></tr>
+            <tr><td>"Payment verification failed"</td><td>Wait for webhook. Check Paystack dashboard.</td></tr>
+            <tr><td>Webhook not received</td><td>Trigger retry from Paystack dashboard</td></tr>
+        </table>
+        <hr>
+
+        <h2 id="s7">7. Wallet Management</h2>
+        <p>Auto-created on user registration (NGN default). Supports credit, debit, transfer, freeze, unfreeze, close.</p>
+        <hr>
+
+        <h2 id="s8">8. Dispute Resolution</h2>
+        <p><code>Open → UnderReview → Resolved (Released/Refunded) → Dismissed</code></p>
+        <p>Auto-escalation after 7 days. Only one dispute per transaction.</p>
+        <hr>
+
+        <h2 id="s9">9. Delivery &amp; Return Tracking</h2>
+        <p>Delivery PIN system. Max 3 wrong PIN attempts before flag. Admin alert on excessive failures.</p>
+        <hr>
+
+        <h2 id="s10">10. Seller Settlement Rules &amp; KYB</h2>
+        <h3>10.1 Settlement Rule</h3>
+        <p>Bank account name must match BVN/NIN verified name. Fuzzy matching (≥50% word overlap).</p>
+        <h3>10.2 Growth KYB Milestone</h3>
+        <p>At ₦20M monthly volume: new transactions blocked, payouts paused, admin alerted via SignalR.</p>
+        <hr>
+
+        <h2 id="s11">11. Rider Reputations</h2>
+        <p>Rider tracking with reputation scoring based on on-time delivery, lost packages, complaints.</p>
+        <hr>
+
+        <h2 id="s12">12. Notifications</h2>
+        <p>Channels: In-app (SignalR), Email (Mailgun), SMS (Termii), Push (Firebase). Full notification type list in the full playbook.</p>
+        <hr>
+
+        <h2 id="s13">13. Admin Portal</h2>
+        <h3>13.1 Admin Roles</h3>
+        <table>
+            <tr><th>Role</th><th>Permissions</th></tr>
+            <tr><td>SuperAdmin</td><td>Full access — admin management, config, kill switches</td></tr>
+            <tr><td>Admin</td><td>Disputes, users, escrows, transactions</td></tr>
+            <tr><td>SupportAgent</td><td>View escrows, basic support</td></tr>
+            <tr><td>FraudAnalyst</td><td>View transactions, flag accounts</td></tr>
+            <tr><td>Auditor</td><td>Read-only audit logs, reports</td></tr>
+            <tr><td>Viewer</td><td>Read-only dashboard</td></tr>
+        </table>
+        <h3>13.2 Admin Sections</h3>
+        <p>Dashboard, App Users, Transactions, KYB Reviews, Growth KYB, Disputes, Deliveries, Returns, Riders, Payments, Payment Links, Wallets, Configuration, Team Members, Broadcast, Audit Logs.</p>
+        <h3>13.3 Common Admin Issues</h3>
+        <table>
+            <tr><th>Issue</th><th>Resolution</th></tr>
+            <tr><td>"The Login field is required"</td><td>Use <code>login</code> (not <code>email</code>/<code>username</code>)</td></tr>
+            <tr><td>Dashboard 500 error</td><td>Missing DB table — run migrations or it's auto-handled</td></tr>
+            <tr><td>"Not authorized"</td><td>Check admin role permissions</td></tr>
+            <tr><td>"Maker-checker approval required"</td><td>Second admin must approve high-value ops</td></tr>
+        </table>
+        <hr>
+
+        <h2 id="s14">14. Growth KYB &amp; Volume Limits</h2>
+        <p>When a seller's monthly volume hits ₦20,000,000 without KYB:</p>
+        <ul>
+            <li>New transactions blocked — seller sees KYB prompt</li>
+            <li>Payouts paused on existing transactions</li>
+            <li>Real-time SignalR alert sent to all admins</li>
+            <li>Seller listed in Growth KYB admin view</li>
+            <li>Admin approves KYB to lift restrictions</li>
+        </ul>
+        <hr>
+
+        <h2 id="s15">15. Mock Test Mode</h2>
+        <p>Activates when Paystack/Prembly keys are empty or contain "mock"/"test".</p>
+        <p><strong>Test Profiles:</strong> 5 profiles with NINs 91234567891–91234567895, BVNs 22123456781–22123456785. All passwords: <code>Test@123</code>.</p>
+        <hr>
+
+        <h2 id="s16">16. Real-Time SignalR</h2>
+        <p>Hubs: <code>/hubs/transaction</code>, <code>/hubs/notification</code>, <code>/hubs/admin</code>. Auto-reconnect: 0s, 2s, 5s, 10s, 30s.</p>
+        <hr>
+
+        <h2 id="s17">17. Security &amp; Monitoring</h2>
+        <p>Rate limiting (6 policies), JWT auth, role authorization, token blacklist (Redis), step-up auth, VPN detection, admin host restriction.</p>
+        <hr>
+
+        <h2 id="s18">18. Database &amp; Infrastructure</h2>
+        <h3>18.1 Database Migrations</h3>
+        <pre><code>dotnet ef database update --project src/PayGuard.Web
+dotnet ef migrations add Name --project src/PayGuard.Payments --context PaymentDbContext</code></pre>
+        <h3>18.2 Docker Management</h3>
+        <pre><code>docker compose up -d          # Start all services
+docker compose down -v        # Stop and delete volumes (DATA LOSS)
+docker compose logs -f        # Follow logs</code></pre>
+        <hr>
+
+        <h2 id="s19">19. Error Code Reference</h2>
+        <table>
+            <tr><th>Code</th><th>Meaning</th><th>Common Causes</th></tr>
+            <tr><td>200</td><td>Success</td><td>Request completed</td></tr>
+            <tr><td>202</td><td>Accepted</td><td>Maker-checker approval required</td></tr>
+            <tr><td>400</td><td>Bad Request</td><td>Validation error, business rule violation</td></tr>
+            <tr><td>401</td><td>Unauthorized</td><td>Missing/expired JWT</td></tr>
+            <tr><td>403</td><td>Forbidden</td><td>Insufficient permissions</td></tr>
+            <tr><td>404</td><td>Not Found</td><td>Resource doesn't exist</td></tr>
+            <tr><td>429</td><td>Rate Limited</td><td>Too many requests</td></tr>
+            <tr><td>500</td><td>Internal Error</td><td>Server error (check logs)</td></tr>
+        </table>
+        <hr>
+
+        <h2 id="s20">20. FAQ &amp; Common Issues</h2>
+        <h3>20.1 Stale Server Process</h3>
+        <p><strong>Fix:</strong> <code>taskkill /f /im dotnet.exe</code> then <code>bash scripts/start-dev.sh</code></p>
+        <h3>20.2 Database Column Missing</h3>
+        <p><strong>Fix:</strong> <code>dotnet ef database update --project src/PayGuard.Web</code></p>
+        <h3>20.3 Admin Login Fails</h3>
+        <p><strong>Fix:</strong> Use field name <code>login</code>. Default credentials: <code>admin@payguard.com</code> / <code>Admin@123</code></p>
+        <h3>20.4 Port Already in Use</h3>
+        <p><strong>Fix:</strong> <code>netstat -ano | findstr :5001</code> then <code>taskkill /PID /F</code></p>
+        <h3>20.5 Docker Issues</h3>
+        <p><strong>Fix:</strong> <code>docker compose up -d --force-recreate</code> and check <code>docker compose logs</code></p>
+        <h3>20.6 E2E Testing</h3>
+        <p><strong>Run:</strong> <code>k6 run scripts/e2e-smoke-test.js</code> (expect 17/17 passing)</p>
+
+        <hr>
+        <footer>
+            PayGuard — Pay First Without Risk<br>
+            Version 1.0 · Last Updated: July 22, 2026<br>
+            Full markdown version: <code>Support/PAYGARD_SUPPORT_PLAYBOOK.md</code>
+        </footer>
+    </div>
+</body>
+</html>

@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using PayGuard.Payments.Application;
 using PayGuard.Payments.Domain;
 using PayGuard.Shared.Abstractions;
+using PayGuard.Shared.DTOs;
 using PayGuard.Shared.Events;
 using PayGuard.Shared.Extensions;
 
@@ -11,6 +12,7 @@ public class PaymentLinkService
 {
     private readonly IPaymentLinkRepository _repository;
     private readonly IEventBus _eventBus;
+    private readonly string _signingKey;
     private readonly ILogger<PaymentLinkService> _logger;
 
     private static readonly TimeSpan DefaultExpiry = TimeSpan.FromDays(7);
@@ -18,10 +20,14 @@ public class PaymentLinkService
     public PaymentLinkService(
         IPaymentLinkRepository repository,
         IEventBus eventBus,
+        Microsoft.Extensions.Configuration.IConfiguration configuration,
         ILogger<PaymentLinkService> logger)
     {
         _repository = repository;
         _eventBus = eventBus;
+        _signingKey = configuration["PaymentLink:SigningKey"]
+            ?? configuration["Jwt:Secret"]
+            ?? "payguard-link-default-dev-key-change-in-production";
         _logger = logger;
     }
 
@@ -36,9 +42,22 @@ public class PaymentLinkService
         if (string.IsNullOrWhiteSpace(command.DetailedDescription) || command.DetailedDescription.Length < 10)
             return Result.Failure<PaymentLinkResult>("Detailed description must be at least 10 characters describing the item");
 
+        // Buyer lock is required — every link must be tied to a specific buyer
+        if (!command.LockedBuyerId.HasValue)
+            return Result.Failure<PaymentLinkResult>("A buyer must be locked to this payment link");
+
         var expiry = command.ExpiresAt ?? DateTime.UtcNow.Add(DefaultExpiry);
         if (expiry <= DateTime.UtcNow)
             return Result.Failure<PaymentLinkResult>("Expiry must be in the future");
+
+        // Generate an HMAC token that cryptographically embeds buyer+seller IDs.
+        // This binds the link to the specific buyer-seller pair so that even
+        // if the token is leaked, the server can verify at access time that
+        // the clicking user matches the intended buyer.
+        var hmacToken = PaymentLink.GenerateHmacToken(
+            command.LockedBuyerId.Value,
+            command.SellerUserId,
+            _signingKey);
 
         var link = new PaymentLink(
             command.SellerUserId,
@@ -49,7 +68,11 @@ public class PaymentLinkService
             command.UnitPrice,
             command.Currency,
             expiry,
-            command.InspectionWindowHours);
+            command.InspectionWindowHours,
+            command.ImageUrls,
+            lockedBuyerId: command.LockedBuyerId,
+            preGeneratedToken: hmacToken,
+            deliveryFee: command.DeliveryFee);
 
         await _repository.AddAsync(link);
 
@@ -57,8 +80,8 @@ public class PaymentLinkService
         await PublishEventAsync("payment-link.created", link);
 
         _logger.LogInformation(
-            "Payment link created: {LinkId}, Seller={SellerId}, Amount={Amount}, Fee={Fee}",
-            link.Id, link.SellerUserId, link.EscrowAmount, link.TotalFee);
+            "Payment link created: {LinkId}, Seller={SellerId}, Buyer={BuyerId}, Amount={Amount}, Fee={Fee}",
+            link.Id, link.SellerUserId, link.LockedBuyerId, link.EscrowAmount, link.TotalFee);
 
         return Result.Success(Map(link));
     }
@@ -175,18 +198,31 @@ public class PaymentLinkService
     }
 
     /// <summary>
-    /// Returns a fee preview — seller's payout calculation without creating a link.
+    /// Returns the locked buyer ID for a payment link token (§4 access check).
+    /// Uses a dedicated query that does NOT record a view or publish events.
     /// </summary>
-    public static FeePreviewResult GetFeePreview(decimal unitPrice, int quantity, string currency)
+    public virtual async Task<Guid?> GetLockedBuyerIdAsync(string token)
     {
+        return await _repository.GetLockedBuyerByTokenAsync(token);
+    }
+
+    /// <summary>
+    /// Returns a fee preview — seller's payout calculation without creating a link.
+    /// Delivery fee (if provided) is exempt from the 1% platform charge.
+    /// </summary>
+    public static FeePreviewResult GetFeePreview(decimal unitPrice, int quantity, string currency, decimal deliveryFee = 0)
+    {
+        deliveryFee = Math.Max(deliveryFee, 0);
         var escrowAmount = unitPrice * quantity;
         var buyerFee = escrowAmount * 0.01m;
-        var totalPrice = escrowAmount + buyerFee;
+        var totalPrice = escrowAmount + buyerFee + deliveryFee; // delivery fee not charged 1%
         var sellerFee = escrowAmount * 0.01m;
-        var sellerPayout = escrowAmount - sellerFee;
+        var sellerPayout = (escrowAmount - sellerFee) + deliveryFee; // seller keeps all delivery fee
         var totalFee = buyerFee + sellerFee;
 
-        return new FeePreviewResult(escrowAmount, buyerFee, totalPrice, sellerFee, sellerPayout, totalFee, currency);
+        return new FeePreviewResult(escrowAmount, buyerFee, totalPrice, sellerFee, sellerPayout, totalFee, currency,
+            DeliveryFee: deliveryFee,
+            SellerPayoutAfterDelivery: sellerPayout);
     }
 
     /// <summary>
@@ -218,6 +254,36 @@ public class PaymentLinkService
             link.Id, transactionId);
 
         return Result.Success();
+    }
+
+    /// <summary>
+    /// Returns ALL payment links across all sellers with pagination (admin use only).
+    /// </summary>
+    public virtual async Task<Result<AdminPagedResponse<PaymentLinkListItemResult>>> GetAllLinksAsync(int page, int pageSize)
+    {
+        var (items, total) = await _repository.GetAllAsync(page, pageSize);
+        return Result.Success(new AdminPagedResponse<PaymentLinkListItemResult>(
+            page, pageSize, total, items.Select(MapListItem).ToList()));
+    }
+
+    /// <summary>
+    /// Returns global analytics across ALL payment links (admin use only).
+    /// </summary>
+    public virtual async Task<Result<PaymentLinkAnalyticsResult>> GetGlobalAnalyticsAsync()
+    {
+        var (all, _) = await _repository.GetAllAsync(1, int.MaxValue);
+        var list = all.ToList();
+        var active = list.Count(l => l.Status == PaymentLinkStatus.Active && !l.IsExpired);
+        var used = list.Count(l => l.Status == PaymentLinkStatus.Used);
+        var expired = list.Count(l => l.Status == PaymentLinkStatus.Expired || l.IsExpired);
+        var totalViews = list.Sum(l => l.ViewCount);
+        var conversionRate = totalViews > 0 ? (double)used / totalViews * 100 : 0;
+        var totalVolume = list.Where(l => l.Status == PaymentLinkStatus.Used).Sum(l => l.EscrowAmount);
+        var totalFees = list.Where(l => l.Status == PaymentLinkStatus.Used).Sum(l => l.TotalFee);
+
+        return Result.Success(new PaymentLinkAnalyticsResult(
+            list.Count, active, used, expired,
+            totalViews, used, conversionRate, totalVolume, totalFees));
     }
 
     /// <summary>
@@ -263,12 +329,15 @@ public class PaymentLinkService
         l.Currency, l.Status.ToString(),
         $"/pay/{l.Token}", l.ViewCount,
         l.CreatedAt, l.ExpiresAt,
-        l.BuyerUserId, l.TransactionId, l.PaidAt);
+        l.BuyerUserId, l.TransactionId, l.PaidAt,
+        ImageUrls: l.ImageUrls.Count > 0 ? l.ImageUrls : null,
+        DeliveryFee: l.DeliveryFee);
 
     private static PaymentLinkListItemResult MapListItem(PaymentLink l) => new(
-        l.Id, l.Description, l.Category, l.TotalPrice, l.Currency,
+        l.Id, l.Description, l.Category, l.TotalPrice, l.EscrowAmount, l.Currency,
         l.Status.ToString(), l.ViewCount,
         l.CreatedAt, l.ExpiresAt,
         l.TransactionId, l.PaidAt,
-        $"/pay/{l.Token}");
+        $"/pay/{l.Token}",
+        DeliveryFee: l.DeliveryFee);
 }

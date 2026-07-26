@@ -1,0 +1,158 @@
+Here's the decision framework rewritten without any LLM references — same structure, scoped to your actual system (payments, IVR, KYC, session, trust score, notifications).
+
+---
+
+## 0. The Failure Modes to Design Against
+
+An agent left to decide this without guardrails tends to fail in one of two predictable directions:
+
+1. **Over-isolation** — wraps everything in a port "for consistency," including things with exactly one implementation that will never change (e.g., your internal Postgres connection, or a single fixed logging library). This adds indirection cost everywhere for benefit nowhere.
+2. **Under-isolation** — treats a genuinely volatile, high-blast-radius dependency (payments, telephony) as "just another API call" because it's simple to integrate today, and only discovers the coupling problem when a provider swap becomes urgent and expensive.
+
+The framework below exists to force a consistent, scored decision instead of a gut call in either direction.
+
+---
+
+## 1. The Scoring Rubric
+
+For any feature/dependency under consideration, score each question 0, 1, or 2. Give the agent this exact rubric.
+
+| # | Question | 0 | 1 | 2 |
+|---|---|---|---|---|
+| 1 | **Provider plurality** — Do multiple plausible implementations/providers exist for this capability, now or foreseeably? | Only one option exists or ever will | A second option is plausible but unlikely to be needed | Multiple real providers exist today (payments, SMS, KYC) |
+| 2 | **Switching cost if tightly coupled** — If we had to replace this dependency later, how painful would it be if it were hardcoded throughout? | Trivial, single call site | Moderate, a handful of call sites | Would touch core domain logic in many places |
+| 3 | **Blast radius / criticality** — What happens if this dependency fails, changes behavior, or is compromised? | Cosmetic/minor UX degradation | Feature degrades but core transaction flow continues | Money movement, security, or compliance is directly affected |
+| 4 | **Volatility** — How often does this class of dependency change (pricing, deprecation, API versions, provider viability)? | Extremely stable, rarely changes | Occasional changes | Known to be volatile (esp. Nigerian fintech/telco infra) |
+| 5 | **Testability requirement** — Does domain logic need to be unit-tested independent of this dependency actually running? | Not really, dependency is trivial to include in tests as-is | Somewhat useful to mock | Essential — domain logic (fraud engine, scoring, state machine) must be testable without a live call |
+| 6 | **Regulatory/compliance exposure** — Could we be forced to swap this provider for compliance reasons (licensing, data residency, NDPR)? | No exposure | Some exposure | High exposure (e.g., payments/KYC providers tied to CBN or NDPR requirements) |
+
+**Total possible score: 12.**
+
+---
+
+## 2. Decision Thresholds
+
+```
+Score 0–3   → DO NOT isolate. Direct integration is fine.
+              Document the decision briefly (§5) so it's not re-litigated later.
+
+Score 4–7   → ISOLATE LIGHTLY. Define a port/interface, but a single adapter
+              is fine for now — don't build speculative multi-provider support
+              you don't need yet. The port's value here is testability and
+              future-proofing, not active multi-provider routing.
+
+Score 8–12  → FULL HEXAGONAL ISOLATION, mandatory.
+              Port + adapter + mock adapter for tests, from day one.
+              No exceptions for "it's simple to integrate directly right now" —
+              simplicity of the happy path is not a valid reason to skip this
+              once the score is this high.
+```
+
+Give the agent explicit instruction: **when in doubt between two adjacent bands, round up, not down.** The cost of over-isolating a medium-risk dependency is wasted structure; the cost of under-isolating a high-risk one is an expensive rewrite under pressure later. That asymmetry should bias the tie-break.
+
+---
+
+## 3. Worked Examples From Your Own System
+
+Give the agent these as calibration examples — concrete precedent it can pattern-match against for new decisions.
+
+| Feature/Dependency | 1. Plurality | 2. Switch cost | 3. Blast radius | 4. Volatility | 5. Testability | 6. Compliance | Total | Verdict |
+|---|---|---|---|---|---|---|---|---|
+| **Payment/BaaS (hold/release/refund)** | 2 | 2 | 2 | 2 | 2 | 2 | **12** | Full isolation, mandatory |
+| **IVR telephony (dispatch PIN calls)** | 2 | 2 | 2 | 2 | 2 | 1 | **11** | Full isolation, mandatory (already designed this way) |
+| **KYC/identity verification** | 2 | 1 | 2 | 1 | 1 | 2 | **9** | Full isolation, mandatory |
+| **SMS/push notifications** | 2 | 1 | 0 | 1 | 1 | 0 | **5** | Isolate lightly — port + one adapter is enough |
+| **Redis session cache** | 0 | 1 | 1 | 0 | 1 | 0 | **3** | Do not isolate — this is infrastructure plumbing, not a business-volatile dependency |
+| **Trust score config storage (Postgres table)** | 0 | 0 | 1 | 0 | 0 | 0 | **1** | Do not isolate |
+| **Fraud engine internal scoring math** | 0 | 0 | 2 | 0 | 2 | 0 | **4** | This isn't actually an external dependency at all — it's core domain logic. Score doesn't really apply; see §4 below on scope. |
+| **Delivery/return state machine itself** | N/A | N/A | N/A | N/A | N/A | N/A | N/A | Core domain — lives *inside* the hexagon, never a candidate for "isolation" in this sense |
+
+This table also does something useful beyond calibration: it shows the agent that **your own past instincts (Payment, IVR) already land in the mandatory band** — so the framework validates rather than contradicts the choices already made, which is a good sanity check that the rubric itself is sound.
+
+---
+
+## 4. First, a Scope-Check Before Scoring Anything
+
+Before running the rubric at all, the agent must answer one prior question: **is this actually an external dependency, or is it core domain logic?**
+
+```
+is_external_dependency(feature):
+  - Does it involve a third-party API, SDK, or service outside our control?
+  - Could this thing change behavior/pricing/availability without us
+    changing our own code?
+  - Is there a real-world "provider" behind it (a bank, a telco, a KYC vendor)?
+
+  If NO to all → this is core domain logic (state machines, scoring formulas,
+  business rules). It belongs INSIDE the hexagon, not behind a port.
+  Do not run the rubric — the question "should this be isolated" doesn't
+  apply, because there's nothing external to isolate it FROM.
+
+  If YES to any → proceed to the scoring rubric (§1).
+```
+
+This stops the agent from wasting effort scoring things like "the dispute resolution state machine" or "the tier-drop-cap formula" — those are the *contents* of the hexagon, not a boundary decision at all. Only things crossing the boundary to the outside world are candidates.
+
+---
+
+## 5. Require a Logged Decision Record — Every Time
+
+Consistent with everything else in this system being auditable, don't let the agent make this call silently. Require it to emit a record every time it evaluates a feature against this framework:
+
+```
+hexagonal_isolation_decision_log     -- append-only, same audit discipline
+                                        as your other ledgers
+  id
+  feature_name
+  is_external_dependency (boolean)
+  score_breakdown (json: {plurality, switch_cost, blast_radius,
+                            volatility, testability, compliance})
+  total_score
+  verdict: enum [NO_ISOLATION, LIGHT_ISOLATION, FULL_ISOLATION]
+  reasoning_text (short justification, especially for tie-break rounds)
+  decided_at
+  decided_by: enum [AI_AGENT, HUMAN_OVERRIDE]
+```
+
+This does two things: it makes the agent's reasoning inspectable (so you can catch it scoring something wrong before it builds the wrong structure), and it prevents the same question being silently re-litigated inconsistently across different features later.
+
+---
+
+## 6. Explicit Instruction to Prevent Rubric-Gaming
+
+One risk worth naming directly to the agent: don't let it inflate scores to justify isolating everything "to be safe," which defeats the purpose of having a threshold at all. Give it this constraint directly:
+
+> "Score each dimension based on the actual, current, concrete situation — not hypothetical future scenarios you're speculating about. 'We might theoretically switch providers someday' is not the same as 'switching cost is genuinely high because multiple real providers exist in this market today.' If you're unsure whether to score a 1 or a 2 on any dimension, default to 1 and let the reasoning_text explain the uncertainty, rather than rounding up automatically."
+
+This is the opposite instruction from §2's "round up between bands" — that rule governs *threshold* decisions (4 vs 5, an edge near a boundary), while this rule governs *individual dimension scoring* (don't pad every question to 2 out of caution). Both can coexist: score honestly per-dimension, then let the boundary-rounding bias apply only at the final threshold comparison.
+
+---
+
+## 7. Re-Evaluation Trigger
+
+Scores aren't permanent — a dependency that scores low today can score high later. Give the agent a rule for revisiting past decisions rather than treating them as fixed forever:
+
+```
+Re-run the rubric for any feature when:
+  - A new provider enters the market for that capability (plurality changes)
+  - The feature starts touching money, security, or compliance in a way
+    it didn't before (blast radius changes)
+  - A provider has a major outage, pricing change, or policy shift affecting us
+  - The feature's call-site count grows significantly (switch cost changes)
+
+On re-evaluation, insert a NEW row in hexagonal_isolation_decision_log
+rather than editing the old one — same append-only discipline as everywhere
+else in this system. If the verdict changes, that's a flagged migration
+task, not a silent architecture drift.
+```
+
+---
+
+## Net Instruction to Give the Agent
+
+> "Before building any integration with an external system, run it through the 6-question rubric in §1, apply the scope-check in §4 first, log the decision per §5, and default toward full isolation only when the score genuinely earns it — don't isolate infrastructure plumbing with a single fixed implementation, and don't skip isolation for anything touching money, security, or compliance regardless of how simple the integration looks today."
+
+This gives you a repeatable, inspectable, and self-consistent process — the same audit-and-governance discipline you've applied to your trust score config and your IVR call logs, now applied one level up to the architectural decision of *where the boundaries themselves go.*
+
+
+
+

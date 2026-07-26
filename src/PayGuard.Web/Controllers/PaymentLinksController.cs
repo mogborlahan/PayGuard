@@ -1,22 +1,29 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using PayGuard.Escrow.Application;
+using PayGuard.Escrow.Domain;
 using PayGuard.Escrow.Infrastructure;
+using PayGuard.Identity.Domain;
 using PayGuard.Payments.Application;
 using PayGuard.Payments.Domain;
 using PayGuard.Payments.Infrastructure;
 using PayGuard.Shared.Extensions;
 using PayGuard.Shared.DTOs;
+using PayGuard.Shared.Infrastructure;
 using PayGuard.Web.DTOs;
 using PayGuard.Web.Middleware;
-
 using PayGuard.Web.Models;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace PayGuard.Web.Controllers;
 
 /// <summary>
 /// Manages the full payment link lifecycle: creation (seller), redemption (buyer),
 /// listing, analytics, and the hosted landing page at /pay/{token}.
+/// Also handles buyer ID resolution and auth-gated link access (§4 of buyer lock spec).
 /// </summary>
 [ApiController]
 [Route("api/v1/payment-links")]
@@ -24,51 +31,147 @@ public class PaymentLinksController : BaseController
 {
     private readonly PaymentLinkService _paymentLinkService;
     private readonly EscrowService _escrowService;
+    private readonly EscrowRepository _escrowRepository;
+    private readonly UserManager<ApplicationUser> _userManager;
     private readonly ILogger<PaymentLinksController> _logger;
 
     public PaymentLinksController(
         PaymentLinkService paymentLinkService,
         EscrowService escrowService,
+        EscrowRepository escrowRepository,
+        UserManager<ApplicationUser> userManager,
         ILogger<PaymentLinksController> logger)
     {
         _paymentLinkService = paymentLinkService;
         _escrowService = escrowService;
+        _escrowRepository = escrowRepository;
+        _userManager = userManager;
         _logger = logger;
     }
 
     /// <summary>
     /// Returns a fee preview — seller-side payout calculation without creating a link.
-    /// Useful for showing real-time fee breakdown as the seller types.
     /// </summary>
     [HttpGet("fee-preview")]
-    [Authorize(Roles = "Seller,SuperAdmin,SupportAgent,Admin")]
+    [Authorize]
     [ProducesResponseType(typeof(FeePreviewResult), 200)]
     public IActionResult GetFeePreview(
         [FromQuery] decimal unitPrice,
         [FromQuery] int quantity = 1,
-        [FromQuery] string currency = "NGN")
+        [FromQuery] string currency = "NGN",
+        [FromQuery] decimal deliveryFee = 0)
     {
         if (unitPrice <= 0)
             return BadRequest(new ErrorResponse("Unit price must be greater than zero", 400));
         if (quantity <= 0)
             return BadRequest(new ErrorResponse("Quantity must be greater than zero", 400));
 
-        var preview = PaymentLinkService.GetFeePreview(unitPrice, quantity, currency.ToUpperInvariant());
+        var preview = PaymentLinkService.GetFeePreview(unitPrice, quantity, currency.ToUpperInvariant(), deliveryFee);
         return Ok(preview);
     }
 
-    /// <summary>Creates a new payment link (seller action).</summary>
+    // ── Escrow ID Resolve (unified buyer/seller lookup) ─────────────────
+
+    /// <summary>
+    /// Resolves a user's Escrow ID to verified name + banded trust score.
+    /// Works for both buyer and seller roles — the Escrow ID is a unified identifier.
+    /// Rate-limited per seller and per IP (§5).
+    /// Used during payment link creation to confirm the buyer's identity.
+    /// </summary>
+    [HttpGet("~/api/v1/escrow/resolve/{escrowId}")]
+    [Authorize]
+    [EnableRateLimiting("BuyerIdLookup")]
+    [ProducesResponseType(typeof(BuyerResolveResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
+    [ProducesResponseType(typeof(ErrorResponse), 429)]
+    public async Task<IActionResult> ResolveByEscrowId(string escrowId)
+    {
+        // Validate checksum first (fast failure)
+        var cleanId = escrowId.Replace("-", "").Trim();
+        if (!EscrowIdGenerator.Validate(cleanId))
+            return NotFound(new ErrorResponse("User not found with that Escrow ID", 404));
+
+        // Find user by Escrow ID (checks both seller EscrowId and buyer BuyerEscrowId)
+        var user = await _userManager.Users
+            .Where(u => u.EscrowId == cleanId || u.BuyerEscrowId == cleanId)
+            .FirstOrDefaultAsync();
+
+        if (user is null)
+            return NotFound(new ErrorResponse("User not found with that Escrow ID", 404));
+
+        // Check account is active and verified
+        if (user.KYCStatus != Shared.Enums.KYCStatus.Verified)
+            return BadRequest(new ErrorResponse("Account has not completed identity verification", 400));
+
+        if (user.LockoutEnd.HasValue && user.LockoutEnd > DateTimeOffset.UtcNow)
+            return BadRequest(new ErrorResponse("Account is currently suspended", 400));
+
+        // Return verified name from NIN-verified record + banded trust score
+        var band = user.TrustScore switch
+        {
+            >= 75 => "Excellent",
+            >= 40 => "Average",
+            _ => "Low"
+        };
+
+        return Ok(new BuyerResolveResult(
+            user.Id,
+            user.FirstName,
+            user.LastName,
+            band,
+            user.TrustScore));
+    }
+
+    /// <summary>Creates a new payment link (seller action). Requires seller active role.</summary>
     [HttpPost]
-    [Authorize(Roles = "Seller,SuperAdmin,SupportAgent,Admin")]
+    [Authorize]
     [ProducesResponseType(typeof(PaymentLinkResult), 200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> CreateLink([FromBody] CreatePaymentLinkRequest request)
     {
         var userId = GetUserId();
+
+        // Verify seller has completed KYC and has an EscrowID — unverified sellers cannot create payment links
+        var seller = await _userManager.FindByIdAsync(userId.ToString());
+        if (seller is null)
+            return BadRequest(new ErrorResponse("Seller account not found", 400));
+
+        if (seller.KYCStatus != Shared.Enums.KYCStatus.Verified)
+            return BadRequest(new ErrorResponse(
+                "You must complete KYC verification before generating payment links. Visit your dashboard to start verification.", 400));
+
+        if (string.IsNullOrEmpty(seller.EscrowId))
+            return BadRequest(new ErrorResponse(
+                "Your account is not fully activated. Please contact support to receive your Escrow ID before generating payment links.", 400));
+
+        // Resolve buyer by Escrow ID
+        if (string.IsNullOrWhiteSpace(request.BuyerPublicId))
+            return BadRequest(new ErrorResponse("Buyer Escrow ID is required. Every payment link must lock to a specific buyer.", 400));
+
+        var cleanBuyerId = request.BuyerPublicId.Replace("-", "").Trim();
+        if (!EscrowIdGenerator.Validate(cleanBuyerId))
+            return BadRequest(new ErrorResponse("Invalid Escrow ID format", 400));
+
+        var buyer = await _userManager.Users
+            .Where(u => u.EscrowId == cleanBuyerId || u.BuyerEscrowId == cleanBuyerId)
+            .FirstOrDefaultAsync();
+
+        if (buyer is null)
+            return BadRequest(new ErrorResponse("Buyer not found. Please double-check the Escrow ID.", 400));
+
+        if (buyer.KYCStatus != Shared.Enums.KYCStatus.Verified)
+            return BadRequest(new ErrorResponse("Buyer has not completed identity verification", 400));
+
         var command = new CreatePaymentLinkCommand(
             userId, request.Description, request.DetailedDescription, request.Category,
             request.Quantity, request.UnitPrice, request.Currency ?? "NGN",
-            request.ExpiresAt, request.InspectionWindowHours);
+            request.ExpiresAt, request.InspectionWindowHours,
+            request.ImageUrls,
+            DeliveryFee: Math.Max(request.DeliveryFee, 0))
+        {
+            // Lock the buyer at creation time
+            LockedBuyerId = buyer.Id
+        };
 
         var result = await _paymentLinkService.CreateLinkAsync(command);
         if (result.IsFailure)
@@ -79,7 +182,7 @@ public class PaymentLinksController : BaseController
 
     /// <summary>
     /// Retrieves a payment link by token and records a view.
-    /// This is the API used by the hosted landing page.
+    /// Enriches the result with seller profile info (name, username, phone, trust score).
     /// Rate-limited: 20/min.
     /// </summary>
     [HttpGet("{token}")]
@@ -93,30 +196,55 @@ public class PaymentLinksController : BaseController
         if (result.IsFailure)
             return NotFound(new ErrorResponse(result.Error!, 404));
 
-        return Ok(result.Value!);
+        var enriched = await EnrichWithSellerProfile(result.Value!);
+        return Ok(enriched);
     }
 
     /// <summary>
     /// Redeems a payment link — creates an escrow transaction for the linked item.
     /// The buyer must be authenticated. Rate-limited: 20/min.
-    /// If the request is a browser form submission (Content-Type: form-urlencoded),
-    /// redirects to the landing page with success feedback instead of returning JSON.
+    /// Validates that the authenticated user matches the locked buyer (§4).
     /// </summary>
     [HttpPost("{token}/redeem")]
     [Authorize]
     [EnableRateLimiting("PayLink")]
     [ProducesResponseType(typeof(object), 200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
+    [ProducesResponseType(typeof(ErrorResponse), 403)]
     public async Task<IActionResult> RedeemLink(string token)
     {
         var buyerId = GetUserId();
 
-        // If the seller is redeeming their own link, reject it
+        // Verify the buyer has completed KYC and has an EscrowID
+        var buyer = await _userManager.FindByIdAsync(buyerId.ToString());
+        if (buyer is null)
+            return BadRequest(new ErrorResponse("Buyer account not found", 400));
+
+        if (buyer.KYCStatus != Shared.Enums.KYCStatus.Verified)
+            return BadRequest(new ErrorResponse(
+                "You must complete KYC verification before you can redeem payment links.", 400));
+
+        if (string.IsNullOrEmpty(buyer.EscrowId))
+            return BadRequest(new ErrorResponse(
+                "Your account is not fully activated. Please contact support to receive your Escrow ID.", 400));
+
         var link = await _paymentLinkService.GetLinkAsync(token);
         if (link.IsFailure)
             return BadRequest(new ErrorResponse(link.Error!, 400));
 
         var linkData = link.Value!;
+
+        // Buyer lock check (§4): verify the authenticated user is the locked buyer
+        var lockedBuyerId = await _paymentLinkService.GetLockedBuyerIdAsync(token);
+        if (lockedBuyerId.HasValue && lockedBuyerId.Value != buyerId)
+        {
+            _logger.LogWarning(
+                "Payment link {Token} redemption attempt by non-locked buyer {BuyerId}. Locked to {LockedBuyerId}",
+                token, buyerId, lockedBuyerId.Value);
+            return StatusCode(403, new ErrorResponse("This link is not provisioned for you", 403));
+        }
+
+        // If the seller is redeeming their own link, reject it
         if (buyerId == linkData.SellerUserId)
             return BadRequest(new ErrorResponse("You cannot redeem your own payment link", 400));
 
@@ -146,7 +274,6 @@ public class PaymentLinksController : BaseController
             "Payment link {Token} redeemed: Transaction={TxnId}, Buyer={BuyerId}, Seller={SellerId}, Amount={Amount}",
             token, txn.Id, buyerId, linkData.SellerUserId, linkData.EscrowAmount);
 
-        // Detect browser form submission — redirect to landing page with success feedback
         var isFormPost = Request.HasFormContentType;
         if (isFormPost)
         {
@@ -168,9 +295,9 @@ public class PaymentLinksController : BaseController
         });
     }
 
-    /// <summary>Lists the authenticated seller's payment links with optional status filter.</summary>
+    /// <summary>Lists the authenticated user's payment links with optional status filter.</summary>
     [HttpGet]
-    [Authorize(Roles = "Seller,SuperAdmin,SupportAgent,Admin")]
+    [Authorize]
     [ProducesResponseType(typeof(IReadOnlyList<PaymentLinkListItemResult>), 200)]
     public async Task<IActionResult> GetSellerLinks([FromQuery] PaymentLinkStatus? status = null)
     {
@@ -179,9 +306,9 @@ public class PaymentLinksController : BaseController
         return Ok(result.Value!);
     }
 
-    /// <summary>Returns analytics for the authenticated seller's payment links.</summary>
+    /// <summary>Returns analytics for the authenticated user's payment links.</summary>
     [HttpGet("analytics")]
-    [Authorize(Roles = "Seller,SuperAdmin,SupportAgent,Admin")]
+    [Authorize]
     [ProducesResponseType(typeof(PaymentLinkAnalyticsResult), 200)]
     public async Task<IActionResult> GetAnalytics()
     {
@@ -190,9 +317,9 @@ public class PaymentLinksController : BaseController
         return Ok(result.Value!);
     }
 
-    /// <summary>Cancels/deactivates a payment link (seller action).</summary>
+    /// <summary>Cancels/deactivates a payment link (owner action).</summary>
     [HttpDelete("{id:guid}")]
-    [Authorize(Roles = "Seller,SuperAdmin,SupportAgent,Admin")]
+    [Authorize]
     [ProducesResponseType(200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> CancelLink(Guid id)
@@ -205,11 +332,16 @@ public class PaymentLinksController : BaseController
         return Ok(new { message = "Payment link cancelled" });
     }
 
+    // ── Auth-Gated Landing Page (§4) ───────────────────────────────────
+
     /// <summary>
     /// Serves the hosted escrow landing page at /pay/{token}.
-    /// Shows item details, fee breakdown, and payment status.
-    /// Supports query params ?success=true&amp;txn={id} after a successful redemption redirect.
-    /// This is the buyer's entry point when they receive a payment link.
+    /// Per §4 of the buyer lock hardening spec:
+    ///   - Unauthenticated visitors see only a generic preview (no amount/product/seller info)
+    ///   - Authenticated visitors who match the locked buyer see full details
+    ///   - Authenticated visitors who DON'T match get a clear rejection
+    ///   - Already-funded/cancelled/expired links show appropriate status
+    ///   - Response includes Referrer-Policy: no-referrer
     /// </summary>
     [HttpGet("~/pay/{token}")]
     [AllowAnonymous]
@@ -218,27 +350,96 @@ public class PaymentLinksController : BaseController
     [ProducesResponseType(typeof(ErrorResponse), 404)]
     public async Task<IActionResult> LandingPage(string token, [FromQuery] bool? success = null, [FromQuery] Guid? txn = null)
     {
-        var result = await _paymentLinkService.GetLinkAsync(token);
-        if (result.IsFailure)
+        // Record access attempt for audit/fraud detection (§4, §7)
+        var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
+        var userAgent = Request.Headers.UserAgent.ToString();
+
+        var link = await _paymentLinkService.GetLinkAsync(token);
+        if (link.IsFailure)
         {
-            return View("PaymentLinkError", new ErrorResponse(result.Error!, 404));
+            await RecordAccessAttempt(token, null, null, LinkAccessResult.Expired, ipAddress, userAgent);
+            return View("PaymentLinkError", new ErrorResponse(link.Error!, 404));
         }
 
-        var model = new PaymentLinkLandingViewModel(result.Value!)
+        var linkData = link.Value!;
+        var userId = User.Identity?.IsAuthenticated == true ? GetUserId() : (Guid?)null;
+
+        // Check link/transaction status first
+        if (linkData.Status == "Expired" || linkData.Status == "Cancelled")
+        {
+            await RecordAccessAttempt(token, linkData.TransactionId, userId, LinkAccessResult.Expired, ipAddress, userAgent);
+            return View("PaymentLinkError", new ErrorResponse(
+                linkData.Status == "Expired"
+                    ? "This payment link has expired"
+                    : "This payment link has been cancelled", 410));
+        }
+
+        if (linkData.Status == "Used" && linkData.PaidAt.HasValue)
+        {
+            // Used + Paid = already funded
+            await RecordAccessAttempt(token, linkData.TransactionId, userId, LinkAccessResult.AlreadyFunded, ipAddress, userAgent);
+            var model = new PaymentLinkLandingViewModel(linkData)
+            {
+                AlreadyPaid = true,
+                RedeemedSuccessfully = success ?? false,
+                TransactionId = txn
+            };
+            return View("PaymentLinkLanding", model);
+        }
+
+        if (!User.Identity?.IsAuthenticated == true)
+        {
+            // §4.1 step 3: Unauthenticated → generic preview only
+            await RecordAccessAttempt(token, linkData.TransactionId, null, LinkAccessResult.Unauthenticated, ipAddress, userAgent);
+            var model = new PaymentLinkLandingViewModel(linkData)
+            {
+                RequiresAuth = true,
+                RedeemedSuccessfully = success ?? false,
+                TransactionId = txn
+            };
+            return View("PaymentLinkLanding", model);
+        }
+
+        // Authenticated — check buyer match (§4.1 step 4)
+        var lockedBuyerId = await _paymentLinkService.GetLockedBuyerIdAsync(token);
+        if (lockedBuyerId.HasValue && lockedBuyerId.Value != userId!.Value)
+        {
+            await RecordAccessAttempt(token, linkData.TransactionId, userId, LinkAccessResult.Mismatch, ipAddress, userAgent);
+            _logger.LogWarning(
+                "Payment link {Token} accessed by non-locked account {UserId}. Locked to {LockedBuyerId}",
+                token, userId, lockedBuyerId.Value);
+
+            // §4.1 step 4: Explicit rejection — show "not provisioned for you"
+            return View("PaymentLinkError", new ErrorResponse("This link is not provisioned for you", 403));
+        }
+
+        // Match! — show full details
+        await RecordAccessAttempt(token, linkData.TransactionId, userId, LinkAccessResult.Match, ipAddress, userAgent);
+
+        // Even on match, re-check buyer's account status (§4.1 step 5)
+        if (userId.HasValue)
+        {
+            var buyer = await _userManager.FindByIdAsync(userId.Value.ToString());
+            if (buyer is null || buyer.KYCStatus != Shared.Enums.KYCStatus.Verified)
+            {
+                return View("PaymentLinkError", new ErrorResponse(
+                    "Your account needs to complete identity verification before accessing this link", 403));
+            }
+        }
+
+        var viewModel = new PaymentLinkLandingViewModel(linkData)
         {
             RedeemedSuccessfully = success ?? false,
             TransactionId = txn
         };
-
-        return View("PaymentLinkLanding", model);
+        return View("PaymentLinkLanding", viewModel);
     }
 
     /// <summary>
-    /// Serves the seller dashboard at /seller/payment-links.
-    /// Shows all payment links with management actions and analytics.
+    /// Serves the payment links dashboard.
     /// </summary>
     [HttpGet("~/seller/payment-links")]
-    [Authorize(Roles = "Seller,SuperAdmin,SupportAgent,Admin")]
+    [Authorize]
     [ProducesResponseType(200)]
     public async Task<IActionResult> Dashboard()
     {
@@ -257,9 +458,9 @@ public class PaymentLinksController : BaseController
         return View("Dashboard", model);
     }
 
-    /// <summary>Extends the expiry of a payment link (seller action, default +7 days).</summary>
+    /// <summary>Extends the expiry of a payment link (owner action, default +7 days).</summary>
     [HttpPatch("{id:guid}/extend")]
-    [Authorize(Roles = "Seller,SuperAdmin,SupportAgent,Admin")]
+    [Authorize]
     [ProducesResponseType(200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> ExtendLinkExpiry(Guid id, [FromBody] ExtendPaymentLinkRequest request)
@@ -276,14 +477,10 @@ public class PaymentLinksController : BaseController
         return Ok(new { message = $"Payment link expiry extended by {extension.TotalDays} days" });
     }
 
-    // ── Dashboard Form Actions ────────────────────────────────────────────────
+    // ── Dashboard Form Actions ─────────────────────────────────────────
 
-    /// <summary>
-    /// Dashboard form-based cancel. Accepts POST from the seller dashboard form
-    /// and redirects back to /seller/payment-links with a status message.
-    /// </summary>
     [HttpPost("{id:guid}/dashboard-cancel")]
-    [Authorize(Roles = "Seller,SuperAdmin,SupportAgent,Admin")]
+    [Authorize]
     [ProducesResponseType(302)]
     public async Task<IActionResult> DashboardCancelLink(Guid id)
     {
@@ -295,12 +492,8 @@ public class PaymentLinksController : BaseController
         return Redirect("/seller/payment-links?success=Link+cancelled");
     }
 
-    /// <summary>
-    /// Dashboard form-based extend. Accepts POST from the seller dashboard form
-    /// and redirects back to /seller/payment-links with a status message.
-    /// </summary>
     [HttpPost("{id:guid}/dashboard-extend")]
-    [Authorize(Roles = "Seller,SuperAdmin,SupportAgent,Admin")]
+    [Authorize]
     [ProducesResponseType(302)]
     public async Task<IActionResult> DashboardExtendLink(Guid id, [FromForm] int extensionDays = 7)
     {
@@ -311,5 +504,47 @@ public class PaymentLinksController : BaseController
             return Redirect("/seller/payment-links?error=" + Uri.EscapeDataString(result.Error!));
 
         return Redirect("/seller/payment-links?success=Expiry+extended+by+" + extensionDays + "+days");
+    }
+
+    // ── Private Helpers ────────────────────────────────────────────────
+
+    private async Task<PaymentLinkResult> EnrichWithSellerProfile(PaymentLinkResult link)
+    {
+        var seller = await _userManager.FindByIdAsync(link.SellerUserId.ToString());
+        if (seller is null)
+            return link;
+
+        return link with
+        {
+            SellerName = $"{seller.FirstName} {seller.LastName}",
+            SellerUsername = seller.Username,
+            SellerPhone = seller.PhoneNumber,
+            SellerTrustScore = seller.TrustScore
+        };
+    }
+
+    /// <summary>
+    /// Records a payment link access attempt for audit and fraud detection (§4, §7).
+    /// </summary>
+    private async Task RecordAccessAttempt(
+        string token,
+        Guid? transactionId,
+        Guid? attemptedAccountId,
+        LinkAccessResult result,
+        string? ipAddress,
+        string? userAgent)
+    {
+        try
+        {
+            var tokenHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+            var attempt = new LinkAccessAttempt(
+                tokenHash, transactionId, attemptedAccountId, result, ipAddress, userAgent);
+
+            await _escrowRepository.AddLinkAccessAttemptAsync(attempt);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to record link access attempt for token");
+        }
     }
 }

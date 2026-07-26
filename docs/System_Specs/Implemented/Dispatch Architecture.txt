@@ -1,0 +1,229 @@
+Here's a full architecture design for your AI agent to implement, structured to slot into your existing escrow orchestrator rather than replace anything already built.
+
+---
+
+## 1. New Components to Add
+
+Your existing system has: Escrow Orchestrator (transaction state machine), Notification Service, Fraud/Risk Engine, and (from the prior phase) `delivery_record` + `rider_reputation`. Add three new services:
+
+| Component | Responsibility |
+|---|---|
+| **PIN Split Service** | Generates the 8-digit code, splits it, issues halves to seller/buyer, owns lockout logic |
+| **IVR Gateway Adapter** | Talks to your telephony provider (Africa's Talking, Termii, or similar with Nigerian toll-free/DTMF support), places/receives calls, captures DTMF, enforces call-timing rules |
+| **Call Verification Handler** | Webhook/callback receiver that interprets IVR call outcomes and drives `delivery_record` state transitions |
+
+These sit alongside, not inside, the Escrow Orchestrator — the orchestrator should only see clean state transitions (`DISPATCH_CONFIRMED`, `DELIVERY_CONFIRMED`, `DELIVERY_LOCKED`) coming from the Call Verification Handler, never telephony details.
+
+---
+
+## 2. Data Model
+
+Extend `delivery_record` from the prior design (replace the buyer-typed-PIN mechanism with this):
+
+```
+delivery_record
+  id
+  transaction_id (FK)
+  status: enum [
+    AWAITING_DISPATCH,
+    DISPATCH_PIN_ISSUED,
+    DISPATCH_CALL_IN_PROGRESS,
+    DISPATCH_CONFIRMED,
+    DISPATCH_LOCKED,
+    IN_TRANSIT,
+    DELIVERY_CALL_IN_PROGRESS,
+    DELIVERY_CONFIRMED,
+    DELIVERY_LOCKED,
+    DELIVERY_OVERDUE
+  ]
+  rider_or_bus_name
+  rider_phone_number            -- the bound number, both calls must match this
+  pickup_station_name (nullable)
+  full_code_hash                -- store hashed, never plaintext, 8-digit
+  seller_pin                    -- first 4 digits, shown only to seller
+  buyer_pin                     -- last 4 digits, shown only to buyer
+  dispatch_attempt_count        -- resets to 0 on reissue
+  delivery_attempt_count
+  dispatch_call_sid             -- provider's call reference
+  delivery_call_sid
+  dispatch_call_recording_url
+  delivery_call_recording_url
+  dispatch_confirmed_at
+  delivery_confirmed_at
+  handoff_photo_url             -- still mandatory, independent of call outcome
+  handoff_photo_taken_at
+  locked_reason (nullable)      -- e.g. "brute_force_suspected"
+  reissued_from_id (nullable)   -- points to prior locked record, for audit trail
+  created_at / updated_at
+```
+
+```
+ivr_call_log                    -- separate append-only table, never mutated
+  id
+  delivery_record_id (FK)
+  leg: enum [DISPATCH, DELIVERY]
+  direction: enum [OUTBOUND, INBOUND]
+  from_number
+  to_number
+  dtmf_entered (masked/hashed after verification)
+  result: enum [MATCH, MISMATCH, NO_ANSWER, DROPPED, TIMEOUT]
+  call_duration_ms
+  recording_url
+  created_at
+```
+
+```
+ivr_rate_limit_counter          -- system-wide, not per-transaction
+  window_start
+  window_type: enum [PER_MINUTE, PER_HOUR]
+  call_count
+  mismatch_count
+```
+
+Reuse `rider_reputation` from the prior design unchanged — it keys off `rider_phone_number`, and this flow feeds it the same way (increment on completed delivery, increment `disputed_deliveries_count` on dispute).
+
+---
+
+## 3. Core Flow — Dispatch Leg
+
+**Trigger:** transaction reaches `PAYMENT_CONFIRMED`, seller notified → `delivery_record` created at `AWAITING_DISPATCH`.
+
+**Step 3.1 — Code generation**
+- Seller submits rider name, phone, pickup station (if any), and the mandatory handoff photo — same as before.
+- On submit: PIN Split Service generates an 8-digit code, splits it into `seller_pin` (first 4) and `buyer_pin` (last 4), stores only `full_code_hash`.
+- Seller sees `seller_pin` in-app. Buyer is notified and shown `buyer_pin` in-app (not yet needed, but pre-issued so buyer isn't scrambling at delivery time).
+- Status → `DISPATCH_PIN_ISSUED`.
+- UI copy at this point, verbatim-ish: *"Give this 4-digit code to your rider only when you hand them the package in person. Never read it out over a phone call beforehand."*
+
+**Step 3.2 — Seller triggers the call**
+- At the physical point of handoff, seller taps "Confirm Dispatch" in-app.
+- This action does NOT submit the PIN through the app. It only triggers the IVR Gateway Adapter to place an **outbound call** to `rider_phone_number`.
+- Status → `DISPATCH_CALL_IN_PROGRESS`.
+
+**Step 3.3 — IVR script (outbound, to rider)**
+```
+[Recorded disclosure, ~2s]: "This call is recorded. Enter the 4-digit code
+given to you by the sender, followed by the hash key."
+[DTMF capture window, max 8s]
+```
+- Rider (who got the PIN verbally from the seller in person) enters it via keypad.
+- Call Verification Handler compares entered DTMF against `seller_pin` (via hash comparison against `full_code_hash`'s first half).
+- **Match** → `dispatch_confirmed_at` = now, status → `DISPATCH_CONFIRMED` → `IN_TRANSIT`. Log to `ivr_call_log` with `result: MATCH`.
+- **Mismatch** → increment `dispatch_attempt_count`, log `MISMATCH`. If `dispatch_attempt_count >= 3` → status → `DISPATCH_LOCKED`, `locked_reason = "max_attempts_exceeded"`, transaction flagged for manual review, notify both parties a new PIN reissue is required.
+- **No answer / dropped** → log accordingly, do not increment attempt count (this isn't a wrong guess, it's a connectivity failure) — trigger retry logic (§6).
+
+Target call duration ≤10s is the design goal, but timeout enforcement should allow up to ~15s before treating as `TIMEOUT`, per the network-variance concern — tune per carrier during pilot rather than hard-coding 10s as a failure threshold.
+
+---
+
+## 4. Core Flow — Delivery Leg
+
+**Trigger:** status is `IN_TRANSIT`.
+
+**Step 4.1 — Rider initiates the call**
+- At the point of delivery, buyer verbally gives the rider `buyer_pin` (buyer sees this in-app, same anti-phishing warning as seller's screen).
+- Rider dials the toll-free number (**inbound call**, rider → system). This is deliberate: caller ID on this inbound leg is checked against `rider_phone_number` for binding — an outbound call to the rider proves reachability, but an inbound call *from* the rider's declared number proves possession of that SIM at the point of delivery.
+
+**Step 4.2 — IVR script (inbound, from rider)**
+```
+[System identifies caller by ANI/caller ID against rider_phone_number
+ on the matching IN_TRANSIT delivery_record]
+[If ANI doesn't match any expected rider number: generic rejection message,
+ log as anomaly, do not reveal why]
+[Recorded disclosure, ~2s]: "This call is recorded. Enter the buyer's
+4-digit delivery code."
+[DTMF capture window, max 8s]
+```
+- Compare against `buyer_pin`.
+- **Match** → `delivery_confirmed_at` = now, status → `DELIVERY_CONFIRMED`. This triggers the existing inspection-window start in your escrow orchestrator, exactly as the app-based PIN did in the original design.
+- **Mismatch** → increment `delivery_attempt_count`, same 3-strike lockout → `DELIVERY_LOCKED`, manual review flag, both parties notified.
+- **No answer scenario doesn't apply here** (rider is the caller) — but **dropped call mid-DTMF** should prompt an immediate "call back within 5 minutes to retry, your entry was not recorded" system SMS to the rider number, rather than silently failing.
+
+**Note the asymmetry deliberately:** dispatch is a system-initiated outbound call (verifying the rider is reachable at the declared number and physically received the seller's PIN); delivery is a rider-initiated inbound call (verifying the call is genuinely coming from that same SIM at the moment of handoff). Don't collapse these into the same call direction — the direction itself is part of the binding proof.
+
+---
+
+## 5. Security & Fraud Controls
+
+**5.1 — Per-PIN lockout (mandatory)**
+- 3 failed DTMF attempts on either leg → immediate lock, no soft warnings. Locked `delivery_record` cannot be reopened by re-attempting; it requires an explicit reissue action (§7) that creates a fresh code and is itself logged and rate-limited per transaction (e.g., max 2 reissues before the transaction is force-escalated to manual admin handling).
+
+**5.2 — System-wide call/attempt rate limiting**
+- `ivr_rate_limit_counter` tracks calls and mismatches per minute/hour across the entire platform, independent of any single transaction.
+- If mismatch rate across the system spikes abnormally (e.g., >X mismatches/hour platform-wide, tuned after observing real baseline traffic), auto-throttle: temporarily require an additional short delay or CAPTCHA-style human check on new call attempts, and alert ops. This catches a distributed brute-force attempt that stays under the per-transaction 3-attempt limit by spreading guesses across many transactions.
+
+**5.3 — Caller ID / ANI spoofing awareness**
+- Do not treat ANI match as cryptographic proof — it's a strong signal, not a guarantee, since spoofing exists. Weight it alongside: PIN correctness, call timing relative to distance/dispatch time (fed to fraud engine), and the mandatory photo. Never make ANI match alone sufficient to auto-release funds without the PIN also matching.
+
+**5.4 — Anti-phishing messaging (both legs)**
+- Both the seller's and buyer's in-app PIN screens must show explicit, concrete warning text (not generic security boilerplate) — see §3.1 copy. Log a boolean "warning displayed" flag with timestamp for audit purposes.
+
+**5.5 — Fraud engine hook**
+- Feed the following signals into your existing fraud engine per delivery: time between `dispatch_confirmed_at` and `delivery_confirmed_at` versus expected transit time for the declared route/distance; any lockout events; ANI mismatches; rider phone number's rolling reputation score. Flag outliers for manual review rather than auto-completing the transaction silently.
+
+---
+
+## 6. Fallback & Edge Case Handling
+
+| Scenario | Handling |
+|---|---|
+| Rider doesn't answer outbound dispatch call | Auto-retry 2x at increasing intervals (e.g., 2 min, 10 min). If still unanswered, notify seller in-app: "Rider unreachable — retry or contact support." Status stays `DISPATCH_CALL_IN_PROGRESS`, does not lock. |
+| Call connects but drops mid-DTMF | Do not count as a failed attempt. Log as `DROPPED`, prompt automatic re-call within a short window. |
+| Rider changes mid-route (handoff to a second rider) | Not supported silently. Require the app flow to go back through seller re-declaring a new rider phone number before dispatch confirmation — this invalidates and reissues the code bound to the new number. Log the change as an audit event. |
+| Weak network / high latency | Do not hard-fail at exactly 10s. Allow a configurable ceiling (start at 15s) during pilot; tune per carrier using real call metric data before tightening. |
+| PIN locked (3 failed attempts) | Require reissue through the app by the seller (dispatch leg) or admin-mediated reissue (delivery leg, since buyer isn't the one calling) — see §7. |
+| Buyer never gets a chance to speak the code (rider rushes handoff) | This is a training/UX problem, not a system one — the app's delivery notification to the buyer should explicitly instruct: "Do not let the rider leave until you've given them this code and they've confirmed the call went through." Consider a short delay/confirmation screen on the buyer's side after the call resolves. |
+
+---
+
+## 7. Reissue Flow
+
+- A locked `delivery_record` cannot be un-locked in place. The system creates a **new** `delivery_record` with `reissued_from_id` pointing to the locked one, fresh `full_code_hash`, and status reset to `DISPATCH_PIN_ISSUED` (or `IN_TRANSIT`, depending which leg locked).
+- Max reissues per transaction: 2. On the 3rd lockout, auto-escalate to manual admin review — do not allow indefinite retries, since repeated lockouts on the same transaction is itself a strong fraud signal.
+- Every reissue is visible in the transaction's audit trail for dispute resolution later.
+
+---
+
+## 8. Compliance & Call Recording
+
+- Every call (both legs) opens with a recorded disclosure line before any DTMF capture — non-negotiable, standard IVR practice and expected under NDPR.
+- Recordings stored with the same retention/access policy you already apply to other transaction evidence (photo, chat logs) — link `recording_url` fields directly to the transaction for dispute review, but don't expose raw recordings in the buyer/seller-facing app; keep them accessible to admin/dispute-review roles only.
+- `ivr_call_log` is append-only — never update rows in place, only insert, so it holds up as evidence.
+
+---
+
+## 9. Cost & Ops Monitoring
+
+- Track toll-free minutes consumed per transaction as a first-class metric from day one (not an afterthought) — add a lightweight `telephony_cost_log` or reuse your existing ops metrics pipeline. This becomes an input to the value-based tiering decision from the earlier design (e.g., you may choose to only mandate the IVR flow above a certain transaction value once you see real per-call cost data, and allow a lighter-weight app-based PIN entry below it).
+- Set a dashboard alert threshold on system-wide call volume and mismatch rate — this doubles as both a cost control and the fraud signal from §5.2.
+
+---
+
+## 10. Integration Points with Existing Escrow Orchestrator
+
+The orchestrator should only need to react to these events, nothing lower-level:
+
+```
+delivery_record.status → DISPATCH_CONFIRMED   → orchestrator: transaction moves to IN_TRANSIT (if not already inferred)
+delivery_record.status → DELIVERY_CONFIRMED   → orchestrator: start inspection window (existing logic, unchanged)
+delivery_record.status → DISPATCH_LOCKED / DELIVERY_LOCKED → orchestrator: flag transaction for manual review (reuse existing fraud-flag pathway)
+delivery_record.status → DELIVERY_OVERDUE     → orchestrator: reuse existing overdue-handling from prior design (grace timers, "still waiting" ping)
+```
+
+Keep the mandatory handoff photo requirement and the "still waiting" grace-period mechanism from the earlier design entirely intact — this IVR mechanism replaces the *app-typed PIN* piece of the original design, not the photo evidence or timer logic. Both should keep running as parallel, independent evidence sources.
+
+---
+
+## 11. Build Order
+
+1. Data model (§2) + PIN Split Service (generation, hashing, splitting) — no telephony yet, just verify code lifecycle in isolation.
+2. IVR Gateway Adapter integration with your chosen telephony provider — get a single outbound call + DTMF capture working end-to-end in a sandbox environment.
+3. Dispatch leg full flow (§3) including lockout (§5.1) — this is your first shippable slice.
+4. Delivery leg full flow (§4), including ANI-based binding check.
+5. Rate limiting (§5.2) and fraud engine hooks (§5.5) — do not skip before wider rollout, this is the mandatory fix from the discussion.
+6. Reissue flow (§7) and edge cases (§6) — test dropped calls and no-answer scenarios explicitly with real carrier conditions across MTN/Glo/Airtel/9mobile before considering this production-ready.
+7. Call recording/compliance (§8) and cost monitoring (§9) — required before processing real transaction volume, not optional polish.
+
+
+
+

@@ -131,7 +131,7 @@ public class RedisStepUpService : IStepUpService
         return stepUpToken;
     }
 
-    public async Task<bool> ValidateStepUpTokenAsync(Guid userId, string token, CancellationToken cancellationToken = default)
+    public async Task<bool> ValidateStepUpTokenAsync(Guid userId, string token, string? actionType = null, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrEmpty(token))
             return false;
@@ -142,13 +142,16 @@ public class RedisStepUpService : IStepUpService
         var exists = await _redis.KeyExistsAsync(tokenKey);
         if (!exists)
         {
-            _logger.LogWarning("Step-up token validation failed for user {UserId}: token not found or expired", userId);
+            _logger.LogWarning(
+                "Step-up token validation failed for user {UserId}: token not found or expired (action={ActionType})",
+                userId, actionType ?? "any");
             return false;
         }
 
         // Single-use: delete the token immediately after successful validation
         await _redis.KeyDeleteAsync(tokenKey);
-        _logger.LogInformation("Step-up token consumed for user {UserId}", userId);
+        _logger.LogInformation("Step-up token consumed for user {UserId} (action={ActionType})",
+            userId, actionType ?? "any");
 
         return true;
     }

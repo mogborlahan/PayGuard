@@ -3,6 +3,7 @@ using PayGuard.Dispute.Application;
 using PayGuard.Dispute.Domain;
 using PayGuard.Notifications.Application;
 using PayGuard.Notifications.Infrastructure;
+using PayGuard.Shared.Abstractions;
 using PayGuard.Shared.Extensions;
 using PayGuard.Shared.Enums;
 
@@ -14,29 +15,22 @@ public class DisputeService
 {
     private readonly DisputeRepository _repository;
     private readonly NotificationService _notificationService;
+    private readonly IDistributedLockService _lockService;
     private readonly ILogger<DisputeService> _logger;
+
+    private static string LockKey(Guid disputeId) => $"dispute:{disputeId:N}";
+    private static readonly TimeSpan LockTimeout = TimeSpan.FromSeconds(10);
 
     public DisputeService(
         DisputeRepository repository,
         NotificationService notificationService,
+        IDistributedLockService lockService,
         ILogger<DisputeService> logger)
     {
         _repository = repository;
         _notificationService = notificationService;
+        _lockService = lockService;
         _logger = logger;
-    }
-
-    private async Task NotifyAsync(Guid userId, string eventType, string subject, string body)
-    {
-        try
-        {
-            await _notificationService.SendAsync(new SendNotificationCommand(
-                userId, eventType, "in-app", userId.ToString(), subject, body));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Failed to send notification for event {EventType} to user {UserId}", eventType, userId);
-        }
     }
 
     public async Task<Result<DisputeResult>> OpenDisputeAsync(OpenDisputeCommand command)
@@ -48,10 +42,9 @@ public class DisputeService
         var dispute = new Dispute(command.TransactionId, command.OpenedBy, command.Reason);
         await _repository.AddAsync(dispute);
 
-        // Notify the other party that a dispute has been opened
         await NotifyAsync(command.OpenedBy, "dispute.opened",
             "Dispute Opened",
-            $"Your dispute has been opened and is awaiting review.");
+            "Your dispute has been opened and is awaiting review.");
 
         return Result.Success(Map(dispute));
     }
@@ -88,76 +81,88 @@ public class DisputeService
 
     public async Task<Result<DisputeEvidenceResult>> AddEvidenceAsync(AddEvidenceCommand command)
     {
-        var dispute = await _repository.GetByIdAsync(command.DisputeId);
+        return await WithLock(command.DisputeId, async () =>
+        {
+            var dispute = await _repository.GetByIdAsync(command.DisputeId);
         if (dispute is null)
             return Result.Failure<DisputeEvidenceResult>("Dispute not found");
 
         if (dispute.Status != DisputeStatus.Open && dispute.Status != DisputeStatus.UnderReview)
             return Result.Failure<DisputeEvidenceResult>("Cannot add evidence to a resolved or dismissed dispute");
 
-        dispute.AddEvidence(command.UploadedBy, command.FileUrl, command.Description);
-        await _repository.UpdateAsync(dispute);
+            dispute.AddEvidence(command.UploadedBy, command.FileUrl, command.Description);
+            await _repository.UpdateAsync(dispute);
 
-        var evidence = dispute.Evidence.Last();
-        return Result.Success(new DisputeEvidenceResult(
-            evidence.Id, evidence.UploadedBy, evidence.FileUrl, evidence.Description, evidence.CreatedAt));
+            var evidence = dispute.Evidence.Last();
+            return Result.Success(new DisputeEvidenceResult(
+                evidence.Id, evidence.UploadedBy, evidence.FileUrl, evidence.Description, evidence.CreatedAt));
+        });
     }
 
     public async Task<Result<DisputeResult>> EscalateDisputeAsync(EscalateDisputeCommand command)
     {
-        var dispute = await _repository.GetByIdAsync(command.DisputeId);
-        if (dispute is null)
-            return Result.Failure<DisputeResult>("Dispute not found");
+        return await WithLock(command.DisputeId, async () =>
+        {
+            var dispute = await _repository.GetByIdAsync(command.DisputeId);
+            if (dispute is null)
+                return Result.Failure<DisputeResult>("Dispute not found");
 
-        if (dispute.Status != DisputeStatus.Open)
-            return Result.Failure<DisputeResult>("Only open disputes can be escalated");
+            if (dispute.Status != DisputeStatus.Open)
+                return Result.Failure<DisputeResult>("Only open disputes can be escalated");
 
-        dispute.Escalate(command.EscalatedBy, command.Notes);
-        await _repository.UpdateAsync(dispute);
+            dispute.Escalate(command.EscalatedBy, command.Notes);
+            await _repository.UpdateAsync(dispute);
 
-        await NotifyAsync(dispute.OpenedBy, "dispute.escalated",
-            "Dispute Under Review",
-            $"Your dispute has been escalated and is now under review by an admin.");
+            await NotifyAsync(dispute.OpenedBy, "dispute.escalated",
+                "Dispute Under Review",
+                "Your dispute has been escalated and is now under review by an admin.");
 
-        return Result.Success(Map(dispute));
+            return Result.Success(Map(dispute));
+        });
     }
 
     public async Task<Result<DisputeResult>> ResolveDisputeAsync(ResolveDisputeCommand command)
     {
-        var dispute = await _repository.GetByIdAsync(command.DisputeId);
-        if (dispute is null)
-            return Result.Failure<DisputeResult>("Dispute not found");
+        return await WithLock(command.DisputeId, async () =>
+        {
+            var dispute = await _repository.GetByIdAsync(command.DisputeId);
+            if (dispute is null)
+                return Result.Failure<DisputeResult>("Dispute not found");
 
-        if (dispute.Status != DisputeStatus.Open && dispute.Status != DisputeStatus.UnderReview)
-            return Result.Failure<DisputeResult>("Dispute is already resolved or dismissed");
+            if (dispute.Status != DisputeStatus.Open && dispute.Status != DisputeStatus.UnderReview)
+                return Result.Failure<DisputeResult>("Dispute is already resolved or dismissed");
 
-        dispute.Resolve(command.ResolvedBy, command.Resolution, command.AdminNotes);
-        await _repository.UpdateAsync(dispute);
+            dispute.Resolve(command.ResolvedBy, command.Resolution, command.Severity, command.FaultParty, command.AdminNotes);
+            await _repository.UpdateAsync(dispute);
 
-        await NotifyAsync(dispute.OpenedBy, "dispute.resolved",
-            "Dispute Resolved",
-            $"Your dispute has been resolved. Resolution: {command.Resolution}");
+            await NotifyAsync(dispute.OpenedBy, "dispute.resolved",
+                "Dispute Resolved",
+                $"Your dispute has been resolved. Resolution: {command.Resolution}");
 
-        return Result.Success(Map(dispute));
+            return Result.Success(Map(dispute));
+        });
     }
 
     public async Task<Result<DisputeResult>> DismissDisputeAsync(DismissDisputeCommand command)
     {
-        var dispute = await _repository.GetByIdAsync(command.DisputeId);
-        if (dispute is null)
-            return Result.Failure<DisputeResult>("Dispute not found");
+        return await WithLock(command.DisputeId, async () =>
+        {
+            var dispute = await _repository.GetByIdAsync(command.DisputeId);
+            if (dispute is null)
+                return Result.Failure<DisputeResult>("Dispute not found");
 
-        if (dispute.Status != DisputeStatus.Open && dispute.Status != DisputeStatus.UnderReview)
-            return Result.Failure<DisputeResult>("Dispute is already resolved or dismissed");
+            if (dispute.Status != DisputeStatus.Open && dispute.Status != DisputeStatus.UnderReview)
+                return Result.Failure<DisputeResult>("Dispute is already resolved or dismissed");
 
-        dispute.Dismiss(command.DismissedBy, command.Reason, command.AdminNotes);
-        await _repository.UpdateAsync(dispute);
+            dispute.Dismiss(command.DismissedBy, command.Reason, command.AdminNotes);
+            await _repository.UpdateAsync(dispute);
 
-        await NotifyAsync(dispute.OpenedBy, "dispute.dismissed",
-            "Dispute Dismissed",
-            $"Your dispute has been dismissed. Reason: {command.Reason}");
+            await NotifyAsync(dispute.OpenedBy, "dispute.dismissed",
+                "Dispute Dismissed",
+                $"Your dispute has been dismissed. Reason: {command.Reason}");
 
-        return Result.Success(Map(dispute));
+            return Result.Success(Map(dispute));
+        });
     }
 
     public async Task<Result<DisputeMessageResult>> AddMessageAsync(AddMessageCommand command)
@@ -187,6 +192,28 @@ public class DisputeService
         return Result.Success<IReadOnlyList<DisputeMessageResult>>(
             messages.Select(m => new DisputeMessageResult(
                 m.Id, m.SenderId, m.Message, m.IsAdminMessage, m.CreatedAt)).ToList());
+    }
+
+    private async Task<Result<T>> WithLock<T>(Guid disputeId, Func<Task<Result<T>>> action)
+    {
+        await using var handle = await _lockService.AcquireLockAsync(LockKey(disputeId), LockTimeout);
+        if (handle is null)
+            return Result.Failure<T>("Unable to process request right now due to high concurrency. Please try again.");
+
+        return await action();
+    }
+
+    private async Task NotifyAsync(Guid userId, string eventType, string subject, string body)
+    {
+        try
+        {
+            await _notificationService.SendAsync(new SendNotificationCommand(
+                userId, eventType, "in-app", userId.ToString(), subject, body));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to send notification for event {EventType} to user {UserId}", eventType, userId);
+        }
     }
 
     private static DisputeResult Map(Domain.Dispute d) => new(

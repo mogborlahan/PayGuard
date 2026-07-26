@@ -29,25 +29,46 @@ public partial class FraudDetectionService
         decimal averageTransactionAmount,
         CancellationToken cancellationToken = default)
     {
-        // The F# module also accepts userAgeDays and isNewUser, but those require
-        // data from the Identity module. For now we pass sensible defaults (30 days, not new).
-        // These can be enriched when Identity → Escrow integration is added.
-        const int defaultUserAgeDays = 30;
-        const bool defaultIsNewUser = false;
+        // 🐴 ponytail: This overload hardcodes user age/new-user defaults for backward compatibility
+        // with existing callers. New code should use the overload with explicit
+        // userAgeDays and isNewUser parameters. The values (30 days, not new) are
+        // placeholders — the Identity module integration to pass real values is
+        // tracked as a P2 improvement.
+        return AnalyzeTransactionAsync(amount, currency, transactionCount24h,
+            averageTransactionAmount, 30, false, cancellationToken);
+    }
 
+    /// <summary>
+    /// Analyzes a transaction for fraud indicators with explicit user age and new-user flags.
+    /// Both <paramref name="userAgeDays"/> and <paramref name="isNewUser"/> should come from
+    /// the Identity module's registration data. The intent of providing both is that
+    /// <paramref name="isNewUser"/> captures accounts created within the current session/grace
+    /// period, while <paramref name="userAgeDays"/> captures the actual account age for scoring.
+    /// </summary>
+    public virtual Task<FraudCheckResult> AnalyzeTransactionAsync(
+        decimal amount,
+        string currency,
+        int transactionCount24h,
+        decimal averageTransactionAmount,
+        int userAgeDays,
+        bool isNewUser,
+        CancellationToken cancellationToken = default)
+    {
         var rawResult = analyzeTransactionForCSharp(
             amount,
             currency,
-            defaultUserAgeDays,
+            userAgeDays,
             transactionCount24h,
-            defaultIsNewUser,
+            isNewUser,
             averageTransactionAmount);
 
         var result = ParseResult(rawResult);
 
         _logger.LogDebug(
-            "Fraud check: Amount={Amount} {Currency}, Tx24h={TxCount}, Avg={AvgAmount} → Score={Score}, Level={Level}, Action={Action}",
+            "Fraud check: Amount={Amount} {Currency}, Tx24h={TxCount}, Avg={AvgAmount}, " +
+            "UserAge={UserAgeDays}d, IsNew={IsNewUser} -> Score={Score}, Level={Level}, Action={Action}",
             amount, currency, transactionCount24h, averageTransactionAmount,
+            userAgeDays, isNewUser,
             result.Score, result.Level, result.RecommendedAction);
 
         return Task.FromResult(result);

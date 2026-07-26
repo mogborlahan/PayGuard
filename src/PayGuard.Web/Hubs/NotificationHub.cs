@@ -10,7 +10,7 @@ namespace PayGuard.Web.Hubs;
 ///
 /// Connected to by:
 ///   - Web frontends (live notification badge updates)
-///   - MAUI mobile client (push notification fallback)
+///   - React Native mobile client (push notification fallback)
 ///
 /// Server-side sends via:
 ///   <c>IHubContext&lt;NotificationHub&gt;.Clients.Group("user:{userId}").SendAsync("NotificationReceived", ...)</c>

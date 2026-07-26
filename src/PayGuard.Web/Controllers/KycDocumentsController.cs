@@ -62,6 +62,19 @@ public class KycDocumentsController : BaseController
 
         var userId = GetUserId();
 
+        // Only sellers can upload KYC documents (BusinessRegistration) — 
+        // buyers auto-verify NIN, BVN, face, phone, and email through the system.
+        var user = await _userManager.FindByIdAsync(userId.ToString());
+        if (user is not null)
+        {
+            var roles = await _userManager.GetRolesAsync(user);
+            bool isSeller = roles.Any(r => r.Equals("Seller", StringComparison.OrdinalIgnoreCase));
+            if (!isSeller)
+                return BadRequest(new ErrorResponse(
+                    "Only sellers can upload business verification documents. Buyers complete verification through NIN, BVN, and face/liveness checks.", 400));
+        }
+
+
         try
         {
             // Upload to MinIO
@@ -111,6 +124,19 @@ public class KycDocumentsController : BaseController
 
         var userId = GetUserId();
 
+        // Only sellers can resubmit KYC documents — 
+        // buyers auto-verify through NIN, BVN, face, phone, and email.
+        var user = await _userManager.FindByIdAsync(userId.ToString());
+        if (user is not null)
+        {
+            var roles = await _userManager.GetRolesAsync(user);
+            bool isSeller = roles.Any(r => r.Equals("Seller", StringComparison.OrdinalIgnoreCase));
+            if (!isSeller)
+                return BadRequest(new ErrorResponse(
+                    "Only sellers can resubmit business verification documents.", 400));
+        }
+
+
         try
         {
             // Upload to MinIO
@@ -128,7 +154,7 @@ public class KycDocumentsController : BaseController
                 return BadRequest(new ErrorResponse(result.Error!, 400));
 
             // Reset user's KYC status back to Pending since they've resubmitted
-            var user = await _userManager.FindByIdAsync(userId.ToString());
+            // user variable already declared above for the seller role check
             if (user is not null && user.KYCStatus != KYCStatus.Pending)
             {
                 user.KYCStatus = KYCStatus.Pending;

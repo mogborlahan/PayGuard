@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PayGuard — Test App</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%236366f1'/><text x='16' y='22' font-size='18' font-weight='bold' text-anchor='middle' fill='white'>PG</text></svg>">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="app.css">
+</head>
+<body>
+    <div id="app"></div>
+
+    <!-- Core module (defines state, api helpers, icons, sidebar, routing) -->
+    <script src="app.js"></script>
+
+    <!-- View modules (each depends only on app.js) -->
+    <script src="auth.js"></script>
+    <script src="dashboard.js"></script>
+    <script src="transactions.js"></script>
+    <script src="escrow.js"></script>
+    <script src="profile.js"></script>
+    <script src="notifications.js"></script>
+    <script src="disputes.js"></script>
+    <script src="kyc.js"></script>
+</body>
+</html>

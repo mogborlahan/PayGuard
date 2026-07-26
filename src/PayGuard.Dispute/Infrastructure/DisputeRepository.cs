@@ -70,4 +70,14 @@ public class DisputeRepository
         _context.Disputes.Update(dispute);
         await _context.SaveChangesAsync();
     }
+
+    public async Task AddFaultLinkAsync(DisputeFaultLink faultLink)
+    {
+        await _context.DisputeFaultLinks.AddAsync(faultLink);
+        await _context.SaveChangesAsync();
+    }
+
+    public async Task<DisputeFaultLink?> GetFaultLinkByDisputeAsync(Guid disputeId) =>
+        await _context.DisputeFaultLinks
+            .FirstOrDefaultAsync(f => f.DisputeId == disputeId);
 }

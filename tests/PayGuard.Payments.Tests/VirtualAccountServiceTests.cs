@@ -43,9 +43,25 @@ public class VirtualAccountServiceTests
                 It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Mock.Of<IAsyncDisposable>());
 
+        var mockProvider = new Mock<IPaymentProviderAdapter>();
+        mockProvider.Setup(p => p.ProviderName).Returns("paystack");
+        mockProvider.Setup(p => p.Capabilities).Returns(ProviderCapabilities.All);
+
+        var mockSelector = new Mock<IAdapterSelector<IPaymentProviderAdapter>>();
+        mockSelector.Setup(s => s.GetActiveAdapter(It.IsAny<string?>())).Returns(mockProvider.Object);
+        mockSelector.Setup(s => s.GetAllAdapters()).Returns(new[] { mockProvider.Object });
+        mockSelector.Setup(s => s.GetAllAdapterInfos()).Returns(new[]
+        {
+            new AdapterProviderInfo("paystack", true, 1, true, "Healthy")
+        });
+        mockSelector.Setup(s => s.CurrentRoutingMode).Returns(RoutingMode.SingleActive);
+        mockSelector.Setup(s => s.ActiveProviderName).Returns("paystack");
+
+        var providerRegistry = new ProviderRegistry(mockSelector.Object, Mock.Of<ILogger<ProviderRegistry>>());
         _paymentService = new PaymentService(
             _repository.Object,
             _paystackClient.Object,
+            providerRegistry,
             _lockService.Object,
             _redis.Object,
             _configuration.Object,

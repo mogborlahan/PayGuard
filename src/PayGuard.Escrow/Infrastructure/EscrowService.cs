@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using PayGuard.Escrow.Application;
 using PayGuard.Escrow.Domain;
@@ -5,6 +6,7 @@ using PayGuard.EscrowEngine;
 using PayGuard.Notifications.Application;
 using PayGuard.Notifications.Infrastructure;
 using PayGuard.Shared.Abstractions;
+using PayGuard.Shared.Enums;
 using PayGuard.Shared.Extensions;
 using TransactionStatus = PayGuard.Shared.Enums.TransactionStatus;
 
@@ -13,10 +15,15 @@ namespace PayGuard.Escrow.Infrastructure;
 public class EscrowService
 {
     private readonly EscrowRepository _repository;
+    private readonly EscrowDbContext _dbContext;
     private readonly IDistributedLockService _lockService;
     private readonly NotificationService _notificationService;
     private readonly IEventBus _eventBus;
     private readonly FraudDetectionService _fraudDetection;
+    private readonly IKycStatusCheck _kycStatusCheck;
+    private readonly IKillSwitchCheck _killSwitchCheck;
+    private readonly ISettlementService _settlementService;
+    private readonly EscrowRuleOverrideService _ruleOverrideService;
     private readonly ILogger<EscrowService> _logger;
 
     public EscrowService(
@@ -25,6 +32,11 @@ public class EscrowService
         NotificationService notificationService,
         IEventBus eventBus,
         FraudDetectionService fraudDetection,
+        IKycStatusCheck kycStatusCheck,
+        IKillSwitchCheck killSwitchCheck,
+        ISettlementService settlementService,
+        EscrowRuleOverrideService ruleOverrideService,
+        EscrowDbContext dbContext,
         ILogger<EscrowService> logger)
     {
         _repository = repository;
@@ -32,6 +44,11 @@ public class EscrowService
         _notificationService = notificationService;
         _eventBus = eventBus;
         _fraudDetection = fraudDetection;
+        _kycStatusCheck = kycStatusCheck;
+        _killSwitchCheck = killSwitchCheck;
+        _settlementService = settlementService;
+        _ruleOverrideService = ruleOverrideService;
+        _dbContext = dbContext;
         _logger = logger;
     }
 
@@ -132,25 +149,142 @@ public class EscrowService
         if (command.Amount <= 0)
             return Result.Failure<TransactionResult>("Amount must be greater than zero");
 
-        var transaction = new Transaction(
-            command.BuyerId,
-            command.SellerId,
-            command.Amount,
-            command.Currency,
-            command.Description,
-            command.TimelineDays);
+        // Kill switch check (§13.6): halt all new escrows
+        if (await _killSwitchCheck.IsNewEscrowsHaltedAsync())
+            return Result.Failure<TransactionResult>(
+                "New escrow creation is temporarily disabled. Please try again later.");
 
-        await _repository.AddAsync(transaction);
+        // KYC enforcement (§2, §7 non-negotiable): both buyer and seller must have verified identity
+        var buyerVerified = await _kycStatusCheck.IsIdentityVerifiedAsync(command.BuyerId);
+        var sellerVerified = await _kycStatusCheck.IsIdentityVerifiedAsync(command.SellerId);
 
-        // Run fraud detection on the buyer for this new transaction
-        var fraudResult = await RunFraudCheckAsync(command.BuyerId, command.Amount, command.Currency);
+        if (!buyerVerified)
+            return Result.Failure<TransactionResult>(
+                "Buyer identity verification is required before creating a transaction. Please complete KYC verification first.");
 
-        if (fraudResult is not null)
-            transaction.SetFraudOnLastEvent(fraudResult.Score, fraudResult.Level, fraudResult.RecommendedAction);
+        if (!sellerVerified)
+            return Result.Failure<TransactionResult>(
+                "Seller identity verification is required before creating a transaction. Please ensure the seller has completed KYC verification.");
 
-        await _eventBus.PublishAsync(MakeEvent(transaction, "created", command.BuyerId, fraudResult: fraudResult));
+        // CBN Tier 3 volume limits enforcement (§2b):
+        // Sellers without KYB (no CAC/TIN) are capped at:
+        //   - Per-transaction: ₦2,000,000 max
+        //   - Daily cumulative: ₦5,000,000 max
+        //   - Monthly cumulative: ₦20,000,000 max
+        var sellerKybVerified = await _kycStatusCheck.IsKybVerifiedAsync(command.SellerId);
+        if (!sellerKybVerified)
+        {
+            // Per-transaction limit
+            if (command.Amount > 2_000_000m)
+                return Result.Failure<TransactionResult>(
+                    "Per-transaction limit for unverified sellers is ₦2,000,000. " +
+                    "Complete KYB (business verification) to increase your limit. " +
+                    "Visit your dashboard and upload your business registration documents.");
 
-        return Result.Success(Map(transaction));
+            // Daily cumulative limit
+            var dailySince = DateTime.UtcNow.Date;
+            var dailyVolume = await _repository.GetSellerTransactionVolumeAsync(command.SellerId, dailySince);
+            if (dailyVolume + command.Amount > 5_000_000m)
+                return Result.Failure<TransactionResult>(
+                    "Daily cumulative limit of ₦5,000,000 exceeded for unverified sellers. " +
+                    "Complete KYB (business verification) to increase your limit.");
+
+            // Monthly cumulative limit
+            var monthlySince = new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+            var monthlyVolume = await _repository.GetSellerTransactionVolumeAsync(command.SellerId, monthlySince);
+            if (monthlyVolume + command.Amount > 20_000_000m)
+            {
+                // Log admin alert when seller hits ₦20M Growth KYB threshold
+                _logger.LogWarning(
+                    "GROWTH KYB TRIGGERED for seller {SellerId}: monthly volume {MonthlyVolume:N0} + new tx {NewAmount:N0} exceeds ₦20M limit. " +
+                    "Payouts paused until KYB is completed.",
+                    command.SellerId, monthlyVolume, command.Amount);
+
+                // Broadcast admin alert via notification service
+                try
+                {
+                    await _notificationService.SendAsync(new SendNotificationCommand(
+                        Guid.Empty, "growth.kyb.triggered", "in-app", "admin-broadcast",
+                        "⛔ Growth KYB Threshold Triggered",
+                        $"Seller {command.SellerId} hit the ₦20M monthly volume threshold (₦{monthlyVolume + command.Amount:N0}) without KYB. " +
+                        $"New transaction of ₦{command.Amount:N0} blocked. Payouts paused until KYB is completed."));
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to send Growth KYB admin notification");
+                }
+
+                return Result.Failure<TransactionResult>(
+                    "Monthly cumulative limit of ₦20,000,000 exceeded for unverified sellers. " +
+                    "You have reached the ₦20M milestone — please complete KYB (business verification) " +
+                    "to continue transacting. Upload your CAC/TIN documents in your dashboard.");
+            }
+        }
+
+        // EscrowID enforcement: both buyer and seller must have their EscrowID assigned
+        var buyerHasEscrow = await _kycStatusCheck.HasEscrowIdAsync(command.BuyerId);
+        if (!buyerHasEscrow)
+            return Result.Failure<TransactionResult>(
+                "Buyer account is not fully activated. The buyer must have an Escrow ID assigned.");
+
+        var sellerHasEscrow = await _kycStatusCheck.HasEscrowIdAsync(command.SellerId);
+        if (!sellerHasEscrow)
+            return Result.Failure<TransactionResult>(
+                "Seller account is not fully activated. The seller must have an Escrow ID assigned.");
+
+        try
+        {
+            var transaction = new Transaction(
+                command.BuyerId,
+                command.SellerId,
+                command.Amount,
+                command.Currency,
+                command.Description,
+                command.TimelineDays);
+
+            await _repository.AddAsync(transaction);
+
+            // Run fraud detection on the buyer for this new transaction
+            var fraudResult = await RunFraudCheckAsync(command.BuyerId, command.Amount, command.Currency);
+
+            if (fraudResult is not null)
+                transaction.SetFraudOnLastEvent(fraudResult.Score, fraudResult.Level, fraudResult.RecommendedAction);
+
+            try
+            {
+                await _eventBus.PublishAsync(MakeEvent(transaction, "created", command.BuyerId, fraudResult: fraudResult));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to publish transaction created event for {TxnId}", transaction.Id);
+            }
+
+            // ── Buyer notification on lock (§2.4) ─────────────────────
+            // The referenced buyer gets notified the moment they're locked to a new transaction.
+            try
+            {
+                await _notificationService.SendAsync(new SendNotificationCommand(
+                    command.BuyerId, "transaction.locked", "in-app", command.BuyerId.ToString(),
+                    "You've been added as a buyer",
+                    $"You've been added as the buyer on a new escrow transaction ({transaction.Reference}). " +
+                    $"Amount: {command.Currency} {command.Amount:N2}. Please check your dashboard for details."));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to send buyer lock notification to {UserId}", command.BuyerId);
+            }
+
+            return Result.Success(Map(transaction));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to create transaction");
+            var innerMsg = ex.InnerException?.Message;
+            var fullMsg = innerMsg != null
+                ? $"{ex.Message}: {innerMsg}"
+                : ex.Message;
+            return Result.Failure<TransactionResult>($"An error occurred while creating the transaction: {fullMsg}");
+        }
     }
 
     public virtual async Task<Result<TransactionDetailResult>> GetTransactionAsync(Guid id)
@@ -181,6 +315,110 @@ public class EscrowService
     }
 
     /// <summary>
+    /// Reassigns the locked buyer on a transaction — only allowed while AwaitingFunding (§2.3).
+    /// Every reassignment is audited via a BuyerReassignment entry.
+    /// Seller-facing: validates the actor is the transaction's seller.
+    /// </summary>
+    public async Task<Result<TransactionResult>> ReassignBuyerAsync(ReassignBuyerCommand command)
+    {
+        var transaction = await _repository.GetByIdAsync(command.TransactionId);
+        if (transaction is null)
+            return Result.Failure<TransactionResult>("Transaction not found");
+
+        // Verify the actor is the seller
+        if (transaction.SellerId != command.ActorId)
+            return Result.Failure<TransactionResult>("Only the seller can reassign the buyer for this transaction");
+
+        return await ExecuteReassignBuyerAsync(transaction, command.NewBuyerId, command.ActorId, command.Reason);
+    }
+
+    /// <summary>
+    /// Admin reassignment — skips the seller-id check so admins can reassign
+    /// buyers on any transaction. Follows the AdminXxxAsync pattern used by
+    /// AdminCancelTransactionAsync, AdminReleaseFundsAsync, etc.
+    /// </summary>
+    public async Task<Result<TransactionResult>> AdminReassignBuyerAsync(Guid transactionId, Guid newBuyerId, Guid adminId, string reason)
+    {
+        var transaction = await _repository.GetByIdAsync(transactionId);
+        if (transaction is null)
+            return Result.Failure<TransactionResult>("Transaction not found");
+
+        return await ExecuteReassignBuyerAsync(transaction, newBuyerId, adminId, reason);
+    }
+
+    /// <summary>
+    /// Shared implementation for buyer reassignment, called by both
+    /// ReassignBuyerAsync (seller-facing) and AdminReassignBuyerAsync (admin).
+    /// </summary>
+    private async Task<Result<TransactionResult>> ExecuteReassignBuyerAsync(
+        Transaction transaction, Guid newBuyerId, Guid actorId, string reason)
+    {
+        try
+        {
+            var oldBuyerId = transaction.LockedBuyerAccountId;
+
+            // Domain-level guard: throws if status > AwaitingFunding
+            transaction.ReassignBuyer(newBuyerId);
+
+            await _repository.UpdateAsync(transaction);
+
+            // Record audit trail in buyer_reassignments table
+            var reassignment = new BuyerReassignment(
+                transaction.Id,
+                oldBuyerId ?? Guid.Empty,
+                newBuyerId,
+                actorId,
+                reason);
+
+            await _repository.AddBuyerReassignmentAsync(reassignment);
+
+            // Notify the new buyer that they've been locked to this transaction
+            try
+            {
+                await _notificationService.SendAsync(new SendNotificationCommand(
+                    newBuyerId, "transaction.locked", "in-app", newBuyerId.ToString(),
+                    "Buyer updated on escrow",
+                    $"You've been added as the buyer on escrow transaction {transaction.Reference}. " +
+                    $"Please check your dashboard for details."));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to send buyer lock notification to {UserId}", newBuyerId);
+            }
+
+            // Notify the old buyer if they were previously locked
+            if (oldBuyerId.HasValue && oldBuyerId.Value != Guid.Empty)
+            {
+                try
+                {
+                    await _notificationService.SendAsync(new SendNotificationCommand(
+                        oldBuyerId.Value, "transaction.buyer_removed", "in-app", oldBuyerId.Value.ToString(),
+                        "Buyer removed from escrow",
+                        $"You've been removed as the buyer on escrow transaction {transaction.Reference}."));
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to send buyer removal notification to {UserId}", oldBuyerId.Value);
+                }
+            }
+
+            await _eventBus.PublishAsync(MakeEvent(transaction, "buyer_reassigned", actorId));
+
+            return Result.Success(Map(transaction));
+        }
+        catch (InvalidOperationException ex)
+        {
+            _logger.LogWarning(ex, "Buyer reassignment rejected for transaction {TxnId}", transaction.Id);
+            return Result.Failure<TransactionResult>(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to reassign buyer for transaction {TxnId}", transaction.Id);
+            return Result.Failure<TransactionResult>("An error occurred while reassigning the buyer");
+        }
+    }
+
+    /// <summary>
     /// Returns transactions that have been flagged by fraud detection (FraudScore >= 50 on any event).
     /// Used by admin to review potentially fraudulent activity.
     /// </summary>
@@ -206,6 +444,11 @@ public class EscrowService
             if (transaction.BuyerId != command.BuyerId)
                 return Result.Failure<TransactionResult>("Only the buyer can fund this transaction");
 
+            // Disbursements kill-switch check: halt incoming funds if payouts are frozen
+            if (await _killSwitchCheck.IsDisbursementsHaltedAsync())
+                return Result.Failure<TransactionResult>(
+                    "Funding is temporarily paused due to system maintenance. Please try again later.");
+
             // Run fraud detection before allowing funding (money entering the system)
             var fraudResult = await RunFraudCheckAsync(command.BuyerId, transaction.Amount, transaction.Currency);
             if (fraudResult is not null && fraudResult.IsBlocking)
@@ -219,7 +462,12 @@ public class EscrowService
                 (int)transaction.Status, "fund", transaction.Amount, Guid.Empty, "");
 
             if (fsharpResult.IsError)
-                return Result.Failure<TransactionResult>(fsharpResult.ErrorValue);
+            {
+                var hasOverride = await _ruleOverrideService.HasEnabledOverrideAsync(
+                    (int)transaction.Status, "fund");
+                if (!hasOverride)
+                    return Result.Failure<TransactionResult>(fsharpResult.ErrorValue);
+            }
 
             var prevStatus = transaction.Status.ToString();
             transaction.MarkFunded();
@@ -228,6 +476,11 @@ public class EscrowService
                 transaction.SetFraudOnLastEvent(fraudResult.Score, fraudResult.Level, fraudResult.RecommendedAction);
 
             await _repository.UpdateAsync(transaction);
+
+            // Record funding in append-only ledger (§3)
+            var fundingKobo = ToKobo(transaction.Amount);
+            await CreateLedgerEntryAsync(transaction, LedgerEntryType.Funding, fundingKobo,
+                command.BuyerId, reason: "Buyer funded escrow");
             await NotifyAsync(transaction.BuyerId, "transaction.funded",
                 $"Transaction {transaction.Reference} has been funded");
             await _eventBus.PublishAsync(MakeEvent(transaction, "funded", command.BuyerId, prevStatus, fraudResult));
@@ -249,7 +502,12 @@ public class EscrowService
             (int)transaction.Status, "start_delivery", 0, Guid.Empty, "");
 
         if (fsharpResult.IsError)
-            return Result.Failure<TransactionResult>(fsharpResult.ErrorValue);
+        {
+            var hasOverride = await _ruleOverrideService.HasEnabledOverrideAsync(
+                (int)transaction.Status, "start_delivery");
+            if (!hasOverride)
+                return Result.Failure<TransactionResult>(fsharpResult.ErrorValue);
+        }
 
         var prevStatus = transaction.Status.ToString();
         transaction.MarkInProgress();
@@ -274,7 +532,12 @@ public class EscrowService
             (int)transaction.Status, "confirm_delivery", 0, Guid.Empty, "");
 
         if (fsharpResult.IsError)
-            return Result.Failure<TransactionResult>(fsharpResult.ErrorValue);
+        {
+            var hasOverride = await _ruleOverrideService.HasEnabledOverrideAsync(
+                (int)transaction.Status, "confirm_delivery");
+            if (!hasOverride)
+                return Result.Failure<TransactionResult>(fsharpResult.ErrorValue);
+        }
 
         var prevStatus = transaction.Status.ToString();
         transaction.MarkDelivered();
@@ -297,6 +560,48 @@ public class EscrowService
             if (transaction.SellerId != command.ActorId)
                 return Result.Failure<TransactionResult>("Only the seller can release funds for this transaction");
 
+            // Disbursements kill-switch check: halt all payouts
+            if (await _killSwitchCheck.IsDisbursementsHaltedAsync())
+                return Result.Failure<TransactionResult>(
+                    "Fund release is temporarily paused due to system maintenance. Please try again later.");
+
+            // Growth KYB check (§2b): If seller has hit ₦20M monthly volume without KYB,
+            // pause payouts and prompt them to complete business verification.
+            if (!await _kycStatusCheck.IsKybVerifiedAsync(command.ActorId))
+            {
+                var monthlySince = new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+                var monthlyVolume = await _repository.GetSellerTransactionVolumeAsync(command.ActorId, monthlySince);
+                // Check if this release would push them over the threshold
+                if (monthlyVolume + transaction.Amount > 20_000_000m)
+                {
+                    // Log admin alert when seller hits ₦20M Growth KYB threshold at payout time
+                    _logger.LogWarning(
+                        "GROWTH KYB PAYOUT BLOCKED for seller {SellerId}: monthly volume {MonthlyVolume:N0} + release {ReleaseAmount:N0} exceeds ₦20M limit. " +
+                        "Transaction {TxnRef} payout blocked until KYB is completed.",
+                        command.ActorId, monthlyVolume, transaction.Amount, transaction.Reference);
+
+                    // Broadcast admin alert via notification service
+                    try
+                    {
+                        await _notificationService.SendAsync(new SendNotificationCommand(
+                            Guid.Empty, "growth.kyb.payout_blocked", "in-app", "admin-broadcast",
+                            "⛔ Growth KYB Payout Blocked",
+                            $"Seller {command.ActorId} payout blocked on transaction {transaction.Reference}. " +
+                            $"Monthly volume ₦{monthlyVolume + transaction.Amount:N0} exceeds ₦20M limit without KYB."));
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Failed to send Growth KYB payout-blocked admin notification");
+                    }
+
+                    return Result.Failure<TransactionResult>(
+                        "You have reached the ₦20,000,000 monthly transaction milestone. " +
+                        "To continue receiving payouts, please complete KYB (Know Your Business) verification. " +
+                        "Upload your business registration (CAC) or TIN documents in your seller dashboard. " +
+                        "Payouts are temporarily paused until KYB is completed.");
+                }
+            }
+
             // Run fraud detection before allowing funds to be released (money leaving the system)
             var fraudResult = await RunFraudCheckAsync(command.ActorId, transaction.Amount, transaction.Currency);
             if (fraudResult is not null && fraudResult.IsBlocking)
@@ -310,7 +615,12 @@ public class EscrowService
                 (int)transaction.Status, "release", 0, Guid.Empty, command.SettlementRef);
 
             if (fsharpResult.IsError)
-                return Result.Failure<TransactionResult>(fsharpResult.ErrorValue);
+            {
+                var hasOverride = await _ruleOverrideService.HasEnabledOverrideAsync(
+                    (int)transaction.Status, "release");
+                if (!hasOverride)
+                    return Result.Failure<TransactionResult>(fsharpResult.ErrorValue);
+            }
 
             var prevStatus = transaction.Status.ToString();
             transaction.MarkReleased(command.SettlementRef);
@@ -319,6 +629,70 @@ public class EscrowService
                 transaction.SetFraudOnLastEvent(fraudResult.Score, fraudResult.Level, fraudResult.RecommendedAction);
 
             await _repository.UpdateAsync(transaction);
+
+            // Check for split instructions — process multi-party release
+            var splits = await _dbContext.SplitInstructions
+                .Where(s => s.TransactionId == transaction.Id && s.Status == "Pending")
+                .ToListAsync();
+
+            if (splits.Count > 0)
+            {
+                // Calculate amounts for each split and process payouts
+                foreach (var split in splits)
+                {
+                    split.CalculateAmount(transaction.Amount);
+                    var splitKobo = (long)(split.Amount * 100);
+                    var splitResult = await _settlementService.InitiatePayoutAsync(
+                        split.BeneficiaryId, splitKobo, transaction.Currency,
+                        $"{transaction.Reference}-SPLIT-{split.Id:N}");
+
+                    if (splitResult.IsSuccess)
+                    {
+                        split.MarkProcessed();
+                        await CreateLedgerEntryAsync(transaction, LedgerEntryType.Release,
+                            -splitKobo, split.BeneficiaryId,
+                            splitResult.Value!.TransferReference,
+                            $"Split payout to beneficiary {split.BeneficiaryId:N}: {split.Label ?? split.Percentage + "%"}");
+                    }
+                    else
+                    {
+                        split.MarkFailed();
+                        _logger.LogWarning(
+                            "Split payout failed for {TxnRef} beneficiary {BenId}: {Reason}",
+                            transaction.Reference, split.BeneficiaryId, splitResult.Error);
+                    }
+                }
+                await _dbContext.SaveChangesAsync();
+            }
+
+            // Calculate remaining amount for the primary seller (after splits)
+            var remainingAmount = transaction.Amount - splits.Sum(s => s.Amount);
+            var primaryKobo = (long)(remainingAmount * 100);
+
+            if (primaryKobo > 0)
+            {
+                var settlementResult = await _settlementService.InitiatePayoutAsync(
+                    transaction.SellerId, primaryKobo, transaction.Currency, transaction.Reference);
+
+                if (settlementResult.IsSuccess)
+                {
+                    transaction.MarkPayoutInitiated(settlementResult.Value!.TransferReference);
+                    await _repository.UpdateAsync(transaction);
+
+                    var releaseKobo = ToKobo(remainingAmount);
+                    await CreateLedgerEntryAsync(transaction, LedgerEntryType.Release,
+                        -releaseKobo, transaction.SellerId,
+                        settlementResult.Value!.TransferReference,
+                        splits.Count > 0 ? "Funds released to seller (after splits)" : "Funds released to seller");
+                }
+                else
+                {
+                    _logger.LogWarning(
+                        "Settlement initiation failed for released transaction {TxnRef}: {Reason}",
+                        transaction.Reference, settlementResult.Error);
+                }
+            }
+
             await NotifyAsync(transaction.SellerId, "transaction.released",
                 $"Funds released for transaction {transaction.Reference}");
             await _eventBus.PublishAsync(MakeEvent(transaction, "released", command.ActorId, prevStatus, fraudResult));
@@ -342,7 +716,12 @@ public class EscrowService
                 (int)transaction.Status, "cancel", 0, Guid.Empty, command.Reason);
 
             if (fsharpResult.IsError)
-                return Result.Failure<TransactionResult>(fsharpResult.ErrorValue);
+            {
+                var hasOverride = await _ruleOverrideService.HasEnabledOverrideAsync(
+                    (int)transaction.Status, "cancel");
+                if (!hasOverride)
+                    return Result.Failure<TransactionResult>(fsharpResult.ErrorValue);
+            }
 
             var prevStatus = transaction.Status.ToString();
             bool wasFunded = transaction.Status == TransactionStatus.Funded;
@@ -351,8 +730,34 @@ public class EscrowService
             else
                 transaction.MarkCancelled(command.Reason);
 
-            var eventType = wasFunded ? "refunded" : "cancelled";
             await _repository.UpdateAsync(transaction);
+
+            // If funded, initiate refund settlement (§4)
+            if (wasFunded)
+            {
+                var amountKobo = (long)(transaction.Amount * 100);
+                var settlementResult = await _settlementService.InitiatePayoutAsync(
+                    transaction.BuyerId, amountKobo, transaction.Currency, transaction.Reference);
+
+                if (settlementResult.IsSuccess)
+                {
+                    transaction.MarkPayoutInitiated(settlementResult.Value!.TransferReference);
+                    await _repository.UpdateAsync(transaction);
+
+                    var refundKobo = ToKobo(transaction.Amount);
+                    await CreateLedgerEntryAsync(transaction, LedgerEntryType.Refund,
+                        -refundKobo, transaction.BuyerId,
+                        settlementResult.Value!.TransferReference, "Funds refunded to buyer on cancel");
+                }
+                else
+                {
+                    _logger.LogWarning(
+                        "Settlement initiation failed for cancelled transaction {TxnRef}: {Reason}",
+                        transaction.Reference, settlementResult.Error);
+                }
+            }
+
+            var eventType = wasFunded ? "refunded" : "cancelled";
             await NotifyAsync(transaction.BuyerId, $"transaction.{eventType}",
                 $"Transaction {transaction.Reference} has been {eventType}");
             await _eventBus.PublishAsync(MakeEvent(transaction, eventType, command.ActorId, prevStatus));
@@ -375,11 +780,39 @@ public class EscrowService
                 (int)transaction.Status, "refund", 0, Guid.Empty, command.Reason);
 
             if (fsharpResult.IsError)
-                return Result.Failure<TransactionResult>(fsharpResult.ErrorValue);
+            {
+                var hasOverride = await _ruleOverrideService.HasEnabledOverrideAsync(
+                    (int)transaction.Status, "refund");
+                if (!hasOverride)
+                    return Result.Failure<TransactionResult>(fsharpResult.ErrorValue);
+            }
 
             var prevStatus = transaction.Status.ToString();
             transaction.MarkRefunded(command.Reason);
             await _repository.UpdateAsync(transaction);
+
+            // Initiate refund settlement via Paystack Transfer (§4)
+            var amountKobo = (long)(transaction.Amount * 100);
+            var settlementResult = await _settlementService.InitiatePayoutAsync(
+                transaction.BuyerId, amountKobo, transaction.Currency, transaction.Reference);
+
+            if (settlementResult.IsSuccess)
+            {
+                transaction.MarkPayoutInitiated(settlementResult.Value!.TransferReference);
+                await _repository.UpdateAsync(transaction);
+
+                var refundKobo = ToKobo(transaction.Amount);
+                await CreateLedgerEntryAsync(transaction, LedgerEntryType.Refund,
+                    -refundKobo, transaction.BuyerId,
+                    settlementResult.Value!.TransferReference, "Funds refunded to buyer");
+            }
+            else
+            {
+                _logger.LogWarning(
+                    "Settlement initiation failed for refunded transaction {TxnRef}: {Reason}",
+                    transaction.Reference, settlementResult.Error);
+            }
+
             await NotifyAsync(transaction.BuyerId, "transaction.refunded",
                 $"Transaction {transaction.Reference} has been refunded");
             await _eventBus.PublishAsync(MakeEvent(transaction, "refunded", command.ActorId, prevStatus));
@@ -399,11 +832,74 @@ public class EscrowService
                 (int)transaction.Status, "release", 0, Guid.Empty, settlementRef);
 
             if (fsharpResult.IsError)
-                return Result.Failure<TransactionResult>(fsharpResult.ErrorValue);
+            {
+                var hasOverride = await _ruleOverrideService.HasEnabledOverrideAsync(
+                    (int)transaction.Status, "release");
+                if (!hasOverride)
+                    return Result.Failure<TransactionResult>(fsharpResult.ErrorValue);
+            }
 
             var prevStatus = transaction.Status.ToString();
             transaction.MarkReleased(settlementRef);
             await _repository.UpdateAsync(transaction);
+
+            // Check for split instructions — process multi-party release
+            var splits = await _dbContext.SplitInstructions
+                .Where(s => s.TransactionId == transaction.Id && s.Status == "Pending")
+                .ToListAsync();
+
+            if (splits.Count > 0)
+            {
+                foreach (var split in splits)
+                {
+                    split.CalculateAmount(transaction.Amount);
+                    var splitKobo = (long)(split.Amount * 100);
+                    var splitResult = await _settlementService.InitiatePayoutAsync(
+                        split.BeneficiaryId, splitKobo, transaction.Currency,
+                        $"{transaction.Reference}-SPLIT-{split.Id:N}");
+
+                    if (splitResult.IsSuccess)
+                    {
+                        split.MarkProcessed();
+                        await CreateLedgerEntryAsync(transaction, LedgerEntryType.Release,
+                            -splitKobo, split.BeneficiaryId,
+                            splitResult.Value!.TransferReference,
+                            $"Split payout to beneficiary {split.BeneficiaryId:N}: {split.Label ?? split.Percentage + "%"}");
+                    }
+                    else
+                    {
+                        split.MarkFailed();
+                        _logger.LogWarning(
+                            "Admin split payout failed for {TxnRef} beneficiary {BenId}: {Reason}",
+                            transaction.Reference, split.BeneficiaryId, splitResult.Error);
+                    }
+                }
+                await _dbContext.SaveChangesAsync();
+            }
+
+            var remainingAmount = transaction.Amount - splits.Sum(s => s.Amount);
+
+            var settlementResult = await _settlementService.InitiatePayoutAsync(
+                transaction.SellerId, (long)(remainingAmount * 100), transaction.Currency, transaction.Reference);
+
+            if (settlementResult.IsSuccess)
+            {
+                transaction.MarkPayoutInitiated(settlementResult.Value!.TransferReference);
+                await _repository.UpdateAsync(transaction);
+
+                var releaseKobo = ToKobo(remainingAmount);
+                await CreateLedgerEntryAsync(transaction, LedgerEntryType.Release,
+                    -releaseKobo, Guid.Empty,
+                    settlementResult.Value!.TransferReference,
+                    splits.Count > 0 ? "Admin funds released to seller (after splits)" : "Funds released by admin");
+            }
+            else
+            {
+                _logger.LogWarning(
+                    "Settlement initiation failed for admin-released transaction {TxnRef}: {Reason}",
+                    transaction.Reference, settlementResult.Error);
+            }
+
             await NotifyAsync(transaction.SellerId, "transaction.released",
                 $"Funds auto-released for transaction {transaction.Reference}");
             await _eventBus.PublishAsync(MakeEvent(transaction, "released", Guid.Empty, prevStatus));
@@ -424,12 +920,23 @@ public class EscrowService
                 (int)transaction.Status, "cancel", 0, Guid.Empty, reason);
 
             if (fsharpResult.IsError)
-                return Result.Failure<TransactionResult>(fsharpResult.ErrorValue);
+            {
+                var hasOverride = await _ruleOverrideService.HasEnabledOverrideAsync(
+                    (int)transaction.Status, "cancel");
+                if (!hasOverride)
+                    return Result.Failure<TransactionResult>(fsharpResult.ErrorValue);
+            }
 
             var prevStatus = transaction.Status.ToString();
             bool wasFunded = transaction.Status == TransactionStatus.Funded;
             if (wasFunded)
+            {
                 transaction.MarkRefunded(reason);
+
+                var refundKobo = ToKobo(transaction.Amount);
+                await CreateLedgerEntryAsync(transaction, LedgerEntryType.Refund,
+                    -refundKobo, Guid.Empty, reason, "Funds refunded by admin");
+            }
             else
                 transaction.MarkCancelled(reason);
 
@@ -454,16 +961,87 @@ public class EscrowService
                 (int)transaction.Status, "refund", 0, Guid.Empty, reason);
 
             if (fsharpResult.IsError)
-                return Result.Failure<TransactionResult>(fsharpResult.ErrorValue);
+            {
+                var hasOverride = await _ruleOverrideService.HasEnabledOverrideAsync(
+                    (int)transaction.Status, "refund");
+                if (!hasOverride)
+                    return Result.Failure<TransactionResult>(fsharpResult.ErrorValue);
+            }
 
             var prevStatus = transaction.Status.ToString();
             transaction.MarkRefunded(reason);
             await _repository.UpdateAsync(transaction);
+
+            var refundKobo = ToKobo(transaction.Amount);
+            await CreateLedgerEntryAsync(transaction, LedgerEntryType.Refund,
+                -refundKobo, Guid.Empty, reason, "Funds refunded by admin");
+
             await NotifyAsync(transaction.BuyerId, "transaction.refunded",
                 $"Transaction {transaction.Reference} has been refunded by admin");
             await _eventBus.PublishAsync(MakeEvent(transaction, "refunded", Guid.Empty, prevStatus));
             return Result.Success(Map(transaction));
         });
+    }
+
+    /// <summary>
+    /// Updates a transaction to PayoutInitiated status after a successful Paystack transfer initiation.
+    /// Called by AdminController after TransferService.InitiatePayoutAsync succeeds.
+    /// </summary>
+    public async Task<Result> MarkTransactionPayoutInitiated(Guid transactionId, string transferRef)
+    {
+        var transaction = await _repository.GetByIdAsync(transactionId);
+        if (transaction is null)
+            return Result.Failure("Transaction not found");            transaction.MarkPayoutInitiated(transferRef);
+        await _repository.UpdateAsync(transaction);
+
+        _logger.LogInformation(
+            "Transaction {TxnId} ({Ref}) marked as PayoutInitiated with transfer ref {TransferRef}",
+            transactionId, transaction.Reference, transferRef);
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Updates a transaction to PayoutSettled status after a Paystack webhook confirms the transfer succeeded.
+    /// Records an append-only ledger entry for the settlement.
+    /// </summary>
+    public async Task<Result> MarkTransactionPayoutSettled(Guid transactionId)
+    {
+        var transaction = await _repository.GetByIdAsync(transactionId);
+        if (transaction is null)
+            return Result.Failure("Transaction not found");
+
+        transaction.MarkPayoutSettled();
+        await _repository.UpdateAsync(transaction);
+
+        await CreateLedgerEntryAsync(transaction, LedgerEntryType.PayoutSettled, 0,
+            Guid.Empty, transaction.PayoutTransferRef, "Payout confirmed by payment provider");
+
+        _logger.LogInformation(
+            "Transaction {TxnId} ({Ref}) marked as PayoutSettled",
+            transactionId, transaction.Reference);
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Updates a transaction to PayoutFailed status after a Paystack webhook reports a transfer failure.
+    /// Records an append-only ledger entry for the failure.
+    /// </summary>
+    public async Task<Result> MarkTransactionPayoutFailed(Guid transactionId, string reason)
+    {
+        var transaction = await _repository.GetByIdAsync(transactionId);
+        if (transaction is null)
+            return Result.Failure("Transaction not found");
+
+        transaction.MarkPayoutFailed(reason);
+        await _repository.UpdateAsync(transaction);
+
+        await CreateLedgerEntryAsync(transaction, LedgerEntryType.PayoutFailed, 0,
+            Guid.Empty, transaction.PayoutTransferRef, reason);
+
+        _logger.LogWarning(
+            "Transaction {TxnId} ({Ref}) marked as PayoutFailed: {Reason}",
+            transactionId, transaction.Reference, reason);
+        return Result.Success();
     }
 
     public async Task<Result<TransactionResult>> DisputeTransactionAsync(DisputeTransactionCommand command)
@@ -481,7 +1059,12 @@ public class EscrowService
                 (int)transaction.Status, "dispute", 0, command.DisputeId, "");
 
             if (fsharpResult.IsError)
-                return Result.Failure<TransactionResult>(fsharpResult.ErrorValue);
+            {
+                var hasOverride = await _ruleOverrideService.HasEnabledOverrideAsync(
+                    (int)transaction.Status, "dispute");
+                if (!hasOverride)
+                    return Result.Failure<TransactionResult>(fsharpResult.ErrorValue);
+            }
 
             var prevStatus = transaction.Status.ToString();
             transaction.OpenDispute(command.DisputeId);
@@ -509,11 +1092,22 @@ public class EscrowService
                 (int)transaction.Status, "resolve_seller", 0, command.DisputeId, command.SettlementRef);
 
             if (fsharpResult.IsError)
-                return Result.Failure<TransactionResult>(fsharpResult.ErrorValue);
+            {
+                var hasOverride = await _ruleOverrideService.HasEnabledOverrideAsync(
+                    (int)transaction.Status, "resolve_seller");
+                if (!hasOverride)
+                    return Result.Failure<TransactionResult>(fsharpResult.ErrorValue);
+            }
 
             var prevStatus = transaction.Status.ToString();
             transaction.MarkReleased(command.SettlementRef);
             await _repository.UpdateAsync(transaction);
+
+            var disputeKobo = ToKobo(transaction.Amount);
+            await CreateLedgerEntryAsync(transaction, LedgerEntryType.Release,
+                -disputeKobo, command.ActorId, command.SettlementRef,
+                "Dispute resolved in favor of seller");
+
             await _eventBus.PublishAsync(MakeEvent(transaction, "released", command.ActorId, prevStatus));
             return Result.Success(Map(transaction));
         });
@@ -534,14 +1128,73 @@ public class EscrowService
                 (int)transaction.Status, "resolve_buyer", 0, command.DisputeId, command.Reason);
 
             if (fsharpResult.IsError)
-                return Result.Failure<TransactionResult>(fsharpResult.ErrorValue);
+            {
+                var hasOverride = await _ruleOverrideService.HasEnabledOverrideAsync(
+                    (int)transaction.Status, "resolve_buyer");
+                if (!hasOverride)
+                    return Result.Failure<TransactionResult>(fsharpResult.ErrorValue);
+            }
 
             var prevStatus = transaction.Status.ToString();
             transaction.MarkRefunded(command.Reason);
             await _repository.UpdateAsync(transaction);
+
+            var disputeKobo = ToKobo(transaction.Amount);
+            await CreateLedgerEntryAsync(transaction, LedgerEntryType.Refund,
+                -disputeKobo, command.ActorId, command.Reason,
+                "Dispute resolved in favor of buyer");
+
             await _eventBus.PublishAsync(MakeEvent(transaction, "refunded", command.ActorId, prevStatus));
             return Result.Success(Map(transaction));
         });
+    }
+
+    // ── Ledger Entry Creation (§3, §17.2) ──────────────────────────
+
+    /// <summary>
+    /// Creates and persists an append-only ledger entry for a money movement.
+    /// The balance is computed as the running balance for this transaction.
+    /// </summary>
+    private async Task CreateLedgerEntryAsync(
+        Transaction transaction,
+        LedgerEntryType entryType,
+        long amountKobo,
+        Guid actorId,
+        string? externalReference = null,
+        string? reason = null)
+    {
+        // Compute running balance: sum all existing entries + this amount
+        // For simplicity, we compute balance from the transaction amount
+        // since ledger entries are append-only per transaction.
+        var existingEntries = await _repository.GetLedgerEntriesAsync(transaction.Id);
+        var balanceKobo = existingEntries.Sum(e => e.AmountKobo) + amountKobo;
+
+        var entry = new LedgerEntry(
+            transaction.Id,
+            entryType,
+            amountKobo,
+            balanceKobo,
+            actorId,
+            externalReference,
+            reason);
+
+        await _repository.AddLedgerEntryAsync(entry);
+
+        _logger.LogDebug(
+            "Ledger entry created: Txn={TxnRef}, Type={EntryType}, Amount={AmountKobo}k, Balance={BalanceKobo}k",
+            transaction.Reference, entryType, amountKobo, balanceKobo);
+    }
+
+    /// <summary>
+    /// Shortcut to convert decimal amount to kobo (long) for ledger entries.
+    /// Existing decimal fields are kept per the spec's open question about
+    /// migrating to integer kobo — this helper ensures new ledger code uses
+    /// bigint kobo regardless of the eventual migration decision.
+    /// </summary>
+    private static long ToKobo(decimal amount)
+    {
+        try { return (long)(amount * 100); }
+        catch (OverflowException) { return long.MaxValue; }
     }
 
     private static TransactionEventMessage MakeEvent(
@@ -567,7 +1220,11 @@ public class EscrowService
     private static TransactionResult Map(Transaction t) => new(
         t.Id, t.Reference, t.Status.ToString(),
         t.Amount, t.Currency, t.Description,
-        t.CreatedAt, t.FundedAt, t.DeliveredAt, t.ReleasedAt);
+        t.CreatedAt, t.FundedAt, t.DeliveredAt, t.ReleasedAt)
+    {
+        BuyerId = t.BuyerId,
+        SellerId = t.SellerId
+    };
 
     private static TransactionDetailResult MapDetail(Transaction t) => new(
         t.Id, t.Reference, t.Status.ToString(),

@@ -19,7 +19,13 @@ public class JwtService
         _configuration = configuration;
     }
 
-    public virtual Task<(string accessToken, DateTime expiresAt)> GenerateAccessTokenAsync(ApplicationUser user, string role)
+    /// <summary>
+    /// Generates a JWT access token for the given user with the specified active role.
+    /// The active role determines which scopes and UI are available (Buyer or Seller mode).
+    /// The token always includes all the user's assigned roles; the active_role claim
+    /// indicates which role the user is currently acting as.
+    /// </summary>
+    public virtual Task<(string accessToken, DateTime expiresAt)> GenerateAccessTokenAsync(ApplicationUser user, string activeRole)
     {
         var secret = _configuration["Jwt:Secret"]!;
         var issuer = _configuration["Jwt:Issuer"]!;
@@ -31,8 +37,8 @@ public class JwtService
 
         var jti = Guid.NewGuid().ToString("N");
 
-        // Role-based scopes: map user roles to fine-grained action permissions
-        var scopes = GetScopesForRole(role);
+        // Role-based scopes: map the active role to fine-grained action permissions
+        var scopes = GetScopesForRole(activeRole);
         var scopeString = string.Join(" ", scopes);
 
         var claims = new List<Claim>
@@ -44,7 +50,8 @@ public class JwtService
             new("phone", user.PhoneNumber ?? ""),
             new("kyc_status", ((int)user.KYCStatus).ToString()),
             new("scope", scopeString),
-            new(ClaimTypes.Role, role)
+            new(ClaimTypes.Role, activeRole),
+            new("active_role", activeRole)
         };
 
         var expiresAt = DateTime.UtcNow.AddMinutes(expiryMinutes);

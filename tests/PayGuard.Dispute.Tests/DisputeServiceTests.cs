@@ -2,12 +2,14 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moq;
+using PayGuard.Shared.Abstractions;
 using PayGuard.Dispute.Application;
 using PayGuard.Dispute.Domain;
 using PayGuard.Dispute.Infrastructure;
 using PayGuard.Notifications.Application;
 using PayGuard.Notifications.Infrastructure;
 using PayGuard.Shared.Extensions;
+using PayGuard.Shared.Enums;
 using DisputeEntity = PayGuard.Dispute.Domain.Dispute;
 
 namespace PayGuard.Dispute.Tests;
@@ -47,8 +49,12 @@ public class DisputeServiceTests : IDisposable
         _notificationService = new Mock<NotificationService>(
             notifRepo, notifPrefRepo, pushService, Mock.Of<ILogger<NotificationService>>());
 
+        var lockService = new Mock<IDistributedLockService>();
+        lockService.Setup(x => x.AcquireLockAsync(
+                It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Mock.Of<IAsyncDisposable>());
         _logger = Mock.Of<ILogger<DisputeService>>();
-        _service = new DisputeService(_repository, _notificationService.Object, _logger);
+        _service = new DisputeService(_repository, _notificationService.Object, lockService.Object, _logger);
     }
 
     [Fact]
@@ -109,7 +115,7 @@ public class DisputeServiceTests : IDisposable
     {
         // Arrange — seed a resolved dispute
         var dispute = new DisputeEntity(_transactionId, _userId, "Test dispute");
-        dispute.Resolve(Guid.NewGuid(), "Resolved", null);
+        dispute.Resolve(Guid.NewGuid(), "Resolved", DisputeSeverity.MinorQualityComplaint, FaultParty.SellerFault, null);
         _disputeCtx.Disputes.Add(dispute);
         await _disputeCtx.SaveChangesAsync();
 
@@ -130,7 +136,8 @@ public class DisputeServiceTests : IDisposable
 
         // Act
         var result = await _service.ResolveDisputeAsync(
-            new ResolveDisputeCommand(dispute.Id, _userId, "Release to seller", "Admin approved"));
+            new ResolveDisputeCommand(dispute.Id, _userId, "Release to seller",
+                DisputeSeverity.MinorQualityComplaint, FaultParty.SellerFault, "Admin approved"));
 
         // Assert
         Assert.True(result.IsSuccess);
@@ -146,13 +153,14 @@ public class DisputeServiceTests : IDisposable
     {
         // Arrange
         var dispute = new DisputeEntity(_transactionId, _userId, "Test dispute");
-        dispute.Resolve(Guid.NewGuid(), "Already done", null);
+        dispute.Resolve(Guid.NewGuid(), "Already done", DisputeSeverity.MinorQualityComplaint, FaultParty.SellerFault, null);
         _disputeCtx.Disputes.Add(dispute);
         await _disputeCtx.SaveChangesAsync();
 
         // Act — try to resolve again
         var result = await _service.ResolveDisputeAsync(
-            new ResolveDisputeCommand(dispute.Id, _userId, "Try again", null));
+            new ResolveDisputeCommand(dispute.Id, _userId, "Try again",
+                DisputeSeverity.MinorQualityComplaint, FaultParty.SellerFault, null));
 
         // Assert
         Assert.True(result.IsFailure);
@@ -210,7 +218,8 @@ public class DisputeServiceTests : IDisposable
         await _service.EscalateDisputeAsync(
             new EscalateDisputeCommand(disputeId, _userId, null));
         await _service.ResolveDisputeAsync(
-            new ResolveDisputeCommand(disputeId, _userId, "Buyer refund", null));
+            new ResolveDisputeCommand(disputeId, _userId, "Buyer refund",
+                DisputeSeverity.MinorQualityComplaint, FaultParty.SellerFault, null));
 
         // Assert — 3 notifications sent: opened, escalated, resolved
         _notificationService.Verify(n => n.SendAsync(It.IsAny<SendNotificationCommand>()), Times.Exactly(3));
@@ -236,7 +245,8 @@ public class DisputeServiceTests : IDisposable
     {
         // Act
         var result = await _service.ResolveDisputeAsync(
-            new ResolveDisputeCommand(Guid.NewGuid(), _userId, "Resolve", null));
+            new ResolveDisputeCommand(Guid.NewGuid(), _userId, "Resolve",
+                DisputeSeverity.MinorQualityComplaint, FaultParty.SellerFault, null));
 
         // Assert
         Assert.True(result.IsFailure);
@@ -292,7 +302,7 @@ public class DisputeServiceTests : IDisposable
     {
         // Arrange — resolve the dispute first
         var dispute = new DisputeEntity(_transactionId, _userId, "Test dispute");
-        dispute.Resolve(Guid.NewGuid(), "Resolved", null);
+        dispute.Resolve(Guid.NewGuid(), "Resolved", DisputeSeverity.MinorQualityComplaint, FaultParty.SellerFault, null);
         _disputeCtx.Disputes.Add(dispute);
         await _disputeCtx.SaveChangesAsync();
 

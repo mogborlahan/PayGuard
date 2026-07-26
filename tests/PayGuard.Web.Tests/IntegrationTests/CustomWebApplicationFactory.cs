@@ -13,8 +13,6 @@ using PayGuard.KYC.Infrastructure;
 using PayGuard.Notifications.Infrastructure;
 using PayGuard.Payments.Infrastructure;
 using PayGuard.Shared.Abstractions;
-using PayGuard.Wallet.Application;
-using PayGuard.Wallet.Infrastructure;
 using RabbitMQ.Client;
 using StackExchange.Redis;
 
@@ -52,7 +50,6 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
             // Note: Order matters — remove Npgsql services before replacing
             // DbContexts to avoid stale registrations.
             ReplaceWithInMemory<EscrowDbContext>(services, "Escrow");
-            ReplaceWithInMemory<WalletDbContext>(services, "Wallet");
             ReplaceWithInMemory<PaymentDbContext>(services, "Payment");
             ReplaceWithInMemory<NotificationDbContext>(services, "Notification");
             ReplaceWithInMemory<DisputeDbContext>(services, "Dispute");
@@ -118,8 +115,6 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
             // service types rather than interfaces. We need explicit registrations
             // or forwards so DI can resolve them at runtime.
             services.AddScoped<PayGuard.Web.Infrastructure.RedisStepUpService>();
-            services.AddScoped<WalletService>(sp =>
-                (WalletService)sp.GetRequiredService<IWalletService>());
             // RedisTokenBlacklistService only depends on IConnectionMultiplexer (mocked)
             // and ILogger<T>. Register it directly so DI resolves it properly.
             services.AddScoped<PayGuard.Web.Infrastructure.RedisTokenBlacklistService>();
@@ -252,6 +247,6 @@ public class NoOpStepUpService : IStepUpService
         CancellationToken cancellationToken = default) =>
         Task.FromResult<string?>("test-step-up-token");
 
-    public Task<bool> ValidateStepUpTokenAsync(Guid userId, string token,
+    public Task<bool> ValidateStepUpTokenAsync(Guid userId, string token, string? actionType = null,
         CancellationToken cancellationToken = default) => Task.FromResult(true);
 }

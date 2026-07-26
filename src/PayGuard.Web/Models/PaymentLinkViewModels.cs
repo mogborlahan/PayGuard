@@ -14,6 +14,13 @@ public class PaymentLinkLandingViewModel
     public string? ErrorMessage { get; }
     public int? ErrorCode { get; }
 
+    // ── Auth-Gated Access (§4) ──────────────────────────────────────
+    /// <summary>True when the link has already been paid (shows already-paid message).</summary>
+    public bool AlreadyPaid { get; init; }
+
+    /// <summary>True when authentication is required to view details.</summary>
+    public bool RequiresAuth { get; init; }
+
     public PaymentLinkLandingViewModel(PaymentLinkResult link)
     {
         Link = link;

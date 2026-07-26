@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using PayGuard.Escrow.Domain;
 using PayGuard.Notifications.Application;
 using PayGuard.Notifications.Infrastructure;
+using PayGuard.Shared.Abstractions;
 using PayGuard.Shared.Enums;
 
 namespace PayGuard.Escrow.Infrastructure;
@@ -11,6 +12,7 @@ namespace PayGuard.Escrow.Infrastructure;
 /// <summary>
 /// Background service that periodically scans for delivered transactions that have exceeded
 /// the auto-release period and releases funds to the seller. Runs every hour.
+/// Also initiates real Paystack Transfer payouts via ISettlementService (§4).
 /// </summary>
 public class TransactionAutoReleaseService : BackgroundService
 {
@@ -41,8 +43,20 @@ public class TransactionAutoReleaseService : BackgroundService
             {
                 _logger.LogError(ex, "Error occurred while processing delivered transactions");
             }
+            catch (OperationCanceledException)
+            {
+                _logger.LogInformation("Transaction auto-release service stopping");
+                break;
+            }
 
-            await Task.Delay(CheckInterval, stoppingToken);
+            try
+            {
+                await Task.Delay(CheckInterval, stoppingToken);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
         }
     }
 
@@ -50,6 +64,7 @@ public class TransactionAutoReleaseService : BackgroundService
     {
         using var scope = _scopeFactory.CreateScope();
         var repository = scope.ServiceProvider.GetRequiredService<EscrowRepository>();
+        var settlementService = scope.ServiceProvider.GetRequiredService<ISettlementService>();
 
         // Fetch all Delivered transactions; filter in-memory by DeliveredAt + auto-release period.
         // Disputed transactions have status Disputed, so they are automatically excluded.
@@ -73,6 +88,23 @@ public class TransactionAutoReleaseService : BackgroundService
                 transaction.MarkReleased(settlementRef);
                 await repository.UpdateAsync(transaction);
 
+                // Initiate real payout via settlement service (§4)
+                var amountKobo = (long)(transaction.Amount * 100);
+                var settlementResult = await settlementService.InitiatePayoutAsync(
+                    transaction.SellerId, amountKobo, transaction.Currency, transaction.Reference);
+
+                if (settlementResult.IsSuccess)
+                {
+                    transaction.MarkPayoutInitiated(settlementResult.Value!.TransferReference);
+                    await repository.UpdateAsync(transaction);
+                }
+                else
+                {
+                    _logger.LogWarning(
+                        "Auto-release settlement failed for {TxnRef}: {Reason}",
+                        transaction.Reference, settlementResult.Error);
+                }
+
                 // Notify seller of auto-release
                 try
                 {
@@ -81,7 +113,7 @@ public class TransactionAutoReleaseService : BackgroundService
                         transaction.SellerId, "transaction.auto_released", "in-app",
                         transaction.SellerId.ToString(),
                         "Funds Auto-Released",
-                        $"Funds for transaction {transaction.Reference} have been auto-released to your wallet."));
+                        $"Funds for transaction {transaction.Reference} have been released to your bank account."));
                 }
                 catch (Exception ex)
                 {

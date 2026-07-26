@@ -1,0 +1,448 @@
+NIN With Face
+
+# NIN With Face
+
+# OpenAPI definition
+
+```json
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "LIVE",
+    "version": "2.0"
+  },
+  "servers": [
+    {
+      "url": "https://api.prembly.com"
+    }
+  ],
+  "security": [
+    {}
+  ],
+  "paths": {
+    "/verification/nin_w_face": {
+      "post": {
+        "summary": "NIN With Face",
+        "description": "",
+        "operationId": "nin-with-face",
+        "parameters": [
+          {
+            "name": "X-Api-Key",
+            "in": "header",
+            "description": "Your Secret Key",
+            "schema": {
+              "type": "string",
+              "default": "{{API_KEY}}"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "image": {
+                    "type": "string",
+                    "description": "Image  (png, jpeg, base64)",
+                    "default": "/9j/4AAQSkZJRgABAQEBLAEsAAD/4RMORXhpZgAATU0AKgAAAAgACQEPAAIAAAANAAAIhgEQAAIAAAANAAAIlAESAAMAAAABAAEAAAExAAIAAAAcAAAIogEyAAIAAAAUAAAIvgITAAMAAAABAAEAMIdpAAQAAAABAAAI0oglAAQAAAABAAASluocAAcAAAgMAAAAegAAAAAc6gAAAAgAA=="
+                  },
+                  "number_nin": {
+                    "type": "integer",
+                    "description": "NIN number",
+                    "default": 12345678901,
+                    "format": "int32"
+                  },
+                  "date_of_birth": {
+                    "type": "string",
+                    "description": "date of birth",
+                    "default": "1990-01-01"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "200",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "Result": {
+                    "value": "{\n    \"status\": true,\n    \"detail\": \"NIN Verification Successful\",\n    \"response_code\": \"00\",\n    \"nin_data\": {\n        \"title\": \"\",\n        \"surname\": \"string\",\n        \"firstname\": \"string\",\n        \"gender\": \"f\",\n        \"birthcountry\": \"nigeria\",\n        \"birthdate\": \"01-01-1990\",\n        \"birthlga\": \"\",\n        \"birthstate\": \"\",\n        \"centralID\": \"\",\n        \"educationallevel\": \"\",\n        \"email\": null,\n        \"nin\": \"0123456789\",\n        \"employmentstatus\": \"\",\n        \"heigth\": \"\",\n        \"maritalstatus\": null,\n        \"photo\": \"base64_string\",\n        \"middlename\": \"string\",\n        \"religion\": \"\",\n        \"telephoneno\": \"08012345678\",\n        \"residence_address\": \"string\",\n        \"residence_lga\": \"\",\n        \"residence_state\": \"\",\n        \"residence_town\": \"\",\n        \"residencestatus\": \"\",\n        \"self_origin_lga\": \"\",\n        \"self_origin_place\": \"\",\n        \"self_origin_state\": null,\n        \"signature\": \"base64_string\",\n        \"spoken_language\": \"\",\n        \"nok_address1\": \"string\",\n        \"nok_address2\": \"\",\n        \"nok_firstname\": \"string\",\n        \"nok_lga\": \"string\",\n        \"nok_middlename\": \"string\",\n        \"nok_postalcode\": \"\",\n        \"nok_state\": \"\",\n        \"nok_surname\": \"\",\n        \"nok_town\": \"string\",\n        \"ospokenlang\": \"\",\n        \"pfirstname\": \"\",\n        \"pmiddlename\": \"\",\n        \"profession\": null,\n        \"psurname\": \"\",\n        \"trackingId\": \"\",\n        \"userid\": \"\",\n        \"vnin\": \"\",\n        \"face_data\": {\n            \"status\": true,\n            \"response_code\": \"00\",\n            \"message\": \"Fatch Match\",\n            \"confidence\": 99.98046875\n        }\n    },\n    \"face_data\": {\n        \"status\": true,\n        \"response_code\": \"00\",\n        \"message\": \"Fatch Match\",\n        \"confidence\": 99.98046875\n    }\n}"
+                  }
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "boolean",
+                      "example": true,
+                      "default": true
+                    },
+                    "detail": {
+                      "type": "string",
+                      "example": "NIN Verification Successful"
+                    },
+                    "response_code": {
+                      "type": "string",
+                      "example": "00"
+                    },
+                    "nin_data": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string",
+                          "example": ""
+                        },
+                        "surname": {
+                          "type": "string",
+                          "example": "string"
+                        },
+                        "firstname": {
+                          "type": "string",
+                          "example": "string"
+                        },
+                        "gender": {
+                          "type": "string",
+                          "example": "f"
+                        },
+                        "birthcountry": {
+                          "type": "string",
+                          "example": "nigeria"
+                        },
+                        "birthdate": {
+                          "type": "string",
+                          "example": "01-01-1990"
+                        },
+                        "birthlga": {
+                          "type": "string",
+                          "example": ""
+                        },
+                        "birthstate": {
+                          "type": "string",
+                          "example": ""
+                        },
+                        "centralID": {
+                          "type": "string",
+                          "example": ""
+                        },
+                        "educationallevel": {
+                          "type": "string",
+                          "example": ""
+                        },
+                        "email": {},
+                        "nin": {
+                          "type": "string",
+                          "example": "0123456789"
+                        },
+                        "employmentstatus": {
+                          "type": "string",
+                          "example": ""
+                        },
+                        "heigth": {
+                          "type": "string",
+                          "example": ""
+                        },
+                        "maritalstatus": {},
+                        "photo": {
+                          "type": "string",
+                          "example": "base64_string"
+                        },
+                        "middlename": {
+                          "type": "string",
+                          "example": "string"
+                        },
+                        "religion": {
+                          "type": "string",
+                          "example": ""
+                        },
+                        "telephoneno": {
+                          "type": "string",
+                          "example": "08012345678"
+                        },
+                        "residence_address": {
+                          "type": "string",
+                          "example": "string"
+                        },
+                        "residence_lga": {
+                          "type": "string",
+                          "example": ""
+                        },
+                        "residence_state": {
+                          "type": "string",
+                          "example": ""
+                        },
+                        "residence_town": {
+                          "type": "string",
+                          "example": ""
+                        },
+                        "residencestatus": {
+                          "type": "string",
+                          "example": ""
+                        },
+                        "self_origin_lga": {
+                          "type": "string",
+                          "example": ""
+                        },
+                        "self_origin_place": {
+                          "type": "string",
+                          "example": ""
+                        },
+                        "self_origin_state": {},
+                        "signature": {
+                          "type": "string",
+                          "example": "base64_string"
+                        },
+                        "spoken_language": {
+                          "type": "string",
+                          "example": ""
+                        },
+                        "nok_address1": {
+                          "type": "string",
+                          "example": "string"
+                        },
+                        "nok_address2": {
+                          "type": "string",
+                          "example": ""
+                        },
+                        "nok_firstname": {
+                          "type": "string",
+                          "example": "string"
+                        },
+                        "nok_lga": {
+                          "type": "string",
+                          "example": "string"
+                        },
+                        "nok_middlename": {
+                          "type": "string",
+                          "example": "string"
+                        },
+                        "nok_postalcode": {
+                          "type": "string",
+                          "example": ""
+                        },
+                        "nok_state": {
+                          "type": "string",
+                          "example": ""
+                        },
+                        "nok_surname": {
+                          "type": "string",
+                          "example": ""
+                        },
+                        "nok_town": {
+                          "type": "string",
+                          "example": "string"
+                        },
+                        "ospokenlang": {
+                          "type": "string",
+                          "example": ""
+                        },
+                        "pfirstname": {
+                          "type": "string",
+                          "example": ""
+                        },
+                        "pmiddlename": {
+                          "type": "string",
+                          "example": ""
+                        },
+                        "profession": {},
+                        "psurname": {
+                          "type": "string",
+                          "example": ""
+                        },
+                        "trackingId": {
+                          "type": "string",
+                          "example": ""
+                        },
+                        "userid": {
+                          "type": "string",
+                          "example": ""
+                        },
+                        "vnin": {
+                          "type": "string",
+                          "example": ""
+                        },
+                        "face_data": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "boolean",
+                              "example": true,
+                              "default": true
+                            },
+                            "response_code": {
+                              "type": "string",
+                              "example": "00"
+                            },
+                            "message": {
+                              "type": "string",
+                              "example": "Fatch Match"
+                            },
+                            "confidence": {
+                              "type": "number",
+                              "example": 99.98046875,
+                              "default": 0
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "face_data": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "boolean",
+                          "example": true,
+                          "default": true
+                        },
+                        "response_code": {
+                          "type": "string",
+                          "example": "00"
+                        },
+                        "message": {
+                          "type": "string",
+                          "example": "Fatch Match"
+                        },
+                        "confidence": {
+                          "type": "number",
+                          "example": 99.98046875,
+                          "default": 0
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "400",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "Result": {
+                    "value": "{\n  \"detail\": \"Please provide a valid api-key in the request header.\"\n}"
+                  }
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "detail": {
+                      "type": "string",
+                      "example": "Please provide a valid api-key in the request header."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "deprecated": false
+      }
+    }
+  },
+  "x-readme": {
+    "headers": [],
+    "explorer-enabled": true,
+    "proxy-enabled": true
+  },
+  "x-readme-fauxas": true,
+  "_id": "6422a5e1423d41007a73a53a:68c2b2b2518924f8193ea411"
+}
+```
+
+
+
+
+
+
+
+dotnet add package RestSharp
+
+using RestSharp;
+
+var options = new RestClientOptions("https://api.prembly.com/verification/nin_w_face");
+var client = new RestClient(options);
+var request = new RestRequest("");
+request.AddHeader("X-Api-Key", "{{API_KEY}}");
+request.AddHeader("accept", "application/json");
+request.AddJsonBody("{\"image\":\"/9j/4AAQSkZJRgABAQEBLAEsAAD/4RMORXhpZgAATU0AKgAAAAgACQEPAAIAAAANAAAIhgEQAAIAAAANAAAIlAESAAMAAAABAAEAAAExAAIAAAAcAAAIogEyAAIAAAAUAAAIvgITAAMAAAABAAEAMIdpAAQAAAABAAAI0oglAAQAAAABAAASluocAAcAAAgMAAAAegAAAAAc6gAAAAgAA==\",\"number_nin\":12345678901,\"date_of_birth\":\"1990-01-01\"}", false);
+var response = await client.PostAsync(request);
+
+Console.WriteLine("{0}", response.Content);
+
+
+
+200 Result:
+{
+  "status": true,
+  "detail": "NIN Verification Successful",
+  "response_code": "00",
+  "nin_data": {
+    "title": "",
+    "surname": "string",
+    "firstname": "string",
+    "gender": "f",
+    "birthcountry": "nigeria",
+    "birthdate": "01-01-1990",
+    "birthlga": "",
+    "birthstate": "",
+    "centralID": "",
+    "educationallevel": "",
+    "email": null,
+    "nin": "0123456789",
+    "employmentstatus": "",
+    "heigth": "",
+    "maritalstatus": null,
+    "photo": "base64_string",
+    "middlename": "string",
+    "religion": "",
+    "telephoneno": "08012345678",
+    "residence_address": "string",
+    "residence_lga": "",
+    "residence_state": "",
+    "residence_town": "",
+    "residencestatus": "",
+    "self_origin_lga": "",
+    "self_origin_place": "",
+    "self_origin_state": null,
+    "signature": "base64_string",
+    "spoken_language": "",
+    "nok_address1": "string",
+    "nok_address2": "",
+    "nok_firstname": "string",
+    "nok_lga": "string",
+    "nok_middlename": "string",
+    "nok_postalcode": "",
+    "nok_state": "",
+    "nok_surname": "",
+    "nok_town": "string",
+    "ospokenlang": "",
+    "pfirstname": "",
+    "pmiddlename": "",
+    "profession": null,
+    "psurname": "",
+    "trackingId": "",
+    "userid": "",
+    "vnin": "",
+    "face_data": {
+      "status": true,
+      "response_code": "00",
+      "message": "Fatch Match",
+      "confidence": 99.98046875
+    }
+  },
+  "face_data": {
+    "status": true,
+    "response_code": "00",
+    "message": "Fatch Match",
+    "confidence": 99.98046875
+  }
+}
+
+400 Result:
+{
+  "detail": "Please provide a valid api-key in the request header."
+}

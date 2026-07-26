@@ -4,7 +4,7 @@
 
 PayGuard enables individuals and businesses to buy and sell online with confidence. Funds are held in escrow and only released when both parties confirm satisfaction — *"Pay First Without Risk."*
 
-> **Current Status: 100% Complete** — 112/112 backend stories | 38/38 MAUI frontend stories | **578+ automated tests**
+> **Current Status: 100% Complete** — 112/112 backend stories | 38/38 mobile frontend stories (React Native) | **578+ automated tests**
 
 ---
 
@@ -72,12 +72,12 @@ Domain → Application (Interfaces) → Infrastructure (Implementations)
 ┌──────────────────────────────────────────────┘
 │
 ┌────────────────────────────────────────────────────────────────────────────────────┐
-│                         PayGuard API (Port 5000)                                     │
+│                      PayGuard User API (Port 5001)                                    │
 │  ┌────────┐ ┌────────┐ ┌────────┐ ┌────────┐ ┌────────┐ ┌────────┐ ┌───────────┐  │
 │  │ Auth   │ │ Escrow │ │ Wallet │ │Payment │ │  KYC   │ │Dispute │ │ Notif.    │  │
 │  └────────┘ └────────┘ └────────┘ └────────┘ └────────┘ └────────┘ └───────────┘  │
 │  ┌────────┐ ┌────────────────┐ ┌──────────────────────┐ ┌──────────────────────┐  │
-│  │ Admin  │ │ SignalR Hubs   │ │ F# Escrow + Fraud    │ │  MAUI Blazor Hybrid  │  │
+│  │ Admin  │ │ SignalR Hubs   │ │ F# Escrow + Fraud    │ │  React Native Mobile │  │
 │  └────────┘ └────────────────┘ └──────────────────────┘ └──────────────────────┘  │
 └────────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -92,7 +92,7 @@ Domain → Application (Interfaces) → Infrastructure (Implementations)
 | Object Storage | MinIO (S3-compatible) | Prevents PostgreSQL bloat for KYC/dispute files; self-hosted or Supabase Storage |
 | Payments | Paystack | Leading Nigerian payment gateway; supports cards, bank transfers, USSD, DVA |
 | Auth | ASP.NET Core Identity + JWT | Built-in Identity integration; Redis-backed refresh tokens + blacklist |
-| Frontend | MAUI Blazor Hybrid | Cross-platform (Windows, Android, iOS, macOS); code sharing with Blazor skills |
+| Frontend | React Native (PayGuard.Mobile) | Cross-platform (Android, iOS); shared TypeScript types via PayGuard.Shared DTOs |
 | ORM | Entity Framework Core 10 | Mature, well-integrated with ASP.NET Core; migrations for 8 PostgreSQL schemas |
 
 ---
@@ -114,6 +114,7 @@ Domain → Application (Interfaces) → Infrastructure (Implementations)
 | Logging | Serilog | 10.0.0 |
 | Monitoring | OpenTelemetry | 1.x |
 | Validation | FluentValidation | 11.3.1 |
+| Mobile App | React Native (TypeScript) | 0.86.x |
 | API Docs | Swashbuckle (Swagger) | 10.2.0 |
 
 ---
@@ -151,8 +152,7 @@ PayGuard/
 │   ├── PayGuard.KYC/                  # Identity verification document management
 │   ├── PayGuard.Dispute/              # Dispute resolution management
 │   ├── PayGuard.Notifications/        # Notification storage and delivery
-│   ├── PayGuard.Admin/                # Admin dashboard, audit logs, system config
-│   ├── PayGuard.Maui/                 # MAUI Blazor Hybrid cross-platform frontend
+│   ├── PayGuard.Admin/                # Admin dashboard, audit logs, system config│   ├── PayGuard.Mobile/               # React Native cross-platform mobile app
 │   └── FSharp/
 │       ├── PayGuard.EscrowEngine/     # F# escrow state machine (10 states, 8 transitions)
 │       └── PayGuard.Fraud/            # F# fraud detection scoring engine
@@ -168,29 +168,28 @@ PayGuard/
 │   └── PayGuard.Web.Tests/            # 248 tests — controller integration + unit tests
 │
 ├── docs/
-│   ├── README.md                      # Root README (this file)
-│   ├── RUNBOOK.md                     # 🚀 Quick-start guide (start here!)
-│   ├── ARCHITECTURE.md                # System architecture + design system
-│   ├── API.md                         # Complete API reference + Prembly KYC
-│   ├── SPRINT_PLAN.md                 # Sprint breakdown & completion status
-│   ├── PLAN.md                        # Original project vision
-│   ├── PRODUCTION_DEPLOYMENT.md       # Production setup + HA infrastructure
-│   ├── PROJECT_COMPLETION_REPORT.md   # Final completion report
-│   ├── operational-runbook.md         # Operations, incident response, backup
-│   ├── CONTRIBUTING.md                # Contributing guide + SSH setup
-│   ├── adr/                           # Architecture Decision Records
-│   ├── *.html                         # Self-contained HTML doc versions
-│   └── *.json                         # Postman collection + Swagger spec
+│   ├── PAYGARD_COMPLETE_REFERENCE.md      # Comprehensive technical reference
+│   ├── PAYGARD_SETUP_AND_OPS.md           # Setup, operations, QA, contributing guide
+│   ├── PAYGARD_SPECIFICATIONS.md          # Hardening specs, compliance, deviations
+│   ├── PAYGARD_ARCHIVED_MAUI.md           # Archived MAUI migration reference
+│   ├── adr/                               # Architecture Decision Records
+│   ├── BRD/                               # Business Requirement Documents
+│   ├── sql/                               # Database migration scripts
+│   └── *.json                             # Postman collection + Swagger spec
 │
 ├── scripts/
 │   ├── seed-data.sql                  # Demo/seed data
 │   ├── e2e-smoke-test.js              # K6 end-to-end smoke tests
 │   └── load-test.js                   # K6 load/performance tests
 │
+├── PayGuard.slnx                      # Monolithic solution (everything)
+├── PayGuard.User.slnx                 # User API + shared modules + user tests
+├── PayGuard.Admin.slnx                # Admin API + shared modules + admin tests
 ├── docker-compose.yml                 # Dev infrastructure
 ├── docker-compose.staging.yml         # Staging infrastructure
 ├── docker-compose.prod.yml            # Production infrastructure
-├── Dockerfile                         # Multi-stage build for production
+├── Dockerfile                         # Multi-stage build for production (User API)
+├── Dockerfile.admin                   # Multi-stage build for Admin API
 ├── .env.example                       # Environment variable template
 ├── PAYGUARD_REPORT.html               # Coverage report
 └── README.md                          # This file
@@ -208,9 +207,29 @@ PayGuard/
 
 ---
 
+## Solution Files
+
+The project provides **three solution files** for different development scenarios:
+
+| Solution | Contents | Best For |
+|----------|----------|----------|
+| `PayGuard.slnx` | Everything (User API + Admin API + Mobile + F# + all tests) | Full-stack development, running both APIs locally |
+| `PayGuard.User.slnx` | User API (`PayGuard.Web`) + all shared modules + user tests | User API development only; lighter, faster build |
+| `PayGuard.Admin.slnx` | Admin API (`PayGuard.AdminApi` + `PayGuard.Admin`) + all shared modules + admin tests | Admin API development only; lighter, faster build |
+
+> **Note:** The React Native mobile app (`src/PayGuard.Mobile/`) is not part of any .NET solution — it's a standalone TypeScript project. See [`src/PayGuard.Mobile/README.md`](src/PayGuard.Mobile/README.md) for setup instructions. To work on both the backend and mobile app, open the appropriate `.slnx` file in one IDE and the `src/PayGuard.Mobile/` folder in another.
+
+**How to choose:**
+- Working on user-facing features (escrows, payments, wallet)? → Open `PayGuard.User.slnx`
+- Working on admin dashboard, audit, or user management? → Open `PayGuard.Admin.slnx`
+- Working on everything (API + mobile + F#)? → Open `PayGuard.slnx`
+- Working on the mobile app? → Open `src/PayGuard.Mobile/` separately
+
+---
+
 ## Quick Start (Local Development)
 
-> **🚀 For the full guide including running the Admin API, see [`docs/RUNBOOK.md`](docs/RUNBOOK.md)**
+> **🚀 For the full setup and operations guide, see [`docs/PAYGARD_SETUP_AND_OPS.md`](docs/PAYGARD_SETUP_AND_OPS.md)**
 
 ### 1. Clone & Setup Environment
 
@@ -256,11 +275,13 @@ This creates all 8 PostgreSQL schemas with EF Core migrations.
 ### 4. Build & Run
 
 ```bash
-# Restore dependencies
-dotnet restore
+# Restore dependencies (pick your solution)
+dotnet restore PayGuard.User.slnx    # For user API only
+dotnet restore PayGuard.Admin.slnx   # For admin API only
+dotnet restore PayGuard.slnx         # For everything
 
-# Build the solution
-dotnet build
+# Build your chosen solution
+dotnet build PayGuard.User.slnx
 
 # Run the User API
 dotnet run --project src/PayGuard.Web
@@ -269,7 +290,7 @@ dotnet run --project src/PayGuard.Web
 dotnet run --project src/PayGuard.AdminApi
 ```
 
-The User API starts on `http://localhost:5000`.
+The User API starts on `http://localhost:5001`.
 The Admin API starts on `http://localhost:5002`.
 
 ### 5. Verify
@@ -286,8 +307,9 @@ Open your browser and navigate to:
 ### 6. Run Tests
 
 ```bash
-# Run all tests
-dotnet test
+# Run tests for a specific solution
+dotnet test PayGuard.User.slnx       # User API + shared tests
+dotnet test PayGuard.Admin.slnx      # Admin API + shared tests
 
 # Run specific test project
 dotnet test tests/PayGuard.Web.Tests
@@ -308,9 +330,7 @@ psql -h localhost -U payguard -d payguard -f scripts/seed-data.sql
 
 ## Production Deployment
 
-See [`docs/PRODUCTION_DEPLOYMENT.md`](docs/PRODUCTION_DEPLOYMENT.md) for production setup with high-availability multi-VPS infrastructure.
-
-See [`docs/operational-runbook.md`](docs/operational-runbook.md) for complete production deployment, scaling, and incident response procedures.
+See [`docs/PAYGARD_SETUP_AND_OPS.md`](docs/PAYGARD_SETUP_AND_OPS.md) for production setup with high-availability multi-VPS infrastructure and complete operations runbook.
 
 ---
 
@@ -348,7 +368,7 @@ The `appsettings.json` file in `src/PayGuard.Web/` contains all config sections:
 
 ## API Documentation
 
-Complete API documentation is available in [`docs/API.md`](docs/API.md).
+Complete API documentation is available in [`docs/PAYGARD_COMPLETE_REFERENCE.md`](docs/PAYGARD_COMPLETE_REFERENCE.md).
 
 ### Endpoints Overview
 
@@ -415,6 +435,99 @@ Complete API documentation is available in [`docs/API.md`](docs/API.md).
 
 ---
 
+## Mobile App (React Native)
+
+The PayGuard mobile app lives in [`src/PayGuard.Mobile/`](src/PayGuard.Mobile/) — a standalone React Native TypeScript project.
+
+> **📱 Full Development Environment Setup:** See [`docs/PAYGARD_SETUP_AND_OPS.md`](docs/PAYGARD_SETUP_AND_OPS.md) for step-by-step instructions covering Java 17+ JDK, Android SDK, iOS setup, font assets, APK builds, and troubleshooting.
+
+### Quick Start
+
+```bash
+# Navigate to the mobile app
+cd src/PayGuard.Mobile
+
+# Install dependencies
+npm install
+
+# Start the Metro bundler
+npx react-native start
+
+# Run on Android (requires Android emulator or device)
+npx react-native run-android
+
+# Run on iOS (requires macOS + Xcode)
+npx react-native run-ios
+```
+
+### Architecture
+
+The mobile app is a **separate, standalone project** from the .NET backend solutions. It communicates with the User API (`PayGuard.Web` on port 5001) via REST and SignalR.
+
+| Layer | Technology |
+|-------|-----------|
+| Framework | React Native 0.86.x |
+| Language | TypeScript |
+| Navigation | `@react-navigation/native` (bottom tabs + stack) |
+| State Management | React Context (Auth, Theme, Toast, SignalR) |
+| HTTP Client | Axios with JWT interceptor + auto-refresh |
+| Real-time | `@microsoft/signalr` (Transaction + Notification hubs) |
+| Storage | `@react-native-async-storage/async-storage` |
+| Network Status | `@react-native-community/netinfo` |
+
+### Directory Structure
+
+```
+src/PayGuard.Mobile/
+├── App.tsx                          # Root component (providers + navigation)
+├── src/
+│   ├── api/                         # API clients (auth, escrow, wallet, kyc, etc.)
+│   ├── components/                  # Shared components (StatusBadge, ConnectivityBanner, etc.)
+│   ├── context/                     # React Contexts (Auth, Theme, Toast, SignalR)
+│   ├── hooks/                       # Custom hooks (useConnectivity, useToast)
+│   ├── navigation/                  # React Navigation setup (RootNavigator, AuthStack, MainTabs)
+│   ├── screens/                     # Screen components (auth, home, transactions, wallet, etc.)
+│   ├── services/                    # Service layer (SignalR, storage)
+│   ├── theme/                       # Design tokens (colors, spacing, typography)
+│   ├── types/                       # TypeScript types and interfaces
+│   └── utils/                       # Utility functions (storage, formatting)
+├── __tests__/                       # Jest unit tests
+├── android/                         # Android native project files
+├── ios/                             # iOS native project files
+├── package.json
+├── tsconfig.json
+└── metro.config.js
+```
+
+### Key Features
+
+- **16 screens** — Full feature parity with original MAUI app
+- **Dark/light theme** toggle with persisted preference
+- **SignalR real-time** — Live transaction status + notification updates
+- **Auth guard** — Admin users blocked with redirect to admin portal
+- **Offline banner** — Auto-monitoring connectivity state
+- **Toast notifications** — 4 types (success/error/warning/info) with auto-dismiss
+- **TypeScript** — Strict mode, 0 compilation errors
+
+### Running with Backend
+
+1. Start infrastructure: `docker compose up -d`
+2. Start User API: `dotnet run --project src/PayGuard.Web`
+3. Start mobile app: `npx react-native start` + `npx react-native run-android`
+
+The app connects to `http://10.0.2.2:5001` on Android emulator (or `http://localhost:5001` on iOS).
+
+### Testing
+
+```bash
+cd src/PayGuard.Mobile
+npx jest --passWithNoTests
+```
+
+The test suite covers: AuthContext (admin blocking, login/register flows, session restore), ToastContext (toast display/dismiss/timing), SignalRService (hub connections, events, reconnect), and App-level integration tests.
+
+---
+
 ## Testing
 
 ### Test Suite Overview
@@ -461,7 +574,7 @@ reportgenerator -reports:"**/coverage.cobertura.xml" -targetdir:coveragereport -
 
 ### Development Workflow
 
-1. Pick a story from `docs/SPRINT_PLAN.md`
+1. Pick a story from [`docs/PAYGARD_COMPLETE_REFERENCE.md`](docs/PAYGARD_COMPLETE_REFERENCE.md)
 2. Create a feature branch: `git checkout -b feat/story-number-description`
 3. Make changes following existing conventions
 4. Ensure `dotnet build` passes with 0 warnings

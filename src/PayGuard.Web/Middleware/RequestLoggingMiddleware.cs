@@ -17,7 +17,12 @@ public class RequestLoggingMiddleware
     {
         var sw = Stopwatch.StartNew();
         var method = context.Request.Method;
-        var path = context.Request.Path;
+
+        // Use scrubbed path if available (token-bearing routes like /pay/{token})
+        // to prevent sensitive tokens from appearing in logs (§3, §6 of buyer lock spec).
+        var path = context.Items.TryGetValue("ScrubbedLogPath", out var scrubbed) && scrubbed is string s
+            ? s
+            : (context.Request.Path.Value ?? "");
 
         await _next(context);
 

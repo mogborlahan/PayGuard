@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Moq;
 using PayGuard.Payments.Application;
@@ -28,7 +29,9 @@ public class PaymentLinkServiceTests
         _repository = new Mock<IPaymentLinkRepository>();
         _eventBus = new Mock<IEventBus>();
         _logger = new Mock<ILogger<PaymentLinkService>>();
-        _service = new PaymentLinkService(_repository.Object, _eventBus.Object, _logger.Object);
+        var configuration = new Mock<IConfiguration>();
+        configuration.Setup(c => c["PaymentLink:SigningKey"]).Returns("test-signing-key-for-unit-tests");
+        _service = new PaymentLinkService(_repository.Object, _eventBus.Object, configuration.Object, _logger.Object);
     }
 
     // ── Helpers ────────────────────────────────────────────────────────────

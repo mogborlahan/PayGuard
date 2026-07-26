@@ -14,20 +14,26 @@ public class SwaggerEndpointTests : IntegrationTestBase
     public SwaggerEndpointTests(CustomWebApplicationFactory factory) : base(factory) { }
 
     [Fact]
-    public async Task SwaggerJson_Returns404_InTestEnvironment()
+    public async Task SwaggerJson_Returns200_WhenEnabled()
     {
-        // Swagger is only enabled in Development mode.
-        // In the Test environment, the middleware isn't configured,
-        // so we expect a 404 from the ASP.NET Core pipeline.
+        // Swagger is always enabled in PayGuard.Web (no environment check).
+        // Verify the swagger.json endpoint returns valid OpenAPI metadata.
         var response = await AnonymousClient.GetAsync("/swagger/v1/swagger.json");
-        Assert.Equal(System.Net.HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Contains("openapi", body);
+        Assert.Contains("PayGuard API", body);
     }
 
     [Fact]
-    public async Task SwaggerUI_Returns404_InTestEnvironment()
+    public async Task SwaggerUI_Redirects_WhenEnabled()
     {
+        // Swagger UI redirects /swagger to /swagger/index.html
         var response = await AnonymousClient.GetAsync("/swagger");
-        Assert.Equal(System.Net.HttpStatusCode.NotFound, response.StatusCode);
+        Assert.True(response.StatusCode is System.Net.HttpStatusCode.OK
+                    or System.Net.HttpStatusCode.Redirect
+                    or System.Net.HttpStatusCode.MovedPermanently,
+            $"Expected 200, 302, or 301, got {response.StatusCode}");
     }
 
     [Fact]

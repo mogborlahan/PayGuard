@@ -14,7 +14,8 @@ public static class DependencyInjection
         IConfiguration configuration)
     {
         services.AddDbContext<DisputeDbContext>(options =>
-            options.UseNpgsql(configuration.GetConnectionString("Default")));
+            options.UseNpgsql(configuration.GetConnectionString("Default"),
+                o => o.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)));
 
         services.AddScoped<DisputeRepository>();
         services.AddScoped<DisputeService>();

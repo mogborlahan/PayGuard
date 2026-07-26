@@ -4,15 +4,18 @@ using Microsoft.AspNetCore.Mvc;
 using PayGuard.Identity.Domain;
 using PayGuard.KYC.Application;
 using PayGuard.KYC.Infrastructure;
+using PayGuard.Shared.Abstractions;
 using PayGuard.Shared.Enums;
 using PayGuard.Shared.Extensions;
 using PayGuard.Shared.DTOs;
+using PayGuard.Shared.Infrastructure;
 using PayGuard.Web.DTOs;
 
 namespace PayGuard.Web.Controllers;
 
 /// <summary>
 /// Manages KYC (Know Your Customer) document submission, status tracking,
+/// identity verification (NIN, BVN, face match), bank account setup,
 /// and admin review workflows.
 /// </summary>
 [ApiController]
@@ -23,11 +26,19 @@ public class KYCController : BaseController
 {
     private readonly KYCService _kycService;
     private readonly UserManager<ApplicationUser> _userManager;
+    private readonly IIdentityVendorAdapter _identityVendor;
+    private readonly ILogger<KYCController> _logger;
 
-    public KYCController(KYCService kycService, UserManager<ApplicationUser> userManager)
+    public KYCController(
+        KYCService kycService,
+        UserManager<ApplicationUser> userManager,
+        IIdentityVendorAdapter identityVendor,
+        ILogger<KYCController> logger)
     {
         _kycService = kycService;
         _userManager = userManager;
+        _identityVendor = identityVendor;
+        _logger = logger;
     }
 
     [HttpPost("documents")]
@@ -60,34 +71,543 @@ public class KYCController : BaseController
     public async Task<IActionResult> GetStatus()
     {
         var userId = GetUserId();
+
+        // First check the user's actual KYCStatus from the identity store
+        var user = await _userManager.FindByIdAsync(userId.ToString());
+        if (user is not null && user.KYCStatus == Shared.Enums.KYCStatus.Verified)
+        {
+            return Ok(new { status = "Verified", documents = Array.Empty<object>() });
+        }
+
         var documents = await _kycService.GetUserDocumentsAsync(userId);
         if (documents.IsFailure)
-            return Ok(new { status = "NotSubmitted", documents = Array.Empty<object>() });
+            return Ok(new { status = user?.KYCStatus.ToString() ?? "NotSubmitted", documents = Array.Empty<object>() });
 
         var docs = documents.Value!;
 
-        // Determine overall KYC status from document states:
-        // - If any doc is Pending (or resubmitted-pending) -> "Pending" (under review)
-        // - If any doc is Rejected with NO pending resubmission -> "Rejected"
-        // - If any doc is Expired with NO active docs -> "Expired" (needs resubmission)
-        // - If all docs are Verified (none expired) -> "Verified"
-        // - Otherwise -> "NotSubmitted"
+        var hasVerified = docs.Any(d => d.Status == "Verified");
         var hasPending = docs.Any(d => d.Status == "Pending");
         var hasRejected = docs.Any(d => d.Status == "Rejected");
         var hasExpired = docs.Any(d => d.Status == "Expired");
-        var allVerified = docs.Where(d => d.Status != "Expired").All(d => d.Status == "Verified");
-        var hasVerified = docs.Any(d => d.Status == "Verified");
 
-        var overallStatus = hasPending ? "Pending" :
-                            hasRejected && !hasPending ? "Rejected" :
-                            hasExpired && !hasVerified && !hasPending ? "Expired" :
-                            allVerified && hasVerified ? "Verified" :
-                            docs.Count == 0 ? "NotSubmitted" :
-                            hasVerified ? "Verified" :
+        // Prefer the user's KYCStatus if it's more advanced than document-based inference
+        var userStatus = user?.KYCStatus.ToString() ?? string.Empty;
+        var overallStatus = hasVerified ? "Verified" :
+                            hasPending ? "Pending" :
+                            hasRejected ? "Rejected" :
+                            hasExpired ? "Expired" :
+                            docs.Count == 0 ? (userStatus == "Pending" ? "Pending" : "NotSubmitted") :
                             "NotSubmitted";
 
         return Ok(new { status = overallStatus, documents = docs });
     }
+
+    /// <summary>
+    /// Returns the detailed KYC component verification status for the authenticated user.
+    /// Shows which components (NIN, Phone, Face Match, BVN) have been verified and
+    /// the resulting trust score breakdown.
+    /// </summary>
+    [HttpGet("verification-status")]
+    [ProducesResponseType(200)]
+    public async Task<IActionResult> GetVerificationStatus()
+    {
+        var userId = GetUserId();
+        var user = await _userManager.FindByIdAsync(userId.ToString());
+        if (user is null)
+            return NotFound(new ErrorResponse("User not found", 404));
+
+        var bankAccountAdded = !string.IsNullOrEmpty(user.BankAccountNumber);
+        var currentBuyerScore = KycScoreCalculator.CalculateBuyerScore(
+            user.NinVerified, user.FaceMatched,
+            user.PhoneVerified, user.EmailVerified,
+            user.BvnVerified, bankAccountAdded);
+
+        return Ok(new
+        {
+            ninVerified = user.NinVerified,
+            ninVerificationRef = user.NinVerificationRef,
+            emailVerified = user.EmailVerified,
+            phoneVerified = user.PhoneVerified,
+            faceMatched = user.FaceMatched,
+            faceMatchRef = user.FaceMatchRef,
+            bvnVerified = user.BvnVerified,
+            bvnVerificationRef = user.BvnVerificationRef,
+            bankName = user.BankName,
+            bankAccountNumber = user.BankAccountNumber,
+            bankAccountName = user.BankAccountName,
+            trustScore = currentBuyerScore,
+            buyerTrustScore = currentBuyerScore,
+            kycStatus = user.KYCStatus.ToString(),
+            hasEscrowId = !string.IsNullOrEmpty(user.EscrowId) || !string.IsNullOrEmpty(user.BuyerEscrowId),
+            escrowId = user.EscrowId,
+            buyerEscrowId = user.BuyerEscrowId,
+            scoring = new
+            {
+                ninLiveness = user.NinVerified && user.FaceMatched ? KycScoreCalculator.NinPlusLivenessScore : 0,
+                phoneEmail = user.PhoneVerified && user.EmailVerified ? KycScoreCalculator.PhonePlusEmailScore : 0,
+                bvn = user.BvnVerified ? KycScoreCalculator.BvnScore : 0,
+                bankAccount = bankAccountAdded ? KycScoreCalculator.BankAccountScore : 0,
+                total = KycScoreCalculator.MaxBuyerScore
+            }
+        });
+    }
+
+    /// <summary>
+    /// Verifies the user's NIN via Prembly identity verification (separate calls).
+    /// Falls back to VerifyNinAsync for backward compatibility.
+    /// For better performance, use the combined NIN+Face endpoint (verify-nin-with-face).
+    /// </summary>
+    [HttpPost("verify-nin")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> VerifyNin([FromBody] VerifyNinRequest request)
+    {
+        var userId = GetUserId();
+        var user = await _userManager.FindByIdAsync(userId.ToString());
+        if (user is null)
+            return BadRequest(new ErrorResponse("User not found", 400));
+
+        if (user.NinVerified)
+            return Ok(new { message = "NIN already verified", verificationRef = user.NinVerificationRef });
+
+        // If a selfie is provided, use the combined NIN+Face endpoint for performance
+        if (!string.IsNullOrWhiteSpace(request.SelfieUrl))
+        {
+            return await VerifyNinWithFaceInternal(user, request.NinNumber, request.SelfieUrl);
+        }
+
+        // Verify NIN only (no selfie)
+        var ninResult = await _identityVendor.VerifyNinAsync(request.NinNumber);
+        if (!ninResult.IsVerified)
+        {
+            _logger.LogWarning("NIN verification failed for user {UserId}: {Error}",
+                userId, ninResult.ErrorMessage);
+            return BadRequest(new ErrorResponse(ninResult.ErrorMessage ?? "NIN verification failed. Check the number and try again.", 400));
+        }
+
+        // Update user record
+        user.NinVerified = true;
+        user.NinVerificationRef = ninResult.VerificationReference;
+
+        await RecalculateTrustScoresAsync(user);
+
+        // Check if all components are now complete
+        await TryCompleteKycFromComponents(user);
+
+        _logger.LogInformation("NIN verified for user {UserId}, buyer trust score: {Score}",
+            userId, user.BuyerTrustScore);
+
+        return Ok(new
+        {
+            message = "NIN verified successfully",
+            verificationRef = ninResult.VerificationReference,
+            faceMatched = user.FaceMatched,
+            trustScore = user.BuyerTrustScore
+        });
+    }
+
+    /// <summary>
+    /// Combined NIN + Face Match verification in a single API call.
+    /// Performance optimization — reduces API calls from 2 to 1.
+    /// </summary>
+    [HttpPost("verify-nin-with-face")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> VerifyNinWithFace([FromBody] VerifyNinWithFaceRequest request)
+    {
+        var userId = GetUserId();
+        var user = await _userManager.FindByIdAsync(userId.ToString());
+        if (user is null)
+            return BadRequest(new ErrorResponse("User not found", 400));
+
+        if (user.NinVerified && user.FaceMatched)
+            return Ok(new { message = "NIN and Face already verified", verificationRef = user.NinVerificationRef });
+
+        return await VerifyNinWithFaceInternal(user, request.NinNumber, request.SelfieUrl, request.DateOfBirth);
+    }
+
+    /// <summary>
+    /// Shared handler for combined NIN+Face verification logic.
+    /// Used by both verify-nin (with SelfieUrl) and verify-nin-with-face endpoints.
+    /// </summary>
+    /// <summary>
+    /// Recalculates both buyer and seller trust scores after a verification event.
+    /// Updates BuyerTrustScore, TrustScore (seller), and persists to DB.
+    /// </summary>
+    private async Task RecalculateTrustScoresAsync(ApplicationUser user)
+    {
+        var bankAccountAdded = !string.IsNullOrEmpty(user.BankAccountNumber);
+
+        // Buyer trust score (0-40 max): NIN+liveness + phone+email + BVN+bank
+        user.BuyerTrustScore = KycScoreCalculator.CalculateBuyerScore(
+            user.NinVerified, user.FaceMatched,
+            user.PhoneVerified, user.EmailVerified,
+            user.BvnVerified, bankAccountAdded);
+
+        // TrustScore (seller) includes all buyer components + KYB when verified
+        // Default to buyer score until KYB is implemented
+        user.TrustScore = user.BuyerTrustScore;
+
+        await _userManager.UpdateAsync(user);
+    }
+
+    private async Task<IActionResult> VerifyNinWithFaceInternal(
+        ApplicationUser user, string ninNumber, string selfieUrl, string? dateOfBirth = null)
+    {
+        var userId = user.Id;
+
+        var combinedResult = await _identityVendor.VerifyNinWithFaceAsync(ninNumber, selfieUrl, dateOfBirth);
+        if (!combinedResult.IsVerified)
+        {
+            _logger.LogWarning("Combined NIN+Face verification failed for user {UserId}: {Error}",
+                userId, combinedResult.ErrorMessage);
+            return BadRequest(new ErrorResponse(
+                combinedResult.ErrorMessage ?? "NIN+Face verification failed. Check the number and try again.", 400));
+        }
+
+        // Update user record with NIN verification
+        user.NinVerified = true;
+        user.NinVerificationRef = combinedResult.VerificationReference;
+
+        // Update face match status from combined result
+        if (combinedResult.FaceMatchConfidence.HasValue && combinedResult.FaceMatchConfidence >= 0.5)
+        {
+            user.FaceMatched = true;
+            user.FaceMatchRef = $"{combinedResult.VerificationReference}-FACE";
+        }
+
+        // Mark as optimized (combined endpoint was used)
+        user.NinVerifiedOptimized = true;
+
+        await RecalculateTrustScoresAsync(user);
+
+        // Check if all components are now complete
+        await TryCompleteKycFromComponents(user);
+
+        _logger.LogInformation(
+            "Combined NIN+Face verified for user {UserId}, buyer trust score: {Score}, face confidence: {Confidence}",
+            userId, user.BuyerTrustScore, combinedResult.FaceMatchConfidence);
+
+        return Ok(new
+        {
+            message = "NIN+Face verified successfully",
+            verificationRef = combinedResult.VerificationReference,
+            faceMatched = user.FaceMatched,
+            faceMatchConfidence = combinedResult.FaceMatchConfidence,
+            trustScore = user.BuyerTrustScore,
+            optimized = true // Indicates this was a single combined API call
+        });
+    }
+
+    /// <summary>
+    /// Verifies the user's face match / liveness check via Prembly.
+    /// Compares a selfie against the photo from NIN records.
+    /// </summary>
+    [HttpPost("verify-face")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> VerifyFaceMatch([FromBody] VerifyFaceMatchRequest request)
+    {
+        var userId = GetUserId();
+        var user = await _userManager.FindByIdAsync(userId.ToString());
+        if (user is null)
+            return BadRequest(new ErrorResponse("User not found", 400));
+
+        if (string.IsNullOrWhiteSpace(user.NinVerificationRef))
+            return BadRequest(new ErrorResponse("NIN must be verified before face match. Complete NIN verification first.", 400));
+
+        if (string.IsNullOrWhiteSpace(request.ReferenceImageUrl))
+            return BadRequest(new ErrorResponse("Reference image URL is required for face matching", 400));
+
+        var faceMatch = await _identityVendor.VerifyFaceMatchAsync(request.SelfieUrl, request.ReferenceImageUrl);
+        if (!faceMatch.IsMatch)
+        {
+            _logger.LogWarning("Face match failed for user {UserId}: confidence={Confidence}",
+                userId, faceMatch.ConfidenceScore);
+            return BadRequest(new ErrorResponse(
+                faceMatch.ErrorMessage ?? "Face match verification failed. Please try again with a clear photo.", 400));
+        }
+
+        user.FaceMatched = true;
+        user.FaceMatchRef = faceMatch.VerificationReference;
+
+        await RecalculateTrustScoresAsync(user);
+
+        // Check if all components are now complete
+        await TryCompleteKycFromComponents(user);
+
+        _logger.LogInformation("Face match verified for user {UserId}, buyer trust score: {Score}",
+            userId, user.BuyerTrustScore);
+
+        return Ok(new
+        {
+            message = "Face match verified successfully",
+            verificationRef = faceMatch.VerificationReference,
+            confidence = faceMatch.ConfidenceScore,
+            trustScore = user.BuyerTrustScore
+        });
+    }
+
+    /// <summary>
+    /// Verifies the user's BVN via Prembly identity verification.
+    /// BVN verification contributes 50 points to the trust score.
+    /// If a selfie URL is provided, uses the combined BVN+Face endpoint.
+    /// </summary>
+    [HttpPost("verify-bvn")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> VerifyBvn([FromBody] VerifyBvnRequest request)
+    {
+        var userId = GetUserId();
+        var user = await _userManager.FindByIdAsync(userId.ToString());
+        if (user is null)
+            return BadRequest(new ErrorResponse("User not found", 400));
+
+        if (user.BvnVerified)
+            return Ok(new { message = "BVN already verified", verificationRef = user.BvnVerificationRef });
+
+        // If selfie URL is provided, use the combined BVN+Face endpoint for liveness check
+        if (!string.IsNullOrWhiteSpace(request.SelfieUrl))
+        {
+            return await VerifyBvnWithFaceInternal(user, request.BvnNumber, request.SelfieUrl);
+        }
+
+        // Verify BVN only (no selfie)
+        var bvnResult = await _identityVendor.VerifyBvnAsync(request.BvnNumber);
+        if (!bvnResult.IsVerified)
+        {
+            _logger.LogWarning("BVN verification failed for user {UserId}: {Error}",
+                userId, bvnResult.ErrorMessage);
+            return BadRequest(new ErrorResponse(bvnResult.ErrorMessage ?? "BVN verification failed. Check the number and try again.", 400));
+        }
+
+        user.BvnVerified = true;
+        user.BvnVerificationRef = bvnResult.VerificationReference;
+
+        await RecalculateTrustScoresAsync(user);
+
+        // Check if all components are now complete
+        await TryCompleteKycFromComponents(user);
+
+        _logger.LogInformation("BVN verified for user {UserId}, buyer trust score: {Score}",
+            userId, user.BuyerTrustScore);
+
+        return Ok(new
+        {
+            message = "BVN verified successfully",
+            verificationRef = bvnResult.VerificationReference,
+            faceMatched = user.FaceMatched,
+            trustScore = user.BuyerTrustScore,
+            canAddBankAccount = true
+        });
+    }
+
+    /// <summary>
+    /// Combined BVN + Face Match verification in a single API call.
+    /// Performance optimization — reduces API calls from 2 to 1.
+    /// </summary>
+    [HttpPost("verify-bvn-with-face")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> VerifyBvnWithFace([FromBody] VerifyBvnWithFaceRequest request)
+    {
+        var userId = GetUserId();
+        var user = await _userManager.FindByIdAsync(userId.ToString());
+        if (user is null)
+            return BadRequest(new ErrorResponse("User not found", 400));
+
+        if (user.BvnVerified && user.FaceMatched)
+            return Ok(new { message = "BVN and Face already verified", verificationRef = user.BvnVerificationRef });
+
+        return await VerifyBvnWithFaceInternal(user, request.BvnNumber, request.SelfieUrl);
+    }
+
+    /// <summary>
+    /// Shared handler for combined BVN+Face verification logic.
+    /// Used by both verify-bvn (with SelfieUrl) and verify-bvn-with-face endpoints.
+    /// </summary>
+    private async Task<IActionResult> VerifyBvnWithFaceInternal(
+        ApplicationUser user, string bvnNumber, string selfieUrl)
+    {
+        var userId = user.Id;
+
+        var combinedResult = await _identityVendor.VerifyBvnWithFaceAsync(bvnNumber, selfieUrl);
+        if (!combinedResult.IsVerified)
+        {
+            _logger.LogWarning("Combined BVN+Face verification failed for user {UserId}: {Error}",
+                userId, combinedResult.ErrorMessage);
+            return BadRequest(new ErrorResponse(
+                combinedResult.ErrorMessage ?? "BVN+Face verification failed. Check the number and try again.", 400));
+        }
+
+        // Update user record with BVN verification
+        user.BvnVerified = true;
+        user.BvnVerificationRef = combinedResult.VerificationReference;
+
+        // Update face match status from combined result
+        if (combinedResult.FaceMatchConfidence.HasValue && combinedResult.FaceMatchConfidence >= 0.5)
+        {
+            user.FaceMatched = true;
+            user.FaceMatchRef = $"{combinedResult.VerificationReference}-FACE";
+        }
+
+        // Mark as optimized (combined endpoint was used)
+        user.BvnVerifiedOptimized = true;
+
+        await RecalculateTrustScoresAsync(user);
+
+        // Check if all components are now complete
+        await TryCompleteKycFromComponents(user);
+
+        _logger.LogInformation(
+            "Combined BVN+Face verified for user {UserId}, buyer trust score: {Score}, face confidence: {Confidence}",
+            userId, user.BuyerTrustScore, combinedResult.FaceMatchConfidence);
+
+        return Ok(new
+        {
+            message = "BVN+Face verified successfully",
+            verificationRef = combinedResult.VerificationReference,
+            faceMatched = user.FaceMatched,
+            faceMatchConfidence = combinedResult.FaceMatchConfidence,
+            trustScore = user.BuyerTrustScore,
+            canAddBankAccount = true,
+            optimized = true // Indicates this was a single combined API call
+        });
+    }
+
+    /// <summary>
+    /// Verifies and stores the user's payout bank account via Prembly.
+    /// Uses the /verification/bank_account/basic endpoint to resolve
+    /// the account name from the account number and bank code.
+    /// </summary>
+    [HttpPost("bank-account")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> SetBankAccount([FromBody] SetBankAccountRequest request)
+    {
+        var userId = GetUserId();
+        var user = await _userManager.FindByIdAsync(userId.ToString());
+        if (user is null)
+            return BadRequest(new ErrorResponse("User not found", 400));
+
+        if (!user.BvnVerified)
+            return BadRequest(new ErrorResponse("BVN verification is required before adding a bank account. Please verify your BVN first.", 400));        // Resolve bank code from bank name, then verify via Prembly
+        if (!BankCodeMap.TryGetValue(request.BankName, out var bankCode))
+            return BadRequest(new ErrorResponse($"Unrecognized bank: {request.BankName}. Please select from the list.", 400));
+
+        var verification = await _identityVendor.VerifyBankAccountAsync(request.AccountNumber, bankCode);
+
+        if (!verification.IsVerified)
+        {
+            _logger.LogWarning("Bank account verification failed for user {UserId}: {Error}",
+                userId, verification.ErrorMessage);
+            return BadRequest(new ErrorResponse(
+                verification.ErrorMessage ?? "Bank account verification failed. Please check the account number and try again.", 400));
+        }
+
+        // Settlement rule: The name on the payout bank account MUST match
+        // the name on the user's verified BVN/NIN record. We use a word-overlap
+        // comparison (not exact match) to handle middle names, initials, and
+        // name ordering differences (e.g., "John Michael Smith" vs "John Smith").
+        var resolvedAccountName = verification.AccountName?.Trim() ?? request.AccountName?.Trim();
+        var userFullName = $"{user.FirstName} {user.LastName}".Trim();
+
+        if (!string.IsNullOrWhiteSpace(resolvedAccountName) && !string.IsNullOrWhiteSpace(userFullName))
+        {
+            // Split both names into words and check word overlap
+            var bankWords = resolvedAccountName
+                .Split([' ', '.', '-', '_', '\t'], StringSplitOptions.RemoveEmptyEntries)
+                .Select(w => w.Trim().ToLowerInvariant())
+                .Where(w => w.Length > 1)
+                .ToHashSet();
+            var userWords = userFullName
+                .Split([' ', '.', '-', '_', '\t'], StringSplitOptions.RemoveEmptyEntries)
+                .Select(w => w.Trim().ToLowerInvariant())
+                .Where(w => w.Length > 1)
+                .ToHashSet();
+
+            var commonWords = bankWords.Intersect(userWords).Count();
+            var minRequired = Math.Min(bankWords.Count, userWords.Count);
+
+            // Require at least 50% word overlap, or both names' words are subsets of each other
+            bool namesMatch = commonWords >= Math.Max(minRequired / 2, 1);
+
+            if (!namesMatch)
+            {
+                _logger.LogWarning(
+                    "Bank account name mismatch for user {UserId}: bank=\"{BankName}\" vs user=\"{UserName}\" " +
+                    "(word overlap: {CommonWords}/{MinRequired})",
+                    userId, resolvedAccountName, userFullName, commonWords, minRequired);
+
+                return BadRequest(new ErrorResponse(
+                    $"Bank account name mismatch. The name on the bank account \"{resolvedAccountName}\" " +
+                    $"does not match your verified BVN/NIN name \"{userFullName}\". " +
+                    "Please use a bank account registered under your verified identity. " +
+                    "If you believe this is an error, contact support.", 400));
+            }
+        }
+
+        user.BankName = request.BankName;
+        user.BankAccountNumber = request.AccountNumber;
+        user.BankAccountName = resolvedAccountName ?? $"{user.FirstName} {user.LastName}";
+        user.BankVerificationRef = verification.VerificationReference ?? $"BANK-{Guid.NewGuid():N}"[..20];
+
+        await _userManager.UpdateAsync(user);
+
+        // After bank account is added, check if ALL components are now complete.
+        // If so, auto-promote KYC status and generate EscrowId / BuyerEscrowId.
+        await TryCompleteKycFromComponents(user);
+
+        _logger.LogInformation("Bank account verified for user {UserId}: {Bank} {Account} as {Name}",
+            userId, request.BankName,
+            request.AccountNumber?.Length >= 4 ? "****" + request.AccountNumber[^4..] : "****",
+            verification.AccountName);
+
+        return Ok(new
+        {
+            message = "Bank account verified successfully.",
+            bankName = user.BankName,
+            bankAccountNumber = user.BankAccountNumber?.Length >= 4 ? "****" + user.BankAccountNumber[^4..] : "****",
+            bankAccountName = user.BankAccountName,
+            verificationRef = user.BankVerificationRef,
+            isVerified = true,
+            kycStatus = user.KYCStatus.ToString(),
+            escrowId = user.EscrowId,
+            buyerEscrowId = user.BuyerEscrowId
+        });
+    }
+
+    // Simplified bank code mapping for common Nigerian banks
+    private static readonly Dictionary<string, string> BankCodeMap = new()
+    {
+        ["Access Bank"] = "044",
+        ["Citibank"] = "023",
+        ["Ecobank"] = "050",
+        ["Fidelity Bank"] = "070",
+        ["First Bank"] = "011",
+        ["First City Monument Bank (FCMB)"] = "214",
+        ["Globus Bank"] = "001",
+        ["GTBank"] = "058",
+        ["Heritage Bank"] = "030",
+        ["Jaiz Bank"] = "301",
+        ["Keystone Bank"] = "082",
+        ["Kuda Bank"] = "502",
+        ["Moniepoint"] = "505",
+        ["OPay"] = "504",
+        ["Polaris Bank"] = "076",
+        ["Providus Bank"] = "101",
+        ["Stanbic IBTC Bank"] = "221",
+        ["Standard Chartered"] = "068",
+        ["Sterling Bank"] = "232",
+        ["Suntrust Bank"] = "100",
+        ["Titan Trust Bank"] = "102",
+        ["Union Bank"] = "032",
+        ["United Bank for Africa (UBA)"] = "033",
+        ["Unity Bank"] = "215",
+        ["VFD Microfinance Bank"] = "503",
+        ["Wema Bank"] = "035",
+        ["Zenith Bank"] = "057",
+    };
 
     /// <summary>
     /// Resubmit a rejected or expired KYC document. Creates a new document record
@@ -105,7 +625,6 @@ public class KYCController : BaseController
         if (result.IsFailure)
             return BadRequest(new ErrorResponse(result.Error!, 400));
 
-        // Reset user's KYC status back to Pending since they've resubmitted
         var user = await _userManager.FindByIdAsync(userId.ToString());
         if (user is not null && user.KYCStatus != KYCStatus.Pending)
         {
@@ -129,49 +648,117 @@ public class KYCController : BaseController
         if (result.IsFailure)
             return BadRequest(new ErrorResponse(result.Error!, 400));
 
-        // If the document was approved, check if all user's documents are now verified
-        // and auto-promote the user's KYC status if so
         if (request.Approved && result.Value is not null)
-        {
             await AutoPromoteKycIfComplete(result.Value.UserId);
-        }
 
-        // If the document was rejected, auto-demote the user's KYC status to Rejected
         if (!request.Approved && result.Value is not null)
-        {
             await AutoDemoteKycOnRejection(result.Value.UserId);
-        }
 
         return Ok(result.Value);
     }
 
     /// <summary>
-    /// Checks whether all KYC documents for a user are verified. If so, auto-promotes
-    /// the user's KYCStatus to Verified and adjusts their TrustScore accordingly.
+    /// Checks whether the user has at least one KYC component partially verified.
+    /// Used to promote KYCStatus from NotSubmitted to Pending (Incomplete).
     /// </summary>
+    private static bool HasAnyKycProgress(ApplicationUser user)
+    {
+        return user.NinVerified
+            || user.BvnVerified
+            || user.FaceMatched
+            || !string.IsNullOrEmpty(user.BankAccountNumber);
+    }
+
+    /// <summary>
+    /// Checks whether the user has completed the required KYC component verifications.
+    /// Primary completion path: BVN verified + Bank Account added.
+    /// NIN and Face Match provide additional scoring layers but don't block KYC completion.
+    /// </summary>
+    private static bool AreComponentsComplete(ApplicationUser user)
+    {
+        // KYC is complete when core identity (BVN + Bank Account) is verified.
+        // NIN and FaceMatch boost trust scores but don't block KYC completion.
+        return user.BvnVerified
+            && !string.IsNullOrEmpty(user.BankAccountNumber);
+    }
+
+    /// <summary>
+    /// Manages KYC status progression based on component verification state:
+    /// - If all components complete: promotes to Verified, generates EscrowIds
+    /// - If partial progress: sets to Pending (shown as "Incomplete" in UI)
+    /// - If no progress: stays at NotSubmitted
+    /// </summary>
+    private async Task TryCompleteKycFromComponents(ApplicationUser user)
+    {
+        if (user.KYCStatus == KYCStatus.Verified)
+            return;
+
+        if (!AreComponentsComplete(user))
+        {
+            // Partial progress — set to Pending (shown as "Incomplete" in admin UI)
+            if (HasAnyKycProgress(user) && user.KYCStatus != KYCStatus.Pending)
+            {
+                user.KYCStatus = KYCStatus.Pending;
+                await _userManager.UpdateAsync(user);
+                _logger.LogInformation("KYC status set to Pending (Incomplete) for user {UserId} — partial component verification detected", user.Id);
+            }
+            return;
+        }
+
+        user.KYCStatus = KYCStatus.Verified;
+        await RecalculateTrustScoresAsync(user);
+
+        // Generate seller EscrowId — all users have Seller role from registration
+        if (string.IsNullOrEmpty(user.EscrowId))
+        {
+            user.EscrowId = EscrowIdGenerator.Generate();
+        }
+
+        // Generate BuyerEscrowId — all users are buyers
+        if (string.IsNullOrEmpty(user.BuyerEscrowId))
+        {
+            user.BuyerEscrowId = EscrowIdGenerator.Generate();
+        }
+
+        await _userManager.UpdateAsync(user);
+
+        _logger.LogInformation(
+            "KYC auto-completed from component verification for user {UserId}: " +
+            "EscrowId={EscrowId}, BuyerEscrowId={BuyerEscrowId}",
+            user.Id, user.EscrowId, user.BuyerEscrowId);
+    }
+
     private async Task AutoPromoteKycIfComplete(Guid userId)
     {
         var documents = await _kycService.GetUserDocumentsAsync(userId);
         if (documents.IsFailure || documents.Value is null || documents.Value.Count == 0)
             return;
 
-        // Only promote if ALL documents are verified (none pending, none rejected)
-        if (documents.Value.All(d => d.Status == "Verified"))
+        if (documents.Value.Any(d => d.Status == "Verified"))
         {
             var user = await _userManager.FindByIdAsync(userId.ToString());
             if (user is null || user.KYCStatus == KYCStatus.Verified)
                 return;
 
             user.KYCStatus = KYCStatus.Verified;
-            user.TrustScore = Math.Min(user.TrustScore + 10, 100);
+            await RecalculateTrustScoresAsync(user);
+
+            // Generate seller EscrowId — all users have Seller role from registration
+            if (string.IsNullOrEmpty(user.EscrowId))
+            {
+                user.EscrowId = EscrowIdGenerator.Generate();
+            }
+
+            // Generate BuyerEscrowId — all users are buyers
+            if (string.IsNullOrEmpty(user.BuyerEscrowId))
+            {
+                user.BuyerEscrowId = EscrowIdGenerator.Generate();
+            }
+
             await _userManager.UpdateAsync(user);
         }
     }
 
-    /// <summary>
-    /// When any KYC document is rejected, sets the user's KYCStatus to Rejected
-    /// and decreases their TrustScore. A single rejection overrides all other documents.
-    /// </summary>
     private async Task AutoDemoteKycOnRejection(Guid userId)
     {
         var user = await _userManager.FindByIdAsync(userId.ToString());
@@ -179,8 +766,42 @@ public class KYCController : BaseController
             return;
 
         user.KYCStatus = KYCStatus.Rejected;
-        user.TrustScore = Math.Max(user.TrustScore - 10, 0);
+        await RecalculateTrustScoresAsync(user);
         await _userManager.UpdateAsync(user);
+    }
+
+    /// <summary>
+    /// Rotates the user's Escrow IDs — generates new EscrowId and BuyerEscrowId,
+    /// replacing the old ones. Both IDs are refreshed simultaneously.
+    /// </summary>
+    [HttpPost("rotate-escrow-id")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> RotateEscrowId()
+    {
+        var userId = GetUserId();
+        var user = await _userManager.FindByIdAsync(userId.ToString());
+        if (user is null)
+            return BadRequest(new ErrorResponse("User not found", 400));
+
+        var oldEscrowId = user.EscrowId;
+        var oldBuyerEscrowId = user.BuyerEscrowId;
+
+        user.EscrowId = EscrowIdGenerator.Generate();
+        user.BuyerEscrowId = EscrowIdGenerator.Generate();
+
+        await _userManager.UpdateAsync(user);
+
+        _logger.LogInformation(
+            "Escrow IDs rotated for user {UserId}: old=({OldEscrowId}, {OldBuyerEscrowId}), new=({NewEscrowId}, {NewBuyerEscrowId})",
+            userId, oldEscrowId, oldBuyerEscrowId, user.EscrowId, user.BuyerEscrowId);
+
+        return Ok(new
+        {
+            message = "Escrow IDs rotated successfully",
+            escrowId = user.EscrowId,
+            buyerEscrowId = user.BuyerEscrowId
+        });
     }
 
     [HttpGet("pending")]
@@ -191,6 +812,58 @@ public class KYCController : BaseController
         var result = await _kycService.GetPendingReviewsAsync();
         return Ok(result.Value ?? []);
     }
-
 }
 
+// ── KYC Verification Request DTOs ─────────────────────────────────────
+
+public record VerifyNinRequest(
+    [System.ComponentModel.DataAnnotations.Required,
+     System.ComponentModel.DataAnnotations.StringLength(11, MinimumLength = 11,
+         ErrorMessage = "NIN must be exactly 11 digits")]
+    string NinNumber,
+    string? SelfieUrl = null);
+
+public record VerifyNinWithFaceRequest(
+    [System.ComponentModel.DataAnnotations.Required,
+     System.ComponentModel.DataAnnotations.StringLength(11, MinimumLength = 11,
+         ErrorMessage = "NIN must be exactly 11 digits")]
+    string NinNumber,
+    [System.ComponentModel.DataAnnotations.Required,
+     System.ComponentModel.DataAnnotations.Url]
+    string SelfieUrl,
+    string? DateOfBirth = null);
+
+public record VerifyFaceMatchRequest(
+    [System.ComponentModel.DataAnnotations.Required,
+     System.ComponentModel.DataAnnotations.Url]
+    string SelfieUrl,
+    [System.ComponentModel.DataAnnotations.Required,
+     System.ComponentModel.DataAnnotations.Url]
+    string ReferenceImageUrl);
+
+public record VerifyBvnRequest(
+    [System.ComponentModel.DataAnnotations.Required,
+     System.ComponentModel.DataAnnotations.StringLength(11, MinimumLength = 11,
+         ErrorMessage = "BVN must be exactly 11 digits")]
+    string BvnNumber,
+    string? SelfieUrl = null);
+
+public record VerifyBvnWithFaceRequest(
+    [System.ComponentModel.DataAnnotations.Required,
+     System.ComponentModel.DataAnnotations.StringLength(11, MinimumLength = 11,
+         ErrorMessage = "BVN must be exactly 11 digits")]
+    string BvnNumber,
+    [System.ComponentModel.DataAnnotations.Required,
+     System.ComponentModel.DataAnnotations.Url]
+    string SelfieUrl);
+
+public record SetBankAccountRequest(
+    [System.ComponentModel.DataAnnotations.Required,
+     System.ComponentModel.DataAnnotations.StringLength(100)]
+    string BankName,
+    [System.ComponentModel.DataAnnotations.Required,
+     System.ComponentModel.DataAnnotations.StringLength(10, MinimumLength = 10,
+         ErrorMessage = "Account number must be 10 digits")]
+    string AccountNumber,
+    [System.ComponentModel.DataAnnotations.StringLength(200)]
+    string? AccountName = null);

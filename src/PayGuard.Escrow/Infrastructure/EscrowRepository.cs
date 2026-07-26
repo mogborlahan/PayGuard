@@ -73,7 +73,18 @@ public class EscrowRepository
 
     public virtual async Task UpdateAsync(Transaction transaction)
     {
-        _context.Transactions.Update(transaction);
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        // Only call Update() for detached entities. If the entity is already tracked
+        // by the context (loaded via GetByIdAsync, GetByStatusAsync, etc.), calling
+        // Update() on it will recursively set ALL reachable navigation entities
+        // (e.g., child TransactionEvents) to Modified — which can override an
+        // Added state and cause DbUpdateConcurrencyException when SaveChangesAsync
+        // tries to UPDATE a record that doesn't exist yet.
+        var entry = _context.Entry(transaction);
+        if (entry.State == EntityState.Detached)
+            _context.Transactions.Update(transaction);
+
         await _context.SaveChangesAsync();
     }
 
@@ -95,6 +106,23 @@ public class EscrowRepository
             .ToListAsync();
 
         return amounts.Count > 0 ? amounts.Average() : 0m;
+    }
+
+    /// <summary>
+    /// Returns the total sum of funded/released transaction amounts for a seller within a date range.
+    /// Only counts transactions that actually moved money (Funded, Released, PayoutInitiated, PayoutSettled).
+    /// Used for CBN Tier 3 volume limit enforcement — cancelled/refunded/pending transactions are excluded
+    /// because they either didn't complete or the money was returned.
+    /// </summary>
+    public virtual async Task<decimal> GetSellerTransactionVolumeAsync(Guid sellerId, DateTime since)
+    {
+        return await _context.Transactions
+            .Where(t => t.SellerId == sellerId && t.CreatedAt >= since
+                && (t.Status == TransactionStatus.Funded
+                    || t.Status == TransactionStatus.Released
+                    || t.Status == TransactionStatus.PayoutInitiated
+                    || t.Status == TransactionStatus.PayoutSettled))
+            .SumAsync(t => t.Amount);
     }
 
     /// <summary>
@@ -137,4 +165,371 @@ public class EscrowRepository
 
         return flaggedIds;
     }
+
+    // ── Ledger Entries (Append-only) ─────────────────────────────────
+
+    /// <summary>
+    /// Returns all ledger entries for a transaction, ordered by creation time.
+    /// Used to compute running balance when adding a new entry.
+    /// </summary>
+    public virtual async Task<IReadOnlyList<LedgerEntry>> GetLedgerEntriesAsync(Guid transactionId)
+    {
+        return await _context.LedgerEntries
+            .Where(e => e.TransactionId == transactionId)
+            .OrderBy(e => e.CreatedAt)
+            .ToListAsync();
+    }
+
+    /// <summary>
+    /// Adds an append-only ledger entry. This method is intentionally kept
+    /// separate from the transaction update — ledger entries are never modified
+    /// or deleted, so they go through AddAsync directly without Update tracking.
+    /// </summary>
+    public virtual async Task AddLedgerEntryAsync(LedgerEntry entry)
+    {
+        await _context.LedgerEntries.AddAsync(entry);
+        await _context.SaveChangesAsync();
+    }
+
+    // ── Buyer Lock & Public ID Hardening (§7) ────────────────────────
+
+    /// <summary>
+    /// Records a payment link access attempt for audit and fraud detection.
+    /// </summary>
+    public virtual async Task AddLinkAccessAttemptAsync(LinkAccessAttempt attempt)
+    {
+        await _context.LinkAccessAttempts.AddAsync(attempt);
+        await _context.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// Records a buyer reassignment audit trail entry.
+    /// </summary>
+    public virtual async Task AddBuyerReassignmentAsync(BuyerReassignment reassignment)
+    {
+        await _context.BuyerReassignments.AddAsync(reassignment);
+        await _context.SaveChangesAsync();
+    }
+
+    // ── Delivery Records ────────────────────────────────────────────
+
+    /// <summary>
+    /// Returns the delivery record for a transaction, or null if none exists.
+    /// </summary>
+    public virtual async Task<DeliveryRecord?> GetDeliveryByTransactionAsync(Guid transactionId) =>
+        await _context.DeliveryRecords
+            .FirstOrDefaultAsync(d => d.TransactionId == transactionId);
+
+    /// <summary>
+    /// Returns delivery records matching a set of transaction IDs (bulk query).
+    /// </summary>
+    public virtual async Task<IReadOnlyList<DeliveryRecord>> GetDeliveriesByTransactionIdsAsync(IReadOnlyList<Guid> transactionIds) =>
+        await _context.DeliveryRecords
+            .Where(d => transactionIds.Contains(d.TransactionId))
+            .ToListAsync();
+
+    /// <summary>
+    /// Returns all delivery records in a given status.
+    /// </summary>
+    public virtual async Task<IReadOnlyList<DeliveryRecord>> GetDeliveriesByStatusAsync(DeliveryStatus status) =>
+        await _context.DeliveryRecords
+            .Where(d => d.Status == status)
+            .OrderBy(d => d.DispatchedAt)
+            .ToListAsync();
+
+    /// <summary>
+    /// Adds a new delivery record.
+    /// </summary>
+    public virtual async Task AddDeliveryRecordAsync(DeliveryRecord record)
+    {
+        await _context.DeliveryRecords.AddAsync(record);
+        await _context.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// Returns a delivery record by its dispatch or delivery call SID (efficient lookup).
+    /// </summary>
+    public virtual async Task<DeliveryRecord?> GetDeliveryByCallSidAsync(string callSid) =>
+        await _context.DeliveryRecords
+            .FirstOrDefaultAsync(d => d.DispatchCallSid == callSid || d.DeliveryCallSid == callSid);
+
+    /// <summary>
+    /// Updates an existing delivery record.
+    /// </summary>
+    public virtual async Task UpdateDeliveryRecordAsync(DeliveryRecord record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        var entry = _context.Entry(record);
+        if (entry.State == EntityState.Detached)
+            _context.DeliveryRecords.Update(record);
+        await _context.SaveChangesAsync();
+    }
+
+    // ── Return Records ──────────────────────────────────────────────
+
+    /// <summary>
+    /// Returns the return record for a transaction, or null if none exists.
+    /// </summary>
+    public virtual async Task<ReturnRecord?> GetReturnByTransactionAsync(Guid transactionId) =>
+        await _context.ReturnRecords
+            .FirstOrDefaultAsync(r => r.TransactionId == transactionId);
+
+    /// <summary>
+    /// Returns return records matching a set of transaction IDs (bulk query).
+    /// </summary>
+    public virtual async Task<IReadOnlyList<ReturnRecord>> GetReturnsByTransactionIdsAsync(IReadOnlyList<Guid> transactionIds) =>
+        await _context.ReturnRecords
+            .Where(r => transactionIds.Contains(r.TransactionId))
+            .ToListAsync();
+
+    /// <summary>
+    /// Returns return records by dispute ID.
+    /// </summary>
+    public virtual async Task<IReadOnlyList<ReturnRecord>> GetReturnsByDisputeAsync(Guid disputeId) =>
+        await _context.ReturnRecords
+            .Where(r => r.DisputeId == disputeId)
+            .OrderBy(r => r.CreatedAt)
+            .ToListAsync();
+
+    /// <summary>
+    /// Returns all return records in a given status.
+    /// </summary>
+    public virtual async Task<IReadOnlyList<ReturnRecord>> GetReturnsByStatusAsync(ReturnStatus status) =>
+        await _context.ReturnRecords
+            .Where(r => r.Status == status)
+            .OrderBy(r => r.ReturnDeadline)
+            .ToListAsync();
+
+    /// <summary>
+    /// Returns all return records past their deadline that haven't been submitted yet.
+    /// </summary>
+    public virtual async Task<IReadOnlyList<ReturnRecord>> GetOverdueReturnsAsync(DateTime cutoff) =>
+        await _context.ReturnRecords
+            .Where(r => r.Status == ReturnStatus.ReturnRequired && r.ReturnDeadline <= cutoff)
+            .OrderBy(r => r.ReturnDeadline)
+            .ToListAsync();
+
+    /// <summary>
+    /// Adds a new return record.
+    /// </summary>
+    public virtual async Task AddReturnRecordAsync(ReturnRecord record)
+    {
+        await _context.ReturnRecords.AddAsync(record);
+        await _context.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// Updates an existing return record.
+    /// </summary>
+    public virtual async Task UpdateReturnRecordAsync(ReturnRecord record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        var entry = _context.Entry(record);
+        if (entry.State == EntityState.Detached)
+            _context.ReturnRecords.Update(record);
+        await _context.SaveChangesAsync();
+    }
+
+    // ── Rider Reputation ────────────────────────────────────────────
+
+    /// <summary>
+    /// Finds a rider reputation record by phone number, or null.
+    /// </summary>
+    public virtual async Task<RiderReputation?> GetRiderByPhoneAsync(string phoneNumber) =>
+        await _context.RiderReputations
+            .FirstOrDefaultAsync(r => r.PhoneNumber == phoneNumber);
+
+    /// <summary>
+    /// Returns all rider reputation records (for rollup/admin).
+    /// </summary>
+    public virtual async Task<IReadOnlyList<RiderReputation>> GetAllRidersAsync() =>
+        await _context.RiderReputations
+            .OrderByDescending(r => r.TotalDeliveriesCount)
+            .ToListAsync();
+
+    /// <summary>
+    /// Creates or updates a rider reputation record.
+    /// </summary>
+    public virtual async Task UpsertRiderReputationAsync(RiderReputation rider)
+    {
+        var existing = await GetRiderByPhoneAsync(rider.PhoneNumber);
+        if (existing is not null)
+        {
+            existing.RecordDelivery();
+            _context.RiderReputations.Update(existing);
+        }
+        else
+        {
+            await _context.RiderReputations.AddAsync(rider);
+        }
+        await _context.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// Updates an existing rider reputation record.
+    /// </summary>
+    public virtual async Task UpdateRiderReputationAsync(RiderReputation rider)
+    {
+        ArgumentNullException.ThrowIfNull(rider);
+        var entry = _context.Entry(rider);
+        if (entry.State == EntityState.Detached)
+            _context.RiderReputations.Update(rider);
+        await _context.SaveChangesAsync();
+    }
+
+    // ── IVR Call Logs (Append-only) ───────────────────────────────────
+
+    /// <summary>
+    /// Adds an append-only IVR call log entry.
+    /// </summary>
+    public virtual async Task AddIvrCallLogAsync(IvrCallLog log)
+    {
+        await _context.IvrCallLogs.AddAsync(log);
+        await _context.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// Updates an IVR call log (e.g., to set DTMF entered or update result).
+    /// </summary>
+    public virtual async Task UpdateIvrCallLogAsync(IvrCallLog log)
+    {
+        ArgumentNullException.ThrowIfNull(log);
+        var entry = _context.Entry(log);
+        if (entry.State == EntityState.Detached)
+            _context.IvrCallLogs.Update(log);
+        await _context.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// Returns all IVR call logs for a delivery record.
+    /// </summary>
+    public virtual async Task<IReadOnlyList<IvrCallLog>> GetIvrCallLogsByDeliveryAsync(Guid deliveryRecordId) =>
+        await _context.IvrCallLogs
+            .Where(l => l.DeliveryRecordId == deliveryRecordId)
+            .OrderBy(l => l.CreatedAt)
+            .ToListAsync();
+
+    /// <summary>
+    /// Finds an IVR call log by provider call SID.
+    /// </summary>
+    public virtual async Task<IvrCallLog?> GetIvrCallLogByCallSidAsync(string providerCallSid) =>
+        await _context.IvrCallLogs
+            .FirstOrDefaultAsync(l => l.ProviderCallSid == providerCallSid);
+
+    // ── IVR Rate Limit Counters ───────────────────────────────────────
+
+    /// <summary>
+    /// Returns the current rate limit counter for a given window.
+    /// </summary>
+    public virtual async Task<IvrRateLimitCounter?> GetRateLimitCounterAsync(DateTime windowStart, IvrRateLimitWindow windowType) =>
+        await _context.IvrRateLimitCounters
+            .FirstOrDefaultAsync(c => c.WindowStart == windowStart && c.WindowType == windowType);
+
+    /// <summary>
+    /// Adds a new rate limit counter.
+    /// </summary>
+    public virtual async Task AddRateLimitCounterAsync(IvrRateLimitCounter counter)
+    {
+        await _context.IvrRateLimitCounters.AddAsync(counter);
+        await _context.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// Updates an existing rate limit counter.
+    /// </summary>
+    public virtual async Task UpdateRateLimitCounterAsync(IvrRateLimitCounter counter)
+    {
+        ArgumentNullException.ThrowIfNull(counter);
+        var entry = _context.Entry(counter);
+        if (entry.State == EntityState.Detached)
+            _context.IvrRateLimitCounters.Update(counter);
+        await _context.SaveChangesAsync();
+    }
+
+    // ── Telephony Cost Log (Append-only) ──────────────────────────────
+
+    /// <summary>
+    /// Adds a telephony cost log entry for an IVR call.
+    /// </summary>
+    public virtual async Task AddTelephonyCostLogAsync(TelephonyCostLog costLog)
+    {
+        await _context.TelephonyCostLogs.AddAsync(costLog);
+        await _context.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// Updates an existing telephony cost log (e.g., to set actual cost from provider).
+    /// </summary>
+    public virtual async Task UpdateTelephonyCostLogAsync(TelephonyCostLog costLog)
+    {
+        ArgumentNullException.ThrowIfNull(costLog);
+        var entry = _context.Entry(costLog);
+        if (entry.State == EntityState.Detached)
+            _context.TelephonyCostLogs.Update(costLog);
+        await _context.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// Returns all telephony cost logs for a delivery record.
+    /// </summary>
+    public virtual async Task<IReadOnlyList<TelephonyCostLog>> GetTelephonyCostLogsByDeliveryAsync(Guid deliveryRecordId) =>
+        await _context.TelephonyCostLogs
+            .Where(c => c.DeliveryRecordId == deliveryRecordId)
+            .OrderBy(c => c.CreatedAt)
+            .ToListAsync();
+
+    /// <summary>
+    /// Returns all telephony cost logs with a date range.
+    /// </summary>
+    public virtual async Task<IReadOnlyList<TelephonyCostLog>> GetTelephonyCostLogsByDateRangeAsync(DateTime start, DateTime end) =>
+        await _context.TelephonyCostLogs
+            .Where(c => c.CreatedAt >= start && c.CreatedAt < end)
+            .OrderByDescending(c => c.CreatedAt)
+            .ToListAsync();
+
+    /// <summary>
+    /// Returns the total telephony cost within a date range.
+    /// </summary>
+    public virtual async Task<decimal> GetTotalTelephonyCostAsync(DateTime? start = null, DateTime? end = null)
+    {
+        var query = _context.TelephonyCostLogs.AsQueryable();
+
+        if (start.HasValue)
+            query = query.Where(c => c.CreatedAt >= start.Value);
+        if (end.HasValue)
+            query = query.Where(c => c.CreatedAt < end.Value);
+
+        // Sum effective cost (actual if available, otherwise estimated)
+        var logs = await query.ToListAsync();
+        return logs.Sum(c => c.EffectiveCost);
+    }
+
+    /// <summary>
+    /// Returns telephony cost breakdown by provider within a date range.
+    /// </summary>
+    public virtual async Task<IReadOnlyList<TelephonyCostByProviderResult>> GetTelephonyCostByProviderAsync(DateTime start, DateTime end)
+    {
+        var logs = await _context.TelephonyCostLogs
+            .Where(c => c.CreatedAt >= start && c.CreatedAt < end)
+            .ToListAsync();
+
+        return logs
+            .GroupBy(c => c.Provider)
+            .Select(g => new TelephonyCostByProviderResult(
+                g.Key,
+                g.Count(),
+                g.Sum(c => c.CallDurationMs),
+                g.Sum(c => c.EffectiveCost)))
+            .OrderByDescending(r => r.TotalCost)
+            .ToList();
+    }
 }
+
+/// <summary>
+/// Telephony cost breakdown by provider.
+/// </summary>
+public record TelephonyCostByProviderResult(
+    string Provider,
+    int CallCount,
+    int TotalDurationMs,
+    decimal TotalCost);

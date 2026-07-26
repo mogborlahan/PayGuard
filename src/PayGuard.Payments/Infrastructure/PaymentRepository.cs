@@ -103,4 +103,24 @@ public class PaymentRepository : IPaymentRepository
         _context.VirtualAccounts.Update(account);
         await _context.SaveChangesAsync();
     }
+
+    // ── Payout Accounts ─────────────────────────────────────────────────
+
+    public async Task<PayoutAccount?> GetActivePayoutAccountByUserIdAsync(Guid userId) =>
+        await _context.PayoutAccounts
+            .Where(p => p.UserId == userId && p.IsActive)
+            .OrderByDescending(p => p.CreatedAt)
+            .FirstOrDefaultAsync();
+
+    public async Task AddPayoutAccountAsync(PayoutAccount account)
+    {
+        await _context.PayoutAccounts.AddAsync(account);
+        await _context.SaveChangesAsync();
+    }
+
+    public async Task UpdatePayoutAccountAsync(PayoutAccount account)
+    {
+        _context.PayoutAccounts.Update(account);
+        await _context.SaveChangesAsync();
+    }
 }

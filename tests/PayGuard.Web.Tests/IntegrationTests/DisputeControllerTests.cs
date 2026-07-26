@@ -74,19 +74,16 @@ public class DisputeControllerTests : IntegrationTestBase
         var fakeDisputeId = Guid.NewGuid();
         var payload = new { resolution = "Test", adminNotes = "Test" };
 
+        // Admin dispute endpoints are at api/v1/dispute/{id}/resolve in the DisputeController
+        // (not /api/v1/admin/disputes/... which was moved to PayGuard.AdminApi)
         var resolveResponse = await BuyerClient.PostAsync(
-            $"/api/v1/admin/disputes/{fakeDisputeId}/resolve", ToJson(payload));
+            $"/api/v1/dispute/{fakeDisputeId}/resolve", ToJson(payload));
         Assert.Equal(System.Net.HttpStatusCode.Forbidden, resolveResponse.StatusCode);
 
         var dismissPayload = new { reason = "Test", adminNotes = "Test" };
         var dismissResponse = await BuyerClient.PostAsync(
-            $"/api/v1/admin/disputes/{fakeDisputeId}/dismiss", ToJson(dismissPayload));
+            $"/api/v1/dispute/{fakeDisputeId}/dismiss", ToJson(dismissPayload));
         Assert.Equal(System.Net.HttpStatusCode.Forbidden, dismissResponse.StatusCode);
-
-        var escalatePayload = new { notes = "Test" };
-        var escalateResponse = await BuyerClient.PostAsync(
-            $"/api/v1/admin/disputes/{fakeDisputeId}/escalate", ToJson(escalatePayload));
-        Assert.Equal(System.Net.HttpStatusCode.Forbidden, escalateResponse.StatusCode);
     }
 
     [Fact]
@@ -95,8 +92,9 @@ public class DisputeControllerTests : IntegrationTestBase
         var fakeDisputeId = Guid.NewGuid();
         var payload = new { resolution = "Test", adminNotes = "Test" };
 
+        // Admin dispute endpoints are at api/v1/dispute/{id}/resolve in the DisputeController
         var resolveResponse = await AnonymousClient.PostAsync(
-            $"/api/v1/admin/disputes/{fakeDisputeId}/resolve", ToJson(payload));
+            $"/api/v1/dispute/{fakeDisputeId}/resolve", ToJson(payload));
         Assert.Equal(System.Net.HttpStatusCode.Unauthorized, resolveResponse.StatusCode);
     }
 

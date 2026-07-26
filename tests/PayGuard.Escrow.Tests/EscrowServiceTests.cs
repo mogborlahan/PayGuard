@@ -20,6 +20,9 @@ public class EscrowServiceTests
     private readonly Mock<NotificationService> _notificationService;
     private readonly Mock<IEventBus> _eventBus;
     private readonly Mock<FraudDetectionService> _fraudDetection;
+    private readonly Mock<IKycStatusCheck> _kycStatusCheck;
+    private readonly Mock<IKillSwitchCheck> _killSwitchCheck;
+    private readonly Mock<ISettlementService> _settlementService;
     private readonly Mock<ILogger<EscrowService>> _logger;
     private readonly EscrowService _escrowService;
     public EscrowServiceTests()
@@ -41,6 +44,9 @@ public class EscrowServiceTests
         _notificationService = new Mock<NotificationService>(notifRepo, notifPrefRepo, pushService, Mock.Of<ILogger<NotificationService>>());
         _eventBus = new Mock<IEventBus>();
         _fraudDetection = new Mock<FraudDetectionService>(Mock.Of<ILogger<FraudDetectionService>>());
+        _kycStatusCheck = new Mock<IKycStatusCheck>();
+        _killSwitchCheck = new Mock<IKillSwitchCheck>();
+        _settlementService = new Mock<ISettlementService>();
         _logger = new Mock<ILogger<EscrowService>>();
 
         _lockService.Setup(x => x.AcquireLockAsync(
@@ -54,12 +60,40 @@ public class EscrowServiceTests
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(new FraudCheckResult(0, "Low", [], "Allow"));
 
+        // Default KYC: both buyer and seller are verified (non-blocking)
+        _kycStatusCheck.Setup(x => x.IsIdentityVerifiedAsync(It.IsAny<Guid>()))
+            .ReturnsAsync(true);
+
+        // Default EscrowID: both buyer and seller have EscrowID assigned
+        _kycStatusCheck.Setup(x => x.HasEscrowIdAsync(It.IsAny<Guid>()))
+            .ReturnsAsync(true);
+
+        // Default kill switch: all operations allowed (non-blocking)
+        _killSwitchCheck.Setup(x => x.IsNewEscrowsHaltedAsync())
+            .ReturnsAsync(false);
+        _killSwitchCheck.Setup(x => x.IsDisbursementsHaltedAsync())
+            .ReturnsAsync(false);
+
+        // Default settlement: payout succeeds
+        // Note: ISettlementService.InitiatePayoutAsync takes decimal amountKobo,
+        // so It.IsAny<decimal>() must be used (not long) to match at runtime.
+        _settlementService.Setup(x => x.InitiatePayoutAsync(
+                It.IsAny<Guid>(), It.IsAny<decimal>(), It.IsAny<string>(), It.IsAny<string>()))
+            .ReturnsAsync(Result.Success(new SettlementResult("TFR-REF-001", "pending", "50000", "NGN", null, null)));
+
+        // Default ledger entries: empty list (no existing entries)
+        _repository.Setup(x => x.GetLedgerEntriesAsync(It.IsAny<Guid>()))
+            .ReturnsAsync(new List<LedgerEntry>());
+
         _escrowService = new EscrowService(
             _repository.Object,
             _lockService.Object,
             _notificationService.Object,
             _eventBus.Object,
             _fraudDetection.Object,
+            _kycStatusCheck.Object,
+            _killSwitchCheck.Object,
+            _settlementService.Object,
             _logger.Object);
     }
 
@@ -514,6 +548,178 @@ public class EscrowServiceTests
 
         Assert.True(result.IsSuccess);
         Assert.Single(result.Value!);
+    }
+
+    // ── Buyer Lock Spec Tests (§9) ───────────────────────────────────────
+
+    [Fact]
+    public async Task CreateTransactionAsync_KycUnverifiedBuyer_ReturnsFailure()
+    {
+        var buyerId = Guid.NewGuid();
+        var sellerId = Guid.NewGuid();
+        var command = new CreateTransactionCommand(buyerId, sellerId, 500m, "USD", "Test", 7);
+
+        // Buyer is NOT KYC-verified
+        _kycStatusCheck.Setup(x => x.IsIdentityVerifiedAsync(buyerId))
+            .ReturnsAsync(false);
+        _kycStatusCheck.Setup(x => x.IsIdentityVerifiedAsync(sellerId))
+            .ReturnsAsync(true);
+
+        var result = await _escrowService.CreateTransactionAsync(command);
+
+        Assert.True(result.IsFailure);
+        Assert.Contains("Buyer identity verification", result.Error);
+    }
+
+    [Fact]
+    public async Task CreateTransactionAsync_KycUnverifiedSeller_ReturnsFailure()
+    {
+        var buyerId = Guid.NewGuid();
+        var sellerId = Guid.NewGuid();
+        var command = new CreateTransactionCommand(buyerId, sellerId, 500m, "USD", "Test", 7);
+
+        // Seller is NOT KYC-verified
+        _kycStatusCheck.Setup(x => x.IsIdentityVerifiedAsync(buyerId))
+            .ReturnsAsync(true);
+        _kycStatusCheck.Setup(x => x.IsIdentityVerifiedAsync(sellerId))
+            .ReturnsAsync(false);
+
+        var result = await _escrowService.CreateTransactionAsync(command);
+
+        Assert.True(result.IsFailure);
+        Assert.Contains("Seller identity verification", result.Error);
+    }
+
+    [Fact]
+    public async Task CreateTransactionAsync_WhenKillSwitchHalted_ReturnsFailure()
+    {
+        var command = new CreateTransactionCommand(
+            Guid.NewGuid(), Guid.NewGuid(), 500m, "USD", "Test", 7);
+
+        _killSwitchCheck.Setup(x => x.IsNewEscrowsHaltedAsync())
+            .ReturnsAsync(true);
+
+        var result = await _escrowService.CreateTransactionAsync(command);
+
+        Assert.True(result.IsFailure);
+        Assert.Contains("temporarily disabled", result.Error);
+    }
+
+    [Fact]
+    public async Task CreateTransactionAsync_LockedBuyerReceivesNotification()
+    {
+        // Spec §9, test #11: The locked buyer receives a notification at the
+        // moment they're referenced in a new transaction.
+        var buyerId = Guid.NewGuid();
+        var sellerId = Guid.NewGuid();
+        var command = new CreateTransactionCommand(buyerId, sellerId, 500m, "USD", "Test", 7);
+
+        _repository.Setup(r => r.AddAsync(It.IsAny<Transaction>()))
+            .Returns(Task.CompletedTask);
+
+        // Clear any notification calls from setup
+        _notificationService.Invocations.Clear();
+
+        var result = await _escrowService.CreateTransactionAsync(command);
+
+        Assert.True(result.IsSuccess);
+
+        // Verify the locked buyer was notified ("transaction.locked" event type)
+        _notificationService.Verify(n => n.SendAsync(
+            It.Is<SendNotificationCommand>(c =>
+                c.UserId == buyerId &&
+                c.Type == "transaction.locked")), Times.Once);
+    }
+
+    // ── Reassign Buyer Tests (§2.3 / §9) ────────────────────────────────
+
+    [Fact]
+    public async Task ReassignBuyerAsync_TransactionNotFound_ReturnsFailure()
+    {
+        _repository.Setup(r => r.GetByIdAsync(It.IsAny<Guid>()))
+            .ReturnsAsync((Transaction?)null);
+
+        var command = new ReassignBuyerCommand(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Test");
+        var result = await _escrowService.ReassignBuyerAsync(command);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("Transaction not found", result.Error);
+    }
+
+    [Fact]
+    public async Task ReassignBuyerAsync_WhenNotSeller_ReturnsFailure()
+    {
+        var txn = CreateSampleTransaction();
+        _repository.Setup(r => r.GetByIdAsync(txn.Id)).ReturnsAsync(txn);
+
+        var command = new ReassignBuyerCommand(txn.Id, Guid.NewGuid(), Guid.NewGuid(), "Test");
+        var result = await _escrowService.ReassignBuyerAsync(command);
+
+        Assert.True(result.IsFailure);
+        Assert.Contains("Only the seller", result.Error);
+    }
+
+    [Fact]
+    public async Task ReassignBuyerAsync_AfterFunded_ReturnsFailure()
+    {
+        // Spec §9, test #10: Reassigning the locked buyer after FUNDED is rejected at the API layer
+        var txn = CreateSampleTransaction(TransactionStatus.Funded);
+        _repository.Setup(r => r.GetByIdAsync(txn.Id)).ReturnsAsync(txn);
+
+        var command = new ReassignBuyerCommand(txn.Id, Guid.NewGuid(), txn.SellerId, "Test reassign");
+        var result = await _escrowService.ReassignBuyerAsync(command);
+
+        Assert.True(result.IsFailure);
+        Assert.Contains("Cannot reassign buyer", result.Error);
+    }
+
+    [Fact]
+    public async Task ReassignBuyerAsync_WhenValid_RecordsAuditTrail()
+    {
+        // Spec §2.3: Every reassignment is an explicit action with audit log entry
+        var txn = CreateSampleTransaction();
+        var newBuyerId = Guid.NewGuid();
+        _repository.Setup(r => r.GetByIdAsync(txn.Id)).ReturnsAsync(txn);
+        _repository.Setup(r => r.UpdateAsync(It.IsAny<Transaction>())).Returns(Task.CompletedTask);
+        _repository.Setup(r => r.AddBuyerReassignmentAsync(It.IsAny<BuyerReassignment>()))
+            .Returns(Task.CompletedTask);
+
+        var command = new ReassignBuyerCommand(txn.Id, newBuyerId, txn.SellerId, "Buyer changed their mind");
+        var result = await _escrowService.ReassignBuyerAsync(command);
+
+        Assert.True(result.IsSuccess);
+
+        // Verify audit trail was recorded
+        _repository.Verify(r => r.AddBuyerReassignmentAsync(
+            It.Is<BuyerReassignment>(a =>
+                a.TransactionId == txn.Id &&
+                a.NewBuyerAccountId == newBuyerId &&
+                a.ActorId == txn.SellerId)), Times.Once);
+
+        // Verify notification was sent to new buyer
+        _notificationService.Verify(n => n.SendAsync(
+            It.Is<SendNotificationCommand>(c =>
+                c.UserId == newBuyerId &&
+                c.Type == "transaction.locked")), Times.Once);
+    }
+
+    [Fact]
+    public async Task AdminReassignBuyerAsync_SkipsSellerCheck()
+    {
+        // Admin can reassign buyer without being the seller (follows AdminXxxAsync pattern)
+        var txn = CreateSampleTransaction();
+        _repository.Setup(r => r.GetByIdAsync(txn.Id)).ReturnsAsync(txn);
+        _repository.Setup(r => r.UpdateAsync(It.IsAny<Transaction>())).Returns(Task.CompletedTask);
+        _repository.Setup(r => r.AddBuyerReassignmentAsync(It.IsAny<BuyerReassignment>()))
+            .Returns(Task.CompletedTask);
+
+        var newBuyerId = Guid.NewGuid();
+        var adminId = Guid.NewGuid(); // Not the seller — should still work
+        var result = await _escrowService.AdminReassignBuyerAsync(txn.Id, newBuyerId, adminId, "Admin override");
+
+        Assert.True(result.IsSuccess);
+        _repository.Verify(r => r.AddBuyerReassignmentAsync(
+            It.Is<BuyerReassignment>(a => a.ActorId == adminId)), Times.Once);
     }
 
     // ── Helpers ────────────────────────────────────────────────────────────

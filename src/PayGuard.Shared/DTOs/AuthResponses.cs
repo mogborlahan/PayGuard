@@ -8,6 +8,12 @@ public record AuthResponse(
     string Email,
     string FirstName,
     string LastName,
-    IReadOnlyList<string> Roles);
+    IReadOnlyList<string> Roles,
+    string? Username = null,
+    string? DeviceId = null)
+{
+    /// <summary>The user's active role ("Buyer" or "Seller") from the JWT active_role claim.</summary>
+    public string ActiveRole { get; init; } = Roles.FirstOrDefault() ?? "Buyer";
+};
 
 public record ErrorResponse(string Error, int StatusCode);

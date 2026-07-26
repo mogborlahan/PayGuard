@@ -1,3 +1,8 @@
+// Deprecation suppressions:
+// ASPDEPR004/ASPDEPR008: WebHostBuilder/TestServer constructors are deprecated in .NET 10
+// but remain functional. These will be migrated to WebApplicationFactory in a future update.
+#pragma warning disable ASPDEPR004, ASPDEPR008
+
 using System.Security.Claims;
 using System.Text;
 using System.Text.Encodings.Web;

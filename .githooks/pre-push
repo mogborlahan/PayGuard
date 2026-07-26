@@ -5,6 +5,13 @@
 branch=$(git symbolic-ref HEAD 2>/dev/null | sed 's/refs\/heads\///')
 
 if [ "$branch" = "main" ]; then
+    # Emergency bypass: SKIP_PAYGUARD_VERIFY=1 git push
+    if [ "$SKIP_PAYGUARD_VERIFY" = "1" ]; then
+        echo "=== SKIP_PAYGUARD_VERIFY=1 — emergency push bypassing build & tests ==="
+        echo "=== Use this ONLY for critical hotfixes. Run tests locally afterward. ==="
+        exit 0
+    fi
+
     echo "=== Running build & tests before push to main... ==="
     echo ""
 

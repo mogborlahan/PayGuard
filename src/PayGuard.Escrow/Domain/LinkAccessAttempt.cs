@@ -1,0 +1,74 @@
+using PayGuard.Shared.Abstractions;
+
+namespace PayGuard.Escrow.Domain;
+
+/// <summary>
+/// Records every attempt to access a payment link at /pay/{token} (§4, §7).
+/// Used for fraud detection, rate limiting, and audit trails.
+/// Append-only — never modified after creation.
+/// </summary>
+public class LinkAccessAttempt : BaseEntity
+{
+    /// <summary>The payment link's token hash (not the raw token).</summary>
+    public string TokenHash { get; private set; }
+
+    /// <summary>The transaction ID associated with the link, if any.</summary>
+    public Guid? TransactionId { get; private set; }
+
+    /// <summary>The account ID that attempted access, if authenticated.</summary>
+    public Guid? AttemptedAccountId { get; private set; }
+
+    /// <summary>Result of the access check.</summary>
+    public LinkAccessResult Result { get; private set; }
+
+    /// <summary>The IP address of the requester.</summary>
+    public string? IpAddress { get; private set; }
+
+    /// <summary>The User-Agent header from the request.</summary>
+    public string? UserAgent { get; private set; }
+
+    private LinkAccessAttempt()
+    {
+        TokenHash = string.Empty;
+    }
+
+    public LinkAccessAttempt(
+        string tokenHash,
+        Guid? transactionId,
+        Guid? attemptedAccountId,
+        LinkAccessResult result,
+        string? ipAddress,
+        string? userAgent)
+    {
+        TokenHash = tokenHash;
+        TransactionId = transactionId;
+        AttemptedAccountId = attemptedAccountId;
+        Result = result;
+        IpAddress = ipAddress;
+        UserAgent = userAgent;
+    }
+}
+
+/// <summary>
+/// Possible results of a payment link access check.
+/// </summary>
+public enum LinkAccessResult
+{
+    /// <summary>Authenticated user matched the locked buyer.</summary>
+    Match = 0,
+
+    /// <summary>Authenticated user did NOT match the locked buyer.</summary>
+    Mismatch = 1,
+
+    /// <summary>Visitor was not authenticated.</summary>
+    Unauthenticated = 2,
+
+    /// <summary>Link has expired.</summary>
+    Expired = 3,
+
+    /// <summary>Transaction was already funded (payment already made).</summary>
+    AlreadyFunded = 4,
+
+    /// <summary>Transaction was cancelled.</summary>
+    Cancelled = 5
+}

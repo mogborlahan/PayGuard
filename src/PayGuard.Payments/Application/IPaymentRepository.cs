@@ -18,4 +18,9 @@ public interface IPaymentRepository
     Task<IReadOnlyList<VirtualAccount>> GetAllVirtualAccountsAsync(bool? activeOnly = null);
     Task AddVirtualAccountAsync(VirtualAccount account);
     Task UpdateVirtualAccountAsync(VirtualAccount account);
+
+    // Payout Accounts
+    Task<PayoutAccount?> GetActivePayoutAccountByUserIdAsync(Guid userId);
+    Task AddPayoutAccountAsync(PayoutAccount account);
+    Task UpdatePayoutAccountAsync(PayoutAccount account);
 }

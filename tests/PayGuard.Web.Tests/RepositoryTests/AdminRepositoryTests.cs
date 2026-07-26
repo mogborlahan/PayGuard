@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using PayGuard.Admin.Domain;
 using PayGuard.Admin.Infrastructure;
 
@@ -14,17 +15,19 @@ public class AdminRepositoryTests
         return new AdminDbContext(options);
     }
 
+    private static AdminRepository CreateRepo(AdminDbContext ctx) =>
+        new(ctx, Mock.Of<ILogger<AdminRepository>>());
+
     // ── AuditLog Tests ───────────────────────────────────────────────────
 
     [Fact]
     public async Task AddAuditLogAsync_PersistsLog()
     {
         using var ctx = CreateDbContext(nameof(AddAuditLogAsync_PersistsLog));
-        var repo = new AdminRepository(ctx);
+        var repo = CreateRepo(ctx);
         var log = new AuditLog(Guid.NewGuid(), "CreateTransaction", "Transaction", Guid.NewGuid().ToString());
 
         await repo.AddAuditLogAsync(log);
-        await ctx.SaveChangesAsync();
 
         var saved = await ctx.AuditLogs.FindAsync(log.Id);
         Assert.NotNull(saved);
@@ -35,7 +38,7 @@ public class AdminRepositoryTests
     public async Task GetAuditLogsAsync_ReturnsPaginatedLogs()
     {
         using var ctx = CreateDbContext(nameof(GetAuditLogsAsync_ReturnsPaginatedLogs));
-        var repo = new AdminRepository(ctx);
+        var repo = CreateRepo(ctx);
         var adminId = Guid.NewGuid();
 
         for (int i = 0; i < 5; i++)
@@ -59,7 +62,7 @@ public class AdminRepositoryTests
     public async Task AddConfigurationAsync_PersistsConfig()
     {
         using var ctx = CreateDbContext(nameof(AddConfigurationAsync_PersistsConfig));
-        var repo = new AdminRepository(ctx);
+        var repo = CreateRepo(ctx);
 
         await repo.AddConfigurationAsync(new SystemConfiguration("max_escrow_amount", "1000000", "Maximum escrow amount in NGN"));
         await ctx.SaveChangesAsync();
@@ -73,7 +76,7 @@ public class AdminRepositoryTests
     public async Task GetConfigurationByKeyAsync_ReturnsNull_WhenNotFound()
     {
         using var ctx = CreateDbContext(nameof(GetConfigurationByKeyAsync_ReturnsNull_WhenNotFound));
-        var repo = new AdminRepository(ctx);
+        var repo = CreateRepo(ctx);
 
         var result = await repo.GetConfigurationByKeyAsync("nonexistent_key");
 
@@ -84,7 +87,7 @@ public class AdminRepositoryTests
     public async Task GetAllConfigurationsAsync_ReturnsAll()
     {
         using var ctx = CreateDbContext(nameof(GetAllConfigurationsAsync_ReturnsAll));
-        var repo = new AdminRepository(ctx);
+        var repo = CreateRepo(ctx);
 
         ctx.SystemConfigurations.Add(new SystemConfiguration("key1", "value1"));
         ctx.SystemConfigurations.Add(new SystemConfiguration("key2", "value2"));
@@ -99,12 +102,12 @@ public class AdminRepositoryTests
     public async Task UpdateConfiguration_SavesChanges()
     {
         using var ctx = CreateDbContext(nameof(UpdateConfiguration_SavesChanges));
-        var repo = new AdminRepository(ctx);
+        var repo = CreateRepo(ctx);
         var config = new SystemConfiguration("test_key", "old_value");
         ctx.SystemConfigurations.Add(config);
         await ctx.SaveChangesAsync();
 
-        config.Update("new_value", Guid.NewGuid());
+        config.Update("new_value", Guid.NewGuid(), expectedVersion: 1);
         await ctx.SaveChangesAsync();
 
         var updated = await repo.GetConfigurationByKeyAsync("test_key");

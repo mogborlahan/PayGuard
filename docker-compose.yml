@@ -1,4 +1,5 @@
-version: "3.9"
+# This file is for LOCAL DEVELOPMENT only.
+# Start only the services you need, e.g.: docker compose up -d postgres redis
 
 services:
   postgres:
@@ -68,6 +69,33 @@ services:
       timeout: 5s
       retries: 5
 
+  immudb:
+    image: codenotary/immudb:latest
+    container_name: payguard-immudb
+    environment:
+      IMMUDB_ADMIN_USER: ${IMMUDB_USER:-immudb}
+      IMMUDB_ADMIN_PASSWORD: ${IMMUDB_PASSWORD:-immudb_dev}
+    ports:
+      - "${IMMUDB_PORT:-3322}:3322"
+      - "${IMMUDB_WEB_PORT:-8082}:8082"
+    volumes:
+      - immudb_data:/var/lib/immudb
+    # No healthcheck: the codenotary/immudb:latest image is distroless (no shell, no curl).
+    # The immuguard sidecar below provides health monitoring.
+
+  immuguard:
+    image: codenotary/immuguard:latest
+    container_name: payguard-immuguard
+    network_mode: "service:immudb"
+    depends_on:
+      immudb:
+        condition: service_started
+    environment:
+      - IMMUGUARD_ADDRESS=0.0.0.0
+      - IMUDB_ADDRESS=127.0.0.1
+      - IMUDB_PORT=3322
+    restart: unless-stopped
+
   payguard-admin-api:
     build:
       context: .
@@ -84,6 +112,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      immudb:
+        condition: service_started
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/api/health/ready"]
       interval: 30s
@@ -97,3 +127,4 @@ volumes:
   redis_data:
   rabbitmq_data:
   minio_data:
+  immudb_data:

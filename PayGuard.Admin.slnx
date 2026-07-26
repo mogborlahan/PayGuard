@@ -1,0 +1,27 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PayGuard.Admin/PayGuard.Admin.csproj" />
+    <Project Path="src/PayGuard.AdminApi/PayGuard.AdminApi.csproj" />
+    <Project Path="src/PayGuard.Dispute/PayGuard.Dispute.csproj" />
+    <Project Path="src/PayGuard.Escrow/PayGuard.Escrow.csproj" />
+    <Project Path="src/PayGuard.Identity/PayGuard.Identity.csproj" />
+    <Project Path="src/PayGuard.KYC/PayGuard.KYC.csproj" />
+    <Project Path="src/PayGuard.Notifications/PayGuard.Notifications.csproj" />
+    <Project Path="src/PayGuard.Payments/PayGuard.Payments.csproj" />
+    <Project Path="src/PayGuard.Shared/PayGuard.Shared.csproj" />
+  </Folder>
+  <Folder Name="/src/FSharp/">
+    <Project Path="src/FSharp/PayGuard.EscrowEngine/PayGuard.EscrowEngine.fsproj" />
+    <Project Path="src/FSharp/PayGuard.Fraud/PayGuard.Fraud.fsproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PayGuard.Identity.Tests/PayGuard.Identity.Tests.csproj" />
+    <Project Path="tests/PayGuard.Shared.Tests/PayGuard.Shared.Tests.csproj" />
+    <Project Path="tests/PayGuard.Escrow.Tests/PayGuard.Escrow.Tests.csproj" />
+    <Project Path="tests/PayGuard.EscrowEngine.Tests/PayGuard.EscrowEngine.Tests.csproj" />
+    <Project Path="tests/PayGuard.Dispute.Tests/PayGuard.Dispute.Tests.csproj" />
+    <Project Path="tests/PayGuard.AdminApi.Tests/PayGuard.AdminApi.Tests.csproj" />
+    <Project Path="tests/PayGuard.Payments.Tests/PayGuard.Payments.Tests.csproj" />
+    <Project Path="tests/PayGuard.SignalR.Tests/PayGuard.SignalR.Tests.csproj />
+  </Folder>
+</Solution>

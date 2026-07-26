@@ -33,7 +33,16 @@ public class NotificationDigestBackgroundService : BackgroundService
         var initialDelay = nextMidnight - now;
 
         _logger.LogInformation("First digest scheduled in {Delay:hh\\:mm\\:ss}", initialDelay);
-        await Task.Delay(initialDelay, stoppingToken);
+
+        try
+        {
+            await Task.Delay(initialDelay, stoppingToken);
+        }
+        catch (OperationCanceledException)
+        {
+            _logger.LogInformation("Notification digest service stopping (initial delay cancelled)");
+            return;
+        }
 
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -45,8 +54,20 @@ public class NotificationDigestBackgroundService : BackgroundService
             {
                 _logger.LogError(ex, "Error occurred while sending daily digests");
             }
+            catch (OperationCanceledException)
+            {
+                _logger.LogInformation("Notification digest service stopping");
+                break;
+            }
 
-            await Task.Delay(RunInterval, stoppingToken);
+            try
+            {
+                await Task.Delay(RunInterval, stoppingToken);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
         }
     }
 

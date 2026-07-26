@@ -1,0 +1,47 @@
+SDK Initialization for Face Liveliness (React Native)
+Use this guide to initialize the Face Liveliness SDK in your React Native application
+
+
+JavaScript
+
+\<IdentityKyc  
+        configId="CONFIG-ID"  
+        widgetKey="WIDGET-ID"  
+        metadata={{  
+          user_id: 'user_123',  
+          email: '[user@example.com](mailto:user@example.com)'  
+          metadata: {  
+            compare_image: 'BASE64 || DIRECT-IMAGE-URL'  
+          }  
+        }}  
+        onComplete={(data) => console.log('✅ Success:', data)}  
+        onError={(error) => console.error('❌ Error:', error)}  
+        buttonText="Verify Identity"  
+      />
+	  
+
+
+
+
+React Native
+The React Native SDK provides a wrapper around the Checker SDK
+
+Suggest Edits
+The React Native SDK provides a wrapper around the Checker SDK, supporting both iOS and Android platforms with native bridge implementation.
+
+<PremblyIdentityWidget
+isVisible={isVisible}
+widgetKey="your_widget_key_here"
+widgetId="your_widget_id_here"
+email="john@example.com"
+phone="+2348012345678"
+firstName="John"
+lastName="Doe",
+metadata: {transactionId: "0987265363728"}
+callback={(response) => {
+console.log('Widget Response:', response);
+if (response.status === 'closed' || response.status === 'error_display_closed' || response.status === 'success') {
+setIsVisible(false);
+}
+}}
+/>	  

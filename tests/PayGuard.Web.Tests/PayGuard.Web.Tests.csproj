@@ -2,7 +2,8 @@
 
   <PropertyGroup>
     <IsPackable>false</IsPackable>
-    <!-- NU1902/NU1903: MessagePack transitive dependency vulnerability (not in PayGuard code directly) -->
+    <!-- NU1902/NU1903 suppressed: These are transitive dependency vulnerabilities from
+         MessagePack (a SignalR dependency). Not in PayGuard code directly. -->
     <NoWarn>$(NoWarn);NU1902;NU1903</NoWarn>
   </PropertyGroup>
 
@@ -29,6 +30,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\PayGuard.Web\PayGuard.Web.csproj" />
+    <ProjectReference Include="..\..\src\PayGuard.Admin\PayGuard.Admin.csproj" />
   </ItemGroup>
 
 </Project>

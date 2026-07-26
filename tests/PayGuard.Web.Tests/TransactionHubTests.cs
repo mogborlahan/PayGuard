@@ -8,9 +8,9 @@ using PayGuard.Web.Hubs;
 namespace PayGuard.Web.Tests;
 
 /// <summary>
-/// Test fixture that hosts all SignalR hubs on an in-memory TestServer.
-/// Provides <see cref="IHubContext{T}"/> for each hub so tests can
-/// simulate server-side notifications.
+/// Test fixture that hosts SignalR hubs on an in-memory TestServer.
+/// Provides <see cref="IHubContext{T}"/> for TransactionHub and NotificationHub.
+/// AdminHub tests have moved to <c>PayGuard.AdminApi.Tests</c>.
 /// </summary>
 public class SignalRTestFixture : IAsyncLifetime
 {
@@ -18,9 +18,8 @@ public class SignalRTestFixture : IAsyncLifetime
 
     public IHubContext<TransactionHub> TransactionHubContext { get; private set; } = null!;
     public IHubContext<NotificationHub> NotificationHubContext { get; private set; } = null!;
-    public IHubContext<AdminHub> AdminHubContext { get; private set; } = null!;
 
-#pragma warning disable ASPDEPR004, ASPDEPR008 // WebHostBuilder/TestServer: deliberate use of deprecated API for SignalR test infrastructure
+#pragma warning disable ASPDEPR004, ASPDEPR008
 
     public async Task InitializeAsync()
     {
@@ -29,26 +28,7 @@ public class SignalRTestFixture : IAsyncLifetime
             {
                 services.AddAuthentication(TestAuthHandler.SchemeName)
                     .AddScheme<TestAuthHandlerOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
-                services.AddAuthorization(options =>
-                {
-                    // Must match policies from Program.cs for [Authorize(Policy = "...")] attributes
-                    options.AddPolicy("AdminOnly", policy =>
-                        policy.RequireRole("SuperAdmin", "SupportAgent", "Admin"));
-                    options.AddPolicy("AdminRead", policy =>
-                        policy.RequireRole("SuperAdmin", "SupportAgent", "FraudAnalyst", "Viewer", "Auditor", "Admin"));
-                    options.AddPolicy("AdminConfig", policy =>
-                        policy.RequireRole("SuperAdmin", "Admin"));
-                    options.AddPolicy("AdminAudit", policy =>
-                        policy.RequireRole("SuperAdmin", "Auditor", "Admin"));
-                    options.AddPolicy("AdminDispute", policy =>
-                        policy.RequireRole("SuperAdmin", "SupportAgent", "Admin"));
-                    options.AddPolicy("AdminKYC", policy =>
-                        policy.RequireRole("SuperAdmin", "SupportAgent", "Admin"));
-                    options.AddPolicy("AdminFraud", policy =>
-                        policy.RequireRole("SuperAdmin", "FraudAnalyst", "Admin"));
-                    options.AddPolicy("AdminWallet", policy =>
-                        policy.RequireRole("SuperAdmin", "SupportAgent", "Admin"));
-                });
+                services.AddAuthorization();
                 services.AddSignalR();
                 services.AddCors(options =>
                 {
@@ -70,7 +50,6 @@ public class SignalRTestFixture : IAsyncLifetime
                 {
                     endpoints.MapHub<TransactionHub>("/hubs/transaction");
                     endpoints.MapHub<NotificationHub>("/hubs/notification");
-                    endpoints.MapHub<AdminHub>("/hubs/admin");
                 });
             });
 
@@ -78,27 +57,13 @@ public class SignalRTestFixture : IAsyncLifetime
 #pragma warning restore ASPDEPR004, ASPDEPR008
         TransactionHubContext = _server.Services.GetRequiredService<IHubContext<TransactionHub>>();
         NotificationHubContext = _server.Services.GetRequiredService<IHubContext<NotificationHub>>();
-        AdminHubContext = _server.Services.GetRequiredService<IHubContext<AdminHub>>();
     }
 
-    /// <summary>
-    /// Creates an <see cref="HttpMessageHandler"/> that routes requests to the in-memory TestServer.
-    /// Pass this to <c>HubConnectionBuilder.WithUrl</c> options.
-    /// </summary>
     public HttpMessageHandler CreateHandler() => _server.CreateHandler();
     public HttpMessageHandler CreateNotificationHandler() => _server.CreateHandler();
-    public HttpMessageHandler CreateAdminHandler() => _server.CreateHandler();
 
-    /// <summary>
-    /// Creates a base64-encoded test auth header value for SignalR connections
-    /// that connect to [Authorize] hubs. The format is "TestScheme &lt;base64&gt;"
-    /// which is consumed by <see cref="TestAuthHandler"/>.
-    /// </summary>
     public string CreateNotificationAuthHeader() => CreateTestAuthHeader(
         Guid.Parse("99999999-9999-9999-9999-999999999901"), "User");
-
-    public string CreateAdminAuthHeader() => CreateTestAuthHeader(
-        Guid.Parse("99999999-9999-9999-9999-999999999902"), "Admin");
 
     private static string CreateTestAuthHeader(Guid userId, string role)
     {
@@ -133,8 +98,6 @@ public class TransactionHubTests : IClassFixture<SignalRTestFixture>
     {
         _fixture = fixture;
     }
-
-    // ── Group Joining ─────────────────────────────────────────────────────
 
     [Fact]
     public async Task JoinTransactionGroup_ThenClientReceivesTransactionNotification()
@@ -207,7 +170,6 @@ public class TransactionHubTests : IClassFixture<SignalRTestFixture>
             .SendAsync("TransactionUpdated", new { transactionId = "txn-reconnect", eventType = "created" });
 
         await notificationA.Task.WaitAsync(TimeSpan.FromSeconds(5));
-
         await connectionA.StopAsync();
 
         await using var connectionB = CreateConnection();
@@ -240,7 +202,6 @@ public class TransactionHubTests : IClassFixture<SignalRTestFixture>
             .SendAsync("TransactionUpdated", new { transactionId = "txn-no-rejoin", eventType = "created" });
 
         await notificationA.Task.WaitAsync(TimeSpan.FromSeconds(5));
-
         await connectionA.StopAsync();
 
         await using var connectionB = CreateConnection();
@@ -332,7 +293,6 @@ public class NotificationHubTests : IClassFixture<SignalRTestFixture>
         await connectionB.StartAsync();
         await connectionB.InvokeAsync("JoinUserGroup", "user-b");
 
-        // Send to user-b only
         await _fixture.NotificationHubContext.Clients
             .Group("user:user-b")
             .SendAsync("NotificationReceived", new { userId = "user-b", type = "kyc_approved" });
@@ -360,96 +320,3 @@ public class NotificationHubTests : IClassFixture<SignalRTestFixture>
             .Build();
     }
 }
-
-/// <summary>
-/// Tests for <see cref="AdminHub"/> — real-time admin alerts.
-/// </summary>
-public class AdminHubTests : IClassFixture<SignalRTestFixture>
-{
-    private readonly SignalRTestFixture _fixture;
-
-    public AdminHubTests(SignalRTestFixture fixture)
-    {
-        _fixture = fixture;
-    }
-
-    [Fact]
-    public async Task JoinAdminGroup_ThenClientReceivesAdminAlert()
-    {
-        await using var connection = CreateConnection();
-        var received = new TaskCompletionSource<object>();
-        connection.On<object>("AlertReceived", data => received.TrySetResult(data));
-
-        await connection.StartAsync();
-        await connection.InvokeAsync("JoinAdminGroup");
-
-        await _fixture.AdminHubContext.Clients
-            .Group("admin")
-            .SendAsync("AlertReceived", new { type = "new_dispute", severity = "high" });
-
-        var result = await received.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.NotNull(result);
-    }
-
-    [Fact]
-    public async Task LeaveAdminGroup_ThenClientDoesNotReceiveAlert()
-    {
-        await using var connection = CreateConnection();
-        var received = new TaskCompletionSource<object>();
-        connection.On<object>("AlertReceived", data => received.TrySetResult(data));
-
-        await connection.StartAsync();
-        await connection.InvokeAsync("JoinAdminGroup");
-        await connection.InvokeAsync("LeaveAdminGroup");
-
-        await _fixture.AdminHubContext.Clients
-            .Group("admin")
-            .SendAsync("AlertReceived", new { type = "fraud_flagged" });
-
-        var completed = await Task.WhenAny(received.Task, Task.Delay(2000));
-        Assert.False(completed == received.Task,
-            "Client received alert after leaving the admin group");
-    }
-
-    [Fact]
-    public async Task MultipleAdminClients_AllReceiveBroadcastAlert()
-    {
-        await using var connectionA = CreateConnection();
-        var receivedA = new TaskCompletionSource<object>();
-        connectionA.On<object>("AlertReceived", data => receivedA.TrySetResult(data));
-        await connectionA.StartAsync();
-        await connectionA.InvokeAsync("JoinAdminGroup");
-
-        await using var connectionB = CreateConnection();
-        var receivedB = new TaskCompletionSource<object>();
-        connectionB.On<object>("AlertReceived", data => receivedB.TrySetResult(data));
-        await connectionB.StartAsync();
-        await connectionB.InvokeAsync("JoinAdminGroup");
-
-        await _fixture.AdminHubContext.Clients
-            .Group("admin")
-            .SendAsync("AlertReceived", new { type = "pending_kyc", count = 5 });
-
-        var resultA = await receivedA.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        var resultB = await receivedB.Task.WaitAsync(TimeSpan.FromSeconds(5));
-
-        Assert.NotNull(resultA);
-        Assert.NotNull(resultB);
-    }
-
-    private HubConnection CreateConnection()
-    {
-        var authHeader = _fixture.CreateAdminAuthHeader();
-        return new HubConnectionBuilder()
-            .WithUrl("http://localhost/hubs/admin", options =>
-            {
-                options.HttpMessageHandlerFactory = _ => _fixture.CreateAdminHandler();
-                options.Headers = new Dictionary<string, string>
-                {
-                    ["Authorization"] = authHeader
-                };
-            })
-            .Build();
-    }
-}
-

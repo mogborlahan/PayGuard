@@ -3,8 +3,9 @@ namespace PayGuard.Shared.Abstractions;
 /// <summary>
 /// Step-up authentication service for high-risk operations (fund release,
 /// payout changes, account modifications). Issues a short-lived step-up
-/// token after successful OTP verification. Step-up tokens expire after
-/// a configurable duration (default 5 minutes) and are single-use.
+/// token after successful OTP or password verification. Step-up tokens
+/// expire after a configurable duration (default 5 minutes) and are single-use.
+/// Optionally scoped to an action type for finer-grained control.
 /// </summary>
 public interface IStepUpService
 {
@@ -24,6 +25,7 @@ public interface IStepUpService
     /// <summary>
     /// Validates a step-up token for the given user. Returns true if the token
     /// is valid and has not expired. Consumes the token (single-use) on success.
+    /// If actionType is provided, only tokens scoped to that action are accepted.
     /// </summary>
-    Task<bool> ValidateStepUpTokenAsync(Guid userId, string token, CancellationToken cancellationToken = default);
+    Task<bool> ValidateStepUpTokenAsync(Guid userId, string token, string? actionType = null, CancellationToken cancellationToken = default);
 }
