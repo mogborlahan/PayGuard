@@ -1119,7 +1119,7 @@ async function loadAuditLogs() {
             <td>${escapeHtml(l.action)}</td>
             <td>${escapeHtml(l.entityType)}</td>
             <td>${escapeHtml(l.entityId || '-')}</td>
-                        <td>${escapeHtml(l.source || l.adminId ? 'Admin' : l.userId ? 'User' : '-')}</td>
+                        <td>${escapeHtml(l.actorType || l.source || (l.adminId ? 'Admin' : l.userId ? 'User' : '-'))}</td>
             <td>${l.createdAt ? new Date(l.createdAt).toLocaleString() : '-'}</td>
         </tr>`).join('');
 

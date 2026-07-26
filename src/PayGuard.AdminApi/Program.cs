@@ -580,8 +580,14 @@ using (var scope = app.Services.CreateScope())
                 ""Id"" uuid NOT NULL, ""AdminId"" uuid NOT NULL, ""Action"" character varying(100) NOT NULL,
                 ""EntityType"" character varying(50) NOT NULL, ""EntityId"" character varying(100) NOT NULL,
                 ""Details"" character varying(2000), ""CreatedAt"" timestamp with time zone NOT NULL,
+                ""ActorType"" character varying(10) NOT NULL DEFAULT 'Admin',
                 PRIMARY KEY (""Id""),
                 CONSTRAINT FK_audit_logs_users_AdminId FOREIGN KEY (""AdminId"") REFERENCES identity.""AspNetUsers""(""Id"") ON DELETE CASCADE)");
+        // Add ActorType column if upgrading from an older schema
+        await adminCtx.Database.ExecuteSqlRawAsync(
+            "ALTER TABLE admin.audit_logs ADD COLUMN IF NOT EXISTS \"ActorType\" character varying(10) NOT NULL DEFAULT 'Admin'");
+        await adminCtx.Database.ExecuteSqlRawAsync(
+            "CREATE INDEX IF NOT EXISTS IX_audit_logs_ActorType ON admin.audit_logs (\"ActorType\")");
         await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_audit_logs_AdminId ON admin.audit_logs (""AdminId"")");
         await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_audit_logs_Action ON admin.audit_logs (""Action"")");
         await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_audit_logs_CreatedAt ON admin.audit_logs (""CreatedAt"")");

@@ -988,9 +988,10 @@ public class AdminController : AdminBaseController
         [FromQuery] string? action = null,
         [FromQuery] Guid? adminId = null,
         [FromQuery] DateTime? fromDate = null,
-        [FromQuery] DateTime? toDate = null)
+        [FromQuery] DateTime? toDate = null,
+        [FromQuery] string? actorType = null)
     {
-        var result = await _adminService.GetAuditLogsAsync(page, pageSize, entityType, action, adminId, fromDate, toDate);
+        var result = await _adminService.GetAuditLogsAsync(page, pageSize, entityType, action, adminId, fromDate, toDate, actorType);
         if (result.IsFailure || result.Value is null)
             return Ok(Array.Empty<AuditLogResult>());
 
@@ -1014,7 +1015,7 @@ public class AdminController : AdminBaseController
             logs = logs.Select(l => l with
             {
                 ActorName = nameMap.TryGetValue(l.AdminId, out var name) ? name : l.AdminId.ToString().Substring(0, 8) + "...",
-                ActorType = "Admin"
+                ActorType = l.ActorType ?? "Admin"
             }).ToList();
         }
 

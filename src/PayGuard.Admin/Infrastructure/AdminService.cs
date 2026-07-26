@@ -20,13 +20,15 @@ public class AdminService
         string? action = null,
         Guid? adminId = null,
         DateTime? fromDate = null,
-        DateTime? toDate = null)
+        DateTime? toDate = null,
+        string? actorType = null)
     {
         var skip = (page - 1) * pageSize;
-        var logs = await _repository.GetAuditLogsAsync(skip, pageSize, entityType, action, adminId, fromDate, toDate);
+        var logs = await _repository.GetAuditLogsAsync(skip, pageSize, entityType, action, adminId, fromDate, toDate, actorType);
         return Result.Success<IReadOnlyList<AuditLogResult>>(
             logs.Select(l => new AuditLogResult(
-                l.Id, l.AdminId, l.Action, l.EntityType, l.EntityId, l.Details, l.CreatedAt)).ToList());
+                l.Id, l.AdminId, l.Action, l.EntityType, l.EntityId, l.Details, l.CreatedAt,
+                ActorName: null, ActorType: l.ActorType)).ToList());
     }
 
     public async Task<Result<IReadOnlyList<ConfigurationResult>>> GetAllConfigurationsAsync()
@@ -41,12 +43,13 @@ public class AdminService
         var existing = await _repository.GetConfigurationByKeyAsync(command.Key);
         if (existing is not null)
         {
-            existing.Update(command.Value, command.UpdatedBy, command.Description);
+            existing.Update(command.Value, command.UpdatedBy, command.ExpectedVersion, command.Reason);
             await _repository.UpdateConfigurationAsync(existing);
         }
         else
         {
-            existing = new SystemConfiguration(command.Key, command.Value, command.Description);
+            existing = new SystemConfiguration(command.Key, command.Value, command.Reason,
+                (ConfigTier)command.Tier);
             await _repository.AddConfigurationAsync(existing);
         }
 
@@ -66,6 +69,26 @@ public class AdminService
     {
         var log = new AuditLog(command.AdminId, command.Action, command.EntityType, command.EntityId, command.Details);
         await _repository.AddAuditLogAsync(log);
+    }
+
+    public async Task<IReadOnlyList<ApprovalRequestResult>> GetPendingApprovalsAsync(ApprovalStatus status)
+    {
+        var skip = 0;
+        var take = 200;
+        var requests = await _repository.GetPendingApprovalRequestsAsync(skip, take);
+        return requests.Select(a => new ApprovalRequestResult(
+            a.Id,
+            a.RequestType.ToString(),
+            a.TransactionId,
+            a.Amount,
+            a.RequestedBy,
+            a.Status.ToString(),
+            a.ReviewedBy,
+            a.ReviewedAt,
+            a.Reason,
+            a.RejectionReason,
+            a.CreatedAt
+        )).ToList();
     }
 
     private static ConfigurationResult MapConfig(SystemConfiguration c) => new(

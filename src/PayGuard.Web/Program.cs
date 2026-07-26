@@ -636,6 +636,7 @@ app.UseRateLimiter();
 app.UseCors("PayGuardCors");
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<UserAuditLoggingMiddleware>();
 app.MapControllers();
 app.MapHub<TransactionHub>("/hubs/transaction");
 app.MapHub<NotificationHub>("/hubs/notification");

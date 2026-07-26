@@ -2,20 +2,23 @@ using System.Diagnostics;
 using System.Security.Claims;
 using PayGuard.Admin.Domain;
 using PayGuard.Admin.Infrastructure;
+using PayGuard.AdminApi.Infrastructure;
 
 namespace PayGuard.AdminApi.Middleware;
 
 /// <summary>
 /// Middleware that automatically logs all mutating HTTP requests (POST, PUT, DELETE, PATCH)
-/// to the audit_logs table. Placed after UseAuthentication/UseAuthorization so actor identity
-/// is available, and before MapControllers() so the response status code is finalized.
+/// to both the PostgreSQL audit_logs table AND the immudb immutable audit store.
+/// Placed after UseAuthentication/UseAuthorization so actor identity is available,
+/// and before MapControllers() so the response status code is finalized.
+/// Dual-write ensures availability even if immudb is temporarily unreachable.
 /// </summary>
 public class AuditLoggingMiddleware
 {
     private readonly RequestDelegate _next;
     private readonly ILogger<AuditLoggingMiddleware> _logger;
     private static readonly HashSet<string> LoggedMethods = ["POST", "PUT", "DELETE", "PATCH"];
-    private const string ApiPrefix = "/api/";
+    private const string ApiPrefix = "/api/v1/";
 
     public AuditLoggingMiddleware(
         RequestDelegate next,
@@ -37,6 +40,13 @@ public class AuditLoggingMiddleware
 
         var sw = Stopwatch.StartNew();
 
+        var path = context.Request.Path.Value ?? "";
+        var (entityType, entityId) = ParsePath(path);
+        var actorId = Guid.Empty;
+        var nameIdClaim = context.User.FindFirst(ClaimTypes.NameIdentifier);
+        if (nameIdClaim is not null && Guid.TryParse(nameIdClaim.Value, out var parsed))
+            actorId = parsed;
+
         try
         {
             await _next(context);
@@ -44,45 +54,45 @@ public class AuditLoggingMiddleware
         finally
         {
             sw.Stop();
-            _ = WriteAuditLogAsync(context, scopeFactory, method, sw.ElapsedMilliseconds);
+            // Write audit log inside finally so it executes even on exception
+            var statusCode = context.Response.StatusCode;
+            var action = $"{method} {path}";
+            var details = $"HTTP {statusCode} ({sw.ElapsedMilliseconds}ms)";
+            await WriteAuditLogAsync(scopeFactory, actorId, action, entityType, entityId, details);
         }
     }
 
     private async Task WriteAuditLogAsync(
-        HttpContext context,
         IServiceScopeFactory scopeFactory,
-        string method,
-        long elapsedMs)
+        Guid actorId,
+        string action,
+        string entityType,
+        string entityId,
+        string details)
     {
         try
         {
             using var scope = scopeFactory.CreateScope();
             var repository = scope.ServiceProvider.GetRequiredService<AdminRepository>();
+            var immudb = scope.ServiceProvider.GetRequiredService<ImmuDbAuditService>();
 
-            var path = context.Request.Path.Value ?? "";
-            var statusCode = context.Response.StatusCode;
-            var (entityType, entityId) = ParsePath(path);
-
-            var actorId = Guid.Empty;
-            var nameIdClaim = context.User.FindFirst(ClaimTypes.NameIdentifier);
-            if (nameIdClaim is not null && Guid.TryParse(nameIdClaim.Value, out var parsed))
-                actorId = parsed;
-
-            var action = $"{method} {path}";
-            var details = $"HTTP {statusCode} ({elapsedMs}ms)";
-
+            // PostgreSQL audit log (primary, durable)
             var log = new AuditLog(
                 adminId: actorId,
                 action: action,
                 entityType: entityType,
                 entityId: entityId,
-                details: details);
+                details: details,
+                actorType: "Admin");
 
             await repository.AddAuditLogAsync(log);
+
+            // immudb immutable audit (secondary, tamper-proof)
+            _ = immudb.WriteAuditAsync(actorId, action, entityType, entityId, details);
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Failed to write audit log for {Method} {Path}", method, context.Request.Path);
+            _logger.LogWarning(ex, "Failed to write audit log for {Action}", action);
         }
     }
 
