@@ -4,6 +4,12 @@
  * Axios-based HTTP client for communicating with the PayGuard.Web backend.
  * Handles authentication tokens, request/response interceptors, and
  * endpoints for KYC verification status and document submission.
+ *
+ * Error Handling:
+ * - Parses PayGuard's standardized ErrorCatalog response format
+ *   (errorCode, message, retryable, correlationId, nextAction)
+ * - Detects system lockdown status (503 + specific error codes)
+ * - Exposes lockdown state so UI can show banners
  */
 
 import axios, {AxiosInstance, AxiosError} from 'axios';
@@ -13,10 +19,66 @@ import {API_BASE_URL} from '../config';
 /** PayGuard API base URL with /api suffix */
 const BASE_URL = `${API_BASE_URL}/api`;
 
+/**
+ * Standardized error response from PayGuard's ExceptionHandlingMiddleware
+ * using the centralized ErrorCatalog.
+ */
 interface ApiErrorResponse {
   error?: string;
   message?: string;
   title?: string;
+  /** ErrorCatalog error code (e.g. CONFLICT, VALIDATION_ERROR, DB_ERROR) */
+  errorCode?: string;
+  /** Whether the operation can be retried safely */
+  retryable?: boolean;
+  /** Correlation ID for tracing the request across services */
+  correlationId?: string;
+  /** Suggested next action (e.g. REVIEW_INPUT, RETRY_LATER, CONTACT_SUPPORT) */
+  nextAction?: string;
+}
+
+/**
+ * Parsed error details extracted from the ErrorCatalog response.
+ */
+export interface ApiError {
+  message: string;
+  errorCode?: string;
+  retryable: boolean;
+  correlationId?: string;
+  nextAction?: string;
+  /** True if the error indicates the system is in lockdown */
+  isLockdown: boolean;
+  /** HTTP status code */
+  status?: number;
+}
+
+/** Global lockdown state – UI can check this to show banners */
+export interface LockdownStatus {
+  active: boolean;
+  aspects: string[];
+  message?: string;
+}
+
+export let globalLockdownStatus: LockdownStatus = {
+  active: false,
+  aspects: [],
+};
+
+/**
+ * Notify listeners (UI components) when lockdown status changes.
+ * Subscribe via `onLockdownChange(callback)` and unsubscribe via the returned function.
+ */
+type LockdownListener = (status: LockdownStatus) => void;
+const lockdownListeners = new Set<LockdownListener>();
+
+export function onLockdownChange(listener: LockdownListener): () => void {
+  lockdownListeners.add(listener);
+  return () => lockdownListeners.delete(listener);
+}
+
+function updateLockdownStatus(status: LockdownStatus) {
+  globalLockdownStatus = status;
+  lockdownListeners.forEach(l => l(status));
 }
 
 class PayGuardApi {
@@ -43,17 +105,53 @@ class PayGuardApi {
       error => Promise.reject(error),
     );
 
-    // Response interceptor: normalize errors
+    // Response interceptor: normalize errors with ErrorCatalog support
     this.client.interceptors.response.use(
       response => response,
       (error: AxiosError<ApiErrorResponse>) => {
-        const message =
-          error.response?.data?.error ||
-          error.response?.data?.message ||
-          error.response?.data?.title ||
+        const status = error.response?.status;
+        const data = error.response?.data;
+
+        // Extract standardized error fields from ErrorCatalog response
+        const errorCode = data?.errorCode;
+        const rawMessage =
+          data?.message ||
+          data?.error ||
+          data?.title ||
           error.message ||
           'An unexpected error occurred';
-        return Promise.reject(new Error(message));
+        const retryable = data?.retryable ?? false;
+        const correlationId = data?.correlationId;
+        const nextAction = data?.nextAction;
+
+        // Detect lockdown: 503 Service Unavailable with specific error codes
+        const isLockdown =
+          status === 503 &&
+          (errorCode === 'SERVICE_UNAVAILABLE' ||
+           errorCode === 'LOCKDOWN' ||
+           rawMessage.toLowerCase().includes('lockdown') ||
+           rawMessage.toLowerCase().includes('temporarily unavailable'));
+
+        if (isLockdown) {
+          updateLockdownStatus({
+            active: true,
+            aspects: ['system'],
+            message: rawMessage,
+          });
+        }
+
+        // Build enhanced ApiError with all metadata
+        const apiError: ApiError = {
+          message: rawMessage,
+          errorCode,
+          retryable,
+          correlationId,
+          nextAction,
+          isLockdown,
+          status,
+        };
+
+        return Promise.reject(apiError);
       },
     );
   }

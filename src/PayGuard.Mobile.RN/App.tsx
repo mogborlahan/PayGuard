@@ -10,7 +10,7 @@
  */
 
 import React from 'react';
-import {StatusBar} from 'react-native';
+import {StatusBar, View, StyleSheet} from 'react-native';
 import {NavigationContainer} from '@react-navigation/native';
 import {createNativeStackNavigator} from '@react-navigation/native-stack';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
@@ -20,6 +20,7 @@ import ProfileScreen from './src/screens/ProfileScreen';
 import DashboardScreen from './src/screens/DashboardScreen';
 import DisputesScreen from './src/screens/DisputesScreen';
 import TransactionDetailScreen from './src/screens/TransactionDetailScreen';
+import LockdownBanner from './src/components/LockdownBanner';
 
 export type RootStackParamList = {
   Home: undefined;
@@ -35,9 +36,11 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 const App: React.FC = () => {
   return (
     <SafeAreaProvider>
-      <StatusBar barStyle="light-content" backgroundColor="#0A2540" />
-      <NavigationContainer>
-        <Stack.Navigator
+      <View style={styles.root}>
+        <StatusBar barStyle="light-content" backgroundColor="#0A2540" />
+        <LockdownBanner />
+        <NavigationContainer>
+          <Stack.Navigator
           initialRouteName="Home"
           screenOptions={{
             headerStyle: {backgroundColor: '#0A2540'},
@@ -91,8 +94,15 @@ const App: React.FC = () => {
           />
         </Stack.Navigator>
       </NavigationContainer>
+    </View>
     </SafeAreaProvider>
   );
 };
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
+});
 
 export default App;

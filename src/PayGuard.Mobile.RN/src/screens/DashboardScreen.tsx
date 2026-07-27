@@ -22,6 +22,7 @@ import {useNavigation} from '@react-navigation/native';
 import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
 import type {RootStackParamList} from '../../App';
 import api from '../services/api';
+import type {ApiError} from '../services/api';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
@@ -98,7 +99,9 @@ const DashboardScreen: React.FC = () => {
         disputeCount: disputeList.length,
       });
     } catch (err: any) {
-      console.warn('Failed to load dashboard:', err.message);
+      const apiErr = err as ApiError;
+      console.warn('Failed to load dashboard:', apiErr.message);
+      // If lockdown is detected globally, the LockdownBanner handles the UI
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -519,6 +522,7 @@ const styles = StyleSheet.create({
   actionIcon: {fontSize: 24, marginBottom: 6},
   actionLabel: {fontSize: 13, fontWeight: '600', color: '#0A2540', marginBottom: 2},
   actionDesc: {fontSize: 11, color: '#94A3B8'},
+
 });
 
 export default DashboardScreen;
