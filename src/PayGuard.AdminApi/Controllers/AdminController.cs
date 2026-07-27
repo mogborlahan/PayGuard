@@ -607,6 +607,7 @@ public class AdminController : AdminBaseController
         [FromQuery] string? status = null,
         [FromQuery] string? search = null)
     {
+        var safePageSize = Math.Clamp(pageSize, 1, 200);
         TransactionStatus? parsedStatus = null;
         if (!string.IsNullOrWhiteSpace(status))
         {
@@ -616,11 +617,26 @@ public class AdminController : AdminBaseController
             parsedStatus = parsed;
         }
 
-        var result = await _escrowService.GetAllTransactionsAsync(page, pageSize, parsedStatus, search);
+        var result = await _escrowService.GetAllTransactionsAsync(page, safePageSize, parsedStatus, search);
         if (result.IsFailure)
             return BadRequest(new ErrorResponse(result.Error!, 400));
 
-        return Ok(result.Value ?? []);
+        // Get total count for pagination metadata (separate query)
+        long totalCount = 0;
+        try
+        {
+            IQueryable<PayGuard.Escrow.Domain.Transaction> countQuery = _escrowDb.Transactions;
+            if (parsedStatus is not null)
+                countQuery = countQuery.Where(t => t.Status == parsedStatus);
+            totalCount = await countQuery.LongCountAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to count transactions");
+        }
+
+        return Ok(new AdminPagedResponse<PayGuard.Escrow.Application.TransactionDetailResult>(
+            Math.Max(page, 1), safePageSize, (int)totalCount, result.Value ?? []));
     }
 
     [HttpGet("transactions/fraud-flagged")]
