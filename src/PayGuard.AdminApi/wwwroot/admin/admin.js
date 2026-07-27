@@ -518,7 +518,7 @@ async function loadRules() {
     const main = document.getElementById('mainContent');
     main.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
 
-    const rules = await apiRequest('GET', '/api/v1/rules-admin');
+    const rules = await apiRequest('GET', '/api/v1/RulesAdmin');
     if (!rules) { main.innerHTML = '<p>Failed to load escrow rules</p>'; return; }
 
     if (rules.length === 0) {
@@ -559,8 +559,7 @@ async function loadRules() {
         </div>`;
 }
 
-async function toggleRule(id, enabled) {
-    const res = await apiRequest('PUT', `/api/v1/rules-admin/${id}/toggle`, { enabled });
+async function toggleRule(id, enabled) {        const res = await apiPut(`/RulesAdmin/${id}/toggle`, { enabled });
     if (res) {
         toast(`Rule ${enabled ? 'enabled' : 'disabled'}`, 'success');
     } else {
@@ -588,19 +587,19 @@ async function loadDashboard() {
         <div class="section-header"><h2>Dashboard Overview</h2></div>
         <div class="stats-grid">
             <div class="stat-card dash-redesigned-card">
-                <div class="dash-card-header">${statIcon('<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>', 'blue')}<span class="stat-label">Total Users</span></div>
-                <div class="stat-value blue">${metrics.totalUsers}</div>
-                <div class="stat-sub">Registered accounts</div>
+                <div class="dash-card-header" style="cursor:pointer" onclick="switchView('appusers')">${statIcon('<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>', 'blue')}<span class="stat-label">Total Users</span></div>
+                <div class="stat-value blue" style="cursor:pointer" onclick="switchView('appusers')">${metrics.totalUsers}</div>
+                <div class="stat-sub" style="cursor:pointer" onclick="switchView('appusers')">${metrics.activeUsers} active</div>
             </div>
             <div class="stat-card dash-redesigned-card">
-                <div class="dash-card-header">${statIcon('<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>', 'green')}<span class="stat-label">Active Users</span></div>
-                <div class="stat-value green">${metrics.activeUsers}</div>
-                <div class="stat-sub">Active in last 30 days</div>
+                <div class="dash-card-header" style="cursor:pointer" onclick="switchView('appusers')">${statIcon('<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>', 'green')}<span class="stat-label">Active Users</span></div>
+                <div class="stat-value green" style="cursor:pointer" onclick="switchView('appusers')">${metrics.activeUsers}</div>
+                <div class="stat-sub" style="cursor:pointer" onclick="switchView('appusers')">Active in last 30 days</div>
             </div>
             <div class="stat-card dash-redesigned-card">
-                <div class="dash-card-header">${statIcon('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>', 'purple')}<span class="stat-label">Transactions</span></div>
-                <div class="stat-value">${metrics.totalTransactions}</div>
-                <div class="stat-sub">${metrics.completedTransactions} completed</div>
+                <div class="dash-card-header" style="cursor:pointer" onclick="switchView('transactions')">${statIcon('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>', 'purple')}<span class="stat-label">Transactions</span></div>
+                <div class="stat-value" style="cursor:pointer" onclick="switchView('transactions')">${metrics.totalTransactions}</div>
+                <div class="stat-sub" style="cursor:pointer" onclick="switchView('transactions')">${metrics.completedTransactions} completed</div>
             </div>
             <div class="stat-card dash-redesigned-card">
                 <div class="dash-card-header">${statIcon('<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>', 'red')}<span class="stat-label">Active Disputes</span></div>
@@ -608,9 +607,9 @@ async function loadDashboard() {
                 <div class="stat-sub">Open & under review</div>
             </div>
             <div class="stat-card dash-redesigned-card">
-                <div class="dash-card-header">${statIcon('<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>', 'yellow')}<span class="stat-label">Pending KYC</span></div>
-                <div class="stat-value yellow">${metrics.pendingKycReviews}</div>
-                <div class="stat-sub">Awaiting review</div>
+                <div class="dash-card-header" style="cursor:pointer" onclick="switchView('kyc')">${statIcon('<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>', 'yellow')}<span class="stat-label">Pending KYC</span></div>
+                <div class="stat-value yellow" style="cursor:pointer" onclick="switchView('kyc')">${metrics.pendingKycReviews}</div>
+                <div class="stat-sub" style="cursor:pointer" onclick="switchView('kyc')">Awaiting review</div>
             </div>
             <div class="stat-card dash-redesigned-card">
                 <div class="dash-card-header">${statIcon('<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>', 'green')}<span class="stat-label">Escrow Volume</span></div>
@@ -623,9 +622,9 @@ async function loadDashboard() {
                 <div class="stat-sub">Total fees collected</div>
             </div>
             <div class="stat-card dash-redesigned-card">
-                <div class="dash-card-header">${statIcon('<path d="M4 7V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2"/><path d="M2 7h20v6H2z"/><path d="M4 13v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>', 'green')}<span class="stat-label">Successful Payments</span></div>
-                <div class="stat-value green">${metrics.successfulPayments} / ${metrics.totalPayments}</div>
-                <div class="stat-sub">Payment success rate</div>
+                <div class="dash-card-header" style="cursor:pointer" onclick="switchView('payments')">${statIcon('<path d="M4 7V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2"/><path d="M2 7h20v6H2z"/><path d="M4 13v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>', 'green')}<span class="stat-label">Successful Payments</span></div>
+                <div class="stat-value green" style="cursor:pointer" onclick="switchView('payments')">${metrics.successfulPayments} / ${metrics.totalPayments}</div>
+                <div class="stat-sub" style="cursor:pointer" onclick="switchView('payments')">Payment success rate</div>
             </div>
             ${metrics.averageSettlementVelocityHours !== undefined && metrics.averageSettlementVelocityHours !== null ? `
             <div class="stat-card dash-redesigned-card">
@@ -811,7 +810,7 @@ async function showUserDetail(id) {
             ? '<button class="btn btn-sm btn-primary" onclick="enableUser(\'' + user.id + '\');this.closest(\'.modal-overlay\').remove()">Enable User</button>'
             : '<button class="btn btn-sm btn-danger" onclick="disableUser(\'' + user.id + '\');this.closest(\'.modal-overlay\').remove()">Disable User</button>') +
         '<button class="btn btn-sm btn-warning" onclick="updateUserTrustScore(\'' + user.id + '\')">Update Trust Score</button>' +
-        '<button class="btn btn-sm btn-outline" onclick="manageUserRoles(\'' + user.id + '\', \'' + escapeHtml(currentRoles) + '\')">Manage Roles</button>' +
+        '' +
         '<button class="btn btn-sm btn-danger" onclick="revokeUserTokens(\'' + user.id + '\')">Revoke Tokens</button>' +
         '<button class="btn btn-sm btn-danger" onclick="clearUserDevice(\'' + user.id + '\')">Clear Device</button>' +
         '<button class="btn btn-sm btn-danger" onclick="deleteUser(\'' + user.id + '\')">Delete User</button>' +
@@ -1853,7 +1852,7 @@ async function showTeamMemberDetail(id) {
         (user.isDisabled
             ? '<button class="btn btn-sm btn-primary" onclick="enableUser(\'' + user.id + '\');this.closest(\'.modal-overlay\').remove()">Enable User</button>'
             : '<button class="btn btn-sm btn-danger" onclick="disableUser(\'' + user.id + '\');this.closest(\'.modal-overlay\').remove()">Disable User</button>') +
-        '<button class="btn btn-sm btn-outline" onclick="manageUserRoles(\'' + user.id + '\', \'' + escapeHtml(currentRoles) + '\')">Manage Roles</button>' +
+        '' +
         '<button class="btn btn-sm btn-danger" onclick="revokeUserTokens(\'' + user.id + '\')">Revoke Tokens</button>' +
         '<button class="btn btn-sm btn-danger" onclick="clearUserDevice(\'' + user.id + '\')">Clear Device</button>' +
         '</div>' +
@@ -2298,10 +2297,13 @@ async function loadBreakGlass() {
                     <label class="form-label-compact">Reason</label>
                     <input type="text" id="bg-reason" class="form-input" placeholder="Detailed justification required" style="width:100%">
                 </div>
-                <div style="display:flex;gap:4px;align-items:center;padding-bottom:4px">
-                    <input type="checkbox" id="bg-drill" style="margin:0">
-                    <label for="bg-drill" style="font-size:12px;margin:0">Drill</label>
-                </div>
+        <div style="display:flex;gap:4px;align-items:center;padding-bottom:4px">
+            <label class="switch">
+                <input type="checkbox" id="bg-drill" style="margin:0">
+                <span class="slider"></span>
+            </label>
+            <label for="bg-drill" style="font-size:12px;margin:0">Drill</label>
+        </div>
                 <button class="btn btn-danger" onclick="activateBreakGlass()">Activate</button>
             </div>
             <p id="bg-error" style="color:var(--danger);font-size:12px;margin-top:8px;display:none"></p>

@@ -55,9 +55,12 @@ public class DashboardService
             }
         }
 
-        var totalUsers = await SafeQuery(() => _userManager.Users.LongCountAsync(), 0L);
+        // Exclude admin (Backend) users from all user-facing counts
+        var totalUsers = await SafeQuery(() => _userManager.Users
+            .LongCountAsync(u => u.UserType != UserType.Backend), 0L);
         var activeUsers = await SafeQuery(() => _userManager.Users
-            .LongCountAsync(u => !u.LockoutEnabled || u.LockoutEnd == null || u.LockoutEnd <= DateTimeOffset.UtcNow), 0L);
+            .LongCountAsync(u => u.UserType != UserType.Backend
+                && (!u.LockoutEnabled || u.LockoutEnd == null || u.LockoutEnd <= DateTimeOffset.UtcNow)), 0L);
 
         var transactions = _escrowDb.Transactions;
         var totalTransactions = await SafeQuery(() => transactions.LongCountAsync(), 0L);
@@ -71,8 +74,15 @@ public class DashboardService
             () => _disputeDb.Disputes.LongCountAsync(d =>
                 d.Status == DisputeStatus.Open || d.Status == DisputeStatus.UnderReview), 0L);
 
+        // Exclude admin users' KYC documents — admins don't need KYC
+        var adminUserIds = await SafeQuery(async () =>
+            await _userManager.Users
+                .Where(u => u.UserType == UserType.Backend)
+                .Select(u => u.Id)
+                .ToListAsync(), new List<Guid>());
         var pendingKyc = await SafeQuery(
-            () => _kycDb.KYCDocuments.LongCountAsync(d => d.Status == KYCStatus.Pending), 0L);
+            () => _kycDb.KYCDocuments.LongCountAsync(d =>
+                d.Status == KYCStatus.Pending && !adminUserIds.Contains(d.UserId)), 0L);
 
         var payments = _paymentDb.Payments;
         var totalPayments = await SafeQuery(() => payments.LongCountAsync(), 0L);
