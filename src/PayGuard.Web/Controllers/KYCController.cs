@@ -292,6 +292,36 @@ public class KYCController : BaseController
         }
     }
 
+    /// <summary>
+    /// Attempts to update the user, retrying once on DbUpdateConcurrencyException
+    /// by reloading the user from the database and reapplying the changes.
+    /// </summary>
+    private async Task UpdateUserWithRetryAsync(ApplicationUser user, Action<ApplicationUser> applyChanges)
+    {
+        try
+        {
+            await _userManager.UpdateAsync(user);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            _logger.LogInformation(
+                "Concurrency conflict updating user {UserId}. Reloading and retrying...",
+                user.Id);
+            var freshUser = await _userManager.FindByIdAsync(user.Id.ToString());
+            if (freshUser is not null)
+            {
+                applyChanges(freshUser);
+                await _userManager.UpdateAsync(freshUser);
+            }
+            else
+            {
+                _logger.LogWarning(
+                    "User {UserId} not found during concurrency retry",
+                    user.Id);
+            }
+        }
+    }
+
     private async Task<IActionResult> VerifyNinWithFaceInternal(
         ApplicationUser user, string ninNumber, string selfieUrl, string? dateOfBirth = null)
     {
@@ -670,7 +700,10 @@ public class KYCController : BaseController
         if (user is not null && user.KYCStatus != KYCStatus.Pending)
         {
             user.KYCStatus = KYCStatus.Pending;
-            await _userManager.UpdateAsync(user);
+            await UpdateUserWithRetryAsync(user, freshUser =>
+            {
+                freshUser.KYCStatus = KYCStatus.Pending;
+            });
         }
 
         return Ok(result.Value);
@@ -740,7 +773,10 @@ public class KYCController : BaseController
             if (HasAnyKycProgress(user) && user.KYCStatus != KYCStatus.Pending)
             {
                 user.KYCStatus = KYCStatus.Pending;
-                await _userManager.UpdateAsync(user);
+                await UpdateUserWithRetryAsync(user, freshUser =>
+                {
+                    freshUser.KYCStatus = KYCStatus.Pending;
+                });
                 _logger.LogInformation("KYC status set to Pending (Incomplete) for user {UserId} — partial component verification detected", user.Id);
             }
             return;
@@ -761,7 +797,14 @@ public class KYCController : BaseController
             user.BuyerEscrowId = EscrowIdGenerator.Generate();
         }
 
-        await _userManager.UpdateAsync(user);
+        var escrowId = user.EscrowId;
+        var buyerEscrowId = user.BuyerEscrowId;
+        await UpdateUserWithRetryAsync(user, freshUser =>
+        {
+            freshUser.KYCStatus = KYCStatus.Verified;
+            freshUser.EscrowId = escrowId;
+            freshUser.BuyerEscrowId = buyerEscrowId;
+        });
 
         _logger.LogInformation(
             "KYC auto-completed from component verification for user {UserId}: " +
@@ -796,7 +839,14 @@ public class KYCController : BaseController
                 user.BuyerEscrowId = EscrowIdGenerator.Generate();
             }
 
-            await _userManager.UpdateAsync(user);
+            var escrowId = user.EscrowId;
+            var buyerEscrowId = user.BuyerEscrowId;
+            await UpdateUserWithRetryAsync(user, freshUser =>
+            {
+                freshUser.KYCStatus = KYCStatus.Verified;
+                freshUser.EscrowId = escrowId;
+                freshUser.BuyerEscrowId = buyerEscrowId;
+            });
         }
     }
 
@@ -808,7 +858,10 @@ public class KYCController : BaseController
 
         user.KYCStatus = KYCStatus.Rejected;
         await RecalculateTrustScoresAsync(user);
-        await _userManager.UpdateAsync(user);
+        await UpdateUserWithRetryAsync(user, freshUser =>
+        {
+            freshUser.KYCStatus = KYCStatus.Rejected;
+        });
     }
 
     /// <summary>
