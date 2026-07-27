@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using PayGuard.Identity.Domain;
 using PayGuard.KYC.Application;
 using PayGuard.KYC.Infrastructure;
@@ -248,7 +249,47 @@ public class KYCController : BaseController
         // Default to buyer score until KYB is implemented
         user.TrustScore = user.BuyerTrustScore;
 
-        await _userManager.UpdateAsync(user);
+        try
+        {
+            await _userManager.UpdateAsync(user);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            _logger.LogInformation(
+                "Concurrency conflict in RecalculateTrustScoresAsync for user {UserId}. Reloading and retrying...",
+                user.Id);
+            var freshUser = await _userManager.FindByIdAsync(user.Id.ToString());
+            if (freshUser is null)
+            {
+                _logger.LogWarning(
+                    "User {UserId} not found during concurrency retry in RecalculateTrustScoresAsync",
+                    user.Id);
+                return;
+            }
+
+            // Reapply all pending changes from the original user to the fresh user
+            freshUser.NinVerified = user.NinVerified;
+            freshUser.FaceMatched = user.FaceMatched;
+            freshUser.PhoneVerified = user.PhoneVerified;
+            freshUser.EmailVerified = user.EmailVerified;
+            freshUser.BvnVerified = user.BvnVerified;
+            freshUser.NinVerificationRef = user.NinVerificationRef;
+            freshUser.BvnVerificationRef = user.BvnVerificationRef;
+            freshUser.FaceMatchRef = user.FaceMatchRef;
+            freshUser.KYCStatus = user.KYCStatus;
+            freshUser.EscrowId = user.EscrowId;
+            freshUser.BuyerEscrowId = user.BuyerEscrowId;
+            freshUser.BankName = user.BankName;
+            freshUser.BankAccountNumber = user.BankAccountNumber;
+            freshUser.BankAccountName = user.BankAccountName;
+            freshUser.BankVerificationRef = user.BankVerificationRef;
+            freshUser.TrustScore = user.TrustScore;
+            freshUser.BuyerTrustScore = user.BuyerTrustScore;
+            freshUser.NinVerifiedOptimized = user.NinVerifiedOptimized;
+            freshUser.BvnVerifiedOptimized = user.BvnVerifiedOptimized;
+
+            await _userManager.UpdateAsync(freshUser);
+        }
     }
 
     private async Task<IActionResult> VerifyNinWithFaceInternal(
