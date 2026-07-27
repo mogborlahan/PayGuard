@@ -12,8 +12,6 @@ using PayGuard.Notifications.Infrastructure;
 using PayGuard.Shared.Abstractions;
 using PayGuard.Shared.DTOs;
 using PayGuard.Shared.Extensions;
-using PayGuard.Wallet.Application;
-using PayGuard.Wallet.Infrastructure;
 using PayGuard.Web.Controllers;
 using PayGuard.Web.DTOs;
 using PayGuard.Web.Hubs;
@@ -23,7 +21,6 @@ namespace PayGuard.Web.Tests;
 public class TransactionsControllerTests
 {
     private readonly Mock<EscrowService> _escrowService;
-    private readonly Mock<WalletService> _walletService;
     private readonly Mock<IHubContext<TransactionHub>> _hubContext = new();
     private readonly Mock<IHubClients> _hubClients = new();
     private readonly Mock<IClientProxy> _clientProxy = new();
@@ -34,13 +31,9 @@ public class TransactionsControllerTests
 
     public TransactionsControllerTests()
     {
-        var repos = CreateServiceMocks();
-        _escrowService = repos.escrowMock;
-        _walletService = repos.walletMock;
+        _escrowService = CreateEscrowServiceMock();
 
         // Set up SignalR hub context mock: Clients.Group(...).SendCoreAsync(...)
-        // Note: IClientProxy.SendAsync is an extension method (ClientProxyExtensions),
-        // so we mock the underlying interface method SendCoreAsync instead.
         _hubContext
             .Setup(h => h.Clients)
             .Returns(_hubClients.Object);
@@ -63,7 +56,6 @@ public class TransactionsControllerTests
     {
         var controller = new TransactionsController(
             _escrowService.Object,
-            _walletService.Object,
             _hubContext.Object,
             Mock.Of<UserManager<ApplicationUser>>());
 
@@ -86,10 +78,9 @@ public class TransactionsControllerTests
     }
 
     /// <summary>
-    /// Creates mocked EscrowService and WalletService with all required
-    /// DbContext and repository dependencies wired up.
+    /// Creates a mocked EscrowService with all required dependencies wired up.
     /// </summary>
-    private static (Mock<EscrowService> escrowMock, Mock<WalletService> walletMock) CreateServiceMocks()
+    private static Mock<EscrowService> CreateEscrowServiceMock()
     {
         var escrowCtx = new EscrowDbContext(new DbContextOptionsBuilder<EscrowDbContext>().Options);
         var escrowRepo = new EscrowRepository(escrowCtx);
@@ -104,19 +95,18 @@ public class TransactionsControllerTests
             Mock.Of<ILogger<FirebasePushService>>());
         var notifService = new NotificationService(notifRepo, notifPrefRepo, pushService, Mock.Of<ILogger<NotificationService>>());
 
-        var walletCtx = new WalletDbContext(new DbContextOptionsBuilder<WalletDbContext>().Options);
-        var walletRepo = new WalletRepository(walletCtx);
-
         var escrowMock = new Mock<EscrowService>(
             escrowRepo, Mock.Of<IDistributedLockService>(),
             notifService, Mock.Of<IEventBus>(),
             new FraudDetectionService(Mock.Of<ILogger<FraudDetectionService>>()),
+            Mock.Of<IKycStatusCheck>(),
+            Mock.Of<IKillSwitchCheck>(),
+            Mock.Of<ISettlementService>(),
+            Mock.Of<EscrowRuleOverrideService>(),
+            escrowCtx,
             Mock.Of<ILogger<EscrowService>>());
 
-        var walletMock = new Mock<WalletService>(
-            walletRepo, Mock.Of<IDistributedLockService>());
-
-        return (escrowMock, walletMock);
+        return escrowMock;
     }
 
     private static TransactionDetailResult MakeTransactionDetail(
@@ -146,7 +136,7 @@ public class TransactionsControllerTests
     // ── AutoRelease Tests ────────────────────────────────────────────────
 
     [Fact]
-    public async Task AutoRelease_WhenAdminReleaseSucceeds_CreditsSellerWalletAndSendsNotification()
+    public async Task AutoRelease_WhenAdminReleaseSucceeds_SendsNotification()
     {
         // Arrange
         var txResult = new TransactionResult(
@@ -164,11 +154,6 @@ public class TransactionsControllerTests
             .Setup(e => e.GetTransactionAsync(_transactionId))
             .ReturnsAsync(Result.Success(detail));
 
-        _walletService
-            .Setup(w => w.CreditAsync(It.IsAny<CreditWalletCommand>()))
-            .ReturnsAsync(Result.Success(new WalletResult(
-                Guid.NewGuid(), 1000m, null, null, "NGN", "Active", DateTime.UtcNow)));
-
         var controller = CreateController();
 
         // Act
@@ -177,13 +162,6 @@ public class TransactionsControllerTests
         // Assert
         var okResult = Assert.IsType<OkObjectResult>(result);
         Assert.Same(txResult, okResult.Value);
-
-        // Verify wallet was credited to the seller with ARL reference prefix
-        _walletService.Verify(w => w.CreditAsync(It.Is<CreditWalletCommand>(c =>
-            c.UserId == _sellerId &&
-            c.Amount == 1000m &&
-            c.Currency == "NGN" &&
-            c.Reference!.StartsWith("ARL-"))), Times.Once);
 
         // Verify SignalR notification was sent
         _clientProxy.Verify(p => p.SendCoreAsync(
@@ -210,9 +188,6 @@ public class TransactionsControllerTests
         var error = Assert.IsType<ErrorResponse>(badRequest.Value);
         Assert.Equal(400, error.StatusCode);
         Assert.Contains("Transaction not found", error.Error);
-
-        // Wallet should NOT be credited on failure
-        _walletService.Verify(w => w.CreditAsync(It.IsAny<CreditWalletCommand>()), Times.Never);
     }
 
     [Fact]
@@ -233,8 +208,6 @@ public class TransactionsControllerTests
         var error = Assert.IsType<ErrorResponse>(badRequest.Value);
         Assert.Equal(400, error.StatusCode);
         Assert.Contains("Invalid state transition", error.Error);
-
-        _walletService.Verify(w => w.CreditAsync(It.IsAny<CreditWalletCommand>()), Times.Never);
     }
 
     [Fact]
@@ -263,9 +236,6 @@ public class TransactionsControllerTests
         // Assert — API still returns Ok because the release itself succeeded
         var okResult = Assert.IsType<OkObjectResult>(result);
         Assert.Same(txResult, okResult.Value);
-
-        // Wallet should NOT be credited (detail fetch failed, so we have no seller info)
-        _walletService.Verify(w => w.CreditAsync(It.IsAny<CreditWalletCommand>()), Times.Never);
 
         // SignalR notification should still be sent
         _clientProxy.Verify(p => p.SendCoreAsync(

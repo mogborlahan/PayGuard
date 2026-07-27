@@ -23,12 +23,15 @@ public class EscrowServiceTests
     private readonly Mock<IKycStatusCheck> _kycStatusCheck;
     private readonly Mock<IKillSwitchCheck> _killSwitchCheck;
     private readonly Mock<ISettlementService> _settlementService;
+    private readonly Mock<EscrowRuleOverrideService> _ruleOverrideService;
+    private readonly EscrowDbContext _dbContext;
     private readonly Mock<ILogger<EscrowService>> _logger;
     private readonly EscrowService _escrowService;
     public EscrowServiceTests()
     {
         var escrowOptions = new DbContextOptionsBuilder<EscrowDbContext>().Options;
         var escrowCtx = new EscrowDbContext(escrowOptions);
+        _dbContext = escrowCtx;
         _repository = new Mock<EscrowRepository>(escrowCtx);
         _lockService = new Mock<IDistributedLockService>();
 
@@ -47,6 +50,7 @@ public class EscrowServiceTests
         _kycStatusCheck = new Mock<IKycStatusCheck>();
         _killSwitchCheck = new Mock<IKillSwitchCheck>();
         _settlementService = new Mock<ISettlementService>();
+        _ruleOverrideService = new Mock<EscrowRuleOverrideService>();
         _logger = new Mock<ILogger<EscrowService>>();
 
         _lockService.Setup(x => x.AcquireLockAsync(
@@ -94,6 +98,8 @@ public class EscrowServiceTests
             _kycStatusCheck.Object,
             _killSwitchCheck.Object,
             _settlementService.Object,
+            _ruleOverrideService.Object,
+            _dbContext,
             _logger.Object);
     }
 

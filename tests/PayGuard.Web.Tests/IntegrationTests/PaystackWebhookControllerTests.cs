@@ -9,7 +9,6 @@ using PayGuard.Payments.Application;
 using PayGuard.Payments.Domain;
 using PayGuard.Payments.Infrastructure;
 using PayGuard.Shared.Enums;
-using PayGuard.Wallet.Infrastructure;
 using PayGuard.Web.DTOs;
 
 namespace PayGuard.Web.Tests.IntegrationTests;
@@ -315,81 +314,6 @@ public class PaystackWebhookControllerTests : IntegrationTestBase
         }
     }
 
-    // ── Virtual Account Funding Integration Test ─────────────────────────
-
-    /// <summary>
-    /// Verifies that a charge.success webhook for a dedicated virtual account
-    /// deposit creates a payment record and credits the user's wallet.
-    ///
-    /// Flow:
-    /// 1. Seed a VirtualAccount with a known customer_code
-    /// 2. Send a charge.success webhook with channel="dedicated_nuban" and
-    ///    matching customer_code in the authorization data
-    /// 3. PaymentService.HandleWebhookAsync creates a payment record and
-    ///    returns IsVirtualAccountFunding = true
-    /// 4. Controller calls CreditWalletFromVirtualAccountFundingAsync
-    /// 5. WalletService.CreditAsync credits the user's wallet
-    /// </summary>
-    [Fact]
-    public async Task Webhook_VirtualAccountFunding_WhenValid_CreatesPaymentAndCreditsWallet()
-    {
-        var customerCode = $"CUS_test_{Guid.NewGuid():N}"[..20];
-        var userId = Guid.NewGuid();
-        var reference = $"DVA-{Guid.NewGuid():N}"[..18];
-
-        // Seed: VirtualAccount with matching customer_code
-        using (var scope = Factory.Services.CreateScope())
-        {
-            var paymentDb = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
-
-            var va = new VirtualAccount(
-                userId,
-                customerCode,
-                "9912345678",
-                "JOHN DOE",
-                "Wema Bank",
-                "wema-bank",
-                42);
-            paymentDb.Set<VirtualAccount>().Add(va);
-            await paymentDb.SaveChangesAsync();
-
-            // Ensure a wallet exists for this user (WalletService.CreditAsync
-            // will auto-create if missing, but we pre-create for clarity)
-            var walletDb = scope.ServiceProvider.GetRequiredService<WalletDbContext>();
-            if (!await walletDb.Wallets.AnyAsync(w => w.UserId == userId))
-            {
-                walletDb.Wallets.Add(new PayGuard.Wallet.Domain.Wallet(userId, "NGN"));
-                await walletDb.SaveChangesAsync();
-            }
-        }
-
-        // Send webhook with dedicated_nuban channel and matching customer_code
-        var rawPayload = BuildVirtualAccountFundingPayload(reference, "evt_dva_001", customerCode, 500000);
-        var signature = ComputeHmacSha256Signature(rawPayload);
-        var request = new HttpRequestMessage(HttpMethod.Post, "/api/payments/webhook");
-        request.Content = new StringContent(rawPayload, Encoding.UTF8, "application/json");
-        request.Headers.Add("x-paystack-signature", signature);
-        var response = await AnonymousClient.SendAsync(request);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-
-        // Verify: payment was created, wallet was credited
-        using (var verifyScope = Factory.Services.CreateScope())
-        {
-            var paymentDb = verifyScope.ServiceProvider.GetRequiredService<PaymentDbContext>();
-            var payment = await paymentDb.Payments.FirstOrDefaultAsync(p => p.PaystackReference == reference);
-            Assert.NotNull(payment);
-            Assert.Equal(PaymentStatus.Success, payment.Status);
-            Assert.Equal(userId, payment.UserId);
-            Assert.Equal(5000m, payment.Amount); // 500000 kobo / 100
-
-            var walletDb = verifyScope.ServiceProvider.GetRequiredService<WalletDbContext>();
-            var wallet = await walletDb.Wallets.FirstOrDefaultAsync(w => w.UserId == userId);
-            Assert.NotNull(wallet);
-            Assert.True(wallet.Balance >= 5000m, "Wallet should have been credited with 5000");
-        }
-    }
-
     // ── Helpers ──────────────────────────────────────────────────────────
 
     private static string BuildChargeSuccessPayload(string reference, string eventId)
@@ -411,36 +335,6 @@ public class PaystackWebhookControllerTests : IntegrationTestBase
                     "\"authorization_code\":\"AUTH_test_auth_code\"," +
                     "\"channel\":\"card\"," +
                     "\"card_type\":\"visa\"" +
-                "}" +
-            "}" +
-        "}";
-    }
-
-    /// <summary>
-    /// Builds a Paystack charge.success webhook payload for a dedicated virtual
-    /// account deposit. The authorization.channel must be "dedicated_nuban" for
-    /// PaymentService to route it as virtual account funding.
-    /// Amount is in kobo (e.g., 500000 = 5000.00 NGN).
-    /// </summary>
-    private static string BuildVirtualAccountFundingPayload(string reference, string eventId, string customerCode, int amountInKobo)
-    {
-        return "{" +
-            "\"event\":\"charge.success\"," +
-            "\"data\":{" +
-                "\"id\":\"" + eventId + "\"," +
-                "\"reference\":\"" + reference + "\"," +
-                "\"status\":\"success\"," +
-                "\"amount\":" + amountInKobo.ToString("F0") + "," +
-                "\"currency\":\"NGN\"," +
-                "\"channel\":\"dedicated_nuban\"," +
-                "\"customer\":{" +
-                    "\"customer_code\":\"" + customerCode + "\"," +
-                    "\"email\":\"john.doe@example.com\"" +
-                "}," +
-                "\"authorization\":{" +
-                    "\"authorization_code\":\"AUTH_dva_001\"," +
-                    "\"channel\":\"dedicated_nuban\"," +
-                    "\"card_type\":\"transfer\"" +
                 "}" +
             "}" +
         "}";

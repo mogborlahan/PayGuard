@@ -15,11 +15,16 @@ if [ "$branch" = "main" ]; then
     echo "=== Running build & tests before push to main... ==="
     echo ""
 
-    echo "--- dotnet restore ---"
-    dotnet restore
+    # Use PayGuard.slnx (monolithic) since multiple .slnx files exist
+    # Individual solutions (PayGuard.User.slnx, PayGuard.Admin.slnx) can be
+    # used directly for targeted builds during development.
+    SOLUTION_FILE="PayGuard.slnx"
+
+    echo "--- dotnet restore ($SOLUTION_FILE) ---"
+    dotnet restore "$SOLUTION_FILE"
     echo ""
-    echo "--- dotnet build ---"
-    dotnet build -p:TreatWarningsAsErrors=true --no-restore
+    echo "--- dotnet build ($SOLUTION_FILE) ---"
+    dotnet build "$SOLUTION_FILE" -p:TreatWarningsAsErrors=true --no-restore
     if [ $? -ne 0 ]; then
         echo ""
         echo "ERROR: Build failed. Push to main has been BLOCKED."
@@ -28,8 +33,8 @@ if [ "$branch" = "main" ]; then
     echo "Build succeeded."
     echo ""
 
-    echo "--- dotnet test ---"
-    dotnet test --no-restore
+    echo "--- dotnet test ($SOLUTION_FILE) ---"
+    dotnet test "$SOLUTION_FILE" --no-restore
     if [ $? -ne 0 ]; then
         echo ""
         echo "ERROR: Tests failed. Push to main has been BLOCKED."
