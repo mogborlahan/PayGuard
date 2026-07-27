@@ -230,7 +230,28 @@ public class TrustScoreCalculationService : BackgroundService
         // Update legacy trust score fields on ApplicationUser for backward compatibility
         user.TrustScore = Math.Clamp(standingResult.RawScore, 0, 100);
         user.BuyerTrustScore = Math.Clamp(standingResult.RawScore, 0, 40);
-        await userManager.UpdateAsync(user);
+
+        // Retry once on optimistic concurrency conflict (ConcurrencyStamp changed).
+        // Identity's ConcurrencyStamp protects against two saves racing — the background
+        // service can safely reload and reapply because it only touches trust score fields.
+        // The user's own request (e.g. KYC update) will always win the stamp race.
+        try
+        {
+            await userManager.UpdateAsync(user);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            _logger.LogInformation(
+                "Concurrency conflict updating trust score for user {UserId} — reloading and retrying once", user.Id);
+
+            var freshUser = await userManager.FindByIdAsync(user.Id.ToString());
+            if (freshUser is not null)
+            {
+                freshUser.TrustScore = Math.Clamp(standingResult.RawScore, 0, 100);
+                freshUser.BuyerTrustScore = Math.Clamp(standingResult.RawScore, 0, 40);
+                await userManager.UpdateAsync(freshUser);
+            }
+        }
     }
 
     /// <summary>
