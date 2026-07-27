@@ -31,8 +31,8 @@ public class DependencyHealthMonitorTests
     /// </summary>
     private static DependencyHealthMonitor BuildMonitor(
         Action<Mock<IAdapterSelector<IPaymentProviderAdapter>>>? configurePayment = null,
-        Action<Mock<IAdapterSelector<IIdentityVendorAdapter>>?>? configureIdentity = null,
-        Action<Mock<IAdapterSelector<IIvrGateway>>?>? configureIvr = null,
+        Action<Mock<IAdapterSelector<IIdentityVendorAdapter>>>? configureIdentity = null,
+        Action<Mock<IAdapterSelector<IIvrGateway>>>? configureIvr = null,
         IServiceScopeFactory? scopeFactory = null)
     {
         var paymentMock = new Mock<IAdapterSelector<IPaymentProviderAdapter>>();

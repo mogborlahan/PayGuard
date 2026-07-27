@@ -552,7 +552,7 @@ public class VirtualAccountServiceTests
             .ReturnsAsync(payment);
         // PaymentService now routes through the provider adapter, not _paystackClient directly
         _mockProvider.Setup(p => p.VerifyPaymentAsync(It.Is<string>(s => s == "ref_003")))
-            .ReturnsAsync(new VerifyResult(false, "Payment verification failed", null, 0, null, null));
+            .ReturnsAsync(new VerifyResult(false, "Payment verification failed", null, 0, "NGN", null));
         _repository.Setup(r => r.UpdateAsync(It.IsAny<Payment>()))
             .Callback<Payment>(p => capturedPayment = p)
             .Returns(Task.CompletedTask);
