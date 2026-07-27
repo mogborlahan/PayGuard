@@ -12,7 +12,6 @@ namespace PayGuard.Web.Middleware;
 ///
 /// lockdown.registration   → POST /api/auth/register
 /// lockdown.transactions   → POST /api/escrow (create)
-/// lockdown.withdrawals    → POST /api/wallet/withdraw
 /// lockdown.releases       → POST /api/escrow/*/confirm-delivery, /api/transactions/*/release
 /// lockdown.disputes       → POST /api/disputes (create)
 ///
@@ -30,7 +29,6 @@ public class LockdownMiddleware
     {
         (new Regex(@"^/api/(v1/)?auth/register$", RegexOptions.IgnoreCase | RegexOptions.Compiled), "registration"),
         (new Regex(@"^/api/(v1/)?escrow$", RegexOptions.IgnoreCase | RegexOptions.Compiled), "transactions"),
-        (new Regex(@"^/api/(v1/)?wallet/withdraw", RegexOptions.IgnoreCase | RegexOptions.Compiled), "withdrawals"),
         (new Regex(@"^/api/(v1/)?escrow/[^/]+/(confirm-delivery|release-funds)", RegexOptions.IgnoreCase | RegexOptions.Compiled), "releases"),
         (new Regex(@"^/api/(v1/)?transactions/[^/]+/release", RegexOptions.IgnoreCase | RegexOptions.Compiled), "releases"),
         (new Regex(@"^/api/(v1/)?disputes$", RegexOptions.IgnoreCase | RegexOptions.Compiled), "disputes"),
