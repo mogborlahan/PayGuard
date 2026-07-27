@@ -183,6 +183,39 @@ class PayGuardApi {
     return res.data;
   }
 
+  /** Get simple KYC documents status */
+  async getKycDocuments() {
+    const res = await this.client.get('/v1/kyc/documents');
+    return res.data;
+  }
+
+  /** Submit a KYC document */
+  async submitKycDocument(documentType: string, fileUrl: string) {
+    const res = await this.client.post('/v1/kyc/documents', { documentType, fileUrl });
+    return res.data;
+  }
+
+  /** Resubmit a rejected/expired KYC document */
+  async resubmitKycDocument(documentId: string, documentType: string, fileUrl: string) {
+    const res = await this.client.post(`/v1/kyc/documents/${documentId}/resubmit`, { documentType, fileUrl });
+    return res.data;
+  }
+
+  /** Verify NIN (basic) */
+  async verifyNin(ninNumber: string) {
+    const res = await this.client.post('/v1/kyc/verify-nin', { ninNumber });
+    return res.data;
+  }
+
+  /** Verify NIN + Face Match in a single combined call (optimized) */
+  async verifyNinWithFace(ninNumber: string, selfieUrl: string) {
+    const res = await this.client.post('/v1/kyc/verify-nin-with-face', {
+      ninNumber,
+      selfieUrl,
+    });
+    return res.data;
+  }
+
   /** Verify BVN (basic) */
   async verifyBvn(bvnNumber: string) {
     const res = await this.client.post('/v1/kyc/verify-bvn', {bvnNumber});
@@ -208,7 +241,37 @@ class PayGuardApi {
     return res.data;
   }
 
-  // ── Escrow / Payment Links ────────────────────────────────────────
+  // ── Escrow Transactions ───────────────────────────────────────────
+
+  /**
+   * Resolve an Escrow ID to a user's verified identity.
+   * Returns { id, firstName, lastName, trustBand, trustScore }
+   */
+  async resolveEscrowId(escrowId: string) {
+    const clean = escrowId.replace(/-/g, '').trim();
+    const res = await this.client.get(`/v1/escrow/resolve/${clean}`);
+    return res.data;
+  }
+
+  /** Create a new escrow transaction */
+  async createTransaction(params: {
+    sellerId: string;
+    amount: number;
+    currency?: string;
+    description: string;
+    timelineDays?: number;
+  }) {
+    const res = await this.client.post('/escrow', {
+      sellerId: params.sellerId,
+      amount: params.amount,
+      currency: params.currency || 'NGN',
+      description: params.description,
+      timelineDays: params.timelineDays || 7,
+    });
+    return res.data;
+  }
+
+  // ── Payment Links ───────────────────────────────────────────────
 
   /**
    * Helper: makes a GET request and retries once on failure (1s delay).

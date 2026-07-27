@@ -19,9 +19,15 @@ const HomeScreen: React.FC<Props> = ({navigation}) => {
       <View style={styles.actions}>
         <TouchableOpacity
           style={styles.primaryButton}
+          onPress={() => navigation.navigate('NewEscrow')}
+          activeOpacity={0.8}>
+          <Text style={styles.primaryButtonText}>New Escrow</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.secondaryButton}
           onPress={() => navigation.navigate('Dashboard')}
           activeOpacity={0.8}>
-          <Text style={styles.primaryButtonText}>Dashboard</Text>
+          <Text style={styles.secondaryButtonText}>Dashboard</Text>
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.secondaryButton}

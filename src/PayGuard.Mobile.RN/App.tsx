@@ -20,6 +20,7 @@ import ProfileScreen from './src/screens/ProfileScreen';
 import DashboardScreen from './src/screens/DashboardScreen';
 import DisputesScreen from './src/screens/DisputesScreen';
 import TransactionDetailScreen from './src/screens/TransactionDetailScreen';
+import EscrowCreationScreen from './src/screens/EscrowCreationScreen';
 import LockdownBanner from './src/components/LockdownBanner';
 
 export type RootStackParamList = {
@@ -29,6 +30,7 @@ export type RootStackParamList = {
   Dashboard: undefined;
   Disputes: undefined;
   TransactionDetail: {transactionId: string};
+  NewEscrow: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -81,6 +83,14 @@ const App: React.FC = () => {
             component={DisputesScreen}
             options={{
               title: 'Disputes',
+              headerBackTitle: 'Back',
+            }}
+          />
+          <Stack.Screen
+            name="NewEscrow"
+            component={EscrowCreationScreen}
+            options={{
+              title: 'New Escrow',
               headerBackTitle: 'Back',
             }}
           />

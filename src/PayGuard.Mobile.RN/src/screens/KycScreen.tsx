@@ -29,9 +29,12 @@ import {PREMBLY_CONFIG_ID, PREMBLY_WIDGET_KEY} from '../config';
 
 interface KycStatus {
   ninVerified: boolean;
+  ninVerificationRef?: string;
   phoneVerified: boolean;
   faceMatched: boolean;
+  faceMatchRef?: string;
   bvnVerified: boolean;
+  bvnVerificationRef?: string;
   trustScore: number;
   kycStatus: string;
   bankName?: string;
@@ -39,7 +42,6 @@ interface KycStatus {
   escrowId?: string | null;
   buyerEscrowId?: string | null;
   hasEscrowId?: boolean;
-  bvnVerificationRef?: string;
   bankAccountName?: string;
   scoring?: {
     nin: number;
@@ -49,6 +51,16 @@ interface KycStatus {
     bankAccount: number;
     total: number;
   };
+}
+
+interface KycDocument {
+  id: string;
+  documentType: string;
+  fileUrl: string;
+  status: string;
+  rejectionReason?: string;
+  createdAt?: string;
+  reviewedAt?: string;
 }
 
 const BANKS = [
@@ -67,6 +79,12 @@ const KycScreen: React.FC = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [showWidget, setShowWidget] = useState(false);
 
+  // NIN form state
+  const [showNinModal, setShowNinModal] = useState(false);
+  const [ninNumber, setNinNumber] = useState('');
+  const [ninSelfie, setNinSelfie] = useState('');
+  const [ninSubmitting, setNinSubmitting] = useState(false);
+
   // BVN form state
   const [showBvnModal, setShowBvnModal] = useState(false);
   const [bvnNumber, setBvnNumber] = useState('');
@@ -80,15 +98,29 @@ const KycScreen: React.FC = () => {
   const [accountName, setAccountName] = useState('');
   const [bankSubmitting, setBankSubmitting] = useState(false);
 
+  // Document management state
+  const [documents, setDocuments] = useState<KycDocument[] | null>(null);
+  const [showDocModal, setShowDocModal] = useState(false);
+  const [docType, setDocType] = useState('Identification');
+  const [docUrl, setDocUrl] = useState('');
+  const [docSubmitting, setDocSubmitting] = useState(false);
+  const [resubmitDocId, setResubmitDocId] = useState<string | null>(null);
+
   const mountedRef = useRef(true);
 
-  // Load current KYC status from PayGuard backend
+  // Load current KYC status + documents from PayGuard backend
   const loadStatus = useCallback(async (keepContent?: boolean) => {
     try {
       if (!keepContent) setLoading(true);
       else setRefreshing(true);
-      const status = await api.getKycStatus();
-      if (mountedRef.current) setKycStatus(status);
+      const [status, docs] = await Promise.all([
+        api.getKycStatus(),
+        api.getKycDocuments(),
+      ]);
+      if (mountedRef.current) {
+        setKycStatus(status);
+        setDocuments(Array.isArray(docs) ? docs : []);
+      }
     } catch (err: any) {
       console.warn('Failed to load KYC status:', err.message);
     } finally {
@@ -118,6 +150,56 @@ const KycScreen: React.FC = () => {
     Alert.alert('Verification Failed', error?.message || 'An error occurred during verification.');
     setShowWidget(false);
   }, []);
+
+  // NIN verification handlers
+  const handleVerifyNin = useCallback(async () => {
+    if (!ninNumber || ninNumber.length !== 11) {
+      Alert.alert('Error', 'NIN must be exactly 11 digits');
+      return;
+    }
+    setNinSubmitting(true);
+    try {
+      if (ninSelfie.trim()) {
+        await api.verifyNinWithFace(ninNumber.trim(), ninSelfie.trim());
+      } else {
+        await api.verifyNin(ninNumber.trim());
+      }
+      Alert.alert('Success', 'NIN verified! Trust score updated.');
+      setShowNinModal(false);
+      setNinNumber('');
+      setNinSelfie('');
+      loadStatus(true);
+    } catch (err: any) {
+      Alert.alert('Error', err.message || 'NIN verification failed');
+    } finally {
+      setNinSubmitting(false);
+    }
+  }, [ninNumber, ninSelfie, loadStatus]);
+
+  // Document submission handler (handles both new and resubmit)
+  const handleSubmitDocument = useCallback(async () => {
+    if (!docUrl.trim()) {
+      Alert.alert('Error', 'Please enter a file URL');
+      return;
+    }
+    setDocSubmitting(true);
+    try {
+      if (resubmitDocId) {
+        await api.resubmitKycDocument(resubmitDocId, docType, docUrl.trim());
+      } else {
+        await api.submitKycDocument(docType, docUrl.trim());
+      }
+      Alert.alert('Success', 'Document ' + (resubmitDocId ? 'resubmitted' : 'submitted') + ' for review');
+      setShowDocModal(false);
+      setDocUrl('');
+      setResubmitDocId(null);
+      loadStatus(true);
+    } catch (err: any) {
+      Alert.alert('Error', err.message || 'Failed to submit document');
+    } finally {
+      setDocSubmitting(false);
+    }
+  }, [docType, docUrl, resubmitDocId, loadStatus]);
 
   // BVN verification handlers
   const handleVerifyBvn = useCallback(async () => {
@@ -180,8 +262,11 @@ const KycScreen: React.FC = () => {
     scorePercent >= 75 ? '#00C853' : scorePercent >= 40 ? '#F59E0B' : '#FF3B30';
 
   // Derived state
+  const ninVerified = kycStatus?.ninVerified ?? false;
+  const faceMatched = kycStatus?.faceMatched ?? false;
   const bvnVerified = kycStatus?.bvnVerified ?? false;
   const bankAdded = !!(kycStatus?.bankName && kycStatus?.bankAccountNumber);
+  const docList = Array.isArray(documents) ? documents : [];
 
   if (loading) {
     return (
@@ -243,6 +328,62 @@ const KycScreen: React.FC = () => {
           <TouchableOpacity style={styles.cancelButton} onPress={() => setShowWidget(false)}>
             <Text style={styles.cancelText}>Cancel Verification</Text>
           </TouchableOpacity>
+        </View>
+      )}
+
+      {/* Verification Progress Cards */}
+      <Text style={styles.sectionTitle}>Verification Progress</Text>
+
+      {/* NIN Status Card */}
+      <TouchableOpacity
+        style={[styles.actionCard, ninVerified && faceMatched && styles.actionCardDone]}
+        onPress={() => {
+          if (!ninVerified || !faceMatched) {
+            setNinNumber('');
+            setNinSelfie('');
+            setShowNinModal(true);
+          }
+        }}
+        activeOpacity={ninVerified && faceMatched ? 1 : 0.7}
+        disabled={ninVerified && faceMatched}>
+        <View style={styles.actionCardLeft}>
+          <View style={[styles.actionIcon, {backgroundColor: ninVerified && faceMatched ? '#D1FAE5' : ninVerified ? '#FEF3C7' : '#FEF3C7'}]}>
+            <Text style={styles.actionIconText}>{ninVerified && faceMatched ? '✓' : ninVerified ? '◐' : '!'}</Text>
+          </View>
+          <View style={styles.actionCardInfo}>
+            <Text style={styles.actionCardTitle}>
+              {ninVerified && faceMatched ? 'NIN + Face Verified' : ninVerified ? 'NIN Verified (Face pending)' : 'Verify NIN'}
+            </Text>
+            <Text style={styles.actionCardDesc}>
+              {ninVerified && faceMatched
+                ? `Ref: ${kycStatus?.ninVerificationRef || '-'}`
+                : ninVerified
+                ? 'NIN verified, complete face match for full points'
+                : 'Verify your NIN via Prembly (+15 pts) — enables identity verification'}
+            </Text>
+          </View>
+        </View>
+        {ninVerified && faceMatched && (
+          <View style={styles.actionBadge}>
+            <Text style={[styles.actionBadgeText, {color: '#065F46'}]}>Done</Text>
+          </View>
+        )}
+      </TouchableOpacity>
+
+      {/* Face Match Status (shown when NIN is verified but face is not) */}
+      {ninVerified && !faceMatched && (
+        <View style={[styles.actionCard, {borderColor: '#FEF3C7', borderWidth: 1}]}>
+          <View style={styles.actionCardLeft}>
+            <View style={[styles.actionIcon, {backgroundColor: '#FEF3C7'}]}>
+              <Text style={styles.actionIconText}>👤</Text>
+            </View>
+            <View style={styles.actionCardInfo}>
+              <Text style={styles.actionCardTitle}>Face Match Pending</Text>
+              <Text style={styles.actionCardDesc}>
+                Submit a selfie with your NIN via the Prembly widget above to complete face match
+              </Text>
+            </View>
+          </View>
         </View>
       )}
 
@@ -311,6 +452,68 @@ const KycScreen: React.FC = () => {
           {kycStatus?.kycStatus || 'Incomplete'}
         </Text>
       </View>
+
+      {/* Documents Section */}
+      <TouchableOpacity
+        style={styles.actionCard}
+        onPress={() => { setDocType('Identification'); setDocUrl(''); setResubmitDocId(null); setShowDocModal(true); }}
+        activeOpacity={0.7}>
+        <View style={styles.actionCardLeft}>
+          <View style={[styles.actionIcon, {backgroundColor: '#EEF2FF'}]}>
+            <Text style={[styles.actionIconText, {color: '#635BFF'}]}>📄</Text>
+          </View>
+          <View style={styles.actionCardInfo}>
+            <Text style={styles.actionCardTitle}>
+              Documents ({docList.length})
+            </Text>
+            <Text style={styles.actionCardDesc}>
+              {docList.length > 0
+                ? 'Tap to view submitted documents'
+                : 'No documents yet. Tap to submit.'}
+            </Text>
+          </View>
+        </View>
+        <View style={{flexDirection: 'row', gap: 4}}>
+          {docList.filter(d => d.status === 'Verified').length > 0 && (
+            <View style={[styles.actionBadge, {backgroundColor: '#D1FAE5'}]}>
+              <Text style={[styles.actionBadgeText, {color: '#065F46', fontSize: 10}]}>
+                {docList.filter(d => d.status === 'Verified').length} verified
+              </Text>
+            </View>
+          )}
+          {docList.filter(d => d.status === 'Pending').length > 0 && (
+            <View style={[styles.actionBadge, {backgroundColor: '#FEF3C7'}]}>
+              <Text style={[styles.actionBadgeText, {color: '#92400E', fontSize: 10}]}>
+                {docList.filter(d => d.status === 'Pending').length} pending
+              </Text>
+            </View>
+          )}
+        </View>
+      </TouchableOpacity>
+
+      {/* Document List (when available) */}
+      {docList.length > 0 && (
+        <View style={styles.docListContainer}>
+          {docList.map((doc) => (
+            <View key={doc.id} style={styles.docItem}>
+              <View style={styles.docItemLeft}>
+                <Text style={styles.docItemType}>{doc.documentType}</Text>
+                <Text style={styles.docItemStatus}>{doc.status}{doc.rejectionReason ? ' - ' + doc.rejectionReason : ''}</Text>
+              </View>
+              <View style={styles.docItemRight}>
+                {(doc.status === 'Rejected' || doc.status === 'Expired') && (
+                  <TouchableOpacity
+                    style={styles.docResubmitBtn}
+                    onPress={() => { setDocType(doc.documentType); setDocUrl(''); setResubmitDocId(doc.id); setShowDocModal(true); }}
+                    activeOpacity={0.7}>
+                    <Text style={styles.docResubmitText}>Resubmit</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            </View>
+          ))}
+        </View>
+      )}
 
       {/* BVN Verification Modal */}
       <Modal visible={showBvnModal} transparent animationType="slide" onRequestClose={() => setShowBvnModal(false)}>
@@ -417,6 +620,60 @@ const KycScreen: React.FC = () => {
                 ) : (
                   <Text style={styles.primaryBtnText}>Save Account</Text>
                 )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* NIN Verification Modal */}
+      <Modal visible={showNinModal} transparent animationType="slide" onRequestClose={() => setShowNinModal(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modal}>
+            <Text style={styles.modalTitle}>Verify NIN</Text>
+            <Text style={styles.modalDesc}>
+              Enter your 11-digit National Identification Number (NIN) to verify your identity.
+              Providing a selfie enables combined liveness check (faster).
+            </Text>
+            <Text style={styles.inputLabel}>NIN (11 digits) *</Text>
+            <TextInput style={styles.input} placeholder="12345678901" keyboardType="number-pad" maxLength={11} value={ninNumber} onChangeText={setNinNumber} />
+            <Text style={styles.inputLabel}>Selfie URL (optional)</Text>
+            <TextInput style={styles.input} placeholder="https://example.com/selfie.jpg" autoCapitalize="none" autoCorrect={false} value={ninSelfie} onChangeText={setNinSelfie} />
+            <Text style={styles.inputHint}>Add a selfie to verify face match simultaneously (+15 pts total)</Text>
+            <View style={styles.modalActions}>
+              <TouchableOpacity style={styles.cancelBtn} onPress={() => { setShowNinModal(false); setNinNumber(''); setNinSelfie(''); }}>
+                <Text style={styles.cancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.primaryBtn, ninSubmitting && styles.btnDisabled]} onPress={handleVerifyNin} disabled={ninSubmitting}>
+                {ninSubmitting ? <ActivityIndicator color="#FFF" size="small" /> : <Text style={styles.primaryBtnText}>Verify NIN</Text>}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Document Submission Modal */}
+      <Modal visible={showDocModal} transparent animationType="slide" onRequestClose={() => setShowDocModal(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modal}>
+            <Text style={styles.modalTitle}>Submit Document</Text>
+            <Text style={styles.modalDesc}>Submit a KYC document for review. Provide a direct URL to the file.</Text>
+            <Text style={styles.inputLabel}>Document Type *</Text>
+            <View style={styles.docTypeRow}>
+              {['Identification', 'ProofOfAddress', 'Selfie', 'Other'].map(type => (
+                <TouchableOpacity key={type} style={[styles.dispTypeBtn, docType === type && styles.dispTypeBtnActive]} onPress={() => setDocType(type)} activeOpacity={0.7}>
+                  <Text style={[styles.dispTypeBtnText, docType === type && styles.dispTypeBtnTextActive]}>{type === 'ProofOfAddress' ? 'Address' : type}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <Text style={styles.inputLabel}>File URL *</Text>
+            <TextInput style={styles.input} placeholder="https://example.com/document.pdf" autoCapitalize="none" autoCorrect={false} keyboardType="url" value={docUrl} onChangeText={setDocUrl} />
+            <View style={styles.modalActions}>
+              <TouchableOpacity style={styles.cancelBtn} onPress={() => { setShowDocModal(false); setDocUrl(''); setResubmitDocId(null); }}>
+                <Text style={styles.cancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.primaryBtn, docSubmitting && styles.btnDisabled]} onPress={handleSubmitDocument} disabled={docSubmitting}>
+                {docSubmitting ? <ActivityIndicator color="#FFF" size="small" /> : <Text style={styles.primaryBtnText}>Submit Document</Text>}
               </TouchableOpacity>
             </View>
           </View>
@@ -530,6 +787,35 @@ const styles = StyleSheet.create({
   },
   primaryBtnText: {fontSize: 14, fontWeight: '600', color: '#FFFFFF'},
   btnDisabled: {opacity: 0.6},
+
+  sectionTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#0A2540',
+    marginBottom: 10,
+    marginTop: 4,
+  },
+
+  // Document List
+  docListContainer: { marginBottom: 12 },
+  docItem: {
+    backgroundColor: '#FFFFFF', borderRadius: 10, padding: 12,
+    marginBottom: 6, flexDirection: 'row', alignItems: 'center',
+    justifyContent: 'space-between',
+    shadowColor: '#000', shadowOffset: {width: 0, height: 1},
+    shadowOpacity: 0.03, shadowRadius: 3, elevation: 1,
+  },
+  docItemLeft: { flex: 1 },
+  docItemType: { fontSize: 13, fontWeight: '600', color: '#0A2540' },
+  docItemStatus: { fontSize: 11, color: '#64748B', marginTop: 2 },
+  docItemRight: { marginLeft: 8 },
+  docResubmitBtn: { backgroundColor: '#FEF3C7', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6 },
+  docResubmitText: { fontSize: 11, fontWeight: '600', color: '#92400E' },
+  docTypeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8 },
+  dispTypeBtn: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10, backgroundColor: '#F1F5F9', borderWidth: 1, borderColor: '#E5E7EB' },
+  dispTypeBtnActive: { backgroundColor: '#EEF2FF', borderColor: '#635BFF' },
+  dispTypeBtnText: { fontSize: 12, fontWeight: '500', color: '#64748B' },
+  dispTypeBtnTextActive: { color: '#635BFF', fontWeight: '600' },
 
   // Bank Picker
   pickerContainer: {
