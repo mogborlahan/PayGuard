@@ -410,6 +410,9 @@ using (var scope = app.Services.CreateScope())
         await escrowCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_ivr_call_logs_DeliveryRecordId ON escrow.ivr_call_logs (""DeliveryRecordId"")");
         await escrowCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_ivr_call_logs_ProviderCallSid ON escrow.ivr_call_logs (""ProviderCallSid"")");
         await escrowCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_ivr_call_logs_CreatedAt ON escrow.ivr_call_logs (""CreatedAt"")");
+        // Add DisclosurePlayed column if upgrading from an older schema
+        await escrowCtx.Database.ExecuteSqlRawAsync(
+            "ALTER TABLE escrow.ivr_call_logs ADD COLUMN IF NOT EXISTS \"DisclosurePlayed\" boolean NOT NULL DEFAULT false");
         Log.Information("IVR call log table bootstrapped");
     }
     catch (Exception ex) { Log.Warning(ex, "Could not bootstrap IVR call log table"); }
@@ -699,6 +702,97 @@ using (var scope = app.Services.CreateScope())
         Log.Information("Mock E2E default config values bootstrapped (8 keys)");
     }
     catch (Exception ex) { Log.Warning(ex, "Could not bootstrap mock mode config"); }
+
+    // Rule Definitions Table
+    try
+    {
+        var escrowCtx2 = scope.ServiceProvider.GetRequiredService<PayGuard.Escrow.Infrastructure.EscrowDbContext>();
+        await escrowCtx2.Database.ExecuteSqlRawAsync(@"
+            CREATE TABLE IF NOT EXISTS escrow.rule_definitions (
+                ""Id"" uuid NOT NULL,
+                ""Label"" character varying(200) NOT NULL,
+                ""FromStatusCode"" integer NOT NULL,
+                ""TransitionName"" character varying(50) NOT NULL,
+                ""ToStatusCode"" integer NOT NULL,
+                ""IsEnabled"" boolean NOT NULL DEFAULT false,
+                ""IsOverride"" boolean NOT NULL DEFAULT false,
+                ""Notes"" character varying(500),
+                ""UpdatedBy"" uuid NOT NULL,
+                ""CreatedAt"" timestamp with time zone NOT NULL,
+                ""UpdatedAt"" timestamp with time zone NOT NULL,
+                PRIMARY KEY (""Id""))");
+        await escrowCtx2.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_rule_definitions_FromStatusCode_TransitionName
+            ON escrow.rule_definitions (""FromStatusCode"", ""TransitionName"") WHERE ""IsEnabled"" = true");
+        Log.Information("Rule definitions table bootstrapped");
+    }
+    catch (Exception ex) { Log.Warning(ex, "Could not bootstrap rule_definitions table"); }
+
+    // Dispute Tables (dispute.disputes, dispute.dispute_evidence, etc.)
+    try
+    {
+        var disputeCtx = scope.ServiceProvider.GetRequiredService<PayGuard.Dispute.Infrastructure.DisputeDbContext>();
+        await disputeCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE TABLE IF NOT EXISTS dispute.disputes (
+                ""Id"" uuid NOT NULL,
+                ""TransactionId"" uuid NOT NULL,
+                ""OpenedBy"" uuid NOT NULL,
+                ""Reason"" character varying(1000) NOT NULL,
+                ""Status"" integer NOT NULL,
+                ""ResolvedBy"" uuid,
+                ""ResolvedAt"" timestamp with time zone,
+                ""Resolution"" character varying(200),
+                ""AdminNotes"" character varying(2000),
+                ""Severity"" integer,
+                ""FaultParty"" integer,
+                ""CreatedAt"" timestamp with time zone NOT NULL,
+                ""UpdatedAt"" timestamp with time zone NOT NULL,
+                PRIMARY KEY (""Id""))");
+        await disputeCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_disputes_TransactionId ON dispute.disputes (""TransactionId"")");
+        await disputeCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_disputes_OpenedBy ON dispute.disputes (""OpenedBy"")");
+        await disputeCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_disputes_Status ON dispute.disputes (""Status"")");
+
+        await disputeCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE TABLE IF NOT EXISTS dispute.dispute_evidence (
+                ""Id"" uuid NOT NULL,
+                ""DisputeId"" uuid NOT NULL,
+                ""UploadedBy"" uuid NOT NULL,
+                ""FileUrl"" character varying(2048) NOT NULL,
+                ""Description"" character varying(500),
+                ""CreatedAt"" timestamp with time zone NOT NULL,
+                PRIMARY KEY (""Id""),
+                CONSTRAINT FK_dispute_evidence_disputes_DisputeId FOREIGN KEY (""DisputeId"") REFERENCES dispute.disputes(""Id"") ON DELETE CASCADE)");
+        await disputeCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_dispute_evidence_DisputeId ON dispute.dispute_evidence (""DisputeId"")");
+
+        await disputeCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE TABLE IF NOT EXISTS dispute.dispute_messages (
+                ""Id"" uuid NOT NULL,
+                ""DisputeId"" uuid NOT NULL,
+                ""SenderId"" uuid NOT NULL,
+                ""Message"" character varying(5000) NOT NULL,
+                ""CreatedAt"" timestamp with time zone NOT NULL,
+                PRIMARY KEY (""Id""),
+                CONSTRAINT FK_dispute_messages_disputes_DisputeId FOREIGN KEY (""DisputeId"") REFERENCES dispute.disputes(""Id"") ON DELETE CASCADE)");
+        await disputeCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_dispute_messages_DisputeId ON dispute.dispute_messages (""DisputeId"")");
+        await disputeCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_dispute_messages_SenderId ON dispute.dispute_messages (""SenderId"")");
+
+        await disputeCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE TABLE IF NOT EXISTS dispute.dispute_fault_links (
+                ""Id"" uuid NOT NULL,
+                ""DisputeId"" uuid NOT NULL,
+                ""UserId"" uuid NOT NULL,
+                ""FaultParty"" integer NOT NULL,
+                ""Severity"" integer NOT NULL,
+                ""AppliedToScore"" boolean NOT NULL DEFAULT false,
+                ""CreatedAt"" timestamp with time zone NOT NULL,
+                ""UpdatedAt"" timestamp with time zone NOT NULL,
+                PRIMARY KEY (""Id""),
+                CONSTRAINT FK_dispute_fault_links_disputes_DisputeId FOREIGN KEY (""DisputeId"") REFERENCES dispute.disputes(""Id"") ON DELETE CASCADE)");
+        await disputeCtx.Database.ExecuteSqlRawAsync(@"CREATE UNIQUE INDEX IF NOT EXISTS IX_dispute_fault_links_DisputeId ON dispute.dispute_fault_links (""DisputeId"")");
+        await disputeCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_dispute_fault_links_UserId ON dispute.dispute_fault_links (""UserId"")");
+        await disputeCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_dispute_fault_links_AppliedToScore ON dispute.dispute_fault_links (""AppliedToScore"")");
+        Log.Information("Dispute tables bootstrapped");
+    }
+    catch (Exception ex) { Log.Warning(ex, "Could not bootstrap dispute tables"); }
 
     // Rule Definitions Seed
     try

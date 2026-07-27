@@ -403,9 +403,12 @@ using (var scope = app.Services.CreateScope())
                 ""ToNumber"" character varying(30) NOT NULL, ""DtmfEnteredHash"" character varying(64),
                 ""Result"" integer NOT NULL, ""CallDurationMs"" integer, ""ProviderCallSid"" character varying(100),
                 ""RecordingUrl"" character varying(1000), ""Notes"" character varying(500),
+                ""DisclosurePlayed"" boolean NOT NULL DEFAULT false,
                 ""CreatedAt"" timestamp with time zone NOT NULL,
                 PRIMARY KEY (""Id""),
                 CONSTRAINT FK_ivr_call_logs_delivery_records_DeliveryRecordId FOREIGN KEY (""DeliveryRecordId"") REFERENCES escrow.delivery_records(""Id"") ON DELETE CASCADE)");
+        await escrowCtx.Database.ExecuteSqlRawAsync(
+            "ALTER TABLE escrow.ivr_call_logs ADD COLUMN IF NOT EXISTS \"DisclosurePlayed\" boolean NOT NULL DEFAULT false");
         await escrowCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_ivr_call_logs_DeliveryRecordId ON escrow.ivr_call_logs (""DeliveryRecordId"")");
         await escrowCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_ivr_call_logs_ProviderCallSid ON escrow.ivr_call_logs (""ProviderCallSid"")");
         await escrowCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_ivr_call_logs_CreatedAt ON escrow.ivr_call_logs (""CreatedAt"")");
