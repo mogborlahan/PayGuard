@@ -37,7 +37,10 @@ public class PaymentLinkServiceTests
     // ── Helpers ────────────────────────────────────────────────────────────
 
     private static CreatePaymentLinkCommand MakeCreateCommand() => new(
-        SellerUserId, Description, "Detailed item description for testing", "Electronics", Quantity, UnitPrice, Currency, null, 48);
+        SellerUserId, Description, "Detailed item description for testing", "Electronics", Quantity, UnitPrice, Currency, null, 48)
+    {
+        LockedBuyerId = BuyerUserId
+    };
 
     private static PaymentLink MakeActiveLink()
     {
@@ -53,7 +56,10 @@ public class PaymentLinkServiceTests
     public async Task CreateLink_WhenQuantityZero_ReturnsFailure()
     {
         // Arrange
-        var cmd = new CreatePaymentLinkCommand(SellerUserId, Description, "Detailed desc", "Electronics", 0, UnitPrice, Currency, null, 48);
+        var cmd = new CreatePaymentLinkCommand(SellerUserId, Description, "Detailed desc", "Electronics", 0, UnitPrice, Currency, null, 48)
+        {
+            LockedBuyerId = BuyerUserId
+        };
 
         // Act
         var result = await _service.CreateLinkAsync(cmd);
@@ -68,7 +74,10 @@ public class PaymentLinkServiceTests
     public async Task CreateLink_WhenUnitPriceZero_ReturnsFailure()
     {
         // Arrange
-        var cmd = new CreatePaymentLinkCommand(SellerUserId, Description, "Detailed desc", "Electronics", Quantity, 0, Currency, null, 48);
+        var cmd = new CreatePaymentLinkCommand(SellerUserId, Description, "Detailed desc", "Electronics", Quantity, 0, Currency, null, 48)
+        {
+            LockedBuyerId = BuyerUserId
+        };
 
         // Act
         var result = await _service.CreateLinkAsync(cmd);
@@ -84,7 +93,10 @@ public class PaymentLinkServiceTests
     {
         // Arrange
         var cmd = new CreatePaymentLinkCommand(SellerUserId, Description, "Detailed desc", "Electronics", Quantity, UnitPrice, Currency,
-            DateTime.UtcNow.AddDays(-1), 48);
+            DateTime.UtcNow.AddDays(-1), 48)
+        {
+            LockedBuyerId = BuyerUserId
+        };
 
         // Act
         var result = await _service.CreateLinkAsync(cmd);
@@ -133,7 +145,10 @@ public class PaymentLinkServiceTests
     public async Task CreateLink_FeeCalculation_IsCorrect()
     {
         // Arrange — test with different values
-        var cmd = new CreatePaymentLinkCommand(SellerUserId, "Test", "Test detailed description", "Electronics", 3, 1000m, "NGN", null, 48);
+        var cmd = new CreatePaymentLinkCommand(SellerUserId, "Test", "Test detailed description", "Electronics", 3, 1000m, "NGN", null, 48)
+        {
+            LockedBuyerId = BuyerUserId
+        };
 
         // Act
         var result = await _service.CreateLinkAsync(cmd);
@@ -857,7 +872,10 @@ public class PaymentLinkServiceTests
     public async Task CreateLink_WhenDetailedDescriptionTooShort_ReturnsFailure()
     {
         // Arrange — detailed description is only 5 chars (below 10 minimum)
-        var cmd = new CreatePaymentLinkCommand(SellerUserId, Description, "Short", "Electronics", Quantity, UnitPrice, Currency, null, 48);
+        var cmd = new CreatePaymentLinkCommand(SellerUserId, Description, "Short", "Electronics", Quantity, UnitPrice, Currency, null, 48)
+        {
+            LockedBuyerId = BuyerUserId
+        };
 
         // Act
         var result = await _service.CreateLinkAsync(cmd);
@@ -872,7 +890,10 @@ public class PaymentLinkServiceTests
     public async Task CreateLink_WhenDetailedDescriptionNull_ReturnsFailure()
     {
         // Arrange
-        var cmd = new CreatePaymentLinkCommand(SellerUserId, Description, null!, "Electronics", Quantity, UnitPrice, Currency, null, 48);
+        var cmd = new CreatePaymentLinkCommand(SellerUserId, Description, null!, "Electronics", Quantity, UnitPrice, Currency, null, 48)
+        {
+            LockedBuyerId = BuyerUserId
+        };
 
         // Act
         var result = await _service.CreateLinkAsync(cmd);
@@ -924,7 +945,10 @@ public class PaymentLinkServiceTests
     {
         // Arrange
         var cmd = new CreatePaymentLinkCommand(SellerUserId, "iPhone", "Brand new iPhone 14 Pro Max 256GB Deep Purple", "Electronics",
-            1, 1200000m, "NGN", null, 72);
+            1, 1200000m, "NGN", null, 72)
+        {
+            LockedBuyerId = BuyerUserId
+        };
 
         // Act
         var result = await _service.CreateLinkAsync(cmd);

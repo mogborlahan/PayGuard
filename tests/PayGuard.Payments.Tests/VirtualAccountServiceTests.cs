@@ -46,6 +46,11 @@ public class VirtualAccountServiceTests
         var mockProvider = new Mock<IPaymentProviderAdapter>();
         mockProvider.Setup(p => p.ProviderName).Returns("paystack");
         mockProvider.Setup(p => p.Capabilities).Returns(ProviderCapabilities.All);
+        mockProvider.Setup(p => p.InitializePaymentAsync(It.IsAny<PaymentRequest>()))
+            .ReturnsAsync((PaymentRequest req) =>
+                new InitializeResult(true, null, "https://paystack.com/authorize/001", "access_code_001", "ref_001"));
+        mockProvider.Setup(p => p.VerifyPaymentAsync(It.IsAny<string>()))
+            .ReturnsAsync(new VerifyResult(true, null, "success", 5000m, "NGN", null));
 
         var mockSelector = new Mock<IAdapterSelector<IPaymentProviderAdapter>>();
         mockSelector.Setup(s => s.GetActiveAdapter(It.IsAny<string?>())).Returns(mockProvider.Object);
