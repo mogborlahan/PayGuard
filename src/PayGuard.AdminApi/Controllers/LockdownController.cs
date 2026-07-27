@@ -15,7 +15,7 @@ namespace PayGuard.AdminApi.Controllers;
 /// Lockdown aspects (each independently toggleable):
 ///   - registration    : Blocks new user account creation
 ///   - transactions    : Blocks new escrow transaction initiation
-///   - withdrawals     : Blocks wallet withdrawal requests
+///   - withdrawals     : Reserved for future withdrawal blocking
 ///   - releases        : Blocks fund release/disbursement (except admin override)
 ///   - disputes        : Blocks new dispute filing
 ///   - global          : Master switch — enables all lockdowns at once

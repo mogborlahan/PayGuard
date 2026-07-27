@@ -497,12 +497,11 @@ public class MockController : AdminBaseController
                 new { flow = "1. Register user", action = "POST /api/auth/register with email + password (Test@123)" },
                 new { flow = "2. Login", action = "POST /api/auth/login" },
                 new { flow = "3. Complete KYC", action = "Verify NIN (91234567891), Face Match, BVN (22123456781)" },
-                new { flow = "4. Add Bank Account", action = "POST /api/wallet/bank with GTBank 058, account 0123456789" },
-                new { flow = "5. Create Payment Link", action = "POST /api/payment-links/create with item details" },
-                new { flow = "6. Fund Escrow (Buyer)", action = "GET /api/payment-links/{token} -> Pay -> auto-approves in mock mode" },
-                new { flow = "7. Dispatch Item (Seller)", action = "POST /api/delivery/{txnId}/dispatch with mock rider" },
-                new { flow = "8. Confirm Delivery (Buyer)", action = "POST /api/transactions/{txnId}/confirm-delivery" },
-                new { flow = "9. Funds Released", action = "Auto-released or admin resolves via Admin Portal" },
+                new { flow = "4. Create Payment Link", action = "POST /api/payment-links/create with item details" },
+                new { flow = "5. Fund Escrow (Buyer)", action = "GET /api/payment-links/{token} -> Pay -> auto-approves in mock mode" },
+                new { flow = "6. Dispatch Item (Seller)", action = "POST /api/delivery/{txnId}/dispatch with mock rider" },
+                new { flow = "7. Confirm Delivery (Buyer)", action = "POST /api/transactions/{txnId}/confirm-delivery" },
+                new { flow = "8. Funds Released", action = "Auto-released or admin resolves via Admin Portal" },
             },
         });
     }
