@@ -7,7 +7,6 @@ COPY PayGuard.slnx ./
 COPY src/PayGuard.Shared/PayGuard.Shared.csproj src/PayGuard.Shared/
 COPY src/PayGuard.Identity/PayGuard.Identity.csproj src/PayGuard.Identity/
 COPY src/PayGuard.Escrow/PayGuard.Escrow.csproj src/PayGuard.Escrow/
-COPY src/PayGuard.Wallet/PayGuard.Wallet.csproj src/PayGuard.Wallet/
 COPY src/PayGuard.KYC/PayGuard.KYC.csproj src/PayGuard.KYC/
 COPY src/PayGuard.Dispute/PayGuard.Dispute.csproj src/PayGuard.Dispute/
 COPY src/PayGuard.Admin/PayGuard.Admin.csproj src/PayGuard.Admin/

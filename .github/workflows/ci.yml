@@ -57,7 +57,6 @@ jobs:
           dotnet build src/PayGuard.Shared/PayGuard.Shared.csproj --no-restore --configuration Release
           dotnet build src/PayGuard.Identity/PayGuard.Identity.csproj --no-restore --configuration Release
           dotnet build src/PayGuard.Escrow/PayGuard.Escrow.csproj --no-restore --configuration Release
-          dotnet build src/PayGuard.Wallet/PayGuard.Wallet.csproj --no-restore --configuration Release
           dotnet build src/PayGuard.Payments/PayGuard.Payments.csproj --no-restore --configuration Release
           dotnet build src/PayGuard.Dispute/PayGuard.Dispute.csproj --no-restore --configuration Release
           dotnet build src/PayGuard.KYC/PayGuard.KYC.csproj --no-restore --configuration Release
@@ -74,7 +73,6 @@ jobs:
           dotnet test tests/PayGuard.Shared.Tests/PayGuard.Shared.Tests.csproj --no-restore --configuration Release
           dotnet test tests/PayGuard.Identity.Tests/PayGuard.Identity.Tests.csproj --no-restore --configuration Release
           dotnet test tests/PayGuard.Escrow.Tests/PayGuard.Escrow.Tests.csproj --no-restore --configuration Release
-          dotnet test tests/PayGuard.Wallet.Tests/PayGuard.Wallet.Tests.csproj --no-restore --configuration Release
           dotnet test tests/PayGuard.Dispute.Tests/PayGuard.Dispute.Tests.csproj --no-restore --configuration Release
           dotnet test tests/PayGuard.Payments.Tests/PayGuard.Payments.Tests.csproj --no-restore --configuration Release
           dotnet test tests/PayGuard.SignalR.Tests/PayGuard.SignalR.Tests.csproj --no-restore --configuration Release
@@ -133,7 +131,6 @@ jobs:
           dotnet build src/PayGuard.Shared/PayGuard.Shared.csproj --no-restore --configuration Release
           dotnet build src/PayGuard.Identity/PayGuard.Identity.csproj --no-restore --configuration Release
           dotnet build src/PayGuard.Escrow/PayGuard.Escrow.csproj --no-restore --configuration Release
-          dotnet build src/PayGuard.Wallet/PayGuard.Wallet.csproj --no-restore --configuration Release
           dotnet build src/PayGuard.Payments/PayGuard.Payments.csproj --no-restore --configuration Release
           dotnet build src/PayGuard.Dispute/PayGuard.Dispute.csproj --no-restore --configuration Release
           dotnet build src/PayGuard.KYC/PayGuard.KYC.csproj --no-restore --configuration Release
@@ -151,7 +148,6 @@ jobs:
           dotnet test tests/PayGuard.Shared.Tests/PayGuard.Shared.Tests.csproj --no-restore --configuration Release
           dotnet test tests/PayGuard.Identity.Tests/PayGuard.Identity.Tests.csproj --no-restore --configuration Release
           dotnet test tests/PayGuard.Escrow.Tests/PayGuard.Escrow.Tests.csproj --no-restore --configuration Release
-          dotnet test tests/PayGuard.Wallet.Tests/PayGuard.Wallet.Tests.csproj --no-restore --configuration Release
           dotnet test tests/PayGuard.Dispute.Tests/PayGuard.Dispute.Tests.csproj --no-restore --configuration Release
           dotnet test tests/PayGuard.Payments.Tests/PayGuard.Payments.Tests.csproj --no-restore --configuration Release
           dotnet test tests/PayGuard.SignalR.Tests/PayGuard.SignalR.Tests.csproj --no-restore --configuration Release

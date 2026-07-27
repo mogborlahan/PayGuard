@@ -6,7 +6,7 @@ Primary plan file: `SPRINT_PLAN.md`
 
 ## Executive Summary
 
-PayGuard is a modular-monolith transaction protection platform for Nigerian online commerce. The codebase implements authentication, escrow transactions (with an F# state machine), Paystack payment initialization/verification, wallet balances/transfers, KYC review, dispute management, notification storage, and admin reporting.
+PayGuard is a modular-monolith transaction protection platform for Nigerian online commerce. The codebase implements authentication, escrow transactions (with an F# state machine), Paystack payment initialization/verification, KYC review, dispute management, notification storage, and admin reporting.
 
 The project is approximately **65% complete**. Sprint 1 (Foundation & Core Infrastructure) is at **9 of 14 stories complete** — the following hardening work has been done:
 
@@ -43,7 +43,6 @@ PayGuard.slnx (14 projects)
 │   ├── PayGuard.Shared/              # Shared primitives, enums, value objects
 │   ├── PayGuard.Identity/            # Auth and user management
 │   ├── PayGuard.Escrow/              # C# escrow orchestration
-│   ├── PayGuard.Wallet/              # Wallet and balance module
 │   ├── PayGuard.KYC/                 # KYC document review module
 │   ├── PayGuard.Payments/            # Paystack integration
 │   ├── PayGuard.Notifications/       # Notification storage/log-only delivery
@@ -83,7 +82,7 @@ The Web host wires all modules in `Program.cs`:
 
 ### Controllers
 
-All 9 controllers (Auth, Transactions, Wallet, Payments, KYC, Disputes, Notifications, Admin, Health) use:
+All 8 controllers (Auth, Transactions, Payments, KYC, Disputes, Notifications, Admin, Health) use:
 - `[ApiController]` for automatic model validation
 - `[Route("api/[controller]")]` for consistent routing
 - `[EnableRateLimiting("Global")]` or `[EnableRateLimiting("Auth")]` / `[EnableRateLimiting("Admin")]`
@@ -185,8 +184,6 @@ All 18 NuGet package versions are centralized in `Directory.Packages.props`:
 | `KYCStatus` | NotSubmitted, Pending, Verified, Rejected |
 | `DisputeStatus` | Open, UnderReview, Resolved, Dismissed |
 | `NotificationType` | Email, SMS, Push, InApp |
-| `WalletStatus` | Active, Frozen, Closed |
-| `WalletTransactionType` | Credit, Debit |
 
 ## Module Status
 
@@ -194,12 +191,11 @@ All 18 NuGet package versions are centralized in `Directory.Packages.props`:
 |--------|--------|-------------|------|
 | **Identity** | 90% Complete | Register, login, JWT refresh, OTP generation/storage, role seeding | ❌ OTP not delivered (email/SMS/voice), ❌ password reset not implemented |
 | **Escrow** | 85% Complete | 14 operations, F# state machine, event audit trail, distributed locks | ❌ BypassActorCheck flags remain, ❌ no auto-cancel/auto-release scheduler |
-| **Wallet** | 60% Complete | Credit, debit, transfer, auto-creation, paginated history | ❌ No withdraw endpoint |
 | **Payments** | 60% Complete | Paystack initialize/verify, auto-fund escrow on success | ❌ No webhook handler, ❌ no virtual accounts |
 | **KYC** | 55% Complete | Document submission, admin review, status aggregation | ❌ No file upload endpoint, ❌ trust score not automated |
 | **Dispute** | 80% Complete | Full lifecycle: open, evidence, escalate, resolve, dismiss | ❌ No escrow integration, ❌ no notification triggers |
 | **Notifications** | 50% Complete | Storage, read tracking, pagination | ❌ SendToChannel() only logs, ❌ no real delivery |
-| **Admin** | 60% Complete | Dashboard, audit logs, config, user/transaction management, host restriction middleware | ❌ No auto-audit middleware, ❌ no wallet management endpoints |
+| **Admin** | 60% Complete | Dashboard, audit logs, config, user/transaction management, host restriction middleware | ❌ No auto-audit middleware |
 | **Fraud (F#)** | 0% Integrated | Scoring engine exists (0-100 scale, 4 levels) | ❌ Not referenced by any project |
 | **EscrowEngine (F#)** | 90% Complete | Full state machine, 8 transitions, 9 passing tests | ❌ Library.fs placeholder not removed |
 
@@ -234,13 +230,6 @@ All 18 NuGet package versions are centralized in `Directory.Packages.props`:
 | POST | `/initialize` | JWT | ✅ |
 | POST | `/verify` | JWT | ✅ |
 | GET | `/{transactionId}` | JWT | ✅ |
-
-### Wallet (`/api/wallet`) — 3 endpoints
-| Method | Route | Auth | Status |
-|--------|-------|------|--------|
-| GET | `/balance` | JWT | ✅ |
-| GET | `/transactions` | JWT | ✅ |
-| POST | `/transfer` | JWT | ✅ |
 
 ### KYC (`/api/kyc`) — 5 endpoints
 | Method | Route | Auth | Status |
@@ -295,13 +284,12 @@ applyTransitionByCode(int statusCode, string transitionName, decimal amount, Gui
 // Returns Result<int, string> — new status code or error message
 ```
 
-## Database Schema (8 schemas via EF Core)
+## Database Schema (7 schemas via EF Core)
 
 | Module | Schema | Tables |
 |--------|--------|--------|
 | Identity | `identity` | AspNetUsers, AspNetRoles, AspNetUserRoles, + 4 more Identity tables |
 | Escrow | `escrow` | transactions, transaction_events |
-| Wallet | `wallet` | wallets, wallet_transactions |
 | Payments | `payments` | payments |
 | KYC | `kyc` | kyc_documents |
 | Dispute | `dispute` | disputes, dispute_evidence |
@@ -364,7 +352,7 @@ The F# fraud scoring engine at `src/FSharp/PayGuard.Fraud/` has:
 |--------|-------|---------|--------|
 | 2 | Identity & Auth | 7 | 🔴 0/7 |
 | 3 | Escrow Engine | 8 | 🟡 1/8 |
-| 4 | Payments & Wallet | 12 | 🔴 0/12 |
+| 4 | Payments | 12 | 🔴 0/12 |
 | 5 | KYC, Trust & Fraud | 10 | 🔴 0/10 |
 | 6 | Disputes & Notifications | 13 | 🔴 0/13 |
 | 7 | Admin Portal | 7 | 🟡 1/7 |
@@ -396,6 +384,6 @@ The F# fraud scoring engine at `src/FSharp/PayGuard.Fraud/` has:
 
 ## Conclusion
 
-PayGuard is a well-structured modular monolith with meaningful implementations across auth, escrow, payments, wallet, KYC, disputes, notifications, and admin. Sprint 1 hardening (CPM, FluentValidation, CORS, BaseController, health check timeout, .http file, Docker additions, admin middleware, distributed locks) has significantly improved code quality and production readiness.
+PayGuard is a well-structured modular monolith with meaningful implementations across auth, escrow, payments, KYC, disputes, notifications, and admin. Sprint 1 hardening (CPM, FluentValidation, CORS, BaseController, health check timeout, .http file, Docker additions, admin middleware, distributed locks) has significantly improved code quality and production readiness.
 
 The path to production requires completing Sprint 2 (OTP delivery), Sprint 4 (Paystack webhook), Sprint 5 (fraud integration), and Sprint 6 (real notification delivery) as the critical path. Comprehensive testing (Sprint 8) should run in parallel.
