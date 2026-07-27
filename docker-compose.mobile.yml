@@ -6,7 +6,7 @@
 #
 # Usage:
 #   cp .env.example .env                    # Configure secrets
-#   cp src/PayGuard.Mobile.RN/.env.example src/PayGuard.Mobile.RN/.env
+#   cp src/PayGuard.Mobile/.env.example src/PayGuard.Mobile/.env
 #   docker compose -f docker-compose.mobile.yml up --build
 #
 # Services:
@@ -26,7 +26,7 @@ services:
   # ── React Native Metro Bundler ────────────────────────────────────────
   metro-bundler:
     build:
-      context: ./src/PayGuard.Mobile.RN
+      context: ./src/PayGuard.Mobile
       target: dev
     container_name: payguard-metro
     ports:
@@ -35,13 +35,13 @@ services:
       # Mount source files for Metro hot-reloading
       # node_modules is NOT volume-mounted — the image's pre-built
       # node_modules from `npm ci` is used directly
-      - ./src/PayGuard.Mobile.RN/src:/app/src
-      - ./src/PayGuard.Mobile.RN/App.tsx:/app/App.tsx
-      - ./src/PayGuard.Mobile.RN/index.js:/app/index.js
-      - ./src/PayGuard.Mobile.RN/tsconfig.json:/app/tsconfig.json
-      - ./src/PayGuard.Mobile.RN/babel.config.js:/app/babel.config.js
+      - ./src/PayGuard.Mobile/src:/app/src
+      - ./src/PayGuard.Mobile/App.tsx:/app/App.tsx
+      - ./src/PayGuard.Mobile/index.js:/app/index.js
+      - ./src/PayGuard.Mobile/tsconfig.json:/app/tsconfig.json
+      - ./src/PayGuard.Mobile/babel.config.js:/app/babel.config.js
     env_file:
-      - ./src/PayGuard.Mobile.RN/.env
+      - ./src/PayGuard.Mobile/.env
     environment:
       - NODE_ENV=development
     stdin_open: true
