@@ -76,6 +76,19 @@ public class UserAuditLoggingMiddleware
             var action = $"{method} {path}";
             var details = $"HTTP {statusCode} ({sw.ElapsedMilliseconds}ms)";
             await WriteAuditLogAsync(scopeFactory, actorId, action, entityType, entityId, details);
+
+            // Also write to Immudb if the service is available
+            try
+            {
+                using var scope = scopeFactory.CreateScope();
+                var immudb = scope.ServiceProvider.GetService<PayGuard.Admin.Infrastructure.ImmuDbAuditService>();
+                if (immudb is not null)
+                    await immudb.WriteAuditAsync(actorId, action, entityType, entityId, details);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to write user audit entry to immudb");
+            }
         }
     }
 

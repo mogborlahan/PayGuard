@@ -1,6 +1,8 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using System.Net.Http.Json;
 
-namespace PayGuard.AdminApi.Infrastructure;
+namespace PayGuard.Admin.Infrastructure;
 
 /// <summary>
 /// Immutable audit logger backed by immudb.

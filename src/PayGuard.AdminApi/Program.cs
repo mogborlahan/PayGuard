@@ -227,7 +227,6 @@ builder.Services.AddAdminModule(builder.Configuration);
 builder.Services.AddPaymentsModule(builder.Configuration);
 builder.Services.AddNotificationsModule(builder.Configuration);
 builder.Services.AddScoped<DashboardService>();
-builder.Services.AddScoped<ImmuDbAuditService>();
 builder.Services.AddScoped<TrustScoreEventService>();
 builder.Services.AddScoped<ConsolidatedAuditService>();
 builder.Services.AddScoped<DependencyHealthMonitor>();

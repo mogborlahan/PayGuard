@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
-using PayGuard.AdminApi.Infrastructure;
+using PayGuard.Admin.Infrastructure;
 
 namespace PayGuard.AdminApi.Tests.UnitTests;
 
