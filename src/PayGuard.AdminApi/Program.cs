@@ -629,6 +629,10 @@ using (var scope = app.Services.CreateScope())
                 ""CreatedAt"" timestamp with time zone NOT NULL, PRIMARY KEY (""Id""))");
         await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_approval_requests_Status ON admin.approval_requests (""Status"")");
         await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_approval_requests_RequestedBy ON admin.approval_requests (""RequestedBy"")");
+        await adminCtx.Database.ExecuteSqlRawAsync(
+            "ALTER TABLE admin.approval_requests ADD COLUMN IF NOT EXISTS \"RejectionReason\" character varying(500)");
+        await adminCtx.Database.ExecuteSqlRawAsync(
+            "ALTER TABLE admin.approval_requests ADD COLUMN IF NOT EXISTS \"Notes\" character varying(500)");
 
         // Break-Glass Access Table
         await adminCtx.Database.ExecuteSqlRawAsync(@"

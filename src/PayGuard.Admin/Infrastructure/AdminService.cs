@@ -21,10 +21,11 @@ public class AdminService
         Guid? adminId = null,
         DateTime? fromDate = null,
         DateTime? toDate = null,
-        string? actorType = null)
+        string? actorType = null,
+        string? search = null)
     {
         var skip = (page - 1) * pageSize;
-        var logs = await _repository.GetAuditLogsAsync(skip, pageSize, entityType, action, adminId, fromDate, toDate, actorType);
+        var logs = await _repository.GetAuditLogsAsync(skip, pageSize, entityType, action, adminId, fromDate, toDate, actorType, search);
         return Result.Success<IReadOnlyList<AuditLogResult>>(
             logs.Select(l => new AuditLogResult(
                 l.Id, l.AdminId, l.Action, l.EntityType, l.EntityId, l.Details, l.CreatedAt,
@@ -71,9 +72,10 @@ public class AdminService
         Guid? adminId = null,
         DateTime? fromDate = null,
         DateTime? toDate = null,
-        string? actorType = null)
+        string? actorType = null,
+        string? search = null)
     {
-        return await _repository.GetAuditLogCountAsync(entityType, action, adminId, fromDate, toDate, actorType);
+        return await _repository.GetAuditLogCountAsync(entityType, action, adminId, fromDate, toDate, actorType, search);
     }
 
     public async Task LogAdminActionAsync(LogAdminActionCommand command)

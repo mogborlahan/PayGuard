@@ -213,6 +213,7 @@ builder.Services.AddRateLimiter(options =>
     options.AddFixedWindowLimiter("Webhook", opt => { opt.PermitLimit = 100; opt.Window = TimeSpan.FromMinutes(1); opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
     options.AddFixedWindowLimiter("Admin", opt => { opt.PermitLimit = 300; opt.Window = TimeSpan.FromMinutes(1); opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
     options.AddFixedWindowLimiter("PayLink", opt => { opt.PermitLimit = 20; opt.Window = TimeSpan.FromMinutes(1); opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
+    options.AddFixedWindowLimiter("BuyerIdLookup", opt => { opt.PermitLimit = 30; opt.Window = TimeSpan.FromMinutes(1); opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
 });
 
 var connectionString = builder.Configuration.GetConnectionString("Default")!;
@@ -596,6 +597,30 @@ using (var scope = app.Services.CreateScope())
         Log.Information("Score appeal table bootstrapped");
     }
     catch (Exception ex) { Log.Warning(ex, "Could not bootstrap trust score tables (expected in test environment)"); }
+
+    // ── Rule Definitions Table Bootstrap ──
+    try
+    {
+        var escrowCtx2 = scope.ServiceProvider.GetRequiredService<PayGuard.Escrow.Infrastructure.EscrowDbContext>();
+        await escrowCtx2.Database.ExecuteSqlRawAsync(@"
+            CREATE TABLE IF NOT EXISTS escrow.rule_definitions (
+                ""Id"" uuid NOT NULL,
+                ""Label"" character varying(200) NOT NULL,
+                ""FromStatusCode"" integer NOT NULL,
+                ""TransitionName"" character varying(50) NOT NULL,
+                ""ToStatusCode"" integer NOT NULL,
+                ""IsEnabled"" boolean NOT NULL DEFAULT false,
+                ""IsOverride"" boolean NOT NULL DEFAULT false,
+                ""Notes"" character varying(500),
+                ""UpdatedBy"" uuid NOT NULL,
+                ""CreatedAt"" timestamp with time zone NOT NULL,
+                ""UpdatedAt"" timestamp with time zone NOT NULL,
+                PRIMARY KEY (""Id""))");
+        await escrowCtx2.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_rule_definitions_FromStatusCode_TransitionName
+            ON escrow.rule_definitions (""FromStatusCode"", ""TransitionName"") WHERE ""IsEnabled"" = true");
+        Log.Information("Rule definitions table bootstrapped");
+    }
+    catch (Exception ex) { Log.Warning(ex, "Could not bootstrap rule_definitions table"); }
 
     // ── Mock Mode Config Bootstrap ──
     try

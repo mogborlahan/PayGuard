@@ -896,14 +896,15 @@ public class AdminController : AdminBaseController
         [FromQuery] Guid? adminId = null,
         [FromQuery] DateTime? fromDate = null,
         [FromQuery] DateTime? toDate = null,
-        [FromQuery] string? actorType = null)
+        [FromQuery] string? actorType = null,
+        [FromQuery] string? search = null)
     {
-        var result = await _adminService.GetAuditLogsAsync(page, pageSize, entityType, action, adminId, fromDate, toDate, actorType);
+        var result = await _adminService.GetAuditLogsAsync(page, pageSize, entityType, action, adminId, fromDate, toDate, actorType, search);
         if (result.IsFailure || result.Value is null)
             return Ok(new { items = Array.Empty<AuditLogResult>(), totalCount = 0 });
 
         // Get the actual total count (not just page size) for correct pagination
-        var totalCount = await _adminService.CountAuditLogsAsync(entityType, action, adminId, fromDate, toDate, actorType);
+        var totalCount = await _adminService.CountAuditLogsAsync(entityType, action, adminId, fromDate, toDate, actorType, search);
 
         // Resolve actor names from the users table for display
         var logs = result.Value.ToList();

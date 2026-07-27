@@ -1154,9 +1154,68 @@ async function loadAuditLogs() {
     const main = document.getElementById('mainContent');
     main.innerHTML = `
         <div class="section-header"><h2>Audit Logs</h2></div>
+        <div class="filter-bar" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:16px;padding:12px;background:var(--bg-alt);border-radius:10px;">
+            <input type="text" id="auditSearch" placeholder="Search actioned by, action, entity..." value="${escapeHtml(state.auditSearch || '')}"
+                style="flex:1;min-width:180px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;" />
+            <select id="auditActorType" style="padding:8px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--bg);">
+                <option value="">All sources</option>
+                <option value="Admin" ${state.auditActorType === 'Admin' ? 'selected' : ''}>Admin</option>
+                <option value="User" ${state.auditActorType === 'User' ? 'selected' : ''}>User</option>
+            </select>
+            <select id="auditEntityType" style="padding:8px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--bg);">
+                <option value="">All entities</option>
+                <option value="Transaction" ${state.auditEntityType === 'Transaction' ? 'selected' : ''}>Transaction</option>
+                <option value="Payment" ${state.auditEntityType === 'Payment' ? 'selected' : ''}>Payment</option>
+                <option value="ApplicationUser" ${state.auditEntityType === 'ApplicationUser' ? 'selected' : ''}>User</option>
+                <option value="KYCDocument" ${state.auditEntityType === 'KYCDocument' ? 'selected' : ''}>KYC</option>
+                <option value="Dispute" ${state.auditEntityType === 'Dispute' ? 'selected' : ''}>Dispute</option>
+                <option value="SystemConfiguration" ${state.auditEntityType === 'SystemConfiguration' ? 'selected' : ''}>Config</option>
+                <option value="Lockdown" ${state.auditEntityType === 'Lockdown' ? 'selected' : ''}>Lockdown</option>
+                <option value="Mock" ${state.auditEntityType === 'Mock' ? 'selected' : ''}>Mock</option>
+                <option value="Adapter" ${state.auditEntityType === 'Adapter' ? 'selected' : ''}>Adapter</option>
+            </select>
+            <input type="text" id="auditFromDate" placeholder="From date (e.g. 2026-01-01)" value="${state.auditFromDate || ''}"
+                style="width:150px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;" />
+            <input type="text" id="auditToDate" placeholder="To date" value="${state.auditToDate || ''}"
+                style="width:130px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;" />
+            <button onclick="applyAuditFilters()" class="btn btn-primary" style="padding:8px 16px;border-radius:8px;font-size:13px;">Search</button>
+            <button onclick="clearAuditFilters()" class="btn btn-secondary" style="padding:8px 16px;border-radius:8px;font-size:13px;">Clear</button>
+        </div>
         <div class="loading"><div class="spinner"></div></div>`;
 
-    const res = await apiGet(`/audit-logs?page=${state.page}&pageSize=${state.pageSize}`);
+    await fetchAuditLogs();
+}
+
+async function applyAuditFilters() {
+    state.auditSearch = document.getElementById('auditSearch')?.value || '';
+    state.auditActorType = document.getElementById('auditActorType')?.value || '';
+    state.auditEntityType = document.getElementById('auditEntityType')?.value || '';
+    state.auditFromDate = document.getElementById('auditFromDate')?.value || '';
+    state.auditToDate = document.getElementById('auditToDate')?.value || '';
+    state.page = 1;
+    await fetchAuditLogs();
+}
+
+async function clearAuditFilters() {
+    state.auditSearch = '';
+    state.auditActorType = '';
+    state.auditEntityType = '';
+    state.auditFromDate = '';
+    state.auditToDate = '';
+    state.page = 1;
+    await loadAuditLogs();
+}
+
+async function fetchAuditLogs() {
+    const main = document.getElementById('mainContent');
+    const params = new URLSearchParams({ page: state.page, pageSize: state.pageSize });
+    if (state.auditSearch) params.set('search', state.auditSearch);
+    if (state.auditActorType) params.set('actorType', state.auditActorType);
+    if (state.auditEntityType) params.set('entityType', state.auditEntityType);
+    if (state.auditFromDate) params.set('fromDate', state.auditFromDate);
+    if (state.auditToDate) params.set('toDate', state.auditToDate);
+
+    const res = await apiGet(`/audit-logs?${params.toString()}`);
     if (!res) { main.innerHTML = '<p>Failed to load audit logs</p>'; return; }
 
     state.totalCount = res.totalCount || 0;
@@ -1167,7 +1226,7 @@ async function loadAuditLogs() {
             <td>${escapeHtml(l.action)}</td>
             <td>${escapeHtml(l.entityType)}</td>
             <td>${escapeHtml(l.entityId || '-')}</td>
-                        <td>${escapeHtml(l.actorType || l.source || (l.adminId ? 'Admin' : l.userId ? 'User' : '-'))}</td>
+            <td>${escapeHtml(l.actorType || l.source || (l.adminId ? 'Admin' : l.userId ? 'User' : '-'))}</td>
             <td>${l.createdAt ? new Date(l.createdAt).toLocaleString() : '-'}</td>
         </tr>`).join('');
 

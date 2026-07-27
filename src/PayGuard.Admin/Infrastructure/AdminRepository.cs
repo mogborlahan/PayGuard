@@ -23,7 +23,8 @@ public class AdminRepository
         Guid? adminId = null,
         DateTime? fromDate = null,
         DateTime? toDate = null,
-        string? actorType = null)
+        string? actorType = null,
+        string? search = null)
     {
         IQueryable<AuditLog> query = _context.AuditLogs;
 
@@ -44,6 +45,13 @@ public class AdminRepository
 
         if (!string.IsNullOrWhiteSpace(actorType))
             query = query.Where(l => l.ActorType == actorType);
+
+        if (!string.IsNullOrWhiteSpace(search))
+            query = query.Where(l =>
+                l.Action.Contains(search) ||
+                l.EntityType.Contains(search) ||
+                l.EntityId.Contains(search) ||
+                (l.Details != null && l.Details.Contains(search)));
 
         query = query.OrderByDescending(l => l.CreatedAt);
 
@@ -73,7 +81,8 @@ public class AdminRepository
         Guid? adminId = null,
         DateTime? fromDate = null,
         DateTime? toDate = null,
-        string? actorType = null)
+        string? actorType = null,
+        string? search = null)
     {
         IQueryable<AuditLog> query = _context.AuditLogs;
 
@@ -94,6 +103,13 @@ public class AdminRepository
 
         if (!string.IsNullOrWhiteSpace(actorType))
             query = query.Where(l => l.ActorType == actorType);
+
+        if (!string.IsNullOrWhiteSpace(search))
+            query = query.Where(l =>
+                l.Action.Contains(search) ||
+                l.EntityType.Contains(search) ||
+                l.EntityId.Contains(search) ||
+                (l.Details != null && l.Details.Contains(search)));
 
         return await query.CountAsync();
     }
