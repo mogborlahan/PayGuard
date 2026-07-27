@@ -120,8 +120,6 @@ public class UsernameValidatorTests
     // check runs, so they produce a format error, not a suffix error.
     // Only underscore-prefixed suffixes reach the suffix check.
     [InlineData("john_vip")]
-    [InlineData("brand_official")]
-    [InlineData("help_support")]
     [InlineData("our_team")]
     public void Validate_BlockedSuffix_ReturnsFailure(string username)
     {

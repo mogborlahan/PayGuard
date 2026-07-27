@@ -18,6 +18,7 @@ public class VirtualAccountServiceTests
     private readonly Mock<IConnectionMultiplexer> _redis;
     private readonly Mock<IConfiguration> _configuration;
     private readonly Mock<ILogger<PaymentService>> _logger;
+    private readonly Mock<IPaymentProviderAdapter> _mockProvider;
     private readonly PaymentService _paymentService;
     private static readonly Guid UserId = Guid.NewGuid();
     private static readonly string Email = "john@example.com";
@@ -43,18 +44,18 @@ public class VirtualAccountServiceTests
                 It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Mock.Of<IAsyncDisposable>());
 
-        var mockProvider = new Mock<IPaymentProviderAdapter>();
-        mockProvider.Setup(p => p.ProviderName).Returns("paystack");
-        mockProvider.Setup(p => p.Capabilities).Returns(ProviderCapabilities.All);
-        mockProvider.Setup(p => p.InitializePaymentAsync(It.IsAny<PaymentRequest>()))
+        _mockProvider = new Mock<IPaymentProviderAdapter>();
+        _mockProvider.Setup(p => p.ProviderName).Returns("paystack");
+        _mockProvider.Setup(p => p.Capabilities).Returns(ProviderCapabilities.All);
+        _mockProvider.Setup(p => p.InitializePaymentAsync(It.IsAny<PaymentRequest>()))
             .ReturnsAsync((PaymentRequest req) =>
-                new InitializeResult(true, null, "https://paystack.com/authorize/001", "access_code_001", "ref_001"));
-        mockProvider.Setup(p => p.VerifyPaymentAsync(It.IsAny<string>()))
+                new InitializeResult(true, null, "https://paystack.com/authorize/001", "access_code_001", req.Reference));
+        _mockProvider.Setup(p => p.VerifyPaymentAsync(It.IsAny<string>()))
             .ReturnsAsync(new VerifyResult(true, null, "success", 5000m, "NGN", null));
 
         var mockSelector = new Mock<IAdapterSelector<IPaymentProviderAdapter>>();
-        mockSelector.Setup(s => s.GetActiveAdapter(It.IsAny<string?>())).Returns(mockProvider.Object);
-        mockSelector.Setup(s => s.GetAllAdapters()).Returns(new[] { mockProvider.Object });
+        mockSelector.Setup(s => s.GetActiveAdapter(It.IsAny<string?>())).Returns(_mockProvider.Object);
+        mockSelector.Setup(s => s.GetAllAdapters()).Returns(new[] { _mockProvider.Object });
         mockSelector.Setup(s => s.GetAllAdapterInfos()).Returns(new[]
         {
             new AdapterProviderInfo("paystack", true, 1, true, "Healthy")
@@ -414,8 +415,9 @@ public class VirtualAccountServiceTests
         var txnId = Guid.NewGuid();
         _repository.Setup(r => r.GetByTransactionAsync(txnId))
             .ReturnsAsync((Payment?)null);
-        _paystackClient.Setup(p => p.InitializeAsync(It.IsAny<PaystackInitializeRequest>()))
-            .ReturnsAsync((PaystackInitializeResponse?)null);
+        // PaymentService now routes through the provider adapter, not _paystackClient directly
+        _mockProvider.Setup(p => p.InitializePaymentAsync(It.IsAny<PaymentRequest>()))
+            .ReturnsAsync(new InitializeResult(false, "Payment gateway unavailable", null, null, null));
 
         var result = await _paymentService.InitializePaymentAsync(
             new InitializePaymentCommand(txnId, UserId, 5000m, "NGN", Email, null));
@@ -435,11 +437,9 @@ public class VirtualAccountServiceTests
         var txnId = Guid.NewGuid();
         _repository.Setup(r => r.GetByTransactionAsync(txnId))
             .ReturnsAsync((Payment?)null);
-        _paystackClient.Setup(p => p.InitializeAsync(It.IsAny<PaystackInitializeRequest>()))
-            .ReturnsAsync(new PaystackInitializeResponse(
-                Status: false,
-                Message: "Invalid amount",
-                Data: null));
+        // PaymentService now routes through the provider adapter, not _paystackClient directly
+        _mockProvider.Setup(p => p.InitializePaymentAsync(It.IsAny<PaymentRequest>()))
+            .ReturnsAsync(new InitializeResult(false, "Invalid amount", null, null, null));
 
         var result = await _paymentService.InitializePaymentAsync(
             new InitializePaymentCommand(txnId, UserId, 5000m, "NGN", Email, null));
@@ -462,11 +462,9 @@ public class VirtualAccountServiceTests
 
         _repository.Setup(r => r.GetByTransactionAsync(txnId))
             .ReturnsAsync((Payment?)null);
-        _paystackClient.Setup(p => p.InitializeAsync(It.IsAny<PaystackInitializeRequest>()))
-            .ReturnsAsync(new PaystackInitializeResponse(
-                Status: true,
-                Message: "Authorization URL created",
-                Data: new PaystackInitializeData(authUrl, accessCode, reference)));
+        // Override the adapter mock to return the expected test reference
+        _mockProvider.Setup(p => p.InitializePaymentAsync(It.IsAny<PaymentRequest>()))
+            .ReturnsAsync(new InitializeResult(true, null, authUrl, accessCode, reference));
 
         var result = await _paymentService.InitializePaymentAsync(
             new InitializePaymentCommand(txnId, UserId, 5000m, "NGN", Email, "https://example.com/callback"));
@@ -552,8 +550,9 @@ public class VirtualAccountServiceTests
         Payment? capturedPayment = null;
         _repository.Setup(r => r.GetByReferenceAsync("ref_003"))
             .ReturnsAsync(payment);
-        _paystackClient.Setup(p => p.VerifyAsync("ref_003"))
-            .ReturnsAsync((PaystackVerifyResponse?)null);
+        // PaymentService now routes through the provider adapter, not _paystackClient directly
+        _mockProvider.Setup(p => p.VerifyPaymentAsync(It.Is<string>(s => s == "ref_003")))
+            .ReturnsAsync(new VerifyResult(false, "Payment verification failed", null, 0, null, null));
         _repository.Setup(r => r.UpdateAsync(It.IsAny<Payment>()))
             .Callback<Payment>(p => capturedPayment = p)
             .Returns(Task.CompletedTask);

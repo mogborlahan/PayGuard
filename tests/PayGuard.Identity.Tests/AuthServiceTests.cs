@@ -2,6 +2,7 @@ using System.Collections;
 using System.Linq.Expressions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -84,6 +85,7 @@ public class AuthServiceTests
         _dbContext = new IdentityDbContext(
             new DbContextOptionsBuilder<IdentityDbContext>()
                 .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
+                .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))
                 .Options);
 
         _redis.Setup(r => r.GetDatabase(It.IsAny<int>(), It.IsAny<object?>()))
@@ -117,7 +119,7 @@ public class AuthServiceTests
     [Fact]
     public async Task RegisterAsync_WhenNinAlreadyExists_ReturnsFailure()
     {
-        // Seed a user with the same NIN
+        // UserManager.Users must support async queries (RegisterAsync queries Users.FirstOrDefaultAsync by NIN)
         var existingUser = new ApplicationUser
         {
             UserName = "existing@test.com",
@@ -125,8 +127,9 @@ public class AuthServiceTests
             NinNumber = "12345678901",
             PasswordHash = "hash" // not abandoned
         };
-        _dbContext.Users.Add(existingUser);
-        await _dbContext.SaveChangesAsync();
+        var userList = new List<ApplicationUser> { existingUser };
+        var queryable = new TestAsyncEnumerable<ApplicationUser>(userList);
+        _userManager.Setup(x => x.Users).Returns(() => queryable);
 
         var command = new RegisterCommand("12345678901");
         var result = await _authService.RegisterAsync(command);
@@ -138,7 +141,12 @@ public class AuthServiceTests
     [Fact]
     public async Task RegisterAsync_WhenValid_ReturnsRegistrationToken()
     {
-        _userManager.Setup(x => x.CreateAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>()))
+        // RegisterAsync queries _userManager.Users.FirstOrDefaultAsync by NIN first — must support async
+        var emptyUsers = new TestAsyncEnumerable<ApplicationUser>(new List<ApplicationUser>());
+        _userManager.Setup(x => x.Users).Returns(() => emptyUsers);
+        _userManager.Setup(x => x.CreateAsync(It.IsAny<ApplicationUser>()))
+                    .ReturnsAsync(IdentityResult.Success);
+        _userManager.Setup(x => x.UpdateAsync(It.IsAny<ApplicationUser>()))
                     .ReturnsAsync(IdentityResult.Success);
         _redisDb.Setup(x => x.StringSetAsync(It.IsAny<RedisKey>(), It.IsAny<RedisValue>(), It.IsAny<TimeSpan>(), It.IsAny<bool>(), It.IsAny<When>(), It.IsAny<CommandFlags>()))
                 .ReturnsAsync(true);
@@ -157,12 +165,15 @@ public class AuthServiceTests
     {
         _userManager.Setup(x => x.FindByEmailAsync("unknown@test.com"))
                     .ReturnsAsync((ApplicationUser?)null);
+        // LoginAsync falls through to Users.FirstOrDefaultAsync — must support async queries
+        var emptyUsers = new TestAsyncEnumerable<ApplicationUser>(new List<ApplicationUser>());
+        _userManager.Setup(x => x.Users).Returns(() => emptyUsers);
 
         var command = new LoginCommand("unknown@test.com", "Pass123!");
         var result = await _authService.LoginAsync(command);
 
         Assert.True(result.IsFailure);
-        Assert.Equal("Invalid email or password", result.Error);
+        Assert.Equal("Invalid login or password", result.Error);
     }
 
     [Fact]
@@ -178,7 +189,7 @@ public class AuthServiceTests
         var result = await _authService.LoginAsync(command);
 
         Assert.True(result.IsFailure);
-        Assert.Equal("Invalid email or password", result.Error);
+        Assert.Equal("Invalid login or password", result.Error);
     }
 
     [Fact]
