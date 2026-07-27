@@ -71,17 +71,17 @@ public class UserAuditLoggingMiddleware
         finally
         {
             sw.Stop();
-            // Write audit log inside finally so it executes even on exception
             var statusCode = context.Response.StatusCode;
             var action = $"{method} {path}";
             var details = $"HTTP {statusCode} ({sw.ElapsedMilliseconds}ms)";
-            await WriteAuditLogAsync(scopeFactory, actorId, action, entityType, entityId, details);
 
-            // Also write to Immudb if the service is available
+            // Single scope for both PostgreSQL and Immudb writes
+            using var scope = scopeFactory.CreateScope();
+            await WriteAuditLogAsync(scope, actorId, action, entityType, entityId, details);
+
             try
             {
-                using var scope = scopeFactory.CreateScope();
-                var immudb = scope.ServiceProvider.GetService<PayGuard.Admin.Infrastructure.ImmuDbAuditService>();
+                var immudb = scope.ServiceProvider.GetService<ImmuDbAuditService>();
                 if (immudb is not null)
                     await immudb.WriteAuditAsync(actorId, action, entityType, entityId, details);
             }
@@ -93,7 +93,7 @@ public class UserAuditLoggingMiddleware
     }
 
     private async Task WriteAuditLogAsync(
-        IServiceScopeFactory scopeFactory,
+        IServiceScope scope,
         Guid actorId,
         string action,
         string entityType,
@@ -102,7 +102,6 @@ public class UserAuditLoggingMiddleware
     {
         try
         {
-            using var scope = scopeFactory.CreateScope();
             var repository = scope.ServiceProvider.GetRequiredService<AdminRepository>();
 
             var log = new AuditLog(
