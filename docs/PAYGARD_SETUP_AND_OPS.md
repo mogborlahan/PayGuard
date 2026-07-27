@@ -819,6 +819,156 @@ refactor/area-description
 
 ---
 
-> **Document Version:** 1.0
-> **Last Updated:** July 20, 2026
-> **See Also:** `PAYGARD_COMPLETE_REFERENCE.md` | `PAYGARD_SPECIFICATIONS.md` | `PAYGARD_ARCHIVED_MAUI.md`
+## 14. Backup & Disaster Recovery
+
+> **Script:** `scripts/backup.sh` — Comprehensive backup automation for the entire infrastructure.
+> **See also:** `docs/RUNBOOK.md` §11 (Operations Runbook)
+
+### 14.1 Infrastructure Overview
+
+| Component | Production (Cloud) | Data Criticality | Backup Strategy |
+|---|---|---|---|
+| PostgreSQL | Supabase Session Pooler | **Critical** — all users, escrows, transactions | pg_dump (daily) + PITR (continuous) |
+| Redis (Upstash) | Upstash (TLS) | **Low** — transient sessions, rate limits | Not backed up (recreated on demand) |
+| RabbitMQ (CloudAMQP) | CloudAMQP HA | **Medium** — message queues | Definitions export (weekly) |
+| Object Storage | Supabase Storage (S3) | **High** — KYC docs, dispute evidence | Cross-region sync (daily) |
+| immudb | — (local Docker) | **High** — immutable audit trail | Data snapshot (daily) |
+| Application Code | Git + Docker | **Medium** — API binaries | Git tags + Docker images |
+
+### 14.2 PostgreSQL Backup
+
+**Auto-backup (cron):**
+
+```bash
+# Daily at 2:00 AM UTC
+0 2 * * * /opt/payguard/scripts/backup.sh postgres >> /var/log/payguard-backup.log 2>&1
+```
+
+**Manual backup:**
+```bash
+./scripts/backup.sh postgres
+```
+
+**Supabase Point-in-Time Recovery (PITR):**
+- Enabled via Supabase dashboard → Database → Backup
+- Continuous WAL archiving with 7-day PITR window (free/pro tier)
+- Allows rollback to any point within the retention window
+
+**Dump file:**
+- Format: Custom (`pg_dump --format=custom`) with compression level 9
+- Location: `/backups/payguard/postgres/payguard_YYYYMMDD_HHMMSS.dump`
+- Retention: 7 daily → 4 weekly → 3 monthly
+
+### 14.3 Config Exports (RabbitMQ + Environment)
+
+```bash
+# Weekly at 3:00 AM Sunday
+0 3 * * 0 /opt/payguard/scripts/backup.sh config >> /var/log/payguard-backup.log 2>&1
+```
+
+Exports:
+1. **RabbitMQ definitions** — queues, exchanges, bindings (JSON via Management API)
+2. **Config snapshot** — `.env` (sanitized), Git commit hash, Docker compose services
+
+### 14.4 Object Storage Backup
+
+**Supabase Storage:**
+- Built-in redundancy (multi-AZ within region)
+- For cross-region disaster recovery, enable bucket replication:
+```bash
+aws s3 sync s3://payguard-kyc/ s3://payguard-backups-kyc/
+aws s3 sync s3://payguard-evidence/ s3://payguard-backups-evidence/
+```
+
+**Local MinIO (development):**
+```bash
+./scripts/backup.sh storage
+```
+
+### 14.5 immudb Backup (Immutable Audit Log)
+
+```bash
+./scripts/backup.sh immudb
+```
+
+immudb is **append-only** — data cannot be modified once written. Backup is primarily for off-site archival and forensic recovery. The integrity of immudb data can be cryptographically verified on restore.
+
+### 14.6 Off-Site Storage
+
+For production, configure an S3-compatible bucket for off-site backup storage:
+
+> ⚠️ **Critical: Back up your `.env` file** — The `.env` file contains all production secrets
+> (database passwords, JWT keys, API keys). Store it in a **password manager** (Bitwarden,
+> 1Password) or encrypt it with GPG:
+> ```bash
+> gpg --symmetric --cipher-algo AES256 .env
+> # Store the encrypted .env.gpg file with your off-site backups
+> ```
+> Without `.env`, you cannot restore the application on a new VPS even with valid database
+> backups — the connection strings and JWT secrets will be missing.
+
+| Variable | Description|
+|---|---|
+| `S3_BUCKET` | Target bucket URL (e.g., `s3://payguard-backups`)|
+| `S3_ENDPOINT` | S3-compatible endpoint (e.g., Supabase Storage S3 endpoint)|
+| `S3_ACCESS_KEY` | Access key with write permissions|
+| `S3_SECRET_KEY` | Secret key|
+
+Upload all backups with:
+```bash
+./scripts/backup.sh all-upload
+```
+
+### 14.7 Recovery Procedures
+
+| Scenario | Recovery Steps | RTO |
+|---|---|---|
+| Single DB corruption | Supabase PITR (dashboard) → roll back to before corruption | 15 min |
+| Accidental data deletion | PITR to 1 minute before deletion event | 30 min |
+| Full VPS failure | Spin up new VPS → `git clone` → `.env` → `docker compose up -d` → Supabase handles data | 2 hours |
+| Region failure | Restore from latest off-site pg_dump → Supabase alternative region | 4-6 hours |
+| immudb audit query | immudb data is immutable + verifiable — no restore needed for reads | Instant |
+
+**PostgreSQL restore (interactive):**
+```bash
+./scripts/backup.sh restore
+# Select 'PostgreSQL' → choose a backup file → type 'RESTORE' to confirm
+```
+
+**Manual restore:**
+```bash
+pg_restore --no-owner --no-acl --clean --if-exists \
+  -h "$SUPABASE_HOST" -U "$SUPABASE_USER" -d "$SUPABASE_DB" \
+  /backups/payguard/postgres/payguard_latest.dump
+```
+
+### 14.8 Verification & Monitoring
+
+**Verify latest backup integrity:**
+```bash
+./scripts/backup.sh verify
+```
+
+**Recommended monitoring alerts:**
+
+| Check | Threshold | Action |
+|---|---|---|
+| Last pg_dump timestamp | > 28 hours old | Check cron + disk space |
+| Dump file size | < 50% of 7-day average | Investigate corruption |
+| S3 upload exit code | Non-zero | Check S3 credentials |
+| Disk usage on backup volume | > 80% | Extend volume or prune old backups |
+
+### 14.9 Cron Setup (One-Liner)
+
+```bash
+# Install cron job for daily backups
+(crontab -l 2>/dev/null; echo "# PayGuard backups"; \
+ echo "0 2 * * * /opt/payguard/scripts/backup.sh all-upload >> /var/log/payguard-backup.log 2>&1"; \
+ echo "0 3 * * 0 /opt/payguard/scripts/backup.sh config >> /var/log/payguard-backup.log 2>&1") | crontab -
+```
+
+---
+
+> **Document Version:** 2.0
+> **Last Updated:** July 27, 2026
+> **See Also:** `PAYGARD_COMPLETE_REFERENCE.md` | `docs/RUNBOOK.md` §11 | `scripts/backup.sh`
