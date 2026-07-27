@@ -65,6 +65,17 @@ public class AdminService
         return Result.Success(MapConfig(config));
     }
 
+    public async Task<int> CountAuditLogsAsync(
+        string? entityType = null,
+        string? action = null,
+        Guid? adminId = null,
+        DateTime? fromDate = null,
+        DateTime? toDate = null,
+        string? actorType = null)
+    {
+        return await _repository.GetAuditLogCountAsync(entityType, action, adminId, fromDate, toDate, actorType);
+    }
+
     public async Task LogAdminActionAsync(LogAdminActionCommand command)
     {
         var log = new AuditLog(command.AdminId, command.Action, command.EntityType, command.EntityId, command.Details);

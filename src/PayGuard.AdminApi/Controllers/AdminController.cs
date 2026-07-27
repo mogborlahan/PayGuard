@@ -900,7 +900,10 @@ public class AdminController : AdminBaseController
     {
         var result = await _adminService.GetAuditLogsAsync(page, pageSize, entityType, action, adminId, fromDate, toDate, actorType);
         if (result.IsFailure || result.Value is null)
-            return Ok(Array.Empty<AuditLogResult>());
+            return Ok(new { items = Array.Empty<AuditLogResult>(), totalCount = 0 });
+
+        // Get the actual total count (not just page size) for correct pagination
+        var totalCount = await _adminService.CountAuditLogsAsync(entityType, action, adminId, fromDate, toDate, actorType);
 
         // Resolve actor names from the users table for display
         var logs = result.Value.ToList();
@@ -926,7 +929,7 @@ public class AdminController : AdminBaseController
             }).ToList();
         }
 
-        return Ok(logs);
+        return Ok(new { items = logs, totalCount });
     }
 
     [HttpGet("audit-logs/consolidated")]

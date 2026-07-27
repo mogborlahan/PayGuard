@@ -1522,7 +1522,82 @@ td .cell-mono {
     white-space: nowrap;
 }
 
-/* ── Toggle Switch ───────────────────────── */
+/* ── Switch Toggle (used by admin.js as .switch + .slider) ── */
+.switch {
+    position: relative;
+    display: inline-block;
+    width: 44px;
+    height: 24px;
+    flex-shrink: 0;
+    cursor: pointer;
+}
+
+.switch input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+    position: absolute;
+}
+
+.switch .slider {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: var(--border);
+    border-radius: 24px;
+    transition: background var(--transition);
+}
+
+.switch .slider::before {
+    content: '';
+    position: absolute;
+    height: 18px;
+    width: 18px;
+    left: 3px;
+    bottom: 3px;
+    background: var(--text);
+    border-radius: 50%;
+    transition: transform 0.2s ease, background var(--transition);
+}
+
+.switch input:checked + .slider {
+    background: var(--success);
+}
+
+.switch input:checked + .slider::before {
+    transform: translateX(20px);
+    background: #fff;
+}
+
+.switch input:disabled + .slider {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.switch input:focus-visible + .slider {
+    box-shadow: 0 0 0 3px var(--accent-glow);
+}
+
+/* Large switch variant */
+.switch.switch-lg {
+    width: 52px;
+    height: 28px;
+}
+
+.switch.switch-lg .slider::before {
+    height: 22px;
+    width: 22px;
+    left: 3px;
+    bottom: 3px;
+}
+
+.switch.switch-lg input:checked + .slider::before {
+    transform: translateX(24px);
+}
+
+/* ── Toggle Switch (legacy class names) ───────────────────────── */
 .toggle-switch {
     position: relative;
     display: inline-block;

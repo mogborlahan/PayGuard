@@ -67,8 +67,36 @@ public class AdminRepository
             .OrderBy(c => c.Key)
             .ToListAsync();
 
-    public async Task<int> GetAuditLogCountAsync() =>
-        await _context.AuditLogs.CountAsync();
+    public async Task<int> GetAuditLogCountAsync(
+        string? entityType = null,
+        string? action = null,
+        Guid? adminId = null,
+        DateTime? fromDate = null,
+        DateTime? toDate = null,
+        string? actorType = null)
+    {
+        IQueryable<AuditLog> query = _context.AuditLogs;
+
+        if (!string.IsNullOrWhiteSpace(entityType))
+            query = query.Where(l => l.EntityType == entityType);
+
+        if (!string.IsNullOrWhiteSpace(action))
+            query = query.Where(l => l.Action.Contains(action));
+
+        if (adminId.HasValue)
+            query = query.Where(l => l.AdminId == adminId.Value);
+
+        if (fromDate.HasValue)
+            query = query.Where(l => l.CreatedAt >= fromDate.Value);
+
+        if (toDate.HasValue)
+            query = query.Where(l => l.CreatedAt <= toDate.Value);
+
+        if (!string.IsNullOrWhiteSpace(actorType))
+            query = query.Where(l => l.ActorType == actorType);
+
+        return await query.CountAsync();
+    }
 
     public async Task AddConfigurationAsync(SystemConfiguration config)
     {

@@ -1842,7 +1842,7 @@ async function showTeamMemberDetail(id) {
         '<div class="stats-grid" style="margin-bottom:16px;grid-template-columns:repeat(auto-fill,minmax(150px,1fr))">' +
         '<div class="stat-card"><div class="stat-label">Email</div>' + escapeHtml(user.email) + '</div>' +
         '<div class="stat-card"><div class="stat-label">Phone</div>' + escapeHtml(user.phoneNumber || '-') + '</div>' +
-        '<div class="stat-card"><div class="stat-label">KYC Status</div>' + (user.kycStatus || 'Unverified') + '</div>' +
+        
         '<div class="stat-card"><div class="stat-label">Joined</div>' + (user.createdAt ? new Date(user.createdAt).toLocaleDateString() : '-') + '</div>' +
         '<div class="stat-card"><div class="stat-label">User ID</div><code style="font-size:11px">' + user.id + '</code></div>' +
         '</div>' +
@@ -2299,7 +2299,7 @@ async function loadBreakGlass() {
                 </div>
         <div style="display:flex;gap:4px;align-items:center;padding-bottom:4px">
             <label class="switch">
-                <input type="checkbox" id="bg-drill" style="margin:0">
+                <label class="switch"><input type="checkbox" id="bg-drill"><span class="slider"></span></label>
                 <span class="slider"></span>
             </label>
             <label for="bg-drill" style="font-size:12px;margin:0">Drill</label>

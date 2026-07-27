@@ -6,9 +6,11 @@ using PayGuard.Admin.Infrastructure;
 namespace PayGuard.Web.Middleware;
 
 /// <summary>
-/// Middleware that automatically logs user-side mutating HTTP requests (POST, PUT, DELETE, PATCH)
+/// Middleware that automatically logs user-side HTTP requests (POST, PUT, DELETE, PATCH, and key GET actions)
 /// to the admin.audit_logs table with ActorType='User'.
 /// Mirrors the Admin API's AuditLoggingMiddleware but captures user actions from the User API.
+/// Also logs key read-only actions (escrow ID resolution, payment link views) that represent
+/// meaningful user decisions, not just data fetches.
 /// Placed after UseAuthentication/UseAuthorization so actor identity is available.
 /// </summary>
 public class UserAuditLoggingMiddleware
@@ -17,6 +19,15 @@ public class UserAuditLoggingMiddleware
     private readonly ILogger<UserAuditLoggingMiddleware> _logger;
     private static readonly HashSet<string> LoggedMethods = ["POST", "PUT", "DELETE", "PATCH"];
     private const string ApiPrefix = "/api/v1/";
+
+    // Mutating GET routes that represent meaningful user actions (not just data fetches)
+    // These routes are logged even though they use GET because they represent
+    // intentional user decisions like verifying an escrow ID or viewing a payment link.
+    private static readonly HashSet<string> AuditedGetPrefixes =
+    [
+        "/api/v1/escrow/resolve/",       // Seller verifies buyer's escrow ID
+        "/api/v1/payment-links/"          // User views/verifies a payment link
+    ];
 
     // Routes to skip — auth endpoints, health checks, webhooks, static files
     private static readonly HashSet<string> SkipPrefixes =
@@ -37,13 +48,6 @@ public class UserAuditLoggingMiddleware
     public async Task InvokeAsync(HttpContext context, IServiceScopeFactory scopeFactory)
     {
         var method = context.Request.Method;
-
-        if (!LoggedMethods.Contains(method))
-        {
-            await _next(context);
-            return;
-        }
-
         var path = context.Request.Path.Value ?? "";
 
         // Skip noisy/non-action endpoints
@@ -54,6 +58,19 @@ public class UserAuditLoggingMiddleware
                 await _next(context);
                 return;
             }
+        }
+
+        // Determine if this request should be audited
+        // 1. All mutating methods (POST/PUT/DELETE/PATCH)
+        // 2. Specific GET routes that represent meaningful user actions
+        var isMutating = LoggedMethods.Contains(method);
+        var isAuditedGet = method == "GET" && AuditedGetPrefixes.Any(p =>
+            path.StartsWith(p, StringComparison.OrdinalIgnoreCase));
+
+        if (!isMutating && !isAuditedGet)
+        {
+            await _next(context);
+            return;
         }
 
         var sw = Stopwatch.StartNew();

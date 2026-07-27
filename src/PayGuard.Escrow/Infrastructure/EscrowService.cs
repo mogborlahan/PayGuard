@@ -437,55 +437,68 @@ public class EscrowService
     {
         return await WithLock(command.TransactionId, async () =>
         {
-            var transaction = await _repository.GetByIdAsync(command.TransactionId);
-            if (transaction is null)
-                return Result.Failure<TransactionResult>("Transaction not found");
-
-            if (transaction.BuyerId != command.BuyerId)
-                return Result.Failure<TransactionResult>("Only the buyer can fund this transaction");
-
-            // Disbursements kill-switch check: halt incoming funds if payouts are frozen
-            if (await _killSwitchCheck.IsDisbursementsHaltedAsync())
-                return Result.Failure<TransactionResult>(
-                    "Funding is temporarily paused due to system maintenance. Please try again later.");
-
-            // Run fraud detection before allowing funding (money entering the system)
-            var fraudResult = await RunFraudCheckAsync(command.BuyerId, transaction.Amount, transaction.Currency);
-            if (fraudResult is not null && fraudResult.IsBlocking)
+            try
             {
-                return Result.Failure<TransactionResult>(
-                    $"Transaction flagged by fraud detection: {fraudResult.Level} risk. " +
-                    $"Please contact support. (Score: {fraudResult.Score}, Action: {fraudResult.RecommendedAction})");
+                var transaction = await _repository.GetByIdAsync(command.TransactionId);
+                if (transaction is null)
+                    return Result.Failure<TransactionResult>("Transaction not found");
+
+                if (transaction.BuyerId != command.BuyerId)
+                    return Result.Failure<TransactionResult>("Only the buyer can fund this transaction");
+
+                // Disbursements kill-switch check: halt incoming funds if payouts are frozen
+                if (await _killSwitchCheck.IsDisbursementsHaltedAsync())
+                    return Result.Failure<TransactionResult>(
+                        "Funding is temporarily paused due to system maintenance. Please try again later.");
+
+                // Run fraud detection before allowing funding (money entering the system)
+                var fraudResult = await RunFraudCheckAsync(command.BuyerId, transaction.Amount, transaction.Currency);
+                if (fraudResult is not null && fraudResult.IsBlocking)
+                {
+                    return Result.Failure<TransactionResult>(
+                        $"Transaction flagged by fraud detection: {fraudResult.Level} risk. " +
+                        $"Please contact support. (Score: {fraudResult.Score}, Action: {fraudResult.RecommendedAction})");
+                }
+
+                var fsharpResult = Workflows.applyTransitionByCode(
+                    (int)transaction.Status, "fund", transaction.Amount, Guid.Empty, "");
+
+                if (fsharpResult.IsError)
+                {
+                    var hasOverride = await _ruleOverrideService.HasEnabledOverrideAsync(
+                        (int)transaction.Status, "fund");
+                    if (!hasOverride)
+                        return Result.Failure<TransactionResult>(fsharpResult.ErrorValue);
+                }
+
+                var prevStatus = transaction.Status.ToString();
+                transaction.MarkFunded();
+
+                if (fraudResult is not null)
+                    transaction.SetFraudOnLastEvent(fraudResult.Score, fraudResult.Level, fraudResult.RecommendedAction);
+
+                await _repository.UpdateAsync(transaction);
+
+                // Record funding in append-only ledger (§3)
+                var fundingKobo = ToKobo(transaction.Amount);
+                await CreateLedgerEntryAsync(transaction, LedgerEntryType.Funding, fundingKobo,
+                    command.BuyerId, reason: "Buyer funded escrow");
+                await NotifyAsync(transaction.BuyerId, "transaction.funded",
+                    $"Transaction {transaction.Reference} has been funded");
+                await _eventBus.PublishAsync(MakeEvent(transaction, "funded", command.BuyerId, prevStatus, fraudResult));
+
+                return Result.Success(Map(transaction));
             }
-
-            var fsharpResult = Workflows.applyTransitionByCode(
-                (int)transaction.Status, "fund", transaction.Amount, Guid.Empty, "");
-
-            if (fsharpResult.IsError)
+            catch (Exception ex)
             {
-                var hasOverride = await _ruleOverrideService.HasEnabledOverrideAsync(
-                    (int)transaction.Status, "fund");
-                if (!hasOverride)
-                    return Result.Failure<TransactionResult>(fsharpResult.ErrorValue);
+                _logger.LogError(ex, "FundTransactionAsync failed for transaction {TransactionId}: {Message}",
+                    command.TransactionId, ex.Message);
+                if (ex.InnerException is not null)
+                    _logger.LogError(ex.InnerException, "Inner exception: {Message}", ex.InnerException.Message);
+                return Result.Failure<TransactionResult>(
+                    "A database error occurred while funding this transaction. Please try again. " +
+                    "If this persists, contact support with this reference.");
             }
-
-            var prevStatus = transaction.Status.ToString();
-            transaction.MarkFunded();
-
-            if (fraudResult is not null)
-                transaction.SetFraudOnLastEvent(fraudResult.Score, fraudResult.Level, fraudResult.RecommendedAction);
-
-            await _repository.UpdateAsync(transaction);
-
-            // Record funding in append-only ledger (§3)
-            var fundingKobo = ToKobo(transaction.Amount);
-            await CreateLedgerEntryAsync(transaction, LedgerEntryType.Funding, fundingKobo,
-                command.BuyerId, reason: "Buyer funded escrow");
-            await NotifyAsync(transaction.BuyerId, "transaction.funded",
-                $"Transaction {transaction.Reference} has been funded");
-            await _eventBus.PublishAsync(MakeEvent(transaction, "funded", command.BuyerId, prevStatus, fraudResult));
-
-            return Result.Success(Map(transaction));
         });
     }
 
