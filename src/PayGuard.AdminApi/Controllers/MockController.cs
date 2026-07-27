@@ -93,6 +93,40 @@ public class MockController : AdminBaseController
         if (result.IsFailure)
             return BadRequest(new ErrorResponse(result.Error!, 400));
 
+        // Also switch payment adapter when toggling mock mode
+        if (request.Enable)
+        {
+            // Enable: route payments through the mock adapter
+            var payCfg = await _configService.GetConfigurationAsync("payment.active_provider");
+            var payVersion = payCfg.IsSuccess ? payCfg.Value!.Version : 1;
+            await _configService.SetConfigurationAsync(new SetConfigurationCommand(
+                "payment.active_provider", "mock",
+                "Auto-switched to mock adapter when mock mode enabled", adminId)
+            {
+                ExpectedVersion = payVersion,
+                Tier = 1,
+                IsSecret = false
+            });
+        }
+        else
+        {
+            // Disable: restore default payment adapter (paystack)
+            var payCfg = await _configService.GetConfigurationAsync("payment.active_provider");
+            // Only restore if current is mock (don't override manual admin choices)
+            if (payCfg.IsSuccess && payCfg.Value?.Value == "mock")
+            {
+                var payVersion = payCfg.Value!.Version;
+                await _configService.SetConfigurationAsync(new SetConfigurationCommand(
+                    "payment.active_provider", "paystack",
+                    "Auto-restored to paystack when mock mode disabled", adminId)
+                {
+                    ExpectedVersion = payVersion,
+                    Tier = 1,
+                    IsSecret = false
+                });
+            }
+        }
+
         await LogAsync(adminId, "ToggleMockMode", "SystemConfiguration", "mock.enabled", $"Mock mode set to {newValue}");
         _logger.LogInformation("Mock mode toggled to {Value} by admin {AdminId}", newValue, adminId);
 
@@ -579,6 +613,21 @@ public class MockController : AdminBaseController
                 Tier = 1,
                 IsSecret = false
             });
+
+            // Restore payment adapter to paystack after reset
+            var resetPayCfg = await _configService.GetConfigurationAsync("payment.active_provider");
+            if (resetPayCfg.IsSuccess && resetPayCfg.Value?.Value == "mock")
+            {
+                var resetPayVersion = resetPayCfg.Value!.Version;
+                await _configService.SetConfigurationAsync(new SetConfigurationCommand(
+                    "payment.active_provider", "paystack",
+                    "Auto-restored to paystack after mock data reset", adminId)
+                {
+                    ExpectedVersion = resetPayVersion,
+                    Tier = 1,
+                    IsSecret = false
+                });
+            }
 
             // ── Log the cleanup ──────────────────────────────────────
             var totalDeleted = results.Values.Sum();

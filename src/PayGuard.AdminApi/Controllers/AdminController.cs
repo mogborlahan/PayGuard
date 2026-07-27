@@ -200,7 +200,8 @@ public class AdminController : AdminBaseController
                 (u.Email != null && u.Email.Contains(normalizedSearch)) ||
                 (u.PhoneNumber != null && u.PhoneNumber.Contains(normalizedSearch)) ||
                 u.FirstName.Contains(normalizedSearch) ||
-                u.LastName.Contains(normalizedSearch));
+                u.LastName.Contains(normalizedSearch) ||
+                (u.EscrowId != null && u.EscrowId.Contains(normalizedSearch)));
         }
 
         var allUsers = await query.Take(10000).ToListAsync();

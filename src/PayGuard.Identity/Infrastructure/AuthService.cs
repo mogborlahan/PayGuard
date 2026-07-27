@@ -8,6 +8,7 @@ using PayGuard.Identity.Application;
 using PayGuard.Identity.Domain;
 using PayGuard.Shared.Abstractions;
 using PayGuard.Shared.Extensions;
+using PayGuard.Shared.Infrastructure;
 using StackExchange.Redis;
 
 namespace PayGuard.Identity.Infrastructure;
@@ -315,6 +316,17 @@ public class AuthService
         // Assign roles
         await _userManager.AddToRoleAsync(user, "Buyer");
         await _userManager.AddToRoleAsync(user, "Seller");
+
+        // Generate EscrowId (public identifier for payment link sharing) if not already set
+        if (string.IsNullOrEmpty(user.EscrowId))
+        {
+            user.EscrowId = EscrowIdGenerator.Generate();
+        }
+        if (string.IsNullOrEmpty(user.BuyerEscrowId))
+        {
+            user.BuyerEscrowId = EscrowIdGenerator.Generate();
+        }
+        await _userManager.UpdateAsync(user);
 
         // Issue JWT
         var (accessToken, expiresAt) = await _jwtService.GenerateAccessTokenAsync(user, "Buyer");
