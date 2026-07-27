@@ -1142,6 +1142,88 @@ import {getDefaultBaseUrl} from '../utils/network';
 
 let apiClient: AxiosInstance | null = null;
 
+// ── Enhanced Error Types (from .RN ErrorCatalog integration) ───────────
+
+/** Standardized error from PayGuard's ExceptionHandlingMiddleware / ErrorCatalog */
+export interface ApiError {
+  message: string;
+  errorCode?: string;
+  retryable: boolean;
+  correlationId?: string;
+  nextAction?: string;
+  /** True if the error indicates system lockdown */
+  isLockdown: boolean;
+  /** HTTP status code */
+  status?: number;
+}
+
+/** Lockdown status for UI components */
+export interface LockdownStatus {
+  active: boolean;
+  aspects: string[];
+  message?: string;
+}
+
+export let globalLockdownStatus: LockdownStatus = {
+  active: false,
+  aspects: [],
+};
+
+type LockdownListener = (status: LockdownStatus) => void;
+const lockdownListeners = new Set<LockdownListener>();
+
+export function onLockdownChange(listener: LockdownListener): () => void {
+  lockdownListeners.add(listener);
+  return () => lockdownListeners.delete(listener);
+}
+
+function updateLockdownStatus(status: LockdownStatus) {
+  globalLockdownStatus = status;
+  lockdownListeners.forEach(l => l(status));
+}
+
+/** Build a human-readable message from an Axios/API error */
+export function getErrorMessage(error: any): string {
+  if (axios.isAxiosError(error)) {
+    const data = error.response?.data as any;
+    return data?.error || data?.message || error.message || 'An error occurred';
+  }
+  return error?.message || 'An unexpected error occurred';
+}
+
+/** Extract a normalized ApiError from any error shape */
+export function parseApiError(error: any): ApiError {
+  if (axios.isAxiosError(error)) {
+    const status = error.response?.status;
+    const data = error.response?.data as any;
+    const errorCode = data?.errorCode;
+    const rawMessage =
+      data?.message ||
+      data?.error ||
+      data?.title ||
+      error.message ||
+      'An unexpected error occurred';
+    const retryable = data?.retryable ?? false;
+    const correlationId = data?.correlationId;
+    const nextAction = data?.nextAction;
+
+    return {
+      message: rawMessage,
+      errorCode,
+      retryable,
+      correlationId,
+      nextAction,
+      isLockdown: false,
+      status,
+    };
+  }
+  return {
+    message: error?.message || 'An unexpected error occurred',
+    retryable: false,
+    isLockdown: false,
+  };
+}
+
 export async function getApiClient(): Promise<AxiosInstance> {
   if (apiClient) return apiClient;
 
@@ -1154,7 +1236,7 @@ export async function getApiClient(): Promise<AxiosInstance> {
     headers: {'Content-Type': 'application/json'},
   });
 
-  //  Request interceptor: attach JWT 
+  //  Request interceptor: attach JWT
   apiClient.interceptors.request.use(async (config: InternalAxiosRequestConfig) => {
     const token = await SecureStorage.getAuthToken();
     if (token && config.headers) {
@@ -1163,12 +1245,39 @@ export async function getApiClient(): Promise<AxiosInstance> {
     return config;
   });
 
-  //  Response interceptor: handle 401 with refresh 
+  //  Response interceptor: handle 401 with refresh + ErrorCatalog parsing + lockdown detection
   apiClient.interceptors.response.use(
     response => response,
     async (error: AxiosError) => {
       const originalRequest = error.config as InternalAxiosRequestConfig & {_retry?: boolean};
 
+      // ── Lockdown detection ──
+      const status = error.response?.status;
+      const data = error.response?.data as any;
+      const errorCode = data?.errorCode;
+      const rawMessage =
+        data?.message ||
+        data?.error ||
+        data?.title ||
+        error.message ||
+        '';
+
+      const isLockdown =
+        status === 503 &&
+        (errorCode === 'SERVICE_UNAVAILABLE' ||
+         errorCode === 'LOCKDOWN' ||
+         rawMessage.toLowerCase().includes('lockdown') ||
+         rawMessage.toLowerCase().includes('temporarily unavailable'));
+
+      if (isLockdown) {
+        updateLockdownStatus({
+          active: true,
+          aspects: ['system'],
+          message: rawMessage,
+        });
+      }
+
+      // ── Token refresh on 401 ──
       if (error.response?.status === 401 && !originalRequest._retry) {
         originalRequest._retry = true;
 
@@ -1207,15 +1316,6 @@ export async function getApiClient(): Promise<AxiosInstance> {
 
 export async function resetApiClient(): Promise<void> {
   apiClient = null;
-}
-
-//  Helper to extract error message 
-export function getErrorMessage(error: any): string {
-  if (axios.isAxiosError(error)) {
-    const data = error.response?.data as any;
-    return data?.error || data?.message || error.message || 'An error occurred';
-  }
-  return error?.message || 'An unexpected error occurred';
 }
 
 ```
@@ -1289,45 +1389,70 @@ export const escrowApi = {
     return data;
   },
 
-  async create(req: CreateTransactionRequest): Promise<TransactionResult> {
+  async create(req: CreateTransactionRequest): Promise<any> {
     const client = await getApiClient();
     const {data} = await client.post('/api/v1/escrow', req);
     return data;
   },
 
-  async fund(id: string): Promise<void> {
+  async fund(id: string): Promise<any> {
     const client = await getApiClient();
-    await client.post(`/api/v1/escrow/${id}/fund`);
+    const {data} = await client.post(`/api/v1/escrow/${id}/fund`);
+    return data;
   },
 
-  async startDelivery(id: string): Promise<void> {
+  async startDelivery(id: string): Promise<any> {
     const client = await getApiClient();
-    await client.post(`/api/v1/escrow/${id}/start-delivery`);
+    const {data} = await client.post(`/api/v1/escrow/${id}/start-delivery`);
+    return data;
   },
 
-  async confirmDelivery(id: string): Promise<void> {
+  async confirmDelivery(id: string): Promise<any> {
     const client = await getApiClient();
-    await client.post(`/api/v1/escrow/${id}/confirm-delivery`);
+    const {data} = await client.post(`/api/v1/escrow/${id}/confirm-delivery`);
+    return data;
   },
 
-  async release(id: string, req: ReleaseFundsRequest): Promise<void> {
+  async release(id: string, req: ReleaseFundsRequest): Promise<any> {
     const client = await getApiClient();
-    await client.post(`/api/v1/escrow/${id}/release`, req);
+    const {data} = await client.post(`/api/v1/escrow/${id}/release`, req);
+    return data;
   },
 
-  async cancel(id: string, req: CancelTransactionRequest): Promise<void> {
+  async cancel(id: string, req: CancelTransactionRequest): Promise<any> {
     const client = await getApiClient();
-    await client.post(`/api/v1/escrow/${id}/cancel`, req);
+    const {data} = await client.post(`/api/v1/escrow/${id}/cancel`, req);
+    return data;
   },
 
-  async dispute(id: string): Promise<void> {
+  async dispute(id: string): Promise<any> {
     const client = await getApiClient();
-    await client.post(`/api/v1/escrow/${id}/dispute`);
+    const {data} = await client.post(`/api/v1/escrow/${id}/dispute`);
+    return data;
   },
 
   async getReceipt(id: string): Promise<PaymentReceiptResult> {
     const client = await getApiClient();
     const {data} = await client.get(`/api/payments/${id}/receipt`);
+    return data;
+  },
+
+  // ── Resolve Escrow ID (from .RN integration) ───────────────────────
+
+  /**
+   * Resolve an Escrow ID to a user's verified identity.
+   * Returns { id, firstName, lastName, trustBand, trustScore }
+   */
+  async resolveEscrowId(escrowId: string): Promise<{
+    id: string;
+    firstName: string;
+    lastName: string;
+    trustBand: string;
+    trustScore: number;
+  }> {
+    const client = await getApiClient();
+    const clean = escrowId.replace(/-/g, '').trim();
+    const {data} = await client.get(`/api/v1/escrow/resolve/${clean}`);
     return data;
   },
 };
@@ -1338,38 +1463,84 @@ export const escrowApi = {
 
 ```ts
 import {getApiClient} from './client';
-import {KycDocument, KycStatus} from '../types';
 
 export const kycApi = {
-  async getStatus(): Promise<KycStatus> {
+  async getStatus(): Promise<any> {
     const client = await getApiClient();
     const {data} = await client.get('/api/v1/kyc/status');
     return data;
   },
 
-  async getDocuments(): Promise<KycDocument[]> {
+  async getDocuments(): Promise<any[]> {
     const client = await getApiClient();
     const {data} = await client.get('/api/v1/kyc/documents');
     return data;
   },
 
-  async upload(documentType: string, fileUri: string, fileName: string): Promise<void> {
+  async upload(documentType: string, fileUri: string, fileName: string): Promise<any> {
     const client = await getApiClient();
     const formData = new FormData();
-    formData.append('documentType', documentType);
     formData.append('file', {
       uri: fileUri,
       name: fileName,
       type: fileName.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg',
     } as any);
-    await client.post('/api/v1/kyc/documents/upload', formData, {
+    formData.append('documentType', documentType);
+    const {data} = await client.post('/api/v1/kyc/documents/upload', formData, {
       headers: {'Content-Type': 'multipart/form-data'},
     });
+    return data;
   },
 
-  async resubmit(documentId: string, documentType: string): Promise<void> {
+  async resubmit(documentId: string, documentType: string): Promise<any> {
     const client = await getApiClient();
-    await client.post(`/api/v1/kyc/documents/${documentId}/resubmit`, {documentType});
+    const {data} = await client.post(`/api/v1/kyc/documents/${documentId}/resubmit`, {documentType});
+    return data;
+  },
+
+  // ── NIN Verification (from .RN integration) ────────────────────────
+
+  /** Verify NIN (basic). Returns updated KYC status. */
+  async verifyNin(ninNumber: string): Promise<any> {
+    const client = await getApiClient();
+    const {data} = await client.post('/api/v1/kyc/verify-nin', {ninNumber});
+    return data;
+  },
+
+  /** Verify NIN + Face Match in a single combined call. */
+  async verifyNinWithFace(ninNumber: string, selfieUrl: string): Promise<any> {
+    const client = await getApiClient();
+    const {data} = await client.post('/api/v1/kyc/verify-nin-with-face', {ninNumber, selfieUrl});
+    return data;
+  },
+
+  // ── BVN Verification ──────────────────────────────────────────────
+
+  /** Verify BVN (basic). Returns updated KYC status. */
+  async verifyBvn(bvnNumber: string): Promise<any> {
+    const client = await getApiClient();
+    const {data} = await client.post('/api/v1/kyc/verify-bvn', {bvnNumber});
+    return data;
+  },
+
+  /** Verify BVN + Face Match in a single combined call. */
+  async verifyBvnWithFace(bvnNumber: string, selfieUrl: string): Promise<any> {
+    const client = await getApiClient();
+    const {data} = await client.post('/api/v1/kyc/verify-bvn-with-face', {bvnNumber, selfieUrl});
+    return data;
+  },
+
+  // ── Bank Account Setup ─────────────────────────────────────────────
+
+  /** Set up payout bank account. Name must match verified BVN/NIN. */
+  async setBankAccount(bankName: string, accountNumber: string, accountName?: string): Promise<any> {
+    const client = await getApiClient();
+    const {data} = await client.post('/api/v1/kyc/bank-account', {
+      bankName,
+      accountNumber,
+      accountName: accountName || null,
+    });
+    return data;
   },
 };
 
@@ -1564,40 +1735,6 @@ function normalizeSelfView(data: any): TrustScoreSelfViewResponse {
       data.appealAvailable ?? data.AppealAvailable ?? false,
   };
 }
-
-```
-
-## File: src/api/wallet.ts
-
-```ts
-import {getApiClient} from './client';
-import {WalletResult, WalletTransaction} from '../types';
-
-export const walletApi = {
-  async getBalance(): Promise<WalletResult> {
-    const client = await getApiClient();
-    const {data} = await client.get('/api/v1/wallet/balance');
-    return data;
-  },
-
-  async getTransactions(page: number = 1, pageSize: number = 20): Promise<WalletTransaction[]> {
-    const client = await getApiClient();
-    const {data} = await client.get('/api/v1/wallet/transactions', {
-      params: {page, pageSize},
-    });
-    return data;
-  },
-
-  async transfer(recipientEmail: string, amount: number, currency: string = 'NGN'): Promise<void> {
-    const client = await getApiClient();
-    await client.post('/api/v1/wallet/transfer', {recipientEmail, amount, currency});
-  },
-
-  async withdraw(amount: number): Promise<void> {
-    const client = await getApiClient();
-    await client.post('/api/v1/wallet/withdraw', {amount});
-  },
-};
 
 ```
 
@@ -2030,6 +2167,206 @@ const styles = StyleSheet.create({
     marginTop: Spacing.lg,
   },
 });
+
+```
+
+## File: src/components/LockdownBanner.tsx
+
+```tsx
+/**
+ * Lockdown Banner Component
+ *
+ * Displays a prominent banner when the PayGuard system is in lockdown mode.
+ * Subscribes to the global lockdown status from the API client.
+ *
+ * Lockdown is activated when the backend returns 503 errors with
+ * specific error codes (SERVICE_UNAVAILABLE, LOCKDOWN) indicating
+ * that the system (or parts of it) have been frozen by an admin.
+ *
+ * Usage:
+ *   <LockdownBanner />
+ *
+ * Place at the top of screen containers or in the app root layout
+ * to show a persistent banner during lockdown events.
+ */
+
+import React, {useState, useEffect, useCallback} from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  Animated,
+} from 'react-native';
+import {globalLockdownStatus, onLockdownChange, LockdownStatus} from '../api/client';
+
+const LockdownBanner: React.FC = () => {
+  const [status, setStatus] = useState<LockdownStatus>(globalLockdownStatus);
+  const [expanded, setExpanded] = useState(false);
+  const fadeAnim = React.useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const unsubscribe = onLockdownChange((s) => {
+      setStatus(s);
+      if (s.active) {
+        Animated.timing(fadeAnim, {
+          toValue: 1,
+          duration: 300,
+          useNativeDriver: true,
+        }).start();
+      } else {
+        Animated.timing(fadeAnim, {
+          toValue: 0,
+          duration: 200,
+          useNativeDriver: true,
+        }).start();
+      }
+    });
+    return unsubscribe;
+  }, [fadeAnim]);
+
+  const handleDismiss = useCallback(() => {
+    Animated.timing(fadeAnim, {
+      toValue: 0,
+      duration: 200,
+      useNativeDriver: true,
+    }).start(() => {
+      setStatus({active: false, aspects: []});
+    });
+  }, [fadeAnim]);
+
+  if (!status.active) return null;
+
+  return (
+    <Animated.View style={[styles.container, {opacity: fadeAnim}]}>
+      <TouchableOpacity
+        style={styles.banner}
+        activeOpacity={0.9}
+        onPress={() => setExpanded(!expanded)}>
+        <View style={styles.bannerContent}>
+          <View style={styles.iconContainer}>
+            <Text style={styles.icon}>🔒</Text>
+          </View>
+          <View style={styles.textContainer}>
+            <Text style={styles.title}>System Lockdown Active</Text>
+            <Text style={styles.subtitle} numberOfLines={expanded ? undefined : 1}>
+              {status.message || 'Some system features may be temporarily unavailable'}
+            </Text>
+            {expanded && status.aspects.length > 0 && (
+              <View style={styles.aspectsList}>
+                <Text style={styles.aspectsTitle}>Affected aspects:</Text>
+                {status.aspects.map((a, i) => (
+                  <Text key={i} style={styles.aspectItem}>• {a}</Text>
+                ))}
+              </View>
+            )}
+          </View>
+          <TouchableOpacity
+            style={styles.dismissBtn}
+            onPress={handleDismiss}
+            hitSlop={{top: 10, bottom: 10, left: 10, right: 10}}>
+            <Text style={styles.dismissText}>✕</Text>
+          </TouchableOpacity>
+        </View>
+        <Text style={styles.tapHint}>
+          {expanded ? 'Tap to collapse' : 'Tap for details'}
+        </Text>
+      </TouchableOpacity>
+    </Animated.View>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 9999,
+    elevation: 10,
+  },
+  banner: {
+    backgroundColor: '#7C3AED',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomLeftRadius: 16,
+    borderBottomRightRadius: 16,
+    shadowColor: '#7C3AED',
+    shadowOffset: {width: 0, height: 4},
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  bannerContent: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
+  iconContainer: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+  },
+  icon: {
+    fontSize: 16,
+  },
+  textContainer: {
+    flex: 1,
+  },
+  title: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#FFFFFF',
+    marginBottom: 2,
+  },
+  subtitle: {
+    fontSize: 12,
+    color: 'rgba(255,255,255,0.85)',
+    lineHeight: 16,
+  },
+  aspectsList: {
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.2)',
+  },
+  aspectsTitle: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: 'rgba(255,255,255,0.7)',
+    marginBottom: 4,
+  },
+  aspectItem: {
+    fontSize: 11,
+    color: '#FFFFFF',
+    marginBottom: 2,
+  },
+  dismissBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginLeft: 8,
+  },
+  dismissText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  tapHint: {
+    fontSize: 10,
+    color: 'rgba(255,255,255,0.5)',
+    textAlign: 'center',
+    marginTop: 6,
+  },
+});
+
+export default LockdownBanner;
 
 ```
 
@@ -2808,7 +3145,7 @@ import {Colors, Spacing, FontSize} from '../theme';
 import DashboardScreen from '../screens/home/DashboardScreen';
 import TransactionsScreen from '../screens/transactions/TransactionsScreen';
 import TransactionDetailScreen from '../screens/transactions/TransactionDetailScreen';
-import WalletScreen from '../screens/wallet/WalletScreen';
+import EscrowCreationScreen from '../screens/transactions/EscrowCreationScreen';
 import DisputesScreen from '../screens/disputes/DisputesScreen';
 import DisputeDetailScreen from '../screens/disputes/DisputeDetailScreen';
 import ContractsScreen from '../screens/contracts/ContractsScreen';
@@ -2835,8 +3172,6 @@ function TabIcon({name, focused}: {name: string; focused: boolean}) {
       return <Text style={{fontSize: size, color}}>🏠</Text>;
     case 'Transactions':
       return <Text style={{fontSize: size, color}}>📋</Text>;
-    case 'Wallet':
-      return <Text style={{fontSize: size, color}}>💳</Text>;
     case 'Disputes':
       return <Text style={{fontSize: size, color}}>⚖️</Text>;
     case 'More':
@@ -2846,17 +3181,18 @@ function TabIcon({name, focused}: {name: string; focused: boolean}) {
   }
 }
 
-//  Transaction Stack 
+//  Transaction Stack (with Escrow Creation screen)
 function TransactionStackScreen() {
   return (
     <TxnStack.Navigator screenOptions={{headerShown: false}}>
       <TxnStack.Screen name="TransactionsList" component={TransactionsScreen} />
       <TxnStack.Screen name="TransactionDetail" component={TransactionDetailScreen} />
+      <TxnStack.Screen name="CreateEscrow" component={EscrowCreationScreen} />
     </TxnStack.Navigator>
   );
 }
 
-//  Dispute Stack 
+//  Dispute Stack
 function DisputeStackScreen() {
   return (
     <DisputeStack.Navigator screenOptions={{headerShown: false}}>
@@ -2866,7 +3202,7 @@ function DisputeStackScreen() {
   );
 }
 
-//  More Stack (overflow menu items) 
+//  More Stack (overflow menu items)
 function MoreStackScreen() {
   return (
     <MoreStack.Navigator screenOptions={{headerShown: false}}>
@@ -2885,7 +3221,7 @@ function MoreStackScreen() {
   );
 }
 
-//  More Menu Screen 
+//  More Menu Screen
 function MoreMenuScreen({navigation}: any) {
   const menuItems = [
     {title: 'Contracts', icon: '', route: 'Contracts'},
@@ -2931,7 +3267,7 @@ const moreStyles = StyleSheet.create({
   arrow: {fontSize: 20, color: '#8b949e'},
 });
 
-//  Main Tab Navigator 
+//  Main Tab Navigator
 export default function MainTabs() {
   return (
     <Tab.Navigator
@@ -2950,7 +3286,6 @@ export default function MainTabs() {
       })}>
       <Tab.Screen name="Home" component={DashboardScreen} options={{tabBarLabel: 'Home'}} />
       <Tab.Screen name="Transactions" component={TransactionStackScreen} options={{tabBarLabel: 'Escrows'}} />
-      <Tab.Screen name="Wallet" component={WalletScreen} options={{tabBarLabel: 'Wallet'}} />
       <Tab.Screen name="Disputes" component={DisputeStackScreen} options={{tabBarLabel: 'Disputes'}} />
       <Tab.Screen name="More" component={MoreStackScreen} options={{tabBarLabel: 'More'}} />
     </Tab.Navigator>
@@ -2969,6 +3304,7 @@ import {createNativeStackNavigator} from '@react-navigation/native-stack';
 import {useAuth} from '../context/AuthContext';
 import {RootStackParamList} from '../types';
 import {ConnectivityBanner} from '../components/ConnectivityBanner';
+import LockdownBanner from '../components/LockdownBanner';
 import AuthStack from './AuthStack';
 import MainTabs from './MainTabs';
 import AdminBlockedScreen from '../screens/auth/AdminBlockedScreen';
@@ -2990,6 +3326,7 @@ export default function RootNavigator() {
     return (
       <View style={styles.root}>
         <ConnectivityBanner />
+        <LockdownBanner />
         <AdminBlockedScreen />
       </View>
     );
@@ -2998,6 +3335,7 @@ export default function RootNavigator() {
   return (
     <View style={styles.root}>
       <ConnectivityBanner />
+      <LockdownBanner />
       <NavigationContainer>
         <RootStack.Navigator screenOptions={{headerShown: false}}>
           {isLoggedIn ? (
@@ -5297,17 +5635,15 @@ import {
 } from 'react-native';
 import {useAuth} from '../../context/AuthContext';
 import {escrowApi} from '../../api/escrow';
-import {walletApi} from '../../api/wallet';
 import {trustScoreApi} from '../../api/trustScore';
-import {TransactionResult, WalletResult, TrustScoreBadgeResponse} from '../../types';
-import {Colors, Spacing, FontSize, Radius, Shadow} from '../../theme';
+import {TransactionResult, TrustScoreBadgeResponse} from '../../types';
+import {Colors, Spacing, FontSize, Radius} from '../../theme';
 import StatusBadge from '../../components/StatusBadge';
 import SkeletonLoader from '../../components/SkeletonLoader';
 import EmptyState from '../../components/EmptyState';
 
 export default function DashboardScreen({navigation}: any) {
   const {user, logout} = useAuth();
-  const [wallet, setWallet] = useState<WalletResult | null>(null);
   const [recentTxns, setRecentTxns] = useState<TransactionResult[]>([]);
   const [trustBadge, setTrustBadge] = useState<TrustScoreBadgeResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -5316,8 +5652,7 @@ export default function DashboardScreen({navigation}: any) {
 
   const loadData = useCallback(async () => {
     try {
-      const [w, txns, badge] = await Promise.all([
-        walletApi.getBalance(),
+      const [txns, badge] = await Promise.all([
         escrowApi.list(),
         trustScoreApi.getMyTrustScore().then(
           d => ({
@@ -5330,7 +5665,6 @@ export default function DashboardScreen({navigation}: any) {
         ),
       ]);
       if (mountedRef.current) {
-        setWallet(w);
         setTrustBadge(badge);
         setRecentTxns(txns.sort((a: any, b: any) =>
           new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(0, 5));
@@ -5369,7 +5703,7 @@ export default function DashboardScreen({navigation}: any) {
       contentContainerStyle={styles.content}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh}
         tintColor={Colors.accent} />}>
-      {/* KYC Status Banner - Hidden when KYC is complete */}
+      {/* KYC Status Banner */}
       {(user?.kycStatus === 'NotSubmitted' || user?.kycStatus === 'Not Submitted' || !user?.kycStatus) && (
         <TouchableOpacity style={styles.kycBanner} onPress={() => navigation.navigate('More', {screen: 'Kyc'})}>
           <Text style={styles.kycBannerIcon}>⚠️</Text>
@@ -5387,7 +5721,7 @@ export default function DashboardScreen({navigation}: any) {
         <Text style={styles.greetingName}>{user?.firstName || 'User'}</Text>
       </View>
 
-      {/* Trust Badge — clickable card linking to full Trust Profile */}
+      {/* Trust Badge */}
       {trustBadge && (
         <TouchableOpacity
           style={styles.trustBadge}
@@ -5435,49 +5769,11 @@ export default function DashboardScreen({navigation}: any) {
         </TouchableOpacity>
       )}
 
-      {/* Wallet Card */}
-      {wallet && (
-        <View style={styles.walletCard}>
-          <Text style={styles.walletLabel}>Available Balance</Text>
-          <Text style={styles.walletBalance}>
-            {wallet.balance.toLocaleString(undefined, {minimumFractionDigits: 2})}
-            <Text style={styles.walletCurrency}> {wallet.currency}</Text>
-          </Text>
-          <Text style={styles.walletStatus}>{wallet.status}</Text>
-        </View>
-      )}
-
-      {/* Balance Breakdown */}
-      {wallet && (
-        <View style={styles.breakdown}>
-          <View style={styles.breakItem}>
-            <Text style={styles.breakLabel}>Available</Text>
-            <Text style={styles.breakValue}>{wallet.balance.toFixed(2)}</Text>
-          </View>
-          <View style={styles.breakItem}>
-            <Text style={styles.breakLabel}>Locked</Text>
-            <Text style={[styles.breakValue, {color: Colors.escrow}]}>
-              {wallet.lockedBalance?.toFixed(2) || '0.00'}
-            </Text>
-          </View>
-          <View style={styles.breakItem}>
-            <Text style={styles.breakLabel}>Pending</Text>
-            <Text style={[styles.breakValue, {color: Colors.warning}]}>
-              {wallet.pendingBalance?.toFixed(2) || '0.00'}
-            </Text>
-          </View>
-          <View style={styles.breakItem}>
-            <Text style={styles.breakLabel}>Withdrawable</Text>
-            <Text style={[styles.breakValue, {color: Colors.success}]}>
-              {wallet.balance.toFixed(2)}
-            </Text>
-          </View>
-        </View>
-      )}
-
       {/* Quick Actions */}
       <View style={styles.actions}>
-        <TouchableOpacity style={styles.actionBtn} onPress={() => navigation.navigate('Transactions')}>
+        <TouchableOpacity
+          style={styles.actionBtn}
+          onPress={() => navigation.navigate('Transactions', {screen: 'CreateEscrow'})}>
           <Text style={styles.actionBtnText}>+ New Escrow</Text>
         </TouchableOpacity>
         <TouchableOpacity style={styles.actionBtnSecondary}
@@ -5524,7 +5820,7 @@ export default function DashboardScreen({navigation}: any) {
       {recentTxns.length === 0 ? (
         <EmptyState icon="" title="No escrows yet"
           message="Create your first escrow transaction to start trading securely."
-          actionLabel="Create Escrow" onAction={() => navigation.navigate('Transactions')} />
+          actionLabel="Create Escrow" onAction={() => navigation.navigate('Transactions', {screen: 'CreateEscrow'})} />
       ) : (
         recentTxns.map(txn => (
           <TouchableOpacity key={txn.id} style={styles.txnCard}
@@ -5557,28 +5853,6 @@ const styles = StyleSheet.create({
   greeting: {marginBottom: Spacing.xl},
   greetingSub: {fontSize: FontSize.sm, color: Colors.light.textSecondary, marginBottom: 2},
   greetingName: {fontSize: FontSize['5xl'], fontWeight: '700', color: Colors.light.text},
-  // Wallet
-  walletCard: {
-    backgroundColor: '#0A2540', borderRadius: Radius.xl, padding: Spacing['2xl'],
-    marginBottom: Spacing.lg, overflow: 'hidden',
-  },
-  walletLabel: {fontSize: FontSize.sm, color: 'rgba(255,255,255,0.65)', marginBottom: 4},
-  walletBalance: {fontSize: 36, fontWeight: '700', color: '#fff', letterSpacing: -1},
-  walletCurrency: {fontSize: FontSize.xl, fontWeight: '500', opacity: 0.7},
-  walletStatus: {
-    fontSize: 11, fontWeight: '600', textTransform: 'uppercase',
-    backgroundColor: 'rgba(255,255,255,0.1)', color: 'rgba(255,255,255,0.8)',
-    paddingHorizontal: 8, paddingVertical: 4, borderRadius: Radius.pill,
-    alignSelf: 'flex-start', marginTop: Spacing.sm,
-  },
-  // Breakdown
-  breakdown: {flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.md, marginBottom: Spacing.xl},
-  breakItem: {
-    backgroundColor: '#0d1117', borderWidth: 1, borderColor: '#30363d',
-    borderRadius: Radius.md, padding: Spacing.md, width: '47%',
-  },
-  breakLabel: {fontSize: 11, fontWeight: '500', color: Colors.light.textMuted, textTransform: 'uppercase'},
-  breakValue: {fontSize: FontSize.xl, fontWeight: '700', color: Colors.light.text, marginTop: 4},
   // Actions
   actions: {flexDirection: 'row', gap: Spacing.md, marginBottom: Spacing.xl},
   actionBtn: {flex: 1, backgroundColor: Colors.accent, borderRadius: Radius.lg,
@@ -5614,53 +5888,19 @@ const styles = StyleSheet.create({
   // Trust Badge
   trustBadge: {
     backgroundColor: '#0f1525',
-    borderWidth: 1,
-    borderColor: '#1e2a45',
-    borderRadius: Radius.xl,
-    padding: Spacing.md,
+    borderWidth: 1, borderColor: '#1e2a45',
+    borderRadius: Radius.xl, padding: Spacing.md,
     marginBottom: Spacing.xl,
   },
-  trustBadgeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
-  },
-  trustBadgeAvatars: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  trustBadgeCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  trustBadgeCircleRight: {
-    marginLeft: -8,
-  },
-  trustBadgeCircleText: {
-    color: '#000',
-    fontWeight: '800',
-    fontSize: 14,
-  },
-  trustBadgeInfo: {
-    flex: 1,
-  },
-  trustBadgeTitle: {
-    fontSize: FontSize.sm,
-    fontWeight: '700',
-    color: Colors.light.text,
-    marginBottom: 1,
-  },
-  trustBadgeSub: {
-    fontSize: 11,
-    color: Colors.light.textSecondary,
-  },
-  trustBadgeArrow: {
-    fontSize: 18,
-    color: Colors.light.textMuted,
-  },
+  trustBadgeRow: {flexDirection: 'row', alignItems: 'center', gap: Spacing.md},
+  trustBadgeAvatars: {flexDirection: 'row', alignItems: 'center'},
+  trustBadgeCircle: {width: 36, height: 36, borderRadius: 18, justifyContent: 'center', alignItems: 'center'},
+  trustBadgeCircleRight: {marginLeft: -8},
+  trustBadgeCircleText: {color: '#000', fontWeight: '800', fontSize: 14},
+  trustBadgeInfo: {flex: 1},
+  trustBadgeTitle: {fontSize: FontSize.sm, fontWeight: '700', color: Colors.light.text, marginBottom: 1},
+  trustBadgeSub: {fontSize: 11, color: Colors.light.textSecondary},
+  trustBadgeArrow: {fontSize: 18, color: Colors.light.textMuted},
   // Transaction Cards
   txnCard: {
     backgroundColor: '#161b22', borderWidth: 1, borderColor: '#30363d',
@@ -5680,10 +5920,23 @@ const styles = StyleSheet.create({
 ## File: src/screens/kyc/KycScreen.tsx
 
 ```tsx
+/**
+ * KYC Verification Screen
+ *
+ * Merged implementation combining:
+ * - .Mobile: Document management (upload, list with status)
+ * - .RN: NIN verification, BVN verification, bank account setup, trust score
+ *
+ * Uses .Mobile's modular API (kycApi) with the new NIN/BVN/bank endpoints.
+ */
+
 import React, {useState, useEffect, useCallback, useRef} from 'react';
 import {
-  View, Text, StyleSheet, ScrollView, TouchableOpacity,
+  View,
+  Text,
+  StyleSheet, ScrollView, TouchableOpacity,
   RefreshControl, Alert, ActivityIndicator,
+  TextInput, Modal,
 } from 'react-native';
 import {kycApi} from '../../api/kyc';
 import {KycDocument, KycStatus} from '../../types';
@@ -5691,17 +5944,52 @@ import {Colors, Spacing, FontSize, Radius} from '../../theme';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import EmptyState from '../../components/EmptyState';
 
+const BANKS = [
+  'Access Bank', 'Citibank', 'Ecobank', 'Fidelity Bank', 'First Bank',
+  'First City Monument Bank (FCMB)', 'Globus Bank', 'GTBank', 'Heritage Bank',
+  'Jaiz Bank', 'Keystone Bank', 'Kuda Bank', 'Moniepoint', 'OPay',
+  'Polaris Bank', 'Providus Bank', 'Stanbic IBTC Bank', 'Standard Chartered',
+  'Sterling Bank', 'Suntrust Bank', 'Titan Trust Bank', 'Union Bank',
+  'United Bank for Africa (UBA)', 'Unity Bank', 'VFD Microfinance Bank',
+  'Wema Bank', 'Zenith Bank',
+];
+
+interface KycStatusFull {
+  ninVerified: boolean;
+  ninVerificationRef?: string;
+  phoneVerified: boolean;
+  faceMatched: boolean;
+  faceMatchRef?: string;
+  bvnVerified: boolean;
+  bvnVerificationRef?: string;
+  trustScore: number;
+  kycStatus: string;
+  bankName?: string;
+  bankAccountNumber?: string;
+  escrowId?: string | null;
+  buyerEscrowId?: string | null;
+  bankAccountName?: string;
+  scoring?: {
+    nin: number;
+    phone: number;
+    faceMatch: number;
+    bvn: number;
+    bankAccount: number;
+    total: number;
+  };
+}
+
 const DOC_TYPES = [
-  {id: 'NationalId', label: 'National ID', icon: null},
-  {id: 'Passport', label: 'International Passport', icon: null},
-  {id: 'DriversLicense', label: "Driver's License", icon: null},
-  {id: 'UtilityBill', label: 'Utility Bill', icon: null},
-  {id: 'Selfie', label: 'Selfie', icon: null},
-  {id: 'BusinessRegistration', label: 'Business Registration', icon: null},
+  {id: 'NationalId', label: 'National ID'},
+  {id: 'Passport', label: 'International Passport'},
+  {id: 'DriversLicense', label: "Driver's License"},
+  {id: 'UtilityBill', label: 'Utility Bill'},
+  {id: 'Selfie', label: 'Selfie'},
+  {id: 'BusinessRegistration', label: 'Business Registration'},
 ];
 
 export default function KycScreen({navigation}: any) {
-  const [status, setStatus] = useState<KycStatus | null>(null);
+  const [status, setStatus] = useState<KycStatusFull | null>(null);
   const [docs, setDocs] = useState<KycDocument[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -5711,6 +5999,25 @@ export default function KycScreen({navigation}: any) {
   const mountedRef = useRef(true);
   const loadedRef = useRef(false);
 
+  // NIN form state
+  const [showNinModal, setShowNinModal] = useState(false);
+  const [ninNumber, setNinNumber] = useState('');
+  const [ninSelfie, setNinSelfie] = useState('');
+  const [ninSubmitting, setNinSubmitting] = useState(false);
+
+  // BVN form state
+  const [showBvnModal, setShowBvnModal] = useState(false);
+  const [bvnNumber, setBvnNumber] = useState('');
+  const [bvnSelfie, setBvnSelfie] = useState('');
+  const [bvnSubmitting, setBvnSubmitting] = useState(false);
+
+  // Bank account state
+  const [showBankModal, setShowBankModal] = useState(false);
+  const [selectedBank, setSelectedBank] = useState('');
+  const [accountNumber, setAccountNumber] = useState('');
+  const [accountName, setAccountName] = useState('');
+  const [bankSubmitting, setBankSubmitting] = useState(false);
+
   const loadData = useCallback(async () => {
     try {
       const [s, d] = await Promise.all([
@@ -5719,7 +6026,7 @@ export default function KycScreen({navigation}: any) {
       ]);
       if (mountedRef.current) {
         setStatus(s);
-        setDocs(d);
+        setDocs(Array.isArray(d) ? d : []);
         setError(null);
         loadedRef.current = true;
       }
@@ -5739,17 +6046,12 @@ export default function KycScreen({navigation}: any) {
         setError('Request timed out. Pull down to retry.');
       }
     }, 15000);
-    
+
     (async () => {
-      try {
-        await loadData();
-      } finally {
-        if (mountedRef.current) {
-          setLoading(false);
-        }
-      }
+      try { await loadData(); }
+      finally { if (mountedRef.current) setLoading(false); }
     })();
-    
+
     return () => {
       mountedRef.current = false;
       loadedRef.current = false;
@@ -5770,8 +6072,6 @@ export default function KycScreen({navigation}: any) {
     }
     setUploading(true);
     try {
-      // In a real app, we'd use react-native-image-picker or document-picker
-      // For now, simulate with a placeholder
       await kycApi.upload(
         selectedType,
         'file://placeholder/' + selectedType + '.jpg',
@@ -5786,6 +6086,86 @@ export default function KycScreen({navigation}: any) {
     setUploading(false);
   };
 
+  // NIN verification
+  const handleVerifyNin = useCallback(async () => {
+    if (!ninNumber || ninNumber.length !== 11) {
+      Alert.alert('Error', 'NIN must be exactly 11 digits');
+      return;
+    }
+    setNinSubmitting(true);
+    try {
+      if (ninSelfie.trim()) {
+        await kycApi.verifyNinWithFace(ninNumber.trim(), ninSelfie.trim());
+      } else {
+        await kycApi.verifyNin(ninNumber.trim());
+      }
+      Alert.alert('Success', 'NIN verified! Trust score updated.');
+      setShowNinModal(false);
+      setNinNumber('');
+      setNinSelfie('');
+      await loadData();
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'NIN verification failed');
+    } finally {
+      setNinSubmitting(false);
+    }
+  }, [ninNumber, ninSelfie, loadData]);
+
+  // BVN verification
+  const handleVerifyBvn = useCallback(async () => {
+    if (!bvnNumber || bvnNumber.length !== 11) {
+      Alert.alert('Error', 'BVN must be exactly 11 digits');
+      return;
+    }
+    setBvnSubmitting(true);
+    try {
+      if (bvnSelfie.trim()) {
+        await kycApi.verifyBvnWithFace(bvnNumber.trim(), bvnSelfie.trim());
+      } else {
+        await kycApi.verifyBvn(bvnNumber.trim());
+      }
+      Alert.alert('Success', 'BVN verified! Trust score updated.');
+      setShowBvnModal(false);
+      setBvnNumber('');
+      setBvnSelfie('');
+      await loadData();
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'BVN verification failed');
+    } finally {
+      setBvnSubmitting(false);
+    }
+  }, [bvnNumber, bvnSelfie, loadData]);
+
+  // Bank account
+  const handleSetBankAccount = useCallback(async () => {
+    if (!selectedBank) {
+      Alert.alert('Error', 'Please select a bank');
+      return;
+    }
+    if (!accountNumber || accountNumber.length !== 10) {
+      Alert.alert('Error', 'Account number must be 10 digits');
+      return;
+    }
+    setBankSubmitting(true);
+    try {
+      await kycApi.setBankAccount(
+        selectedBank,
+        accountNumber.trim(),
+        accountName.trim() || undefined,
+      );
+      Alert.alert('Success', 'Bank account saved! Trust score updated.');
+      setShowBankModal(false);
+      setSelectedBank('');
+      setAccountNumber('');
+      setAccountName('');
+      await loadData();
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'Failed to save bank account');
+    } finally {
+      setBankSubmitting(false);
+    }
+  }, [selectedBank, accountNumber, accountName, loadData]);
+
   const statusColors: Record<string, string> = {
     NotSubmitted: Colors.light.textMuted,
     Pending: Colors.warning,
@@ -5793,13 +6173,19 @@ export default function KycScreen({navigation}: any) {
     Rejected: Colors.danger,
   };
 
+  const ninVerified = status?.ninVerified ?? false;
+  const faceMatched = status?.faceMatched ?? false;
+  const bvnVerified = status?.bvnVerified ?? false;
+  const bankAdded = !!(status?.bankName && status?.bankAccountNumber);
+  const scorePercent = Math.round(((status?.trustScore || 0) / 100) * 100);
+  const scoreColor = scorePercent >= 75 ? '#00C853' : scorePercent >= 40 ? '#F59E0B' : '#FF3B30';
+
   if (loading) return <LoadingSpinner message="Loading KYC data..." />;
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.accent} />}>
-      <TouchableOpacity onPress={() => navigation.goBack()}><Text style={styles.back}> Back</Text></TouchableOpacity>
-
+      <TouchableOpacity onPress={() => navigation.goBack()}><Text style={styles.back}>← Back</Text></TouchableOpacity>
       <Text style={styles.title}>Identity Verification</Text>
 
       {/* Error Banner */}
@@ -5809,24 +6195,131 @@ export default function KycScreen({navigation}: any) {
         </View>
       )}
 
-      {/* Status Card */}
-      <View style={styles.statusCard}>
-        <Text style={styles.statusLabel}>Verification Status</Text>
-        <Text style={[styles.statusValue, {color: statusColors[status?.status || 'NotSubmitted'] || Colors.light.textMuted}]}>
-          {status?.status === 'Verified' ? 'Completed' : (status?.status || 'Not Submitted')}
+      {/* Trust Score Card */}
+      <View style={styles.scoreCard}>
+        <View style={styles.scoreRow}>
+          <View style={[styles.scoreCircle, {borderColor: scoreColor}]}>
+            <Text style={[styles.scoreText, {color: scoreColor}]}>{scorePercent}%</Text>
+          </View>
+          <View style={styles.scoreInfo}>
+            <Text style={styles.scoreTitle}>KYC Trust Score</Text>
+            <Text style={styles.scoreSubtitle}>{status?.trustScore || 0} / 100 points</Text>
+          </View>
+        </View>
+      </View>
+
+      {/* Verification Progress */}
+      <Text style={styles.sectionTitle}>Verification Progress</Text>
+
+      {/* NIN Status Card */}
+      <TouchableOpacity
+        style={[styles.actionCard, ninVerified && faceMatched && styles.actionCardDone]}
+        onPress={() => { if (!ninVerified || !faceMatched) { setNinNumber(''); setNinSelfie(''); setShowNinModal(true); } }}
+        activeOpacity={ninVerified && faceMatched ? 1 : 0.7}
+        disabled={ninVerified && faceMatched}>
+        <View style={styles.actionCardLeft}>
+          <View style={[styles.actionIcon, {backgroundColor: ninVerified && faceMatched ? '#D1FAE5' : '#FEF3C7'}]}>
+            <Text style={styles.actionIconText}>{ninVerified && faceMatched ? '✓' : '!'}</Text>
+          </View>
+          <View style={styles.actionCardInfo}>
+            <Text style={styles.actionCardTitle}>
+              {ninVerified && faceMatched ? 'NIN + Face Verified' : ninVerified ? 'NIN Verified (Face pending)' : 'Verify NIN'}
+            </Text>
+            <Text style={styles.actionCardDesc}>
+              {ninVerified && faceMatched
+                ? `Ref: ${status?.ninVerificationRef || '-'}`
+                : ninVerified
+                  ? 'NIN verified, complete face match for full points'
+                  : 'Verify your NIN to start (+15 pts)'}
+            </Text>
+          </View>
+        </View>
+        {ninVerified && faceMatched && (
+          <View style={[styles.actionBadge, {backgroundColor: '#D1FAE5'}]}>
+            <Text style={[styles.actionBadgeText, {color: '#065F46'}]}>Done</Text>
+          </View>
+        )}
+      </TouchableOpacity>
+
+      {/* Face Match hint */}
+      {ninVerified && !faceMatched && (
+        <View style={[styles.actionCard, {borderColor: '#FEF3C7', borderWidth: 1}]}>
+          <View style={styles.actionCardLeft}>
+            <View style={[styles.actionIcon, {backgroundColor: '#FEF3C7'}]}>
+              <Text style={styles.actionIconText}>👤</Text>
+            </View>
+            <View style={styles.actionCardInfo}>
+              <Text style={styles.actionCardTitle}>Face Match Pending</Text>
+              <Text style={styles.actionCardDesc}>
+                Submit a selfie with your NIN via the modal above to complete face match
+              </Text>
+            </View>
+          </View>
+        </View>
+      )}
+
+      {/* BVN Card */}
+      <TouchableOpacity
+        style={[styles.actionCard, bvnVerified && styles.actionCardDone]}
+        onPress={() => !bvnVerified && setShowBvnModal(true)}
+        activeOpacity={bvnVerified ? 1 : 0.7}
+        disabled={bvnVerified}>
+        <View style={styles.actionCardLeft}>
+          <View style={[styles.actionIcon, {backgroundColor: bvnVerified ? '#D1FAE5' : '#FEF3C7'}]}>
+            <Text style={styles.actionIconText}>{bvnVerified ? '✓' : '!'}</Text>
+          </View>
+          <View style={styles.actionCardInfo}>
+            <Text style={styles.actionCardTitle}>{bvnVerified ? 'BVN Verified' : 'Verify BVN'}</Text>
+            <Text style={styles.actionCardDesc}>
+              {bvnVerified
+                ? `Ref: ${status?.bvnVerificationRef || '-'}`
+                : 'Verify your BVN (+10 pts) to enable bank account setup'}
+            </Text>
+          </View>
+        </View>
+        {bvnVerified && (
+          <View style={[styles.actionBadge, {backgroundColor: '#D1FAE5'}]}>
+            <Text style={[styles.actionBadgeText, {color: '#065F46'}]}>Done</Text>
+          </View>
+        )}
+      </TouchableOpacity>
+
+      {/* Bank Account Card (after BVN) */}
+      {bvnVerified && (
+        <TouchableOpacity
+          style={[styles.actionCard, bankAdded && styles.actionCardDone]}
+          onPress={() => !bankAdded && setShowBankModal(true)}
+          activeOpacity={bankAdded ? 1 : 0.7}
+          disabled={bankAdded}>
+          <View style={styles.actionCardLeft}>
+            <View style={[styles.actionIcon, {backgroundColor: bankAdded ? '#D1FAE5' : '#FEF3C7'}]}>
+              <Text style={styles.actionIconText}>{bankAdded ? '✓' : '!'}</Text>
+            </View>
+            <View style={styles.actionCardInfo}>
+              <Text style={styles.actionCardTitle}>
+                {bankAdded ? status?.bankName || 'Bank Account' : 'Add Payout Bank Account'}
+              </Text>
+              <Text style={styles.actionCardDesc}>
+                {bankAdded
+                  ? `****${(status?.bankAccountNumber || '').slice(-4)}${status?.bankAccountName ? ` (${status.bankAccountName})` : ''}`
+                  : 'Add your bank account to receive payouts (+5 pts)'}
+              </Text>
+            </View>
+          </View>
+          {bankAdded && (
+            <View style={[styles.actionBadge, {backgroundColor: '#D1FAE5'}]}>
+              <Text style={[styles.actionBadgeText, {color: '#065F46'}]}>Saved</Text>
+            </View>
+          )}
+        </TouchableOpacity>
+      )}
+
+      {/* Status Banner */}
+      <View style={styles.statusBanner}>
+        <Text style={styles.statusLabel}>Status: </Text>
+        <Text style={[styles.statusValue, {color: statusColors[status?.kycStatus || 'NotSubmitted'] || Colors.light.textMuted}]}>
+          {status?.kycStatus === 'Verified' ? 'Completed' : (status?.kycStatus || 'Incomplete')}
         </Text>
-        {status?.status === 'Verified' && (
-          <View style={styles.verifiedCard}>
-            <Text style={styles.verifiedIcon}></Text>
-            <Text style={styles.verifiedText}>Your identity has been verified. You can now create escrow transactions and receive payments.</Text>
-          </View>
-        )}
-        {status?.status === 'Rejected' && (
-          <View style={styles.rejectedCard}>
-            <Text style={styles.rejectedIcon}></Text>
-            <Text style={styles.rejectedText}>Your verification was rejected. Please upload correct documents.</Text>
-          </View>
-        )}
       </View>
 
       {/* Submitted Documents */}
@@ -5838,7 +6331,7 @@ export default function KycScreen({navigation}: any) {
               <View style={styles.docHeader}>
                 <Text style={styles.docType}>{doc.documentType}</Text>
                 <Text style={[styles.docStatus, {
-                  color: doc.status === 'Approved' ? Colors.success :
+                  color: doc.status === 'Verified' ? Colors.success :
                     doc.status === 'Rejected' ? Colors.danger : Colors.warning}]}>
                   {doc.status}
                 </Text>
@@ -5847,13 +6340,27 @@ export default function KycScreen({navigation}: any) {
               {doc.rejectionReason && (
                 <Text style={styles.docRejection}>Reason: {doc.rejectionReason}</Text>
               )}
+              {(doc.status === 'Rejected' || doc.status === 'Expired') && (
+                <TouchableOpacity
+                  onPress={async () => {
+                    try {
+                      await kycApi.resubmit(doc.id, doc.documentType);
+                      Alert.alert('Resubmitted', 'Document resubmitted for review');
+                      await loadData();
+                    } catch (e: any) {
+                      Alert.alert('Error', e?.message || 'Resubmit failed');
+                    }
+                  }}>
+                  <Text style={styles.resubmitLink}>Resubmit</Text>
+                </TouchableOpacity>
+              )}
             </View>
           ))}
         </View>
       )}
 
       {/* Upload New Document */}
-      {status?.status !== 'Verified' && (
+      {status?.kycStatus !== 'Verified' && (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>
             {docs.length > 0 ? 'Upload Additional Document' : 'Upload a Document'}
@@ -5868,10 +6375,8 @@ export default function KycScreen({navigation}: any) {
                 style={[styles.docOption, selectedType === dt.id && styles.docOptionActive,
                   docs.find(d => d.documentType === dt.id) && styles.docOptionUsed]}
                 onPress={() => setSelectedType(dt.id)}>
-                <Text style={styles.docOptionIcon}>{dt.icon}</Text>
                 <Text style={[styles.docOptionLabel, selectedType === dt.id && styles.docOptionLabelActive]}>
                   {dt.label}</Text>
-                {docs.find(d => d.documentType === dt.id) && <Text style={styles.docUsedBadge}></Text>}
               </TouchableOpacity>
             ))}
           </View>
@@ -5886,12 +6391,106 @@ export default function KycScreen({navigation}: any) {
         </View>
       )}
 
+      {/* NIN Modal */}
+      <Modal visible={showNinModal} transparent animationType="slide" onRequestClose={() => setShowNinModal(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modal}>
+            <Text style={styles.modalTitle}>Verify NIN</Text>
+            <Text style={styles.modalDesc}>Enter your 11-digit NIN. Add a selfie for combined liveness check (faster).</Text>
+            <Text style={styles.inputLabel}>NIN (11 digits) *</Text>
+            <TextInput style={styles.modalInput} placeholder="12345678901" keyboardType="number-pad" maxLength={11}
+              value={ninNumber} onChangeText={setNinNumber} placeholderTextColor={Colors.dark.textMuted} />
+            <Text style={styles.inputLabel}>Selfie URL (optional)</Text>
+            <TextInput style={styles.modalInput} placeholder="https://example.com/selfie.jpg"
+              autoCapitalize="none" autoCorrect={false} value={ninSelfie} onChangeText={setNinSelfie}
+              placeholderTextColor={Colors.dark.textMuted} />
+            <View style={styles.modalActions}>
+              <TouchableOpacity style={styles.cancelBtn}
+                onPress={() => { setShowNinModal(false); setNinNumber(''); setNinSelfie(''); }}>
+                <Text style={styles.cancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.primaryBtn, ninSubmitting && {opacity: 0.6}]}
+                onPress={handleVerifyNin} disabled={ninSubmitting}>
+                {ninSubmitting ? <ActivityIndicator color="#FFF" size="small" /> :
+                  <Text style={styles.primaryBtnText}>Verify NIN</Text>}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* BVN Modal */}
+      <Modal visible={showBvnModal} transparent animationType="slide" onRequestClose={() => setShowBvnModal(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modal}>
+            <Text style={styles.modalTitle}>Verify BVN</Text>
+            <Text style={styles.modalDesc}>Enter your 11-digit BVN to enable bank account setup.</Text>
+            <Text style={styles.inputLabel}>BVN (11 digits)</Text>
+            <TextInput style={styles.modalInput} placeholder="22123456781" keyboardType="number-pad" maxLength={11}
+              value={bvnNumber} onChangeText={setBvnNumber} placeholderTextColor={Colors.dark.textMuted} />
+            <Text style={styles.inputLabel}>Selfie URL (optional)</Text>
+            <TextInput style={styles.modalInput} placeholder="https://example.com/selfie.jpg"
+              autoCapitalize="none" autoCorrect={false} value={bvnSelfie} onChangeText={setBvnSelfie}
+              placeholderTextColor={Colors.dark.textMuted} />
+            <View style={styles.modalActions}>
+              <TouchableOpacity style={styles.cancelBtn}
+                onPress={() => { setShowBvnModal(false); setBvnNumber(''); setBvnSelfie(''); }}>
+                <Text style={styles.cancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.primaryBtn, bvnSubmitting && {opacity: 0.6}]}
+                onPress={handleVerifyBvn} disabled={bvnSubmitting}>
+                {bvnSubmitting ? <ActivityIndicator color="#FFF" size="small" /> :
+                  <Text style={styles.primaryBtnText}>Verify BVN</Text>}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Bank Account Modal */}
+      <Modal visible={showBankModal} transparent animationType="slide" onRequestClose={() => setShowBankModal(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modal}>
+            <Text style={styles.modalTitle}>Add Payout Bank Account</Text>
+            <Text style={styles.modalDesc}>The name on this account MUST match your verified BVN/NIN name.</Text>
+            <Text style={styles.inputLabel}>Bank Name *</Text>
+            <ScrollView style={styles.pickerScroll} nestedScrollEnabled>
+              {BANKS.map(bank => (
+                <TouchableOpacity key={bank}
+                  style={[styles.pickerItem, selectedBank === bank && {backgroundColor: Colors.accentLight}]}
+                  onPress={() => setSelectedBank(bank)}>
+                  <Text style={[styles.pickerItemText, selectedBank === bank && {color: Colors.accent}]}>{bank}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+            <Text style={styles.inputLabel}>Account Number * (10 digits)</Text>
+            <TextInput style={styles.modalInput} placeholder="0123456789" keyboardType="number-pad" maxLength={10}
+              value={accountNumber} onChangeText={setAccountNumber} placeholderTextColor={Colors.dark.textMuted} />
+            <Text style={styles.inputLabel}>Account Holder Name (optional)</Text>
+            <TextInput style={styles.modalInput} placeholder="John Doe" value={accountName}
+              onChangeText={setAccountName} placeholderTextColor={Colors.dark.textMuted} />
+            <View style={styles.modalActions}>
+              <TouchableOpacity style={styles.cancelBtn}
+                onPress={() => { setShowBankModal(false); setSelectedBank(''); setAccountNumber(''); setAccountName(''); }}>
+                <Text style={styles.cancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.primaryBtn, bankSubmitting && {opacity: 0.6}]}
+                onPress={handleSetBankAccount} disabled={bankSubmitting}>
+                {bankSubmitting ? <ActivityIndicator color="#FFF" size="small" /> :
+                  <Text style={styles.primaryBtnText}>Save Account</Text>}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Info Card */}
       <View style={styles.infoCard}>
         <Text style={styles.infoTitle}>Why verify?</Text>
-        <Text style={styles.infoText}> Unlock higher transaction limits</Text>
-        <Text style={styles.infoText}> Build trust with buyers and sellers</Text>
-        <Text style={styles.infoText}> Withdraw funds to your bank account</Text>
-        <Text style={styles.infoText}> Get seller protection benefits</Text>
+        <Text style={styles.infoText}>✓ Unlock higher transaction limits</Text>
+        <Text style={styles.infoText}>✓ Build trust with buyers and sellers</Text>
+        <Text style={styles.infoText}>✓ Withdraw funds to your bank account</Text>
+        <Text style={styles.infoText}>✓ Get seller protection benefits</Text>
       </View>
     </ScrollView>
   );
@@ -5902,22 +6501,41 @@ const styles = StyleSheet.create({
   content: {padding: Spacing.lg, paddingBottom: 100},
   back: {color: Colors.accent, fontSize: FontSize.md, fontWeight: '500', marginBottom: Spacing.md},
   title: {fontSize: FontSize['4xl'], fontWeight: '700', color: Colors.light.text, marginBottom: Spacing.xl},
-  // Status
-  statusCard: {backgroundColor: '#161b22', borderWidth: 1, borderColor: '#30363d',
+  errorBanner: {backgroundColor: Colors.dangerLight, borderWidth: 1, borderColor: 'rgba(248,113,113,0.3)',
+    borderRadius: Radius.md, padding: Spacing.lg, marginBottom: Spacing.lg},
+  errorText: {color: Colors.danger, fontSize: FontSize.md, textAlign: 'center', fontWeight: '500'},
+  // Trust Score
+  scoreCard: {backgroundColor: '#161b22', borderWidth: 1, borderColor: '#30363d',
     borderRadius: Radius.xl, padding: Spacing.xl, marginBottom: Spacing.lg},
-  statusLabel: {fontSize: FontSize.sm, color: Colors.light.textMuted, marginBottom: 4},
-  statusValue: {fontSize: FontSize['3xl'], fontWeight: '700'},
-  verifiedCard: {backgroundColor: Colors.successLight, borderRadius: Radius.md,
-    padding: Spacing.lg, marginTop: Spacing.md, flexDirection: 'row', gap: Spacing.md},
-  verifiedIcon: {fontSize: 20},
-  verifiedText: {color: Colors.success, flex: 1, fontSize: FontSize.sm, lineHeight: 20},
-  rejectedCard: {backgroundColor: Colors.dangerLight, borderRadius: Radius.md,
-    padding: Spacing.lg, marginTop: Spacing.md, flexDirection: 'row', gap: Spacing.md},
-  rejectedIcon: {fontSize: 20},
-  rejectedText: {color: Colors.danger, flex: 1, fontSize: FontSize.sm, lineHeight: 20},
+  scoreRow: {flexDirection: 'row', alignItems: 'center'},
+  scoreCircle: {width: 56, height: 56, borderRadius: 28, borderWidth: 3,
+    justifyContent: 'center', alignItems: 'center', marginRight: Spacing.lg},
+  scoreText: {fontSize: 18, fontWeight: '700'},
+  scoreInfo: {flex: 1},
+  scoreTitle: {fontSize: FontSize.lg, fontWeight: '600', color: Colors.light.text},
+  scoreSubtitle: {fontSize: FontSize.sm, color: Colors.light.textMuted, marginTop: 2},
+  // Action cards
+  sectionTitle: {fontSize: FontSize.xl, fontWeight: '600', color: Colors.light.text, marginBottom: Spacing.md, marginTop: Spacing.lg},
+  actionCard: {backgroundColor: '#161b22', borderWidth: 1, borderColor: '#30363d',
+    borderRadius: Radius.xl, padding: Spacing.lg, marginBottom: Spacing.sm, flexDirection: 'row', alignItems: 'center'},
+  actionCardDone: {opacity: 0.7},
+  actionCardLeft: {flex: 1, flexDirection: 'row', alignItems: 'center'},
+  actionIcon: {width: 36, height: 36, borderRadius: 18,
+    justifyContent: 'center', alignItems: 'center', marginRight: Spacing.md},
+  actionIconText: {fontSize: 16, fontWeight: '700'},
+  actionCardInfo: {flex: 1},
+  actionCardTitle: {fontSize: FontSize.md, fontWeight: '600', color: Colors.light.text},
+  actionCardDesc: {fontSize: FontSize.xs, color: Colors.light.textMuted, marginTop: 2, lineHeight: 16},
+  actionBadge: {borderRadius: Radius.sm, paddingHorizontal: 8, paddingVertical: 3, marginLeft: 8},
+  actionBadgeText: {fontSize: 11, fontWeight: '600'},
+  // Status banner
+  statusBanner: {flexDirection: 'row', alignItems: 'center', marginVertical: Spacing.lg,
+    paddingVertical: Spacing.sm, paddingHorizontal: Spacing.md,
+    backgroundColor: '#0d1117', borderRadius: Radius.md},
+  statusLabel: {fontSize: FontSize.sm, color: Colors.light.textMuted},
+  statusValue: {fontSize: FontSize.md, fontWeight: '700'},
   // Documents
   section: {marginBottom: Spacing.xl},
-  sectionTitle: {fontSize: FontSize.xl, fontWeight: '600', color: Colors.light.text, marginBottom: Spacing.md},
   helpText: {fontSize: FontSize.sm, color: Colors.light.textSecondary, marginBottom: Spacing.lg, lineHeight: 20},
   docCard: {backgroundColor: '#0d1117', borderWidth: 1, borderColor: '#30363d',
     borderRadius: Radius.md, padding: Spacing.md, marginBottom: Spacing.sm},
@@ -5926,23 +6544,35 @@ const styles = StyleSheet.create({
   docStatus: {fontSize: FontSize.sm, fontWeight: '600'},
   docDate: {fontSize: 11, color: Colors.light.textMuted},
   docRejection: {fontSize: FontSize.xs, color: Colors.danger, marginTop: 2},
-  // Upload
+  resubmitLink: {fontSize: FontSize.sm, color: Colors.accent, fontWeight: '500', marginTop: 4},
+  // Upload grid
   docGrid: {flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm, marginBottom: Spacing.lg},
   docOption: {backgroundColor: '#0d1117', borderWidth: 1, borderColor: '#30363d',
     borderRadius: Radius.md, padding: Spacing.md, alignItems: 'center', width: '31%'},
   docOptionActive: {borderColor: Colors.accent, backgroundColor: Colors.accentLight},
   docOptionUsed: {opacity: 0.5},
-  docOptionIcon: {fontSize: 24, marginBottom: 4},
   docOptionLabel: {fontSize: 10, color: Colors.light.textSecondary, textAlign: 'center', fontWeight: '500'},
   docOptionLabelActive: {color: Colors.accent},
-  docUsedBadge: {color: Colors.success, fontSize: 16, position: 'absolute', top: 4, right: 8},
   uploadBtn: {backgroundColor: Colors.accent, borderRadius: Radius.lg, padding: Spacing.lg,
     alignItems: 'center', minHeight: 48, justifyContent: 'center'},
   uploadBtnText: {color: '#000', fontWeight: '700', fontSize: FontSize.xl},
-  // Error
-  errorBanner: {backgroundColor: Colors.dangerLight, borderWidth: 1, borderColor: 'rgba(248,113,113,0.3)',
-    borderRadius: Radius.md, padding: Spacing.lg, marginBottom: Spacing.lg},
-  errorText: {color: Colors.danger, fontSize: FontSize.md, textAlign: 'center', fontWeight: '500'},
+  // Modals
+  modalOverlay: {flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end'},
+  modal: {backgroundColor: '#161b22', borderTopLeftRadius: Radius.xl, borderTopRightRadius: Radius.xl,
+    padding: Spacing.xl, maxHeight: '80%'},
+  modalTitle: {fontSize: FontSize['2xl'], fontWeight: '700', color: Colors.light.text, marginBottom: Spacing.sm},
+  modalDesc: {fontSize: FontSize.sm, color: Colors.light.textSecondary, marginBottom: Spacing.lg, lineHeight: 20},
+  inputLabel: {fontSize: FontSize.sm, fontWeight: '600', color: Colors.light.text, marginBottom: 6, marginTop: Spacing.md},
+  modalInput: {backgroundColor: '#0d1117', borderWidth: 1.5, borderColor: '#30363d',
+    borderRadius: Radius.lg, padding: Spacing.md, color: '#e6edf3', fontSize: FontSize.md, marginBottom: Spacing.sm},
+  modalActions: {flexDirection: 'row', justifyContent: 'flex-end', gap: Spacing.md, marginTop: Spacing.lg},
+  cancelBtn: {paddingVertical: Spacing.md, paddingHorizontal: Spacing.xl},
+  cancelBtnText: {color: Colors.light.textMuted, fontSize: FontSize.md, fontWeight: '500'},
+  primaryBtn: {backgroundColor: Colors.accent, borderRadius: Radius.lg, paddingVertical: Spacing.md, paddingHorizontal: Spacing.xl},
+  primaryBtnText: {color: '#000', fontWeight: '700', fontSize: FontSize.md},
+  pickerScroll: {maxHeight: 160, backgroundColor: '#0d1117', borderRadius: Radius.md, marginBottom: Spacing.sm},
+  pickerItem: {paddingVertical: 10, paddingHorizontal: Spacing.md, borderBottomWidth: 1, borderBottomColor: '#30363d'},
+  pickerItemText: {fontSize: FontSize.sm, color: Colors.light.textSecondary},
   // Info
   infoCard: {backgroundColor: '#0d1117', borderWidth: 1, borderColor: '#30363d',
     borderRadius: Radius.md, padding: Spacing.lg, marginBottom: Spacing.xl},
@@ -6700,6 +7330,403 @@ const styles = StyleSheet.create({
 
 ```
 
+## File: src/screens/transactions/EscrowCreationScreen.tsx
+
+```tsx
+/**
+ * Escrow Creation Screen
+ *
+ * Allows the authenticated user to create a new escrow transaction:
+ * 1. Enter the seller's Escrow ID → resolves to seller name/trust
+ * 2. Enter amount, description, timeline
+ * 3. Create the escrow → navigates to TransactionDetail
+ *
+ * Adapted from .RN version to use .Mobile's modular API (escrowApi).
+ */
+
+import React, {useState, useCallback} from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  ActivityIndicator,
+  Alert,
+  TextInput,
+} from 'react-native';
+import {escrowApi} from '../../api/escrow';
+import {parseApiError} from '../../api/client';
+import {Colors, Spacing, FontSize, Radius} from '../../theme';
+
+interface ResolvedSeller {
+  id: string;
+  firstName: string;
+  lastName: string;
+  trustBand: string;
+  trustScore: number;
+}
+
+export default function EscrowCreationScreen({navigation}: any) {
+  // Step 1: Resolve seller
+  const [sellerId, setSellerId] = useState('');
+  const [seller, setSeller] = useState<ResolvedSeller | null>(null);
+  const [resolving, setResolving] = useState(false);
+  const [resolved, setResolved] = useState(false);
+
+  // Step 2: Transaction details
+  const [amount, setAmount] = useState('');
+  const [currency] = useState('NGN');
+  const [description, setDescription] = useState('');
+  const [timelineDays, setTimelineDays] = useState('7');
+
+  // Submission
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleResolveSeller = useCallback(async () => {
+    const clean = sellerId.replace(/-/g, '').trim();
+    if (!clean || clean.length < 5) {
+      Alert.alert('Error', 'Please enter a valid Escrow ID');
+      return;
+    }
+    setResolving(true);
+    setSeller(null);
+    try {
+      const result = await escrowApi.resolveEscrowId(clean);
+      setSeller({
+        id: result.id,
+        firstName: result.firstName,
+        lastName: result.lastName,
+        trustBand: result.trustBand,
+        trustScore: result.trustScore,
+      });
+      setResolved(true);
+    } catch (err: any) {
+      const apiErr = parseApiError(err);
+      Alert.alert('Not Found', apiErr.message || 'No user found with that Escrow ID');
+      setSeller(null);
+      setResolved(false);
+    } finally {
+      setResolving(false);
+    }
+  }, [sellerId]);
+
+  const handleCreateEscrow = useCallback(async () => {
+    if (!seller) {
+      Alert.alert('Error', 'Please resolve the seller first');
+      return;
+    }
+    const amt = parseFloat(amount);
+    if (!amt || amt <= 0) {
+      Alert.alert('Error', 'Please enter a valid amount');
+      return;
+    }
+    if (amt > 50000000) {
+      Alert.alert('Error', 'Amount cannot exceed NGN 50,000,000');
+      return;
+    }
+    if (!description.trim()) {
+      Alert.alert('Error', 'Please describe the transaction');
+      return;
+    }
+    const days = parseInt(timelineDays, 10);
+    if (!days || days < 1 || days > 90) {
+      Alert.alert('Error', 'Timeline must be between 1 and 90 days');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const txn = await escrowApi.create({
+        sellerId: seller.id,
+        amount: amt,
+        currency: currency,
+        description: description.trim(),
+        timelineDays: days,
+      });
+      Alert.alert('Escrow Created!', 'Reference: ' + (txn.reference || txn.id?.substring(0, 8)), [
+        {
+          text: 'View Transaction',
+          onPress: () => {
+            navigation.replace('TransactionDetail', {id: txn.id});
+          },
+        },
+        {
+          text: 'Done',
+          style: 'cancel',
+        },
+      ]);
+    } catch (err: any) {
+      const apiErr = parseApiError(err);
+      Alert.alert('Error', apiErr.message || 'Failed to create escrow');
+    } finally {
+      setSubmitting(false);
+    }
+  }, [seller, amount, currency, description, timelineDays, navigation]);
+
+  const handleReset = useCallback(() => {
+    setSellerId('');
+    setSeller(null);
+    setResolved(false);
+    setAmount('');
+    setDescription('');
+    setTimelineDays('7');
+  }, []);
+
+  const trustColor = (band: string) => {
+    switch (band) {
+      case 'Excellent': return '#00C853';
+      case 'Average': return '#F59E0B';
+      default: return '#FF3B30';
+    }
+  };
+
+  return (
+    <View style={styles.container}>
+      {/* Header */}
+      <View style={styles.header}>
+        <TouchableOpacity onPress={() => navigation.goBack()}>
+          <Text style={styles.backButton}>← Back</Text>
+        </TouchableOpacity>
+        <Text style={styles.headerTitle}>New Escrow</Text>
+        <View style={{width: 60}} />
+      </View>
+
+      <ScrollView
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled">
+        <Text style={styles.pageDesc}>
+          Create a secure escrow. Funds are held by PayGuard and only released when both parties confirm.
+        </Text>
+
+        {/* Step 1: Seller Lookup */}
+        <View style={styles.card}>
+          <Text style={styles.stepLabel}>Step 1</Text>
+          <Text style={styles.sectionTitle}>Seller Escrow ID</Text>
+          <Text style={styles.sectionDesc}>
+            Enter the seller's Escrow ID to look up their identity.
+          </Text>
+
+          <TextInput
+            style={[styles.input, resolved && styles.inputDone]}
+            placeholder="e.g. 7K4M-8QRT-C"
+            autoCapitalize="characters"
+            autoCorrect={false}
+            value={sellerId}
+            onChangeText={(t) => {
+              setSellerId(t.toUpperCase());
+              if (resolved) { setResolved(false); setSeller(null); }
+            }}
+            editable={!resolved}
+            placeholderTextColor={Colors.dark.textMuted}
+          />
+
+          {resolved && seller ? (
+            <View style={styles.sellerInfo}>
+              <View style={styles.sellerAvatar}>
+                <Text style={styles.sellerAvatarText}>
+                  {seller.firstName[0]}{seller.lastName[0]}
+                </Text>
+              </View>
+              <View style={styles.sellerDetails}>
+                <Text style={styles.sellerName}>{seller.firstName} {seller.lastName}</Text>
+                <View style={styles.sellerTrustRow}>
+                  <View style={[styles.trustDot, {backgroundColor: trustColor(seller.trustBand)}]} />
+                  <Text style={[styles.trustText, {color: trustColor(seller.trustBand)}]}>
+                    {seller.trustBand} ({seller.trustScore})
+                  </Text>
+                </View>
+              </View>
+              <TouchableOpacity onPress={handleReset} activeOpacity={0.7}>
+                <Text style={styles.changeBtn}>Change</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <TouchableOpacity
+              style={[styles.resolveBtn, resolving && {opacity: 0.6}]}
+              onPress={handleResolveSeller}
+              disabled={resolving}>
+              {resolving ? (
+                <ActivityIndicator color="#000" size="small" />
+              ) : (
+                <Text style={styles.resolveBtnText}>Look Up Seller</Text>
+              )}
+            </TouchableOpacity>
+          )}
+        </View>
+
+        {/* Step 2: Transaction Details */}
+        {resolved && seller && (
+          <View style={styles.card}>
+            <Text style={styles.stepLabel}>Step 2</Text>
+            <Text style={styles.sectionTitle}>Transaction Details</Text>
+
+            <Text style={styles.inputLabel}>Amount *</Text>
+            <View style={styles.amountRow}>
+              <View style={styles.currencyBadge}>
+                <Text style={styles.currencyText}>{currency}</Text>
+              </View>
+              <TextInput
+                style={[styles.input, styles.amountInput]}
+                placeholder="0.00"
+                keyboardType="decimal-pad"
+                value={amount}
+                onChangeText={setAmount}
+                placeholderTextColor={Colors.dark.textMuted}
+              />
+            </View>
+
+            {parseFloat(amount) > 0 && (
+              <View style={styles.feePreview}>
+                <View style={styles.feeRow}>
+                  <Text style={styles.feeLabel}>Platform Fee (1%)</Text>
+                  <Text style={styles.feeValue}>-₦{(parseFloat(amount) * 0.01).toFixed(2)}</Text>
+                </View>
+                <View style={styles.feeRow}>
+                  <Text style={styles.feeLabel}>Seller Payout</Text>
+                  <Text style={styles.feeValueBold}>₦{(parseFloat(amount) * 0.99).toFixed(2)}</Text>
+                </View>
+              </View>
+            )}
+
+            <Text style={styles.inputLabel}>Description *</Text>
+            <TextInput
+              style={[styles.input, styles.textArea]}
+              placeholder="What are you buying/selling? Include key details..."
+              multiline
+              numberOfLines={3}
+              maxLength={1000}
+              value={description}
+              onChangeText={setDescription}
+              placeholderTextColor={Colors.dark.textMuted}
+            />
+            <Text style={styles.charCount}>{description.length}/1000</Text>
+
+            <Text style={styles.inputLabel}>Inspection Window (days) *</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="7"
+              keyboardType="number-pad"
+              maxLength={2}
+              value={timelineDays}
+              onChangeText={setTimelineDays}
+              placeholderTextColor={Colors.dark.textMuted}
+            />
+            <Text style={styles.inputHint}>
+              Buyer has this many days to inspect the item before auto-release.
+            </Text>
+
+            <TouchableOpacity
+              style={[styles.createBtn, submitting && {opacity: 0.6}]}
+              onPress={handleCreateEscrow}
+              disabled={submitting}>
+              {submitting ? (
+                <ActivityIndicator color="#FFF" size="small" />
+              ) : (
+                <Text style={styles.createBtnText}>Create Escrow</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {/* Info Box */}
+        <View style={styles.infoBox}>
+          <Text style={styles.infoIcon}>🔒</Text>
+          <Text style={styles.infoText}>
+            PayGuard holds funds in escrow until both parties confirm satisfaction. A 1% platform fee is deducted from the seller's payout.
+          </Text>
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {flex: 1, backgroundColor: '#000'},
+  header: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    paddingHorizontal: Spacing.lg, paddingVertical: Spacing.md,
+    borderBottomWidth: 1, borderBottomColor: '#30363d',
+  },
+  backButton: {color: Colors.accent, fontSize: FontSize.md, fontWeight: '500'},
+  headerTitle: {fontSize: FontSize.xl, fontWeight: '700', color: Colors.light.text},
+  content: {padding: 16, paddingBottom: 40},
+  pageDesc: {fontSize: 13, color: Colors.light.textSecondary, lineHeight: 18, marginBottom: 20},
+
+  card: {
+    backgroundColor: '#161b22', borderWidth: 1, borderColor: '#30363d',
+    borderRadius: Radius.xl, padding: Spacing.xl, marginBottom: Spacing.lg,
+  },
+  stepLabel: {
+    fontSize: 10, fontWeight: '700', color: Colors.accent,
+    textTransform: 'uppercase', letterSpacing: 1, marginBottom: 4,
+  },
+  sectionTitle: {fontSize: 16, fontWeight: '700', color: Colors.light.text, marginBottom: 4},
+  sectionDesc: {fontSize: 12, color: Colors.light.textSecondary, marginBottom: 14, lineHeight: 16},
+
+  inputLabel: {fontSize: 12, fontWeight: '600', color: Colors.light.text, marginBottom: 6, marginTop: 12},
+  input: {
+    backgroundColor: '#0d1117', borderWidth: 1, borderColor: '#30363d',
+    borderRadius: Radius.lg, paddingHorizontal: 14, paddingVertical: 12,
+    fontSize: 15, color: '#e6edf3',
+  },
+  inputDone: {borderColor: '#D1FAE5', backgroundColor: '#0d1117'},
+  inputHint: {fontSize: 11, color: Colors.light.textMuted, marginTop: 4},
+  textArea: {minHeight: 80, textAlignVertical: 'top'},
+  charCount: {fontSize: 10, color: Colors.light.textMuted, textAlign: 'right', marginTop: 4},
+
+  amountRow: {flexDirection: 'row', alignItems: 'center', gap: 10},
+  currencyBadge: {
+    backgroundColor: Colors.accentLight, borderRadius: Radius.lg, paddingHorizontal: 14,
+    paddingVertical: 12, borderWidth: 1, borderColor: 'rgba(212,175,55,0.3)',
+  },
+  currencyText: {fontSize: 15, fontWeight: '700', color: Colors.accent},
+  amountInput: {flex: 1, fontSize: 20, fontWeight: '700'},
+
+  feePreview: {backgroundColor: '#0d1117', borderRadius: 10, padding: 12, marginTop: 8},
+  feeRow: {flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4},
+  feeLabel: {fontSize: 12, color: Colors.light.textSecondary},
+  feeValue: {fontSize: 12, color: Colors.light.textSecondary},
+  feeValueBold: {fontSize: 13, fontWeight: '700', color: Colors.light.text},
+
+  resolveBtn: {
+    backgroundColor: Colors.accent, borderRadius: Radius.lg, paddingVertical: 12,
+    alignItems: 'center', marginTop: 12,
+  },
+  resolveBtnText: {color: '#000', fontSize: 14, fontWeight: '600'},
+
+  sellerInfo: {
+    flexDirection: 'row', alignItems: 'center',
+    backgroundColor: '#0d1117', borderRadius: 12, padding: 14, marginTop: 8,
+    borderWidth: 1, borderColor: '#30363d',
+  },
+  sellerAvatar: {
+    width: 44, height: 44, borderRadius: 22,
+    backgroundColor: Colors.accent, justifyContent: 'center', alignItems: 'center', marginRight: 12,
+  },
+  sellerAvatarText: {color: '#000', fontSize: 16, fontWeight: '700'},
+  sellerDetails: {flex: 1},
+  sellerName: {fontSize: 15, fontWeight: '700', color: Colors.light.text},
+  sellerTrustRow: {flexDirection: 'row', alignItems: 'center', marginTop: 4},
+  trustDot: {width: 8, height: 8, borderRadius: 4, marginRight: 6},
+  trustText: {fontSize: 12, fontWeight: '600'},
+  changeBtn: {fontSize: 13, color: Colors.accent, fontWeight: '600'},
+
+  createBtn: {
+    backgroundColor: '#00C853', borderRadius: Radius.xl, paddingVertical: 16,
+    alignItems: 'center', marginTop: 20,
+  },
+  createBtnText: {color: '#FFF', fontSize: 16, fontWeight: '700'},
+
+  infoBox: {
+    flexDirection: 'row', backgroundColor: Colors.accentLight, borderRadius: Radius.lg,
+    padding: 14, alignItems: 'flex-start',
+  },
+  infoIcon: {fontSize: 16, marginRight: 10, marginTop: 1},
+  infoText: {flex: 1, fontSize: 12, color: Colors.accent, lineHeight: 17},
+});
+
+```
+
 ## File: src/screens/transactions/TransactionDetailScreen.tsx
 
 ```tsx
@@ -7344,7 +8371,7 @@ export default function TransactionsScreen({navigation}: any) {
       <View style={styles.header}>
         <Text style={styles.title}>Escrows</Text>
         <TouchableOpacity style={styles.newBtn}
-          onPress={() => navigation.navigate('Wallet')}>
+          onPress={() => navigation.navigate('CreateEscrow')}>
           <Text style={styles.newBtnText}>+ New</Text>
         </TouchableOpacity>
       </View>
@@ -7368,7 +8395,7 @@ export default function TransactionsScreen({navigation}: any) {
       {filtered.length === 0 ? (
         <EmptyState icon="" title="No transactions found"
           message="Create a new escrow to start trading securely."
-          actionLabel="Create Escrow" onAction={() => navigation.navigate('Wallet')} />
+          actionLabel="Create Escrow" onAction={() => navigation.navigate('CreateEscrow')} />
       ) : (
         filtered.map(txn => (
           <TouchableOpacity key={txn.id} style={styles.txnCard}
@@ -7432,174 +8459,6 @@ const styles = StyleSheet.create({
   txnMeta: {flexDirection: 'row', justifyContent: 'space-between', marginTop: Spacing.sm},
   txnDate: {fontSize: FontSize.xs, color: Colors.light.textMuted},
   txnMetaText: {fontSize: FontSize.xs, color: Colors.light.textMuted},
-});
-
-```
-
-## File: src/screens/wallet/WalletScreen.tsx
-
-```tsx
-import React, {useState, useEffect, useCallback, useRef} from 'react';
-import {View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl} from 'react-native';
-import {walletApi} from '../../api/wallet';
-import {WalletResult, WalletTransaction} from '../../types';
-import {Colors, Spacing, FontSize, Radius} from '../../theme';
-import LoadingSpinner from '../../components/LoadingSpinner';
-import EmptyState from '../../components/EmptyState';
-
-export default function WalletScreen() {
-  const [wallet, setWallet] = useState<WalletResult | null>(null);
-  const [txns, setTxns] = useState<WalletTransaction[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [page, setPage] = useState(1);
-  const [hasMore, setHasMore] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const mountedRef = useRef(true);
-
-  const loadData = useCallback(async () => {
-    try {
-      const [w, t] = await Promise.all([walletApi.getBalance(), walletApi.getTransactions(1, 20)]);
-      if (mountedRef.current) {
-        setWallet(w);
-        setTxns(t);
-        setHasMore(t.length >= 20);
-        setPage(1);
-      }
-    } catch {}
-  }, []);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    (async () => {
-      try {
-        await loadData();
-      } finally {
-        if (mountedRef.current) {
-          setLoading(false);
-        }
-      }
-    })();
-    return () => { mountedRef.current = false; };
-  }, [loadData]);
-
-  const onRefresh = async () => {
-    setRefreshing(true);
-    await loadData();
-    setRefreshing(false);
-  };
-
-  const loadMore = async () => {
-    if (loadingMore || !hasMore) return;
-    setLoadingMore(true);
-    try {
-      const next = page + 1;
-      const data = await walletApi.getTransactions(next, 20);
-      setTxns(prev => [...prev, ...data]);
-      setHasMore(data.length >= 20);
-      setPage(next);
-    } catch {}
-    setLoadingMore(false);
-  };
-
-  if (loading) return <LoadingSpinner />;
-
-  return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.accent} />}>
-      {wallet && (
-        <>
-          <View style={styles.walletCard}>
-            <View style={styles.walletHeader}>
-              <View><Text style={styles.walletLabel}>Available Balance</Text>
-                <Text style={styles.walletBalance}>{wallet.balance.toLocaleString(undefined, {minimumFractionDigits: 2})}
-                  <Text style={styles.walletCurrency}> {wallet.currency}</Text></Text></View>
-              <Text style={styles.walletStatus}>{wallet.status}</Text>
-            </View>
-          </View>
-          <View style={styles.breakdown}>
-            {[
-              {l: 'Available', v: wallet.balance.toFixed(2), c: Colors.light.text},
-              {l: 'Locked', v: wallet.lockedBalance?.toFixed(2) || '0.00', c: Colors.escrow},
-              {l: 'Pending', v: wallet.pendingBalance?.toFixed(2) || '0.00', c: Colors.warning},
-              {l: 'Withdrawable', v: wallet.balance.toFixed(2), c: Colors.success},
-            ].map((item, i) => (
-              <View key={i} style={styles.breakItem}>
-                <Text style={styles.breakLabel}>{item.l}</Text>
-                <Text style={[styles.breakValue, {color: item.c}]}>{item.v}</Text>
-              </View>
-            ))}
-          </View>
-        </>
-      )}
-
-      <Text style={styles.sectionTitle}>Transaction History</Text>
-      {txns.length === 0 ? (
-        <EmptyState icon="" title="No transactions" message="Your wallet activity will appear here." />
-      ) : (
-        txns.map(tx => {
-          const isCredit = tx.type.toLowerCase() === 'credit';
-          return (
-            <View key={tx.id} style={styles.txCard}>
-              <View style={styles.txRow}>
-                <View style={styles.txInfo}>
-                  <View style={styles.txTypeRow}>
-                    <Text style={[styles.txBadge, {backgroundColor: isCredit ? 'rgba(63,185,80,0.15)' : 'rgba(248,81,73,0.15)'}]}>
-                      <Text style={{color: isCredit ? Colors.success : Colors.danger, fontWeight: '600', fontSize: 11}}> {tx.type} </Text>
-                    </Text>
-                    <Text style={styles.txRef}>{tx.reference}</Text>
-                  </View>
-                  <Text style={styles.txDesc}>{tx.description || ''}</Text>
-                  <Text style={styles.txDate}>{new Date(tx.createdAt).toLocaleDateString()}</Text>
-                </View>
-                <Text style={[styles.txAmount, {color: isCredit ? Colors.success : Colors.danger}]}>
-                  {isCredit ? '+' : '-'}{tx.amount.toFixed(2)}
-                </Text>
-              </View>
-              <Text style={styles.txBal}>Bal: {tx.balanceAfter.toFixed(2)}</Text>
-            </View>
-          );
-        })
-      )}
-      {hasMore && (
-        <TouchableOpacity style={styles.loadMore} onPress={loadMore} disabled={loadingMore}>
-          <Text style={styles.loadMoreText}>{loadingMore ? 'Loading...' : 'Load More'}</Text>
-        </TouchableOpacity>
-      )}
-    </ScrollView>
-  );
-}
-
-const styles = StyleSheet.create({
-  container: {flex: 1, backgroundColor: '#000'},
-  content: {padding: Spacing.lg, paddingBottom: 100},
-  walletCard: {backgroundColor: '#0A2540', borderRadius: Radius.xl, padding: Spacing['2xl'], marginBottom: Spacing.lg, overflow: 'hidden'},
-  walletHeader: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start'},
-  walletLabel: {fontSize: FontSize.sm, color: 'rgba(255,255,255,0.65)', marginBottom: 4},
-  walletBalance: {fontSize: 36, fontWeight: '700', color: '#fff', letterSpacing: -1},
-  walletCurrency: {fontSize: FontSize.xl, fontWeight: '500', opacity: 0.7},
-  walletStatus: {fontSize: 11, fontWeight: '600', backgroundColor: 'rgba(255,255,255,0.1)',
-    color: 'rgba(255,255,255,0.8)', paddingHorizontal: 8, paddingVertical: 4, borderRadius: Radius.pill},
-  breakdown: {flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.md, marginBottom: Spacing.xl},
-  breakItem: {backgroundColor: '#0d1117', borderWidth: 1, borderColor: '#30363d',
-    borderRadius: Radius.md, padding: Spacing.md, width: '47%'},
-  breakLabel: {fontSize: 11, fontWeight: '500', color: Colors.light.textMuted, textTransform: 'uppercase'},
-  breakValue: {fontSize: FontSize.xl, fontWeight: '700', marginTop: 4},
-  sectionTitle: {fontSize: FontSize.xl, fontWeight: '600', color: Colors.light.text, marginBottom: Spacing.md, marginTop: Spacing.md},
-  txCard: {backgroundColor: '#161b22', borderWidth: 1, borderColor: '#30363d',
-    borderRadius: Radius.md, padding: Spacing.lg, marginBottom: Spacing.sm},
-  txRow: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start'},
-  txInfo: {flex: 1},
-  txTypeRow: {flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, marginBottom: 4},
-  txBadge: {borderRadius: Radius.pill, overflow: 'hidden'},
-  txRef: {fontSize: FontSize.xs, color: Colors.light.textMuted},
-  txDesc: {fontSize: FontSize.xs, color: Colors.light.textSecondary, marginTop: 2},
-  txDate: {fontSize: 11, color: Colors.light.textMuted, marginTop: 4},
-  txAmount: {fontSize: FontSize.xl, fontWeight: '700'},
-  txBal: {fontSize: 11, color: Colors.light.textMuted, marginTop: 4},
-  loadMore: {backgroundColor: '#0d1117', borderWidth: 1, borderColor: '#30363d',
-    borderRadius: Radius.lg, padding: Spacing.md, alignItems: 'center', marginTop: Spacing.sm},
-  loadMoreText: {color: Colors.accent, fontWeight: '600', fontSize: FontSize.md},
 });
 
 ```
