@@ -677,6 +677,17 @@ using (var scope = app.Services.CreateScope())
     try
     {
         var adminCtx = scope.ServiceProvider.GetRequiredService<PayGuard.Admin.Infrastructure.AdminDbContext>();
+
+        // Bootstrap missing SystemConfiguration columns if table already exists but lacks them
+        try { await adminCtx.Database.ExecuteSqlRawAsync(@"
+            ALTER TABLE admin.system_configurations ADD COLUMN IF NOT EXISTS ""Category"" integer NOT NULL DEFAULT 0;
+            ALTER TABLE admin.system_configurations ADD COLUMN IF NOT EXISTS ""Tier"" integer NOT NULL DEFAULT 1;
+            ALTER TABLE admin.system_configurations ADD COLUMN IF NOT EXISTS ""ValueType"" integer NOT NULL DEFAULT 0;
+            ALTER TABLE admin.system_configurations ADD COLUMN IF NOT EXISTS ""IsSecret"" boolean NOT NULL DEFAULT false;
+            ALTER TABLE admin.system_configurations ADD COLUMN IF NOT EXISTS ""Version"" integer NOT NULL DEFAULT 1;
+            ALTER TABLE admin.system_configurations ADD COLUMN IF NOT EXISTS ""UpdatedBy"" uuid;
+        "); } catch (Exception ex) { Log.Warning(ex, "Could not bootstrap SystemConfiguration columns"); }
+
         await adminCtx.Database.ExecuteSqlRawAsync(@"
             INSERT INTO admin.system_configurations (""Id"", ""Key"", ""Value"", ""Description"", ""CreatedAt"", ""UpdatedAt"")
             VALUES (gen_random_uuid(), 'mock.enabled', 'true',

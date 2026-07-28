@@ -44,7 +44,7 @@ function toast(message, type = 'info') {
 
 // ── Loading ──────────────────────────────────────────
 function renderLoading() {
-    document.getElementById('app').innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+    document.getElementById('app').innerHTML = '<div class="loading"><div class="spinner"></div></div></div>';
 }
 
 // ── API ───────────────────────────────────────────────
@@ -1181,7 +1181,7 @@ async function loadAuditLogs() {
             <button onclick="applyAuditFilters()" class="btn btn-primary" style="padding:8px 16px;border-radius:8px;font-size:13px;">Search</button>
             <button onclick="clearAuditFilters()" class="btn btn-secondary" style="padding:8px 16px;border-radius:8px;font-size:13px;">Clear</button>
         </div>
-        <div class="loading"><div class="spinner"></div></div>`;
+        <div id="auditResults"><div class="loading"><div class="spinner"></div></div></div>`;
 
     await fetchAuditLogs();
 }
@@ -1208,6 +1208,7 @@ async function clearAuditFilters() {
 
 async function fetchAuditLogs() {
     const main = document.getElementById('mainContent');
+    const ac = document.getElementById('auditResults') || main;
     const params = new URLSearchParams({ page: state.page, pageSize: state.pageSize });
     if (state.auditSearch) params.set('search', state.auditSearch);
     if (state.auditActorType) params.set('actorType', state.auditActorType);
@@ -1216,7 +1217,7 @@ async function fetchAuditLogs() {
     if (state.auditToDate) params.set('toDate', state.auditToDate);
 
     const res = await apiGet(`/audit-logs?${params.toString()}`);
-    if (!res) { main.innerHTML = '<p>Failed to load audit logs</p>'; return; }
+    if (!res) { ac.innerHTML = '<p>Failed to load audit logs</p>'; return; }
 
     state.totalCount = res.totalCount || 0;
     const items = res.items || [];
