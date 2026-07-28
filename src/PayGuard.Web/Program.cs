@@ -626,6 +626,54 @@ using (var scope = app.Services.CreateScope())
     try
     {
         var adminCtx = scope.ServiceProvider.GetRequiredService<PayGuard.Admin.Infrastructure.AdminDbContext>();
+        // Ensure system_configurations has all columns required by the entity
+        await adminCtx.Database.ExecuteSqlRawAsync(
+            "ALTER TABLE admin.system_configurations ADD COLUMN IF NOT EXISTS \"Category\" integer NOT NULL DEFAULT 0");
+        await adminCtx.Database.ExecuteSqlRawAsync(
+            "ALTER TABLE admin.system_configurations ADD COLUMN IF NOT EXISTS \"Tier\" integer NOT NULL DEFAULT 1");
+        await adminCtx.Database.ExecuteSqlRawAsync(
+            "ALTER TABLE admin.system_configurations ADD COLUMN IF NOT EXISTS \"ValueType\" integer NOT NULL DEFAULT 0");
+        await adminCtx.Database.ExecuteSqlRawAsync(
+            "ALTER TABLE admin.system_configurations ADD COLUMN IF NOT EXISTS \"IsSecret\" boolean NOT NULL DEFAULT false");
+        await adminCtx.Database.ExecuteSqlRawAsync(
+            "ALTER TABLE admin.system_configurations ADD COLUMN IF NOT EXISTS \"Version\" integer NOT NULL DEFAULT 1");
+        await adminCtx.Database.ExecuteSqlRawAsync(
+            "ALTER TABLE admin.system_configurations ADD COLUMN IF NOT EXISTS \"UpdatedBy\" uuid");
+        Log.Information("SystemConfiguration columns bootstrapped");
+
+        // Ensure AspNetUsers has all ApplicationUser columns required by the entity
+        await adminCtx.Database.ExecuteSqlRawAsync(@"
+            ALTER TABLE identity.""AspNetUsers""
+                ADD COLUMN IF NOT EXISTS ""FirstName"" text NOT NULL DEFAULT '',
+                ADD COLUMN IF NOT EXISTS ""LastName"" text NOT NULL DEFAULT '',
+                ADD COLUMN IF NOT EXISTS ""Username"" text,
+                ADD COLUMN IF NOT EXISTS ""DeviceId"" text,
+                ADD COLUMN IF NOT EXISTS ""KYCStatus"" integer NOT NULL DEFAULT 0,
+                ADD COLUMN IF NOT EXISTS ""TrustScore"" numeric(18,2) NOT NULL DEFAULT 0,
+                ADD COLUMN IF NOT EXISTS ""BuyerTrustScore"" numeric(18,2) NOT NULL DEFAULT 0,
+                ADD COLUMN IF NOT EXISTS ""KybVerified"" boolean NOT NULL DEFAULT false,
+                ADD COLUMN IF NOT EXISTS ""EmailVerified"" boolean NOT NULL DEFAULT false,
+                ADD COLUMN IF NOT EXISTS ""PhoneVerified"" boolean NOT NULL DEFAULT false,
+                ADD COLUMN IF NOT EXISTS ""CreatedAt"" timestamp with time zone NOT NULL DEFAULT NOW(),
+                ADD COLUMN IF NOT EXISTS ""LastLoginAt"" timestamp with time zone,
+                ADD COLUMN IF NOT EXISTS ""UserType"" integer NOT NULL DEFAULT 0,
+                ADD COLUMN IF NOT EXISTS ""EscrowId"" text,
+                ADD COLUMN IF NOT EXISTS ""BuyerEscrowId"" text,
+                ADD COLUMN IF NOT EXISTS ""NinVerified"" boolean NOT NULL DEFAULT false,
+                ADD COLUMN IF NOT EXISTS ""NinVerificationRef"" text,
+                ADD COLUMN IF NOT EXISTS ""BvnVerified"" boolean NOT NULL DEFAULT false,
+                ADD COLUMN IF NOT EXISTS ""BvnVerificationRef"" text,
+                ADD COLUMN IF NOT EXISTS ""FaceMatched"" boolean NOT NULL DEFAULT false,
+                ADD COLUMN IF NOT EXISTS ""FaceMatchRef"" text,
+                ADD COLUMN IF NOT EXISTS ""NinVerifiedOptimized"" boolean NOT NULL DEFAULT false,
+                ADD COLUMN IF NOT EXISTS ""BvnVerifiedOptimized"" boolean NOT NULL DEFAULT false,
+                ADD COLUMN IF NOT EXISTS ""NinNumber"" text,
+                ADD COLUMN IF NOT EXISTS ""BankName"" text,
+                ADD COLUMN IF NOT EXISTS ""BankAccountNumber"" text,
+                ADD COLUMN IF NOT EXISTS ""BankAccountName"" text,
+                ADD COLUMN IF NOT EXISTS ""BankVerificationRef"" text");
+        Log.Information("AspNetUsers ApplicationUser columns bootstrapped");
+
         await adminCtx.Database.ExecuteSqlRawAsync(@"
             INSERT INTO admin.system_configurations (""Id"", ""Key"", ""Value"", ""Description"", ""CreatedAt"", ""UpdatedAt"")
             VALUES (gen_random_uuid(), 'mock.enabled', 'true',
