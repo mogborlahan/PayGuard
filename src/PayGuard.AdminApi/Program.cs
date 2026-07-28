@@ -455,6 +455,34 @@ using (var scope = app.Services.CreateScope())
     }
     catch (Exception ex) { Log.Warning(ex, "Could not bootstrap telephony cost logs table"); }
 
+    // Ledger Entries Table (append-only financial audit trail)
+    try
+    {
+        var escrowCtx = scope.ServiceProvider.GetRequiredService<PayGuard.Escrow.Infrastructure.EscrowDbContext>();
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE TABLE IF NOT EXISTS escrow.ledger_entries (
+                ""Id"" uuid NOT NULL, ""TransactionId"" uuid NOT NULL,
+                ""EntryType"" integer NOT NULL, ""AmountKobo"" bigint NOT NULL,
+                ""BalanceKobo"" bigint NOT NULL, ""ActorId"" uuid NOT NULL,
+                ""ExternalReference"" character varying(50),
+                ""Reason"" character varying(500),
+                ""CreatedAt"" timestamp with time zone NOT NULL,
+                ""UpdatedAt"" timestamp with time zone NOT NULL,
+                PRIMARY KEY (""Id""))
+        ");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE INDEX IF NOT EXISTS IX_ledger_entries_TransactionId
+            ON escrow.ledger_entries (""TransactionId"")");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE INDEX IF NOT EXISTS IX_ledger_entries_EntryType
+            ON escrow.ledger_entries (""EntryType"")");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE INDEX IF NOT EXISTS IX_ledger_entries_CreatedAt
+            ON escrow.ledger_entries (""CreatedAt"")");
+        Log.Information("Ledger entries table bootstrapped");
+    }
+    catch (Exception ex) { Log.Warning(ex, "Could not bootstrap ledger entries table"); }
+
     // Session Management Tables
     try
     {
