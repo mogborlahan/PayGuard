@@ -107,9 +107,9 @@ public class AdminHubTests : IClassFixture<SignalRTestFixture>
         Assert.False(nonMemberReceived, "Non-member client received admin alert");
     }
 
-    private HubConnection CreateConnection(bool isAdmin = true)
+    private HubConnection CreateConnection()
     {
-        var authHeader = isAdmin ? _fixture.CreateAdminAuthHeader() : _fixture.CreateUserAuthHeader();
+        var authHeader = _fixture.CreateAdminAuthHeader();
         return new HubConnectionBuilder()
             .WithUrl("http://localhost/hubs/admin", options =>
             {

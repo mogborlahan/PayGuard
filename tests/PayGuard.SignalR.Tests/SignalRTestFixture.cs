@@ -1,32 +1,38 @@
-// Deprecation suppressions:
-// ASPDEPR004/ASPDEPR008: WebHostBuilder/TestServer constructors are deprecated in .NET 10
-// but remain functional. These will be migrated to WebApplicationFactory in a future update.
-#pragma warning disable ASPDEPR004, ASPDEPR008
-
 using System.Security.Claims;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using PayGuard.Admin.Infrastructure;
 using PayGuard.AdminApi.Hubs;
+using PayGuard.Dispute.Infrastructure;
+using PayGuard.Escrow.Infrastructure;
+using PayGuard.Identity.Infrastructure;
+using PayGuard.KYC.Infrastructure;
+using PayGuard.Notifications.Infrastructure;
+using PayGuard.Payments.Infrastructure;
+using PayGuard.Shared.Abstractions;
 using PayGuard.Web.Hubs;
+using StackExchange.Redis;
 
 namespace PayGuard.SignalR.Tests;
 
 /// <summary>
 /// Test fixture that hosts SignalR hubs from both PayGuard.Web (TransactionHub, NotificationHub)
-/// and PayGuard.AdminApi (AdminHub) on separate in-memory TestServers.
+/// and PayGuard.AdminApi (AdminHub) on Kestrel via WebApplicationFactory.
 /// </summary>
 public class SignalRTestFixture : IAsyncLifetime
 {
-    private TestServer _webServer = null!;
-    private TestServer _adminServer = null!;
+    private WebApplicationFactory<PayGuard.Web.Program> _webFactory = null!;
+    private WebApplicationFactory<PayGuard.AdminApi.Program> _adminFactory = null!;
 
     public IHubContext<TransactionHub> TransactionHubContext { get; private set; } = null!;
     public IHubContext<NotificationHub> NotificationHubContext { get; private set; } = null!;
@@ -34,66 +40,22 @@ public class SignalRTestFixture : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        // ── Web Server (TransactionHub + NotificationHub) ──────────
-        var webBuilder = new WebHostBuilder()
-            .ConfigureServices(services =>
-            {
-                services.AddAuthentication(TestAuthHandler.SchemeName)
-                    .AddScheme<TestAuthHandlerOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
-                services.AddAuthorization();
-                services.AddSignalR();
-                services.AddCors(o => o.AddDefaultPolicy(p => p.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader()));
-            })
-            .Configure(app =>
-            {
-                app.UseCors();
-                app.UseRouting();
-                app.UseAuthentication();
-                app.UseAuthorization();
-                app.UseEndpoints(endpoints =>
-                {
-                    endpoints.MapHub<TransactionHub>("/hubs/transaction");
-                    endpoints.MapHub<NotificationHub>("/hubs/notification");
-                });
-            });
+        // ── Web Factory (TransactionHub + NotificationHub) ──────────
+        _webFactory = new SignalRWebFactory();
+        CreateDefaultClient(_webFactory);
 
-        _webServer = new TestServer(webBuilder);
-        TransactionHubContext = _webServer.Services.GetRequiredService<IHubContext<TransactionHub>>();
-        NotificationHubContext = _webServer.Services.GetRequiredService<IHubContext<NotificationHub>>();
+        TransactionHubContext = _webFactory.Services.GetRequiredService<IHubContext<TransactionHub>>();
+        NotificationHubContext = _webFactory.Services.GetRequiredService<IHubContext<NotificationHub>>();
 
-        // ── Admin Server (AdminHub) ────────────────────────────────
-        var adminBuilder = new WebHostBuilder()
-            .ConfigureServices(services =>
-            {
-                services.AddAuthentication(TestAuthHandler.SchemeName)
-                    .AddScheme<TestAuthHandlerOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
-                services.AddAuthorization(options =>
-                {
-                    // AdminHub has [Authorize(Policy = "AdminOnly")]
-                    options.AddPolicy("AdminOnly", policy =>
-                        policy.RequireRole("SuperAdmin", "SupportAgent", "Admin"));
-                });
-                services.AddSignalR();
-                services.AddCors(o => o.AddDefaultPolicy(p => p.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader()));
-            })
-            .Configure(app =>
-            {
-                app.UseCors();
-                app.UseRouting();
-                app.UseAuthentication();
-                app.UseAuthorization();
-                app.UseEndpoints(endpoints =>
-                {
-                    endpoints.MapHub<AdminHub>("/hubs/admin");
-                });
-            });
+        // ── Admin Factory (AdminHub) ────────────────────────────────
+        _adminFactory = new SignalRAdminFactory();
+        CreateDefaultClient(_adminFactory);
 
-        _adminServer = new TestServer(adminBuilder);
-        AdminHubContext = _adminServer.Services.GetRequiredService<IHubContext<AdminHub>>();
+        AdminHubContext = _adminFactory.Services.GetRequiredService<IHubContext<AdminHub>>();
     }
 
-    public HttpMessageHandler CreateWebHandler() => _webServer.CreateHandler();
-    public HttpMessageHandler CreateAdminHandler() => _adminServer.CreateHandler();
+    public HttpMessageHandler CreateWebHandler() => _webFactory.Server.CreateHandler();
+    public HttpMessageHandler CreateAdminHandler() => _adminFactory.Server.CreateHandler();
 
     public string CreateUserAuthHeader() => CreateTestAuthHeader("User");
     public string CreateAdminAuthHeader() => CreateTestAuthHeader("Admin");
@@ -109,11 +71,148 @@ public class SignalRTestFixture : IAsyncLifetime
         return $"TestScheme {base64}";
     }
 
+    private static void CreateDefaultClient<T>(WebApplicationFactory<T> factory) where T : class
+    {
+        factory.CreateDefaultClient();
+    }
+
+    /// <summary>
+    /// Configures the service collection for test: replaces PostgreSQL with InMemory databases
+    /// and mocks external services like Redis.
+    /// </summary>
+    internal static void ReplaceWithInMemoryServices(IServiceCollection services)
+    {
+        var dbName = $"SignalR_{Guid.NewGuid():N}";
+
+        // Replace each DbContext with InMemory (targeted per-type, not blanket removal)
+        ReplaceWithInMemory<EscrowDbContext>(services, $"escrow_{dbName}");
+        ReplaceWithInMemory<PaymentDbContext>(services, $"payment_{dbName}");
+        ReplaceWithInMemory<NotificationDbContext>(services, $"notif_{dbName}");
+        ReplaceWithInMemory<DisputeDbContext>(services, $"dispute_{dbName}");
+        ReplaceWithInMemory<KYCDbContext>(services, $"kyc_{dbName}");
+        ReplaceWithInMemory<AdminDbContext>(services, $"admin_{dbName}");
+        ReplaceWithInMemory<IdentityDbContext>(services, $"identity_{dbName}");
+
+        // Mock Redis
+        var redisMock = new Mock<IConnectionMultiplexer>();
+        var dbMock = new Mock<IDatabase>();
+        redisMock.Setup(r => r.GetDatabase(It.IsAny<int>(), It.IsAny<object?>()))
+                 .Returns(dbMock.Object);
+        redisMock.Setup(r => r.IsConnected).Returns(true);
+        services.AddSingleton(redisMock.Object);
+
+        // Register NoOp services
+        services.AddScoped<ITokenBlacklistService>(_ => new NoOpTokenBlacklistService());
+        services.AddScoped<IDistributedLockService>(_ => new NoOpDistributedLockService());
+
+        // Register TestAuthHandler as an optional scheme alongside JWT
+        services.AddAuthentication()
+            .AddScheme<TestAuthHandlerOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
+    }
+
+    /// <summary>
+    /// Replaces DbContextOptions and DbContext registrations with InMemory database.
+    /// Uses the same targeted approach as AdminApi.Tests CustomWebApplicationFactory.
+    /// </summary>
+    private static void ReplaceWithInMemory<T>(IServiceCollection services, string dbName) where T : DbContext
+    {
+        var toRemove = services
+            .Where(d =>
+            {
+                if (d.ServiceType == typeof(DbContextOptions<T>))
+                    return true;
+                if (d.ServiceType == typeof(T))
+                    return true;
+                // Also remove generic wrappers like IDbContextFactory<T>
+                if (d.ServiceType is { IsGenericType: true })
+                {
+                    var args = d.ServiceType.GetGenericArguments();
+                    if (args.Any(a => a == typeof(T)))
+                        return true;
+                }
+                return false;
+            })
+            .ToList();
+        foreach (var d in toRemove)
+            services.Remove(d);
+
+        services.AddDbContext<T>(o => o.UseInMemoryDatabase(dbName));
+    }
+
+    /// <summary>
+    /// Sets TestAuthHandler as the default authentication scheme so SignalR hubs
+    /// with [Authorize] attributes accept connections using TestScheme auth headers.
+    /// </summary>
+    internal static void SetTestAuthAsDefaultScheme(IServiceCollection services)
+    {
+        services.PostConfigure<Microsoft.AspNetCore.Authentication.AuthenticationOptions>(options =>
+        {
+            options.DefaultAuthenticateScheme = TestAuthHandler.SchemeName;
+            options.DefaultChallengeScheme = TestAuthHandler.SchemeName;
+        });
+    }
+
     public async Task DisposeAsync()
     {
-        _webServer?.Dispose();
-        _adminServer?.Dispose();
+        if (_webFactory is not null)
+            await _webFactory.DisposeAsync();
+        if (_adminFactory is not null)
+            await _adminFactory.DisposeAsync();
     }
+}
+
+/// <summary>
+/// WebApplicationFactory for PayGuard.Web that replaces real dependencies with test doubles.
+/// </summary>
+public class SignalRWebFactory : WebApplicationFactory<PayGuard.Web.Program>
+{
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Test");
+
+        builder.ConfigureTestServices(services =>
+        {
+            SignalRTestFixture.ReplaceWithInMemoryServices(services);
+            SignalRTestFixture.SetTestAuthAsDefaultScheme(services);
+        });
+    }
+}
+
+/// <summary>
+/// WebApplicationFactory for PayGuard.AdminApi that replaces real dependencies with test doubles.
+/// </summary>
+public class SignalRAdminFactory : WebApplicationFactory<PayGuard.AdminApi.Program>
+{
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Test");
+
+        builder.ConfigureTestServices(services =>
+        {
+            SignalRTestFixture.ReplaceWithInMemoryServices(services);
+            SignalRTestFixture.SetTestAuthAsDefaultScheme(services);
+        });
+    }
+}
+
+public class NoOpTokenBlacklistService : ITokenBlacklistService
+{
+    public Task<bool> IsJwtBlacklistedAsync(string jti) => Task.FromResult(false);
+    public Task BlacklistJwtAsync(string jti, TimeSpan ttl) => Task.CompletedTask;
+    public Task<bool> IsUserBlacklistedAsync(Guid userId) => Task.FromResult(false);
+    public Task RevokeAllUserTokensAsync(Guid userId) => Task.CompletedTask;
+    public Task ClearUserBlacklistAsync(Guid userId) => Task.CompletedTask;
+}
+
+public class NoOpDistributedLockService : IDistributedLockService
+{
+    public Task<IAsyncDisposable?> AcquireLockAsync(string resource, TimeSpan expiry, CancellationToken cancellationToken = default)
+        => Task.FromResult<IAsyncDisposable?>(new NoOpLockHandle());
+}
+
+public class NoOpLockHandle : IAsyncDisposable
+{
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
 
 // ── TestAuthHandler ──────────────────────────────────────

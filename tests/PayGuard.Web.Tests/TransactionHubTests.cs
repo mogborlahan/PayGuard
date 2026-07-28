@@ -1,93 +1,122 @@
+using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using PayGuard.Admin.Infrastructure;
+using PayGuard.Dispute.Infrastructure;
+using PayGuard.Escrow.Infrastructure;
+using PayGuard.Identity.Infrastructure;
+using PayGuard.KYC.Infrastructure;
+using PayGuard.Notifications.Infrastructure;
+using PayGuard.Payments.Infrastructure;
+using PayGuard.Shared.Abstractions;
 using PayGuard.Web.Hubs;
+using StackExchange.Redis;
 
 namespace PayGuard.Web.Tests;
 
 /// <summary>
-/// Test fixture that hosts SignalR hubs on an in-memory TestServer.
+/// Test fixture that hosts SignalR hubs on Kestrel via WebApplicationFactory.
 /// Provides <see cref="IHubContext{T}"/> for TransactionHub and NotificationHub.
 /// AdminHub tests have moved to <c>PayGuard.AdminApi.Tests</c>.
 /// </summary>
-public class SignalRTestFixture : IAsyncLifetime
+public class SignalRTestFixture : WebApplicationFactory<PayGuard.Web.Program>, IAsyncLifetime
 {
-    private TestServer _server = null!;
-
     public IHubContext<TransactionHub> TransactionHubContext { get; private set; } = null!;
     public IHubContext<NotificationHub> NotificationHubContext { get; private set; } = null!;
 
-#pragma warning disable ASPDEPR004, ASPDEPR008
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Test");
+
+        builder.ConfigureTestServices(services =>
+        {
+            // Remove Npgsql-dependent DbContext registrations
+            var descriptorsToRemove = services
+                .Where(d => d.ServiceType.Name.Contains("DbContext") ||
+                            d.ServiceType.FullName?.Contains("Npgsql") == true ||
+                            d.ServiceType.FullName?.Contains("PostgreSQL") == true)
+                .ToList();
+            foreach (var d in descriptorsToRemove)
+                services.Remove(d);
+
+            // Replace with InMemory databases
+            var dbName = $"SignalRTest_{Guid.NewGuid():N}";
+            services.AddDbContext<EscrowDbContext>(o => o.UseInMemoryDatabase($"escrow_{dbName}"));
+            services.AddDbContext<PaymentDbContext>(o => o.UseInMemoryDatabase($"payment_{dbName}"));
+            services.AddDbContext<NotificationDbContext>(o => o.UseInMemoryDatabase($"notif_{dbName}"));
+            services.AddDbContext<DisputeDbContext>(o => o.UseInMemoryDatabase($"dispute_{dbName}"));
+            services.AddDbContext<KYCDbContext>(o => o.UseInMemoryDatabase($"kyc_{dbName}"));
+            services.AddDbContext<AdminDbContext>(o => o.UseInMemoryDatabase($"admin_{dbName}"));
+            services.AddDbContext<IdentityDbContext>(o => o.UseInMemoryDatabase($"identity_{dbName}"));
+
+            // Mock Redis
+            var redisMock = new Mock<IConnectionMultiplexer>();
+            var dbMock = new Mock<IDatabase>();
+            redisMock.Setup(r => r.GetDatabase(It.IsAny<int>(), It.IsAny<object?>()))
+                     .Returns(dbMock.Object);
+            redisMock.Setup(r => r.IsConnected).Returns(true);
+            services.AddSingleton(redisMock.Object);
+
+            services.AddScoped<ITokenBlacklistService>(_ => new NoOpTokenBlacklistService());
+            services.AddScoped<IDistributedLockService>(_ => new NoOpDistributedLockService());
+
+            // Register TestAuthHandler and set it as the default scheme
+            services.AddAuthentication()
+                .AddScheme<TestAuthHandlerOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
+            services.PostConfigure<Microsoft.AspNetCore.Authentication.AuthenticationOptions>(options =>
+            {
+                options.DefaultAuthenticateScheme = TestAuthHandler.SchemeName;
+                options.DefaultChallengeScheme = TestAuthHandler.SchemeName;
+            });
+        });
+    }
 
     public async Task InitializeAsync()
     {
-        var hostBuilder = new WebHostBuilder()
-            .ConfigureServices(services =>
-            {
-                services.AddAuthentication(TestAuthHandler.SchemeName)
-                    .AddScheme<TestAuthHandlerOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
-                services.AddAuthorization();
-                services.AddSignalR();
-                services.AddCors(options =>
-                {
-                    options.AddDefaultPolicy(policy =>
-                    {
-                        policy.AllowAnyOrigin()
-                              .AllowAnyMethod()
-                              .AllowAnyHeader();
-                    });
-                });
-            })
-            .Configure(app =>
-            {
-                app.UseCors();
-                app.UseRouting();
-                app.UseAuthentication();
-                app.UseAuthorization();
-                app.UseEndpoints(endpoints =>
-                {
-                    endpoints.MapHub<TransactionHub>("/hubs/transaction");
-                    endpoints.MapHub<NotificationHub>("/hubs/notification");
-                });
-            });
+        // Force the server to start by creating a client
+        CreateDefaultClient();
 
-        _server = new TestServer(hostBuilder);
-#pragma warning restore ASPDEPR004, ASPDEPR008
-        TransactionHubContext = _server.Services.GetRequiredService<IHubContext<TransactionHub>>();
-        NotificationHubContext = _server.Services.GetRequiredService<IHubContext<NotificationHub>>();
+        TransactionHubContext = Services.GetRequiredService<IHubContext<TransactionHub>>();
+        NotificationHubContext = Services.GetRequiredService<IHubContext<NotificationHub>>();
     }
 
-    public HttpMessageHandler CreateHandler() => _server.CreateHandler();
-    public HttpMessageHandler CreateNotificationHandler() => _server.CreateHandler();
-
-    public string CreateNotificationAuthHeader() => CreateTestAuthHeader(
-        Guid.Parse("99999999-9999-9999-9999-999999999901"), "User");
-
-    private static string CreateTestAuthHeader(Guid userId, string role)
+    async Task IAsyncLifetime.DisposeAsync()
     {
-        var claims = new TestAuthClaims
-        {
-            UserId = userId,
-            Role = role,
-            Claims = []
-        };
-        var json = System.Text.Json.JsonSerializer.Serialize(claims, new System.Text.Json.JsonSerializerOptions
-        {
-            PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
-        });
-        var base64 = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(json));
-        return $"{TestAuthHandler.SchemeName} {base64}";
+        await DisposeAsync();
     }
+}
 
-    public async Task DisposeAsync()
-    {
-        if (_server is IAsyncDisposable ad)
-            await ad.DisposeAsync();
-        else
-            _server?.Dispose();
-    }
+/// <summary>
+/// No-op token blacklist service for tests.
+/// </summary>
+public class NoOpTokenBlacklistService : ITokenBlacklistService
+{
+    public Task<bool> IsJwtBlacklistedAsync(string jti) => Task.FromResult(false);
+    public Task BlacklistJwtAsync(string jti, TimeSpan ttl) => Task.CompletedTask;
+    public Task<bool> IsUserBlacklistedAsync(Guid userId) => Task.FromResult(false);
+    public Task RevokeAllUserTokensAsync(Guid userId) => Task.CompletedTask;
+    public Task ClearUserBlacklistAsync(Guid userId) => Task.CompletedTask;
+}
+
+/// <summary>
+/// No-op distributed lock service for tests.
+/// </summary>
+public class NoOpDistributedLockService : IDistributedLockService
+{
+    public Task<IAsyncDisposable?> AcquireLockAsync(string resource, TimeSpan expiry, CancellationToken cancellationToken = default)
+        => Task.FromResult<IAsyncDisposable?>(new NoOpLockHandle());
+}
+
+public class NoOpLockHandle : IAsyncDisposable
+{
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
 
 public class TransactionHubTests : IClassFixture<SignalRTestFixture>
@@ -220,7 +249,17 @@ public class TransactionHubTests : IClassFixture<SignalRTestFixture>
         return new HubConnectionBuilder()
             .WithUrl("http://localhost/hubs/transaction", options =>
             {
-                options.HttpMessageHandlerFactory = _ => _fixture.CreateHandler();
+                options.HttpMessageHandlerFactory = _ => _fixture.Server.CreateHandler();
+            })
+            .Build();
+    }
+
+    private HubConnection CreateNotificationConnection()
+    {
+        return new HubConnectionBuilder()
+            .WithUrl("http://localhost/hubs/notification", options =>
+            {
+                options.HttpMessageHandlerFactory = _ => _fixture.Server.CreateHandler();
             })
             .Build();
     }
@@ -307,15 +346,10 @@ public class NotificationHubTests : IClassFixture<SignalRTestFixture>
 
     private HubConnection CreateConnection()
     {
-        var authHeader = _fixture.CreateNotificationAuthHeader();
         return new HubConnectionBuilder()
             .WithUrl("http://localhost/hubs/notification", options =>
             {
-                options.HttpMessageHandlerFactory = _ => _fixture.CreateNotificationHandler();
-                options.Headers = new Dictionary<string, string>
-                {
-                    ["Authorization"] = authHeader
-                };
+                options.HttpMessageHandlerFactory = _ => _fixture.Server.CreateHandler();
             })
             .Build();
     }

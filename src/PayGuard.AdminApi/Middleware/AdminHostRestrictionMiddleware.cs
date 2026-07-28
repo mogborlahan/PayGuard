@@ -11,6 +11,7 @@ public class AdminHostRestrictionMiddleware
     private readonly RequestDelegate _next;
     private readonly ILogger<AdminHostRestrictionMiddleware> _logger;
     private readonly List<IPNetwork> _allowedNetworks;
+    private readonly IHostEnvironment _env;
 
     private static readonly string[] DefaultCidrRanges =
     [
@@ -23,10 +24,12 @@ public class AdminHostRestrictionMiddleware
     public AdminHostRestrictionMiddleware(
         RequestDelegate next,
         IConfiguration configuration,
+        IHostEnvironment env,
         ILogger<AdminHostRestrictionMiddleware> logger)
     {
         _next = next;
         _logger = logger;
+        _env = env;
 
         var networks = new List<IPNetwork>();
         foreach (var cidr in DefaultCidrRanges)
@@ -52,6 +55,13 @@ public class AdminHostRestrictionMiddleware
 
     public async Task InvokeAsync(HttpContext context)
     {
+        // Allow all requests in non-production environments (Development, Test, Staging)
+        if (!_env.IsProduction())
+        {
+            await _next(context);
+            return;
+        }
+
         var path = context.Request.Path.Value;
 
         if (path is not null && IsAdminRoute(path))
