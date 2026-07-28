@@ -48,6 +48,7 @@ public class AdminRepository
 
         if (!string.IsNullOrWhiteSpace(search))
             query = query.Where(l =>
+                l.AdminId.ToString().Contains(search) ||
                 l.Action.Contains(search) ||
                 l.EntityType.Contains(search) ||
                 l.EntityId.Contains(search) ||
@@ -106,6 +107,7 @@ public class AdminRepository
 
         if (!string.IsNullOrWhiteSpace(search))
             query = query.Where(l =>
+                l.AdminId.ToString().Contains(search) ||
                 l.Action.Contains(search) ||
                 l.EntityType.Contains(search) ||
                 l.EntityId.Contains(search) ||
