@@ -303,6 +303,20 @@ public class EscrowService
             transactions.Select(Map).ToList());
     }
 
+    public async Task<Result<IReadOnlyList<TransactionResult>>> GetBuyerTransactionsAsync(Guid buyerId)
+    {
+        var transactions = await _repository.GetByBuyerAsync(buyerId);
+        return Result.Success<IReadOnlyList<TransactionResult>>(
+            transactions.Select(Map).ToList());
+    }
+
+    public async Task<Result<IReadOnlyList<TransactionResult>>> GetSellerTransactionsAsync(Guid sellerId)
+    {
+        var transactions = await _repository.GetBySellerAsync(sellerId);
+        return Result.Success<IReadOnlyList<TransactionResult>>(
+            transactions.Select(Map).ToList());
+    }
+
     public async Task<Result<IReadOnlyList<TransactionDetailResult>>> GetAllTransactionsAsync(
         int page = 1, int pageSize = 50, TransactionStatus? status = null, string? search = null)
     {
@@ -491,10 +505,16 @@ public class EscrowService
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "FundTransactionAsync failed for transaction {TransactionId}: {Message}",
-                    command.TransactionId, ex.Message);
+                _logger.LogError(ex, "FundTransactionAsync failed for transaction {TransactionId}: {Message}\n{FullException}",
+                    command.TransactionId, ex.Message, ex.ToString());
                 if (ex.InnerException is not null)
-                    _logger.LogError(ex.InnerException, "Inner exception: {Message}", ex.InnerException.Message);
+                    _logger.LogError(ex.InnerException, "Inner exception: {Message}\n{FullException}",
+                        ex.InnerException.Message, ex.InnerException.ToString());
+
+                _logger.LogWarning(
+                    "FundTransaction context: TxnId={TxnId}, BuyerId={BuyerId}",
+                    command.TransactionId, command.BuyerId);
+
                 return Result.Failure<TransactionResult>(
                     "A database error occurred while funding this transaction. Please try again. " +
                     "If this persists, contact support with this reference.");

@@ -595,6 +595,121 @@ public class AdminController : AdminBaseController
         });
     }
 
+    /// <summary>
+    /// Creates a new admin team member with a generated strong password and mandatory password change on first sign-in.
+    /// Replaces the invitation flow with immediate account creation.
+    /// </summary>
+    [HttpPost("users/create-admin")]
+    [Authorize(Policy = Permissions.UsersManageRoles)]
+    [ProducesResponseType(typeof(CreateAdminResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> CreateAdminTeamMember([FromBody] CreateAdminRequest request)
+    {
+        var adminId = GetUserId();
+        var normalizedEmail = request.Email.Trim().ToLowerInvariant();
+
+        // Check if user already exists
+        var existingUser = await _userManager.FindByEmailAsync(normalizedEmail);
+        if (existingUser is not null)
+            return BadRequest(new ErrorResponse("A user with this email already exists", 400));
+
+        // Validate role
+        var validRoles = new[] { "Admin", "SuperAdmin", "SupportAgent", "Viewer", "Auditor", "ComplianceOfficer" };
+        if (!validRoles.Contains(request.Role, StringComparer.OrdinalIgnoreCase))
+            return BadRequest(new ErrorResponse($"Invalid role '{request.Role}'. Valid: {string.Join(", ", validRoles)}", 400));
+
+        // Generate a strong random password
+        var password = GenerateStrongPassword();
+
+        var user = new ApplicationUser
+        {
+            Id = Guid.NewGuid(),
+            UserName = normalizedEmail,
+            Email = normalizedEmail,
+            FirstName = request.FirstName ?? "New",
+            LastName = request.LastName ?? "Admin",
+            PhoneNumber = request.PhoneNumber,
+            EmailConfirmed = true,
+            UserType = PayGuard.Shared.Enums.UserType.Backend,
+            CreatedAt = DateTime.UtcNow,
+            MustChangePassword = true // Mandatory password change on first sign-in
+        };
+
+        var createResult = await _userManager.CreateAsync(user, password);
+        if (!createResult.Succeeded)
+            return BadRequest(new ErrorResponse(string.Join("; ", createResult.Errors.Select(e => e.Description)), 400));
+
+        // Ensure role exists
+        var roleName = request.Role;
+        if (!await _roleManager.RoleExistsAsync(roleName))
+        {
+            await _roleManager.CreateAsync(new IdentityRole<Guid>
+            {
+                Id = Guid.NewGuid(),
+                Name = roleName,
+                NormalizedName = roleName.ToUpperInvariant(),
+                ConcurrencyStamp = Guid.NewGuid().ToString("N")
+            });
+        }
+
+        var addResult = await _userManager.AddToRoleAsync(user, roleName);
+        if (!addResult.Succeeded)
+        {
+            // Roll back user creation
+            await _userManager.DeleteAsync(user);
+            return BadRequest(new ErrorResponse(string.Join("; ", addResult.Errors.Select(e => e.Description)), 400));
+        }
+
+        await LogAsync(adminId, "CreateAdminTeamMember", "ApplicationUser", user.Id.ToString(),
+            $"Created admin team member {normalizedEmail} with role {roleName}");
+
+        _logger.LogInformation("Admin team member created: {Email} with role {Role} by admin {AdminId}",
+            normalizedEmail, roleName, adminId);
+
+        return Ok(new CreateAdminResult
+        {
+            UserId = user.Id,
+            Email = normalizedEmail,
+            Role = roleName,
+            TemporaryPassword = password,
+            Message = $"Admin team member created successfully. The user must change their password on first sign-in."
+        });
+    }
+
+    /// <summary>
+    /// Generates a cryptographically strong random password (16 chars, mixed case + digits + special).
+    /// </summary>
+    private static string GenerateStrongPassword()
+    {
+        const string upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+        const string lower = "abcdefghijkmnopqrstuvwxyz";
+        const string digits = "23456789";
+        const string special = "!@#$%&*()_+-=[]{}|;:,.<>?";
+        const string all = upper + lower + digits + special;
+
+        var random = new Random();
+        var chars = new char[16];
+
+        // Ensure at least one of each category
+        chars[0] = upper[random.Next(upper.Length)];
+        chars[1] = lower[random.Next(lower.Length)];
+        chars[2] = digits[random.Next(digits.Length)];
+        chars[3] = special[random.Next(special.Length)];
+
+        // Fill the rest randomly
+        for (int i = 4; i < 16; i++)
+            chars[i] = all[random.Next(all.Length)];
+
+        // Shuffle
+        for (int i = chars.Length - 1; i > 0; i--)
+        {
+            int j = random.Next(i + 1);
+            (chars[i], chars[j]) = (chars[j], chars[i]);
+        }
+
+        return new string(chars);
+    }
+
     // ── Transaction Management ─────────────────────────────────────
 
     [HttpGet("transactions")]

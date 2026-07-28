@@ -102,7 +102,8 @@ public class LockdownController : AdminBaseController
         var currentCfg = await _configService.GetConfigurationAsync(key);
         var expectedVersion = currentCfg is { IsSuccess: true } ? currentCfg.Value!.Version : 1;
 
-        var result = await _configService.SetConfigurationAsync(new SetConfigurationCommand(
+        // Retry once on version conflict (concurrent updates)
+        var setResult = await _configService.SetConfigurationAsync(new SetConfigurationCommand(
             key, newValue, request.Reason ?? $"Lockdown '{request.Aspect}' {(request.Enable ? "enabled" : "disabled")} by admin", adminId)
         {
             ExpectedVersion = expectedVersion,
@@ -110,8 +111,25 @@ public class LockdownController : AdminBaseController
             IsSecret = false
         });
 
-        if (result.IsFailure)
-            return BadRequest(new ErrorResponse(result.Error!, 400));
+        if (setResult.IsFailure && setResult.Error?.Contains("version conflict") == true)
+        {
+            // Retry with fresh version
+            var refreshedCfg = await _configService.GetConfigurationAsync(key);
+            var refreshedVersion = refreshedCfg is { IsSuccess: true } ? refreshedCfg.Value!.Version : 1;
+            setResult = await _configService.SetConfigurationAsync(new SetConfigurationCommand(
+                key, newValue, request.Reason ?? $"Lockdown '{request.Aspect}' {(request.Enable ? "enabled" : "disabled")} by admin (retry)", adminId)
+            {
+                ExpectedVersion = refreshedVersion,
+                Tier = 2,
+                IsSecret = false
+            });
+        }
+
+        if (setResult.IsFailure)
+        {
+            _logger.LogWarning("Lockdown toggle failed for '{Aspect}': {Error}", request.Aspect, setResult.Error);
+            return BadRequest(new ErrorResponse(setResult.Error!, 400));
+        }
 
         _logger.LogWarning("Lockdown '{Aspect}' set to {Value} by admin {AdminId}. Reason: {Reason}",
             request.Aspect, newValue, adminId, request.Reason ?? "No reason provided");

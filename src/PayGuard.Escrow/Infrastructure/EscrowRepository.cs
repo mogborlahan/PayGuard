@@ -29,6 +29,18 @@ public class EscrowRepository
             .OrderByDescending(t => t.CreatedAt)
             .ToListAsync();
 
+    public virtual async Task<IReadOnlyList<Transaction>> GetByBuyerAsync(Guid buyerId) =>
+        await _context.Transactions
+            .Where(t => t.BuyerId == buyerId)
+            .OrderByDescending(t => t.CreatedAt)
+            .ToListAsync();
+
+    public virtual async Task<IReadOnlyList<Transaction>> GetBySellerAsync(Guid sellerId) =>
+        await _context.Transactions
+            .Where(t => t.SellerId == sellerId)
+            .OrderByDescending(t => t.CreatedAt)
+            .ToListAsync();
+
     public async Task<IReadOnlyList<Transaction>> GetByStatusAsync(TransactionStatus status) =>
         await _context.Transactions
             .Where(t => t.Status == status)

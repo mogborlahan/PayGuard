@@ -1,13 +1,16 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moq;
 using PayGuard.Escrow.Application;
 using PayGuard.Escrow.Infrastructure;
 using PayGuard.Identity.Domain;
+using PayGuard.Identity.Infrastructure;
 using PayGuard.Notifications.Infrastructure;
 using PayGuard.Payments.Application;
 using PayGuard.Payments.Domain;
@@ -30,12 +33,17 @@ public class PaymentLinksControllerTests
 
     private static readonly Guid SellerUserId = Guid.NewGuid();
     private static readonly Guid BuyerUserId = Guid.NewGuid();
+    private static readonly string TestBuyerEscrowId = PayGuard.Shared.Infrastructure.EscrowIdGenerator.Generate();
 
     public PaymentLinksControllerTests()
     {
+        var linkConfig = new Mock<IConfiguration>();
+        linkConfig.Setup(c => c["PaymentLink:SigningKey"]).Returns("test-signing-key-for-unit-tests");
+
         _paymentLinkService = new Mock<PaymentLinkService>(
             Mock.Of<PayGuard.Payments.Application.IPaymentLinkRepository>(),
             Mock.Of<PayGuard.Shared.Abstractions.IEventBus>(),
+            linkConfig.Object,
             Mock.Of<ILogger<PaymentLinkService>>());
 
         var escrowCtx = new EscrowDbContext(new DbContextOptionsBuilder<EscrowDbContext>().Options);
@@ -55,6 +63,11 @@ public class PaymentLinksControllerTests
             escrowRepo, Mock.Of<IDistributedLockService>(),
             notifService, Mock.Of<IEventBus>(),
             new FraudDetectionService(Mock.Of<ILogger<FraudDetectionService>>()),
+            Mock.Of<IKycStatusCheck>(),
+            Mock.Of<IKillSwitchCheck>(),
+            Mock.Of<ISettlementService>(),
+            new EscrowRuleOverrideService(escrowCtx, Mock.Of<ILogger<EscrowRuleOverrideService>>()),
+            escrowCtx,
             Mock.Of<ILogger<EscrowService>>());
 
         var userStore = Mock.Of<IUserStore<ApplicationUser>>();
@@ -71,6 +84,43 @@ public class PaymentLinksControllerTests
             userStore, identityOptions, passwordHasher,
             userValidators, passwordValidators, keyNormalizer,
             errorDescriber, serviceProvider, userManagerLogger);
+
+        // Generate valid EscrowIds that pass checksum validation
+        var sellerEscrowId = PayGuard.Shared.Infrastructure.EscrowIdGenerator.Generate();
+        var buyerEscrowId = TestBuyerEscrowId;
+
+        // Set up UserManager to return valid users with KYC + EscrowID
+        var testSeller = new ApplicationUser
+        {
+            Id = SellerUserId,
+            KYCStatus = Shared.Enums.KYCStatus.Verified,
+            EscrowId = sellerEscrowId,
+            FirstName = "Test",
+            LastName = "Seller"
+        };
+        var testBuyer = new ApplicationUser
+        {
+            Id = BuyerUserId,
+            KYCStatus = Shared.Enums.KYCStatus.Verified,
+            EscrowId = buyerEscrowId,
+            BuyerEscrowId = buyerEscrowId,
+            FirstName = "Test",
+            LastName = "Buyer"
+        };
+
+        _userManager.Setup(m => m.FindByIdAsync(SellerUserId.ToString()))
+            .ReturnsAsync(testSeller);
+        _userManager.Setup(m => m.FindByIdAsync(BuyerUserId.ToString()))
+            .ReturnsAsync(testBuyer);
+
+        // Users IQueryable backed by in-memory DbContext for EF Core async query support
+        var identityOptionsInMemory = new DbContextOptionsBuilder<PayGuard.Identity.Infrastructure.IdentityDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+        var identityCtx = new PayGuard.Identity.Infrastructure.IdentityDbContext(identityOptionsInMemory);
+        identityCtx.Users.AddRange(testSeller, testBuyer);
+        identityCtx.SaveChanges();
+        _userManager.Setup(m => m.Users).Returns(identityCtx.Users);
 
         _logger = new Mock<ILogger<PaymentLinksController>>();
         _controller = new PaymentLinksController(
@@ -117,7 +167,10 @@ public class PaymentLinksControllerTests
             .ReturnsAsync(Result.Success(linkResult));
 
         var request = new CreatePaymentLinkRequest(
-            "Test Item", "Detailed description for test item", "Electronics", 1, 1000m, "NGN", null, 48);
+            "Test Item", "Detailed description for test item", "Electronics", 1, 1000m, "NGN", null, 48)
+        {
+            BuyerPublicId = TestBuyerEscrowId
+        };
 
         // Act
         var response = await _controller.CreateLink(request);
@@ -136,7 +189,10 @@ public class PaymentLinksControllerTests
         _paymentLinkService.Setup(s => s.CreateLinkAsync(It.IsAny<CreatePaymentLinkCommand>()))
             .ReturnsAsync(Result.Failure<PaymentLinkResult>("Quantity must be greater than zero"));
 
-        var request = new CreatePaymentLinkRequest("Test", "Detailed description for test", "Electronics", 0, 1000m, "NGN", null, 48);
+        var request = new CreatePaymentLinkRequest("Test", "Detailed description for test", "Electronics", 0, 1000m, "NGN", null, 48)
+        {
+            BuyerPublicId = TestBuyerEscrowId
+        };
 
         // Act
         var response = await _controller.CreateLink(request);

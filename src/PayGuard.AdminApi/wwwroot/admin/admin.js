@@ -10,6 +10,21 @@ let state = {
     user: null,
 };
 
+// Auto-refresh intervals (cleared on view switch)
+let errorEventsRefreshInterval = null;
+let dashboardRefreshInterval = null;
+
+function clearAutoRefresh() {
+    if (errorEventsRefreshInterval) {
+        clearInterval(errorEventsRefreshInterval);
+        errorEventsRefreshInterval = null;
+    }
+    if (dashboardRefreshInterval) {
+        clearInterval(dashboardRefreshInterval);
+        dashboardRefreshInterval = null;
+    }
+}
+
 const API_BASE = '/api/v1/admin';
 const AUTH_API = '/api/v1/admin/auth';
 let toastContainer = null;
@@ -225,6 +240,8 @@ function switchView(view) {
     state.view = view;
     state.page = 1;
     state.search = '';
+    // Clear any auto-refresh timers when switching views
+    clearAutoRefresh();
     renderSidebar();
     switch (view) {
         case 'dashboard': loadDashboard(); break;
@@ -453,6 +470,7 @@ async function editAdapterPriority(type, providerName) {
 // ── Trend Chart ─────────────────────────────────────────
 let trendChartInstance = null;
 let trendChartInitialized = false;
+let usersChartInstance = null;
 let errorTrendChartInstance = null;
 
 async function loadTrendChart(days, btn) {
@@ -641,19 +659,35 @@ async function loadDashboard() {
         </div>
         ${sla ? `
         ${typeof Chart !== 'undefined' ? `
-        <div class="chart-container" style="margin-top:16px">
-            <div class="chart-header">
-                <h3>Transaction Trends</h3>
-                <div class="chart-tabs">
-                    <button class="chart-tab active" data-days="7" onclick="loadTrendChart(7, this)">7d</button>
-                    <button class="chart-tab" data-days="30" onclick="loadTrendChart(30, this)">30d</button>
-                    <button class="chart-tab" data-days="90" onclick="loadTrendChart(90, this)">90d</button>
+        <div class="chart-row" style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px">
+            <div class="chart-container">
+                <div class="chart-header">
+                    <h3>Transaction Trends</h3>
+                    <div class="chart-tabs">
+                        <button class="chart-tab active" data-days="7" onclick="loadTrendChart(7, this)">7d</button>
+                        <button class="chart-tab" data-days="30" onclick="loadTrendChart(30, this)">30d</button>
+                        <button class="chart-tab" data-days="90" onclick="loadTrendChart(90, this)">90d</button>
+                    </div>
                 </div>
+                <div class="chart-canvas-wrapper">
+                    <canvas id="trendChart"></canvas>
+                </div>
+                <div class="stat-sub" style="margin-top:8px;text-align:center">Transaction volume over time</div>
             </div>
-            <div class="chart-canvas-wrapper">
-                <canvas id="trendChart"></canvas>
+            <div class="chart-container">
+                <div class="chart-header">
+                    <h3>New Users</h3>
+                    <div class="chart-tabs">
+                        <button class="chart-tab active" data-udays="7" onclick="loadUsersChart(7, this)">7d</button>
+                        <button class="chart-tab" data-udays="30" onclick="loadUsersChart(30, this)">30d</button>
+                        <button class="chart-tab" data-udays="90" onclick="loadUsersChart(90, this)">90d</button>
+                    </div>
+                </div>
+                <div class="chart-canvas-wrapper">
+                    <canvas id="usersChart"></canvas>
+                </div>
+                <div class="stat-sub" style="margin-top:8px;text-align:center">New user signups over time</div>
             </div>
-            <div class="stat-sub" style="margin-top:8px;text-align:center">Transaction volume over time</div>
         </div>` : ''}
         <div class="section-header" style="margin-top:8px"><h2>SLA Status</h2></div>
         <div class="stats-grid">
@@ -698,8 +732,20 @@ async function loadDashboard() {
             setTimeout(() => {
                 const firstTab = document.querySelector('.chart-tab[data-days="7"]');
                 if (firstTab) loadTrendChart(7, firstTab);
+                const userFirstTab = document.querySelector('.chart-tab[data-udays="7"]');
+                if (userFirstTab) loadUsersChart(7, userFirstTab);
             }, 200);
         }
+
+        // Auto-refresh dashboard every 30 seconds
+        clearAutoRefresh();
+        dashboardRefreshInterval = setInterval(() => {
+            // Refresh trends silently (don't re-render entire dashboard)
+            const activeDays = document.querySelector('.chart-tab.active[data-days]');
+            if (activeDays) loadTrendChart(parseInt(activeDays.dataset.days), activeDays);
+            const activeUserDays = document.querySelector('.chart-tab.active[data-udays]');
+            if (activeUserDays) loadUsersChart(parseInt(activeUserDays.dataset.udays), activeUserDays);
+        }, 30000);
 }
 
 // ── Degraded Dependencies ────────────────────────────
@@ -1872,7 +1918,7 @@ async function loadTeams() {
                 <p class="section-subtitle" style="margin-bottom:0">Manage admin team members and their roles. Admins have access to the PayGuard Admin Portal.</p>
             </div>
             <div>
-                <button class="btn btn-primary btn-sm" onclick="showInviteTeamMember()">+ Invite Admin</button>
+                <button class="btn btn-primary btn-sm" onclick="showCreateTeamMember()">+ Create Admin User</button>
             </div>
         </div>
         <div class="table-container">
@@ -1925,37 +1971,71 @@ async function showTeamMemberDetail(id) {
     modal.addEventListener('click', function(e) { if (e.target === modal) modal.remove(); });
 }
 
-async function inviteTeamMember() {
-    var email = document.getElementById('inviteEmail').value.trim();
-    var role = document.getElementById('inviteRole').value;
-    var statusEl = document.getElementById('inviteStatus');
+async function createTeamMember() {
+    var firstName = document.getElementById('createFirstName').value.trim();
+    var lastName = document.getElementById('createLastName').value.trim();
+    var email = document.getElementById('createEmail').value.trim();
+    var phone = document.getElementById('createPhone').value.trim();
+    var role = document.getElementById('createRole').value;
+    var statusEl = document.getElementById('createStatus');
+    
+    if (!firstName) { toast('First name is required', 'error'); return; }
     if (!email) { toast('Email is required', 'error'); return; }
+    
     statusEl.style.display = 'block';
     statusEl.innerHTML = '<div class="loading" style="padding:12px"><div class="spinner"></div></div>';
-    var res = await apiPost('/users/invite', { email: email, role: role });
+    
+    var res = await apiPost('/users/create-admin', { 
+        firstName: firstName, 
+        lastName: lastName || 'Admin', 
+        email: email, 
+        phoneNumber: phone || null,
+        role: role 
+    });
+    
     if (res) {
-        toast('Invitation sent to ' + email, 'success');
-        document.querySelector('.modal-overlay').remove();
-        loadTeams();
+        // Show the temporary password to the admin creating the user
+        statusEl.innerHTML = '<div class="alert alert-success" style="text-align:left">' +
+            '<strong>Admin user created successfully!</strong><br><br>' +
+            '<div style="background:var(--bg);padding:12px;border-radius:8px;margin:8px 0">' +
+            '<strong>Email:</strong> ' + escapeHtml(res.email) + '<br>' +
+            '<strong>Temporary Password:</strong> <code style="font-size:14px;user-select:all">' + escapeHtml(res.temporaryPassword) + '</code><br>' +
+            '<strong>Role:</strong> ' + escapeHtml(res.role) + '<br>' +
+            '<strong>User ID:</strong> <code style="font-size:10px">' + res.userId + '</code><br><br>' +
+            '<em style="font-size:12px;color:var(--warning)">⚠️ The user will be required to change this password on first sign-in.</em>' +
+            '</div></div>';
+        toast('Admin user created: ' + email, 'success');
     } else {
-        statusEl.innerHTML = '<div class="alert alert-danger">Failed to send invitation. Please try again.</div>';
+        statusEl.innerHTML = '<div class="alert alert-danger">Failed to create admin user. Please try again.</div>';
     }
 }
 
-async function showInviteTeamMember() {
+async function showCreateTeamMember() {
     var modal = document.createElement('div');
     modal.className = 'modal-overlay';
     modal.innerHTML =
-        '<div class="modal" style="max-width:520px">' +
-        '<h3>Invite Team Member</h3>' +
-        '<p class="section-subtitle" style="margin-bottom:16px">Grant admin access to an existing user or send an invitation. If the user already exists, they will receive the selected role immediately.</p>' +
+        '<div class="modal" style="max-width:560px">' +
+        '<h3>Create Admin Team Member</h3>' +
+        '<p class="section-subtitle" style="margin-bottom:16px">Create a new admin user with a generated strong password. The user must change their password on first sign-in.</p>' +
         '<div class="form-group">' +
-        '<label>Email Address</label>' +
-        '<input type="email" id="inviteEmail" placeholder="admin@example.com" style="width:100%;padding:9px 12px;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);font-size:13px;font-family:inherit">' +
+        '<label>First Name *</label>' +
+        '<input type="text" id="createFirstName" placeholder="John" style="width:100%;padding:9px 12px;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);font-size:13px;font-family:inherit">' +
+        '</div>' +
+        '<div class="form-group">' +
+        '<label>Last Name</label>' +
+        '<input type="text" id="createLastName" placeholder="Doe" style="width:100%;padding:9px 12px;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);font-size:13px;font-family:inherit">' +
+        '</div>' +
+        '<div class="form-group">' +
+        '<label>Email Address *</label>' +
+        '<input type="email" id="createEmail" placeholder="admin@payguard.com" style="width:100%;padding:9px 12px;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);font-size:13px;font-family:inherit">' +
+        '</div>' +
+        '<div class="form-group">' +
+        '<label>Phone Number</label>' +
+        '<input type="tel" id="createPhone" placeholder="+2348012345678" style="width:100%;padding:9px 12px;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);font-size:13px;font-family:inherit">' +
         '</div>' +
         '<div class="form-group">' +
         '<label>Admin Role</label>' +
-        '<select id="inviteRole" style="width:100%;padding:9px 12px;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);font-size:13px;font-family:inherit">' +
+        '<select id="createRole" style="width:100%;padding:9px 12px;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);font-size:13px;font-family:inherit">' +
         '<option value="Admin">Admin</option>' +
         '<option value="SupportAgent">Support Agent</option>' +
         '<option value="Viewer">Viewer</option>' +
@@ -1965,9 +2045,9 @@ async function showInviteTeamMember() {
         '</div>' +
         '<div class="modal-actions">' +
         '<button class="btn btn-outline" onclick="this.closest(\'.modal-overlay\').remove()">Cancel</button>' +
-        '<button class="btn btn-primary" onclick="inviteTeamMember()">Send Invitation</button>' +
+        '<button class="btn btn-primary" onclick="createTeamMember()">Create User</button>' +
         '</div>' +
-        '<div id="inviteStatus" style="margin-top:12px;display:none"></div>' +
+        '<div id="createStatus" style="margin-top:12px;display:none"></div>' +
         '</div>';
     document.body.appendChild(modal);
     modal.addEventListener('click', function(e) { if (e.target === modal) modal.remove(); });
@@ -2183,6 +2263,63 @@ async function runMockStep(step) {
         progressEl.innerHTML = '<p style="font-size:13px;color:var(--' + (res ? 'success' : 'danger') + ');text-align:center">' +
             (res ? 'Completed ' : 'Failed ') + (labels[step] || step) + '</p>';
     }
+}
+
+async function loadUsersChart(days, btn) {
+    // Update active tab styling
+    if (btn) {
+        document.querySelectorAll('.chart-tab[data-udays]').forEach(t => t.classList.remove('active'));
+        btn.classList.add('active');
+    }
+
+    const data = await apiGet('/dashboard/trends?days=' + days);
+    if (!data || data.length === 0) return;
+
+    // Find the daily period data
+    const dailyData = data.find(function(d) { return d.period === 'daily'; });
+    if (!dailyData || !dailyData.data || dailyData.data.length === 0) return;
+
+    const labels = dailyData.data.map(function(d) {
+        return new Date(d.date).toLocaleDateString('en-GB', {day:'numeric', month:'short'});
+    });
+    const newUsers = dailyData.data.map(function(d) { return d.newUsers || 0; });
+
+    const canvas = document.getElementById('usersChart');
+    if (!canvas) return;
+
+    if (usersChartInstance) usersChartInstance.destroy();
+
+    const ctx = canvas.getContext('2d');
+    usersChartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels: labels,
+            datasets: [{
+                label: 'New Users',
+                data: newUsers,
+                backgroundColor: 'rgba(52, 199, 89, 0.6)',
+                borderColor: '#34C759',
+                borderWidth: 1,
+                borderRadius: 4,
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: {
+                x: {
+                    grid: { color: 'rgba(255,255,255,0.04)' },
+                    ticks: { color: '#8899b4', font: { size: 10 } }
+                },
+                y: {
+                    beginAtZero: true,
+                    grid: { color: 'rgba(255,255,255,0.04)' },
+                    ticks: { color: '#8899b4', font: { size: 10 } }
+                }
+            }
+        }
+    });
 }
 
 async function loadErrorTrendChart(days, btn) {
@@ -2536,6 +2673,22 @@ async function loadErrorEvents() {
             if (firstTab) loadErrorTrendChart(7, firstTab);
         }, 200);
     }
+
+    // Auto-refresh error events every 15 seconds while this view is active
+    clearAutoRefresh();
+    errorEventsRefreshInterval = setInterval(() => {
+        const filterParam = '?page=' + state.page + '&pageSize=' + state.pageSize;
+        const searchParam = state.search ? '&severity=' + encodeURIComponent(state.search) : '';
+        apiGet('/error-events' + filterParam + searchParam).then(eventsRes => {
+            if (!eventsRes || !eventsRes.items) return;
+            // Update only the table body and pagination without full re-render
+            const newTotalCount = eventsRes.totalCount || 0;
+            if (newTotalCount !== state.totalCount) {
+                // Count changed — do full refresh
+                loadErrorEvents();
+            }
+        }).catch(() => {});
+    }, 15000);
 }
 
 function applyErrorFilter() {

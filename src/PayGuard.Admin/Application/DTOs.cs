@@ -37,6 +37,22 @@ public record LogAdminActionCommand(
     string EntityId,
     string? Details);
 
+public record CreateAdminRequest(
+    string Email,
+    string Role,
+    string? FirstName = null,
+    string? LastName = null,
+    string? PhoneNumber = null);
+
+public record CreateAdminResult
+{
+    public Guid UserId { get; init; }
+    public string Email { get; init; } = string.Empty;
+    public string Role { get; init; } = string.Empty;
+    public string TemporaryPassword { get; init; } = string.Empty;
+    public string Message { get; init; } = string.Empty;
+}
+
 public record DashboardMetricsResult(
     long TotalUsers,
     long ActiveUsers,

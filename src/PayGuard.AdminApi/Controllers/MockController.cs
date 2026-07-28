@@ -567,10 +567,18 @@ public class MockController : AdminBaseController
                 .Where(e => mockTxnIds.Contains(e.TransactionId))
                 .ExecuteDeleteAsync();
 
-            // 5. Delete ledger entries for mock transactions
-            results["ledger_entries"] = await _escrowDb.LedgerEntries
-                .Where(e => mockTxnIds.Contains(e.TransactionId))
-                .ExecuteDeleteAsync();
+            // 5. Delete ledger entries for mock transactions (with graceful fallback if table doesn't exist)
+            try
+            {
+                results["ledger_entries"] = await _escrowDb.LedgerEntries
+                    .Where(e => mockTxnIds.Contains(e.TransactionId))
+                    .ExecuteDeleteAsync();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "[MOCK] Could not delete ledger_entries (table may not exist), skipping");
+                results["ledger_entries"] = -1;
+            }
 
             // 6. Delete buyer reassignments and link access attempts for mock transactions
             results["buyer_reassignments"] = await _escrowDb.BuyerReassignments

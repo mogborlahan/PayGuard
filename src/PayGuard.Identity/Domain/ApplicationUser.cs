@@ -95,6 +95,12 @@ public class ApplicationUser : IdentityUser<Guid>
     /// </summary>
     public string? NinNumber { get; set; }
 
+    /// <summary>
+    /// When true, the user must change their password on next sign-in.
+    /// Used for admin users created with a temporary password.
+    /// </summary>
+    public bool MustChangePassword { get; set; }
+
     // ── Payout Bank Account ────────────────────────────────────────
     /// <summary>Verified bank name for payouts.</summary>
     public string? BankName { get; set; }

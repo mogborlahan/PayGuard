@@ -84,6 +84,25 @@ public class DashboardService
             () => _kycDb.KYCDocuments.LongCountAsync(d =>
                 d.Status == KYCStatus.Pending && !adminUserIds.Contains(d.UserId)), 0L);
 
+        // Debug: log pending KYC document IDs to diagnose phantom count issues
+        if (pendingKyc > 0)
+        {
+            try
+            {
+                var pendingDocs = await _kycDb.KYCDocuments
+                    .Where(d => d.Status == KYCStatus.Pending)
+                    .Select(d => new { d.Id, d.UserId, d.DocumentType })
+                    .ToListAsync();
+                _logger.LogDebug(
+                    "Dashboard KYC count = {Count}. Pending documents: {Docs}",
+                    pendingKyc, string.Join("; ", pendingDocs.Select(d => $"{d.Id}:{d.UserId}:{d.DocumentType}")));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to log pending KYC document details");
+            }
+        }
+
         var payments = _paymentDb.Payments;
         var totalPayments = await SafeQuery(() => payments.LongCountAsync(), 0L);
         var successfulPayments = await SafeQuery(

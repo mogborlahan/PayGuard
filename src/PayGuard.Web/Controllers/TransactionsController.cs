@@ -69,15 +69,46 @@ public class TransactionsController : BaseController
         if (result.IsFailure || result.Value is null)
             return Ok(Array.Empty<TransactionResult>());
 
-        // Enrich with counterparty names and trust scores from Identity
-        // Collect all unique user IDs from transactions
-        var allUserIds = result.Value
+        return Ok(await EnrichTransactionList(result.Value));
+    }
+
+    [HttpGet("buyer-transactions")]
+    [ProducesResponseType(typeof(IReadOnlyList<TransactionResult>), 200)]
+    public async Task<IActionResult> GetBuyerTransactions()
+    {
+        var userId = GetUserId();
+        var result = await _escrowService.GetBuyerTransactionsAsync(userId);
+
+        if (result.IsFailure || result.Value is null)
+            return Ok(Array.Empty<TransactionResult>());
+
+        return Ok(await EnrichTransactionList(result.Value));
+    }
+
+    [HttpGet("seller-transactions")]
+    [ProducesResponseType(typeof(IReadOnlyList<TransactionResult>), 200)]
+    public async Task<IActionResult> GetSellerTransactions()
+    {
+        var userId = GetUserId();
+        var result = await _escrowService.GetSellerTransactionsAsync(userId);
+
+        if (result.IsFailure || result.Value is null)
+            return Ok(Array.Empty<TransactionResult>());
+
+        return Ok(await EnrichTransactionList(result.Value));
+    }
+
+    /// <summary>
+    /// Enriches a list of transaction results with counterparty names and trust scores from Identity.
+    /// </summary>
+    private async Task<List<TransactionResult>> EnrichTransactionList(IReadOnlyList<TransactionResult> transactions)
+    {
+        var allUserIds = transactions
             .SelectMany(t => new[] { t.BuyerId, t.SellerId })
             .Where(id => id != Guid.Empty)
             .Distinct()
             .ToList();
 
-        // Batch-load all users in one go
         var users = new Dictionary<Guid, ApplicationUser>();
         foreach (var id in allUserIds)
         {
@@ -86,7 +117,7 @@ public class TransactionsController : BaseController
                 users[id] = user;
         }
 
-        var enrichedList = result.Value.Select(t =>
+        return transactions.Select(t =>
         {
             var buyer = users.GetValueOrDefault(t.BuyerId);
             var seller = users.GetValueOrDefault(t.SellerId);
@@ -99,8 +130,6 @@ public class TransactionsController : BaseController
                 SellerTrustScore = seller?.TrustScore ?? 0,
             };
         }).ToList();
-
-        return Ok(enrichedList);
     }
 
     [HttpGet("{id:guid}")]
@@ -202,7 +231,6 @@ public class TransactionsController : BaseController
     }
 
     [HttpPost("{id:guid}/cancel")]
-    [RequireScope("escrow:cancel")]
     [ProducesResponseType(typeof(TransactionResult), 200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> Cancel(Guid id, [FromBody] CancelTransactionRequest request)
