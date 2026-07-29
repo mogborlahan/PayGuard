@@ -61,6 +61,11 @@ if (!ProductionCredentialValidator.Validate(builder.Configuration, builder.Envir
     Environment.Exit(1);
 }
 
+builder.Services.Configure<HostOptions>(options =>
+{
+    options.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.Ignore;
+});
+
 builder.Services.AddControllersWithViews(options =>
 {
     options.Conventions.Add(new VersionPrefixConvention());
