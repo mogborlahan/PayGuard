@@ -291,7 +291,6 @@ const friendlyStatusLabels = {
     'DeliveryLocked': 'Delivery Locked',
     'DeliveryOverdue': 'Overdue',
     'DeliveryDisputed': 'Delivery Disputed',
-    'InProgress': 'Dispatched',
 };
 function friendlyStatus(s) { return friendlyStatusLabels[s] || s; }
 
