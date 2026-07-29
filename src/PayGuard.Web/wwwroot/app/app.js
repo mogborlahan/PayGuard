@@ -271,10 +271,10 @@ const apiDel = (p, options) => api('DELETE', p, null, options);
 //  If label is omitted, uses the raw status value as display text
 function statusBadge(s, label) {
     const m = {
-        'Released':'green','Completed':'green','Success':'green','Verified':'green','Active':'green','Resolved':'green','Approved':'green','Funded':'green','Delivered':'green','Dispatched':'green','InTransit':'green',
+        'Released':'green','Verified':'green','Active':'green','Resolved':'green','Funded':'green','Delivered':'green','Dispatched':'green','InTransit':'green','Used':'green',
         'Pending':'yellow','AwaitingFunding':'yellow','InProgress':'yellow','UnderReview':'yellow','Open':'yellow','DispatchPinIssued':'yellow','DispatchCallInProgress':'yellow','DeliveryCallInProgress':'yellow',
-        'Cancelled':'red','Refunded':'red','Failed':'red','Rejected':'red','Dismissed':'red','Closed':'red','Expired':'red','DispatchLocked':'red','DeliveryLocked':'red','DeliveryOverdue':'red','DeliveryDisputed':'red','NotSubmitted':'gray','Incomplete':'gray',
-        'Created':'blue','Connected':'blue','BuyerAccepted':'blue','AwaitingBuyerAccept':'yellow','AwaitingDispatch':'gray',
+        'Cancelled':'red','Refunded':'red','Rejected':'red','Dismissed':'red','Expired':'red','DispatchLocked':'red','DeliveryLocked':'red','DeliveryOverdue':'red','DeliveryDisputed':'red','Incomplete':'gray',
+        'Created':'blue','AwaitingDispatch':'gray','NotSubmitted':'gray',
     };
     const c = m[s] || 'gray';
     const displayText = label || s;
