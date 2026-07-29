@@ -62,6 +62,8 @@ async function loadTransactions() {
                 '<td>'+(completedDate ? formatDate(completedDate) : '-')+'</td>'+
                 '<td><div class="btn-group">'+
                     '<button class="btn btn-sm btn-primary" onclick="showTransactionDetail(\''+t.id+'\')">View</button>'+
+                    (t.status === 'Funded' && t.sellerId === state.user?.id ?
+                    '<button class="btn btn-sm btn-success" onclick="showDispatchForm(\''+t.id+'\')">Dispatch</button>' : '')+
                     (canDisputeFromStatus(t.status, isBuyer) ? 
                     '<button class="btn btn-sm btn-danger" onclick="showDisputeForm(\''+t.id+'\')">Dispute</button>' : '')+
                 '</div></td>'+
@@ -147,7 +149,10 @@ async function showTransactionDetail(id) {
     ]);
 
     const canDispatch = t.status === 'Funded' && isSeller && (!delivery || delivery.status === 'AwaitingDispatch');
+    const canTriggerDispatch = delivery && delivery.status === 'DispatchSubmitted' && isSeller;
     const canConfirmDelivery = t.status === 'InProgress' && isBuyer && delivery && delivery.status === 'DispatchSubmitted';
+    const canInitiateDelivery = delivery && delivery.status === 'DispatchSubmitted' && isBuyer;
+    const canMockDtmf = delivery && delivery.status === 'DispatchSubmitted' && (isSeller || isBuyer);
     const canStillWait = t.status === 'InProgress' && isBuyer && delivery && delivery.status === 'DispatchSubmitted';
     const canConfirmReturn = ret && ret.status === 'ReturnDispatchSubmitted' && isSeller;
     const canSubmitReturn = ret && ret.status === 'ReturnRequired' && isBuyer;
@@ -227,11 +232,14 @@ async function showTransactionDetail(id) {
         returnHtml +
 
         // Actions
-        (canFund||canDispatch||canConfirmDelivery||canStillWait||canRelease||canCancel||canDispute||canSubmitReturn||canConfirmReturn||canDisputeReturn ?
+        (canFund||canDispatch||canTriggerDispatch||canConfirmDelivery||canInitiateDelivery||canMockDtmf||canStillWait||canRelease||canCancel||canDispute||canSubmitReturn||canConfirmReturn||canDisputeReturn ?
             '<div class="modal-section"><div class="modal-section-title">Actions</div>'+
             '<div class="btn-group">'+
                 (canFund ? '<button class="btn btn-sm btn-primary" onclick="fundTransaction(\''+id+'\')"> Fund Escrow</button>' : '')+
                 (canDispatch ? '<button class="btn btn-sm btn-success" onclick="showDispatchForm(\''+id+'\')"> Submit Dispatch</button>' : '')+
+                (canTriggerDispatch ? '<button class="btn btn-sm btn-primary" onclick="triggerDispatchCall(\''+id+'\')"> Call Rider (IVR)</button>' : '')+
+                (canInitiateDelivery ? '<button class="btn btn-sm btn-primary" onclick="initiateDeliveryCall(\''+id+'\')"> Initiate Delivery IVR</button>' : '')+
+                (canMockDtmf ? '<button class="btn btn-sm btn-outline" onclick="showMockDtmfForm(\''+id+'\')"> Enter DTMF (Mock)</button>' : '')+
                 (canConfirmDelivery ? '<button class="btn btn-sm btn-success" onclick="showConfirmDeliveryPinForm(\''+id+'\')"> Enter PIN to Confirm</button>' : '')+
                 (canStillWait ? '<button class="btn btn-sm btn-outline" onclick="pingStillWaiting(\''+id+'\')"> Still Waiting</button>' : '')+
                 (canRelease ? '<button class="btn btn-sm btn-info" onclick="releaseFunds(\''+id+'\')"> Release Funds</button>' : '')+
@@ -687,6 +695,72 @@ async function confirmDeliveryByPin(id) {
 
 // ── Still Waiting ─────────────────────────────────────────────────
 
+async function triggerDispatchCall(id) {
+    toast('Calling rider via IVR...', 'info');
+    const res = await apiPost('/delivery/'+id+'/trigger-dispatch-call');
+    if (res) {
+        toast('Dispatch call connected! Rider IVR flow started.', 'success');
+        showTransactionDetail(id);
+    }
+}
+
+async function initiateDeliveryCall(id) {
+    toast('Initiating delivery IVR...', 'info');
+    const res = await apiPost('/delivery/'+id+'/initiate-delivery-call');
+    if (res) {
+        toast('Delivery IVR initiated! Rider/customer can enter PIN.', 'success');
+        showTransactionDetail(id);
+    }
+}
+
+async function showMockDtmfForm(id) {
+    clearFieldErrors();
+    openModal(460,
+        '<h3> Mock DTMF Entry</h3>'+
+        '<p style="color:var(--text-muted);margin-bottom:16px">'+
+            'Simulate entering DTMF digits on the phone keypad for testing. '+
+            'In production, this is handled by the telephony provider webhook.'+
+        '</p>'+
+        '<div class="form-group"><label>Call SID</label>'+
+        '<input id="dtmfCallSid" required placeholder="e.g., mock-call-dispatch-xxx">'+
+        '<div class="help-text">Use the callSid returned by the IVR trigger endpoint above.</div>'+
+        '<div class="field-error" id="FE_dtmfCallSid"></div></div>'+
+        '<div class="form-group"><label>DTMF Digits (4-digit PIN)</label>'+
+        '<input id="dtmfDigits" type="text" maxlength="4" pattern="[0-9]{4}" inputmode="numeric" '+
+        'style="font-size:24px;letter-spacing:8px;text-align:center;font-family:monospace" placeholder="1234">'+
+        '<div class="help-text">Enter the 4-digit PIN (seller PIN for dispatch leg, buyer PIN for delivery leg).</div>'+
+        '<div class="field-error" id="FE_dtmfDigits"></div></div>'+
+        '<div class="form-group"><label>Call Leg</label>'+
+        '<select id="dtmfLeg"><option value="dispatch">Dispatch (seller PIN → rider)</option>'+
+        '<option value="delivery">Delivery (buyer PIN → rider call-in)</option></select></div>'+
+        '<div class="modal-actions">'+
+            '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'+
+            '<button class="btn btn-primary" onclick="submitMockDtmf(\''+id+'\')"> Submit DTMF</button></div>'
+    );
+}
+
+async function submitMockDtmf(id) {
+    clearFieldErrors();
+    const callSid = $('dtmfCallSid')?.value?.trim();
+    const dtmfDigits = $('dtmfDigits')?.value?.trim();
+    const isDispatchLeg = $('dtmfLeg')?.value === 'dispatch';
+
+    if (!callSid) { toast('Call SID is required', 'warning'); return; }
+    if (!dtmfDigits || dtmfDigits.length !== 4 || !/^[0-9]{4}$/.test(dtmfDigits)) {
+        toast('Please enter a valid 4-digit PIN', 'warning');
+        return;
+    }
+
+    toast('Sending DTMF digits...', 'info');
+    const res = await apiPost('/delivery/mock-enter-dtmf', {
+        callSid, dtmfDigits, isDispatchLeg
+    });
+    if (res) {
+        toast('DTMF verified! ' + (res.verified ? '✅ PIN correct.' : '❌ PIN incorrect.'), res.verified ? 'success' : 'warning');
+        showTransactionDetail(id);
+    }
+}
+
 async function pingStillWaiting(id) {
     toast('Sending still-waiting ping...', 'info');
     const res = await apiPost('/delivery/'+id+'/still-waiting');
@@ -778,6 +852,8 @@ Object.assign(window, {
     toggleTlDetail, buildTimelineHtml, buildPartyProfileHTML,
     showDispatchForm, toggleDispatchFields, submitDispatch,
     showConfirmDeliveryPinForm, confirmDeliveryByPin,
+    triggerDispatchCall, initiateDeliveryCall,
+    showMockDtmfForm, submitMockDtmf,
     pingStillWaiting,
     showReturnDispatchForm, submitReturnDispatch,
     showConfirmReturnPinForm, confirmReturnByPin,
