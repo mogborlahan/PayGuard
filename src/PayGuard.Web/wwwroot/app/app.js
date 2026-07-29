@@ -270,7 +270,7 @@ const apiDel = (p, options) => api('DELETE', p, null, options);
 //  Status Badge 
 function statusBadge(s) {
     const m = {
-        'Released':'green','Completed':'green','Success':'green','Verified':'green','Active':'green','Resolved':'green','Approved':'green','Funded':'green','Delivered':'green',
+        'Released':'green','Completed':'green','Success':'green','Verified':'green','Active':'green','Resolved':'green','Approved':'green','Funded':'green','Delivered':'green','Dispatched':'green',
         'Pending':'yellow','AwaitingFunding':'yellow','InProgress':'yellow','UnderReview':'yellow','Open':'yellow',
         'Cancelled':'red','Refunded':'red','Failed':'red','Rejected':'red','Dismissed':'red','Closed':'red','Expired':'red','NotSubmitted':'gray','Incomplete':'gray',
         'Created':'blue','Connected':'blue','BuyerAccepted':'blue','AwaitingBuyerAccept':'yellow',

@@ -17,7 +17,7 @@ async function loadTransactions() {
         '<select id="statusFilter" onchange="doFilter()">'+
             '<option value="">All Statuses</option>'+
             '<option value="Created">Created</option><option value="AwaitingFunding">Awaiting Funding</option>'+
-            '<option value="Funded">Funded</option><option value="InProgress">In Progress</option>'+
+            '<option value="Funded">Funded</option><option value="InProgress">'+(isBuyer?'Dispatched':'In Progress')+'</option>'+
             '<option value="Delivered">Delivered</option><option value="Disputed">Disputed</option>'+
             '<option value="Released">Released</option><option value="Cancelled">Cancelled</option>'+
         '</select>'+
@@ -56,7 +56,7 @@ async function loadTransactions() {
                 '<td class="cell-mono">'+esc(t.reference||shortId(t.id))+'</td>'+
                 '<td class="dash-txn-item"><span class="dash-txn-name">'+esc(parsed.shortText||shortId(t.id))+'</span></td>'+
                 '<td><strong>'+formatMoney(t.amount)+'</strong></td>'+
-                '<td>'+statusBadge(t.status)+'</td>'+
+                '<td>'+(isBuyer && t.status === 'InProgress' ? statusBadge('Dispatched') : statusBadge(t.status))+'</td>'+
                 '<td>'+partyName+'</td>'+
                 '<td>'+formatDate(t.createdAt)+'</td>'+
                 '<td>'+(completedDate ? formatDate(completedDate) : '-')+'</td>'+
