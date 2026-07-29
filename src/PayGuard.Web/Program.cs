@@ -341,6 +341,12 @@ using (var scope = app.Services.CreateScope())
                 PRIMARY KEY (""Id""),
                 CONSTRAINT FK_dispute_evidence_disputes_DisputeId FOREIGN KEY (""DisputeId"") REFERENCES dispute.disputes(""Id"") ON DELETE CASCADE)");
         await disputeCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_dispute_evidence_DisputeId ON dispute.dispute_evidence (""DisputeId"")");
+        // Add FaultParty column if upgrading from an older schema
+        await disputeCtx.Database.ExecuteSqlRawAsync(
+            "ALTER TABLE dispute.disputes ADD COLUMN IF NOT EXISTS \"FaultParty\" integer");
+        // Add Severity column if upgrading from an older schema
+        await disputeCtx.Database.ExecuteSqlRawAsync(
+            "ALTER TABLE dispute.disputes ADD COLUMN IF NOT EXISTS \"Severity\" integer");
     }
     catch (Exception ex) { Log.Warning(ex, "Could not bootstrap missing database tables (expected in test environment)"); }
 
@@ -411,6 +417,9 @@ using (var scope = app.Services.CreateScope())
                 CONSTRAINT FK_ivr_call_logs_delivery_records_DeliveryRecordId FOREIGN KEY (""DeliveryRecordId"") REFERENCES escrow.delivery_records(""Id"") ON DELETE CASCADE)");
         await escrowCtx.Database.ExecuteSqlRawAsync(
             "ALTER TABLE escrow.ivr_call_logs ADD COLUMN IF NOT EXISTS \"DisclosurePlayed\" boolean NOT NULL DEFAULT false");
+        // Add UpdatedAt column if upgrading from an older schema
+        await escrowCtx.Database.ExecuteSqlRawAsync(
+            "ALTER TABLE escrow.ivr_call_logs ADD COLUMN IF NOT EXISTS \"UpdatedAt\" timestamp with time zone NOT NULL DEFAULT NOW()");
         await escrowCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_ivr_call_logs_DeliveryRecordId ON escrow.ivr_call_logs (""DeliveryRecordId"")");
         await escrowCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_ivr_call_logs_ProviderCallSid ON escrow.ivr_call_logs (""ProviderCallSid"")");
         await escrowCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_ivr_call_logs_CreatedAt ON escrow.ivr_call_logs (""CreatedAt"")");
@@ -671,7 +680,8 @@ using (var scope = app.Services.CreateScope())
                 ADD COLUMN IF NOT EXISTS ""BankName"" text,
                 ADD COLUMN IF NOT EXISTS ""BankAccountNumber"" text,
                 ADD COLUMN IF NOT EXISTS ""BankAccountName"" text,
-                ADD COLUMN IF NOT EXISTS ""BankVerificationRef"" text");
+                ADD COLUMN IF NOT EXISTS ""BankVerificationRef"" text,
+                ADD COLUMN IF NOT EXISTS ""MustChangePassword"" boolean NOT NULL DEFAULT false");
         Log.Information("AspNetUsers ApplicationUser columns bootstrapped");
 
         await adminCtx.Database.ExecuteSqlRawAsync(@"

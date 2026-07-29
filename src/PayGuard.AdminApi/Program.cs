@@ -320,6 +320,7 @@ using (var scope = app.Services.CreateScope())
             await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"BankAccountName\" text");
             await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"BuyerEscrowId\" character varying(9)");
             await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"KybVerified\" boolean NOT NULL DEFAULT false");
+            await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"MustChangePassword\" boolean NOT NULL DEFAULT false");
             Log.Information("KYC component columns bootstrapped on AspNetUsers");
         }
         catch (Exception ex) { Log.Warning(ex, "Could not bootstrap KYC component columns"); }
@@ -412,6 +413,9 @@ using (var scope = app.Services.CreateScope())
         // Add DisclosurePlayed column if upgrading from an older schema
         await escrowCtx.Database.ExecuteSqlRawAsync(
             "ALTER TABLE escrow.ivr_call_logs ADD COLUMN IF NOT EXISTS \"DisclosurePlayed\" boolean NOT NULL DEFAULT false");
+        // Add UpdatedAt column if upgrading from an older schema
+        await escrowCtx.Database.ExecuteSqlRawAsync(
+            "ALTER TABLE escrow.ivr_call_logs ADD COLUMN IF NOT EXISTS \"UpdatedAt\" timestamp with time zone NOT NULL DEFAULT NOW()");
         Log.Information("IVR call log table bootstrapped");
     }
     catch (Exception ex) { Log.Warning(ex, "Could not bootstrap IVR call log table"); }
@@ -792,6 +796,12 @@ using (var scope = app.Services.CreateScope())
         await disputeCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_disputes_TransactionId ON dispute.disputes (""TransactionId"")");
         await disputeCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_disputes_OpenedBy ON dispute.disputes (""OpenedBy"")");
         await disputeCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_disputes_Status ON dispute.disputes (""Status"")");
+        // Add FaultParty column if upgrading from an older schema
+        await disputeCtx.Database.ExecuteSqlRawAsync(
+            "ALTER TABLE dispute.disputes ADD COLUMN IF NOT EXISTS \"FaultParty\" integer");
+        // Add Severity column if upgrading from an older schema
+        await disputeCtx.Database.ExecuteSqlRawAsync(
+            "ALTER TABLE dispute.disputes ADD COLUMN IF NOT EXISTS \"Severity\" integer");
 
         await disputeCtx.Database.ExecuteSqlRawAsync(@"
             CREATE TABLE IF NOT EXISTS dispute.dispute_evidence (

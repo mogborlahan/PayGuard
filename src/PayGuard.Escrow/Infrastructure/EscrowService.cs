@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 using PayGuard.Escrow.Application;
 using PayGuard.Escrow.Domain;
 using PayGuard.EscrowEngine;
@@ -1187,6 +1188,12 @@ public class EscrowService
     /// <summary>
     /// Creates and persists an append-only ledger entry for a money movement.
     /// The balance is computed as the running balance for this transaction.
+    /// 
+    /// If the ledger_entries table doesn't exist (42P01), the entry is skipped
+    /// with a critical log warning — the primary transaction operation still succeeds.
+    /// This is a defense-in-depth measure: the table is bootstrapped at startup via
+    /// Program.cs, but if bootstrapping ever fails, we degrade gracefully rather than
+    /// blocking all money-movement operations.
     /// </summary>
     private async Task CreateLedgerEntryAsync(
         Transaction transaction,
@@ -1196,26 +1203,45 @@ public class EscrowService
         string? externalReference = null,
         string? reason = null)
     {
-        // Compute running balance: sum all existing entries + this amount
-        // For simplicity, we compute balance from the transaction amount
-        // since ledger entries are append-only per transaction.
-        var existingEntries = await _repository.GetLedgerEntriesAsync(transaction.Id);
-        var balanceKobo = existingEntries.Sum(e => e.AmountKobo) + amountKobo;
+        try
+        {
+            // Compute running balance: sum all existing entries + this amount
+            var existingEntries = await _repository.GetLedgerEntriesAsync(transaction.Id);
+            var balanceKobo = existingEntries.Sum(e => e.AmountKobo) + amountKobo;
 
-        var entry = new LedgerEntry(
-            transaction.Id,
-            entryType,
-            amountKobo,
-            balanceKobo,
-            actorId,
-            externalReference,
-            reason);
+            var entry = new LedgerEntry(
+                transaction.Id,
+                entryType,
+                amountKobo,
+                balanceKobo,
+                actorId,
+                externalReference,
+                reason);
 
-        await _repository.AddLedgerEntryAsync(entry);
+            await _repository.AddLedgerEntryAsync(entry);
 
-        _logger.LogDebug(
-            "Ledger entry created: Txn={TxnRef}, Type={EntryType}, Amount={AmountKobo}k, Balance={BalanceKobo}k",
-            transaction.Reference, entryType, amountKobo, balanceKobo);
+            _logger.LogDebug(
+                "Ledger entry created: Txn={TxnRef}, Type={EntryType}, Amount={AmountKobo}k, Balance={BalanceKobo}k",
+                transaction.Reference, entryType, amountKobo, balanceKobo);
+        }
+        catch (PostgresException ex) when (ex.SqlState == "42P01")
+        {
+            _logger.LogCritical(ex,
+                "LEDGER TABLE MISSING: escrow.ledger_entries does not exist. " +
+                "The transaction {TxnRef} ({TxnId}) operation succeeded but the ledger entry was NOT recorded. " +
+                "Run EF migrations or restart the application to bootstrap the table. " +
+                "EntryType={EntryType}, Amount={AmountKobo}k, Actor={ActorId}",
+                transaction.Reference, transaction.Id, entryType, amountKobo, actorId);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException pgex && pgex.SqlState == "42P01")
+        {
+            _logger.LogCritical(ex,
+                "LEDGER TABLE MISSING: escrow.ledger_entries does not exist (via DbUpdateException). " +
+                "The transaction {TxnRef} ({TxnId}) operation succeeded but the ledger entry was NOT recorded. " +
+                "Run EF migrations or restart the application to bootstrap the table. " +
+                "EntryType={EntryType}, Amount={AmountKobo}k, Actor={ActorId}",
+                transaction.Reference, transaction.Id, entryType, amountKobo, actorId);
+        }
     }
 
     /// <summary>
