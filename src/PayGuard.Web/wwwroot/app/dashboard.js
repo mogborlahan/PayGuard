@@ -117,9 +117,11 @@ async function loadDashboard() {
     }
     } catch (e) {
         console.error('loadDashboard error:', e);
+        var errMsg = (e && e.message) ? esc(e.message.substring(0,200)) : 'Unknown error';
         main.innerHTML = '<div class="empty-state"><div class="icon">'+icons.transactions+'</div>'+
             '<h3>Failed to load dashboard</h3>'+
-            '<p>An unexpected error occurred. Please try refreshing the page.</p>'+
+            '<p style="color:var(--danger);font-size:13px;word-break:break-all">'+errMsg+'</p>'+
+            '<p>Try refreshing or ensure the API server is running.</p>'+
             '<button class="btn btn-primary" onclick="loadDashboard()">Retry</button></div>';
     }
 }
