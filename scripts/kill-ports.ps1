@@ -64,7 +64,7 @@ foreach ($port in $Ports) {
         try {
             $proc = Get-Process -Id $pid -ErrorAction Stop
             Write-Host "[KILL]  Port $port — killing $($proc.ProcessName) (PID: $pid)"
-            taskkill /F /PID $pid /T 2>nul | Out-Null
+            taskkill /F /PID $pid /T 2>$null | Out-Null
             $killedAny = $true
         } catch {
             Write-Host "[WARN]  Port $port — PID $pid no longer exists"
