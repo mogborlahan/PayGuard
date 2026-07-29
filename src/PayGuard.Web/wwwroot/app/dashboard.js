@@ -6,10 +6,11 @@ async function loadDashboard() {
     renderLoading();
     const main = $('mainContent');
     const isBuyer = state.activeRole === 'Buyer';
-    const transactions = await apiGet('/escrow');
+    try {
+        const transactions = await apiGet('/escrow');
 
-    const txns = Array.isArray(transactions) ? transactions : [];
-    const activeTxns = txns.filter(t => !['Released','Cancelled','Refunded','Closed'].includes(t.status));
+        const txns = Array.isArray(transactions) ? transactions : [];
+        const activeTxns = txns.filter(t => !['Released','Cancelled','Refunded','Closed'].includes(t.status));
     const fundsInEscrow = txns
         .filter(t => ['AwaitingFunding','Funded','InProgress','Delivered','Disputed','BuyerAccepted','AwaitingBuyerAccept'].includes(t.status))
         .reduce((s,t)=>s+Number(t.amount||0), 0);
@@ -113,6 +114,13 @@ async function loadDashboard() {
             '<h3>No transactions yet</h3>'+
             '<p>Ask a seller for their payment link, or paste one below to get started.</p>'+
             '<button class="btn btn-primary" onclick="showPaymentLinkVerification()">Paste Payment Link</button></div>';
+    }
+    } catch (e) {
+        console.error('loadDashboard error:', e);
+        main.innerHTML = '<div class="empty-state"><div class="icon">'+icons.transactions+'</div>'+
+            '<h3>Failed to load dashboard</h3>'+
+            '<p>An unexpected error occurred. Please try refreshing the page.</p>'+
+            '<button class="btn btn-primary" onclick="loadDashboard()">Retry</button></div>';
     }
 }
 

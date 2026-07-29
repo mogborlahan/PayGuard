@@ -6,105 +6,116 @@ async function loadTransactions() {
     renderLoading();
     const main = $('mainContent');
     const isBuyer = state.activeRole === 'Buyer';
-    main.innerHTML =
-    '<div class="section-header"><h2>Transactions</h2><div class="subtitle">Escrow transactions &amp; account activity</div>'+
-        '<div class="actions">'+
-            // "New Escrow" routes to escrow section for seller (Requirement #1)
-            (!isBuyer ? '<button class="btn btn-sm btn-primary" onclick="switchView(\'payment-links\')">'+iconSvg('plus-circle')+' New Escrow</button>' : '')+
-            '<button class="btn btn-sm btn-outline" onclick="loadTransactions()">'+iconSvg('refresh')+' Refresh</button></div></div>'+
-    '<div class="filter-bar">'+
-        '<span class="filter-label">Status:</span>'+
-        '<select id="statusFilter" onchange="doFilter()">'+
-            '<option value="">All Statuses</option>'+
-            '<option value="Created">Created</option><option value="AwaitingFunding">Awaiting Funding</option>'+
-            '<option value="Funded">Funded</option><option value="InProgress">Dispatched</option>'+
-            '<option value="Delivered">Delivered</option><option value="Disputed">Disputed</option>'+
-            '<option value="Released">Released</option><option value="Cancelled">Cancelled</option>'+
-        '</select>'+
-    '</div>'+
-    '<div class="loading"><div class="spinner"></div></div>';
 
-    const [txns] = await Promise.all([
-        apiGet('/escrow'),
-    ]);
-
-    const items = Array.isArray(txns) ? txns : [];
-
-    let filtered = items;
-    if (state.statusFilter) filtered = filtered.filter(t => t.status === state.statusFilter);
-
-    const totalCount = filtered.length;
-    const pages = Math.ceil(totalCount/state.pageSize)||1;
-    const paged = filtered.slice((state.page-1)*state.pageSize, state.page*state.pageSize);
-
-    function canDisputeFromStatus(s, isBuyerRole) {
-        if (isBuyerRole) return s === 'Delivered';
-        return s === 'InProgress' || s === 'Delivered';
-    }
-
-    const rows = paged.length === 0 ? '<tr><td colspan="8" style="text-align:center;padding:32px;color:var(--text-muted)">No transactions found</td></tr>'
-        : paged.map(t => {
-            // Replace "Parties" with "Seller" for buyer view, "Buyer" for seller view (Req #8)
-            const partyName = isBuyer 
-                ? esc(t.sellerName || t.sellerUsername || shortId(t.sellerId)) + 
-                  (t.sellerTrustScore != null ? ' <span style="font-size:11px;font-weight:400;color:var(--text-muted)">'+Math.round(t.sellerTrustScore)+'</span>' : '')
-                : esc(t.buyerName || t.buyerUsername || shortId(t.buyerId)) + 
-                  (t.buyerTrustScore != null ? ' <span style="font-size:11px;font-weight:400;color:var(--text-muted)">'+Math.round(t.buyerTrustScore)+'</span>' : '');
-            var parsed = parseDescription(t.description);
-            var completedDate = (t.status === 'Released' || t.status === 'Completed') ? (t.releasedAt || t.updatedAt || '') : '';
-            return '<tr>'+
-                '<td class="cell-mono">'+esc(t.reference||shortId(t.id))+'</td>'+
-                '<td class="dash-txn-item"><span class="dash-txn-name">'+esc(parsed.shortText||shortId(t.id))+'</span></td>'+
-                '<td><strong>'+formatMoney(t.amount)+'</strong></td>'+
-                '<td>'+(t.status === 'InProgress' ? statusBadge('Dispatched') : statusBadge(t.status))+'</td>'+
-                '<td>'+partyName+'</td>'+
-                '<td>'+formatDate(t.createdAt)+'</td>'+
-                '<td>'+(completedDate ? formatDate(completedDate) : '-')+'</td>'+
-                '<td><div class="btn-group">'+
-                    '<button class="btn btn-sm btn-primary" onclick="showTransactionDetail(\''+t.id+'\')">View</button>'+
-                    (t.status === 'AwaitingFunding' && t.buyerId === state.user?.id ?
-                    '<button class="btn btn-sm btn-primary" onclick="fundTransaction(\''+t.id+'\')">Fund</button>' : '')+
-                    (t.status === 'Funded' && t.sellerId === state.user?.id ?
-                    '<button class="btn btn-sm btn-success" onclick="showDispatchForm(\''+t.id+'\')">Dispatch</button>' : '')+
-                    (t.status === 'InProgress' && t.sellerId === state.user?.id ?
-                    '<button class="btn btn-sm btn-primary" onclick="triggerDispatchCall(\''+t.id+'\')">Call Rider</button>' : '')+
-                    (t.status === 'Delivered' && t.sellerId === state.user?.id ?
-                    '<button class="btn btn-sm btn-info" onclick="releaseFunds(\''+t.id+'\')">Release</button>' : '')+
-                    ((t.status === 'Created' || t.status === 'AwaitingFunding') && t.buyerId === state.user?.id ?
-                    '<button class="btn btn-sm btn-warning" onclick="cancelTransaction(\''+t.id+'\')">Cancel</button>' : '')+
-                    (canDisputeFromStatus(t.status, isBuyer) ? 
-                    '<button class="btn btn-sm btn-danger" onclick="showDisputeForm(\''+t.id+'\')">Dispute</button>' : '')+
-                '</div></td>'+
-            '</tr>';
-        }).join('');
-
-    // Transaction type summary - buyer-specific statuses (Requirement #8)
-    const buyerStatuses = () => {
-        const received = items.filter(t => t.status === 'Funded').length;
-        const released = items.filter(t => t.status === 'Released').length;
-        const credited = items.filter(t => t.status === 'Released').length;
-        return '<div class="stats-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:20px">'+
-            '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('lock')+'<div class="stat-label">Payment Received</div></div><div class="stat-value blue">'+received+'</div><div class="stat-sub">Received in escrow</div></div>'+
-            '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('check-circle')+'<div class="stat-label">Payment Released</div></div><div class="stat-value green">'+released+'</div><div class="stat-sub">Confirmed &amp; released</div></div>'+
-            '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('dollar-sign')+'<div class="stat-label">Credited</div></div><div class="stat-value purple">'+credited+'</div><div class="stat-sub">Released to '+(isBuyer?'seller':'your account')+'</div></div>'+
+    try {
+        // ── Header + Filter bar (shared between loading and final render) ──
+        var headerHtml =
+        '<div class="section-header"><h2>Transactions</h2><div class="subtitle">Escrow transactions &amp; account activity</div>'+
+            '<div class="actions">'+
+                (!isBuyer ? '<button class="btn btn-sm btn-primary" onclick="switchView(\'payment-links\')">'+iconSvg('plus-circle')+' New Escrow</button>' : '')+
+                '<button class="btn btn-sm btn-outline" onclick="loadTransactions()">'+iconSvg('refresh')+' Refresh</button></div></div>'+
+        '<div class="filter-bar">'+
+            '<span class="filter-label">Status:</span>'+
+            '<select id="statusFilter" onchange="doFilter()">'+
+                '<option value="">All Statuses</option>'+
+                '<option value="Created">Created</option><option value="AwaitingFunding">Awaiting Funding</option>'+
+                '<option value="Funded">Funded</option><option value="InProgress">Dispatched</option>'+
+                '<option value="Delivered">Delivered</option><option value="Disputed">Disputed</option>'+
+                '<option value="Released">Released</option><option value="Cancelled">Cancelled</option>'+
+            '</select>'+
         '</div>';
-    };
 
-    // Transaction type summary - show for sellers only (buyers don't need these cards, Requirement #2)
-    const txnTypeSummary = isBuyer ? '' : buyerStatuses();
+        var spinnerHtml = '<div class="loading"><div class="spinner"></div></div>';
+        main.innerHTML = headerHtml + spinnerHtml;
 
-    // Table headers: replace "Parties" with "Seller"/"Buyer" (Requirement #8)
-    const partyHeader = isBuyer ? 'Seller' : 'Buyer';
+        const [txns] = await Promise.all([
+            apiGet('/escrow'),
+        ]);
 
-    main.innerHTML = main.innerHTML.replace('<div class="loading"><div class="spinner"></div></div>',
-        txnTypeSummary +
-        '<div class="table-container"><table><thead><tr><th>Reference</th><th>Item</th><th>Amount</th><th>Status</th><th>'+partyHeader+'</th><th>Created</th><th>Completed</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
-        '<div class="pagination"><span class="page-info">'+totalCount+' total  Page '+state.page+' of '+pages+'</span>'+
-        '<div class="page-buttons"><button onclick="goPage('+(state.page-1)+')" '+(state.page<=1?'disabled':'')+'>Prev</button>'+
-        Array.from({length:pages},(_,i)=>i+1).filter(p=>Math.abs(p-state.page)<=2||p===1||p===pages).map(p=>
-            '<button class="'+(p===state.page?'active-page':'')+'" onclick="goPage('+p+')">'+p+'</button>'
-        ).join('')+
-        '<button onclick="goPage('+(state.page+1)+')" '+(state.page>=pages?'disabled':'')+'>Next</button></div></div>');
+        const items = Array.isArray(txns) ? txns : [];
+
+        let filtered = items;
+        if (state.statusFilter) filtered = filtered.filter(t => t.status === state.statusFilter);
+
+        const totalCount = filtered.length;
+        const pages = Math.ceil(totalCount/state.pageSize)||1;
+        const paged = filtered.slice((state.page-1)*state.pageSize, state.page*state.pageSize);
+
+        function canDisputeFromStatus(s, isBuyerRole) {
+            if (isBuyerRole) return s === 'Delivered';
+            return s === 'InProgress' || s === 'Delivered';
+        }
+
+        const rows = paged.length === 0 ? '<tr><td colspan="8" style="text-align:center;padding:32px;color:var(--text-muted)">No transactions found</td></tr>'
+            : paged.map(t => {
+                const partyName = isBuyer 
+                    ? esc(t.sellerName || t.sellerUsername || shortId(t.sellerId)) + 
+                      (t.sellerTrustScore != null ? ' <span style="font-size:11px;font-weight:400;color:var(--text-muted)">'+Math.round(t.sellerTrustScore)+'</span>' : '')
+                    : esc(t.buyerName || t.buyerUsername || shortId(t.buyerId)) + 
+                      (t.buyerTrustScore != null ? ' <span style="font-size:11px;font-weight:400;color:var(--text-muted)">'+Math.round(t.buyerTrustScore)+'</span>' : '');
+                var parsed = parseDescription(t.description);
+                var completedDate = (t.status === 'Released' || t.status === 'Completed') ? (t.releasedAt || t.updatedAt || '') : '';
+                return '<tr>'+
+                    '<td class="cell-mono">'+esc(t.reference||shortId(t.id))+'</td>'+
+                    '<td class="dash-txn-item"><span class="dash-txn-name">'+esc(parsed.shortText||shortId(t.id))+'</span></td>'+
+                    '<td><strong>'+formatMoney(t.amount)+'</strong></td>'+
+                    '<td>'+(t.status === 'InProgress' ? statusBadge('Dispatched') : statusBadge(t.status))+'</td>'+
+                    '<td>'+partyName+'</td>'+
+                    '<td>'+formatDate(t.createdAt)+'</td>'+
+                    '<td>'+(completedDate ? formatDate(completedDate) : '-')+'</td>'+
+                    '<td><div class="btn-group">'+
+                        '<button class="btn btn-sm btn-primary" onclick="showTransactionDetail(\''+t.id+'\')">View</button>'+
+                        (t.status === 'AwaitingFunding' && t.buyerId === state.user?.id ?
+                        '<button class="btn btn-sm btn-primary" onclick="fundTransaction(\''+t.id+'\')">Fund</button>' : '')+
+                        (t.status === 'Funded' && t.sellerId === state.user?.id ?
+                        '<button class="btn btn-sm btn-success" onclick="showDispatchForm(\''+t.id+'\')">Dispatch</button>' : '')+
+                        (t.status === 'InProgress' && t.sellerId === state.user?.id ?
+                        '<button class="btn btn-sm btn-primary" onclick="triggerDispatchCall(\''+t.id+'\')">Call Rider</button>' : '')+
+                        (t.status === 'Delivered' && t.sellerId === state.user?.id ?
+                        '<button class="btn btn-sm btn-info" onclick="releaseFunds(\''+t.id+'\')">Release</button>' : '')+
+                        ((t.status === 'Created' || t.status === 'AwaitingFunding') && t.buyerId === state.user?.id ?
+                        '<button class="btn btn-sm btn-warning" onclick="cancelTransaction(\''+t.id+'\')">Cancel</button>' : '')+
+                        (canDisputeFromStatus(t.status, isBuyer) ? 
+                        '<button class="btn btn-sm btn-danger" onclick="showDisputeForm(\''+t.id+'\')">Dispute</button>' : '')+
+                    '</div></td>'+
+                '</tr>';
+            }).join('');
+
+        // Transaction type summary
+        const buyerStatuses = () => {
+            const received = items.filter(t => t.status === 'Funded').length;
+            const released = items.filter(t => t.status === 'Released').length;
+            const credited = items.filter(t => t.status === 'Released').length;
+            return '<div class="stats-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:20px">'+
+                '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('lock')+'<div class="stat-label">Payment Received</div></div><div class="stat-value blue">'+received+'</div><div class="stat-sub">Received in escrow</div></div>'+
+                '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('check-circle')+'<div class="stat-label">Payment Released</div></div><div class="stat-value green">'+released+'</div><div class="stat-sub">Confirmed &amp; released</div></div>'+
+                '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('dollar-sign')+'<div class="stat-label">Credited</div></div><div class="stat-value purple">'+credited+'</div><div class="stat-sub">Released to '+(isBuyer?'seller':'your account')+'</div></div>'+
+            '</div>';
+        };
+
+        const txnTypeSummary = isBuyer ? '' : buyerStatuses();
+        const partyHeader = isBuyer ? 'Seller' : 'Buyer';
+
+        // Build content HTML (table + pagination)
+        var contentHtml =
+            txnTypeSummary +
+            '<div class="table-container"><table><thead><tr><th>Reference</th><th>Item</th><th>Amount</th><th>Status</th><th>'+partyHeader+'</th><th>Created</th><th>Completed</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
+            '<div class="pagination"><span class="page-info">'+totalCount+' total  Page '+state.page+' of '+pages+'</span>'+
+            '<div class="page-buttons"><button onclick="goPage('+(state.page-1)+')" '+(state.page<=1?'disabled':'')+'>Prev</button>'+
+            Array.from({length:pages},(_,i)=>i+1).filter(p=>Math.abs(p-state.page)<=2||p===1||p===pages).map(p=>
+                '<button class="'+(p===state.page?'active-page':'')+'" onclick="goPage('+p+')">'+p+'</button>'
+            ).join('')+
+            '<button onclick="goPage('+(state.page+1)+')" '+(state.page>=pages?'disabled':'')+'>Next</button></div></div>';
+
+        // Replace entire innerHTML with header + content (using in-memory var, no fragile .replace() on innerHTML)
+        main.innerHTML = headerHtml + contentHtml;
+    } catch (e) {
+        console.error('loadTransactions error:', e);
+        main.innerHTML = '<div class="empty-state"><div class="icon">'+icons.transactions+'</div>'+
+            '<h3>Failed to load transactions</h3>'+
+            '<p>An unexpected error occurred. Please try refreshing the page.</p>'+
+            '<button class="btn btn-primary" onclick="loadTransactions()">Retry</button></div>';
+    }
 }
 
 // ── Build Counterparty Profile Card ─────────────────────────────────
@@ -300,7 +311,7 @@ function buildTimelineHtml(t, delivery) {
             },
             getDescActiveExtra: function() { return ''; }
         },
-        { key: 'InProgress', label: Dispatched, icon: 'truck',
+        { key: 'InProgress', label: 'Dispatched', icon: 'truck',
             descActive: 'Item has been dispatched. Buyer should confirm delivery upon receipt',
             descUpcoming: 'The seller dispatches the item. The buyer inspects and confirms delivery.',
             getDetailCompleted: function(evt) {
