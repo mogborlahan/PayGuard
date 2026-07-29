@@ -303,6 +303,25 @@ function displayTxnStatus(t, delivery) {
     return t.status;
 }
 
+// Parse a description string of the form "[Category] Description text — short"
+function parseDescription(desc) {
+    if (!desc) return { category: null, text: '-', shortText: '-' };
+    var match = desc.match(/^\[([^\]]+)\]\s*(.*)/);
+    var fullText = '-';
+    if (match) {
+        fullText = match[2] || '-';
+    } else {
+        fullText = desc;
+    }
+    // Extract short text (before " — " or " - " separator)
+    var shortText = fullText;
+    var sepMatch = fullText.match(/^(.*?)\s*(?:—|–|-)\s/);
+    if (sepMatch) {
+        shortText = sepMatch[1];
+    }
+    return { category: match ? match[1] : null, text: fullText, shortText: shortText.trim() };
+}
+
 //  Auth 
 async function verifyAndLoad() {
     const profile = await apiGet('/auth/profile');
@@ -492,5 +511,5 @@ Object.assign(window, {
     openModal, closeModal, goPage, doFilter, getInitials, getDeviceId,
     showForgotPassword, forgotPassword,
     clearFieldErrors, showFieldErrors, fieldIdForName,
-    friendlyStatusLabels, friendlyStatus, displayTxnStatus,
+    friendlyStatusLabels, friendlyStatus, displayTxnStatus, parseDescription,
 });

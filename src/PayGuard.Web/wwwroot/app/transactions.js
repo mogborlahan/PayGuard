@@ -590,24 +590,6 @@ async function submitDispute(id) {
 
 async function openDispute(id) { showDisputeForm(id); }
 
-function parseDescription(desc) {
-    if (!desc) return { category: null, text: '-', shortText: '-' };
-    var match = desc.match(/^\[([^\]]+)\]\s*(.*)/);
-    var fullText = '-';
-    if (match) {
-        fullText = match[2] || '-';
-    } else {
-        fullText = desc;
-    }
-    // Extract short text (before " — " or " - " separator)
-    var shortText = fullText;
-    var sepMatch = fullText.match(/^(.*?)\s*(?:—|–|-)\s/);
-    if (sepMatch) {
-        shortText = sepMatch[1];
-    }
-    return { category: match ? match[1] : null, text: fullText, shortText: shortText.trim() };
-}
-
 // ── Dispatch Form ────────────────────────────────────────────────
 
 async function showDispatchForm(id) {
@@ -875,7 +857,7 @@ async function disputeReturnCondition(id) {
 }
 
 Object.assign(window, {
-    loadTransactions, showTransactionDetail, parseDescription,
+    loadTransactions, showTransactionDetail,
     fundTransaction, releaseFunds, cancelTransaction,
     showDisputeForm, submitDispute, openDispute,
     toggleTlDetail, buildTimelineHtml, buildPartyProfileHTML,
