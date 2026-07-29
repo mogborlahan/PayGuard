@@ -62,8 +62,14 @@ async function loadTransactions() {
                 '<td>'+(completedDate ? formatDate(completedDate) : '-')+'</td>'+
                 '<td><div class="btn-group">'+
                     '<button class="btn btn-sm btn-primary" onclick="showTransactionDetail(\''+t.id+'\')">View</button>'+
+                    (t.status === 'AwaitingFunding' && t.buyerId === state.user?.id ?
+                    '<button class="btn btn-sm btn-primary" onclick="fundTransaction(\''+t.id+'\')">Fund</button>' : '')+
                     (t.status === 'Funded' && t.sellerId === state.user?.id ?
                     '<button class="btn btn-sm btn-success" onclick="showDispatchForm(\''+t.id+'\')">Dispatch</button>' : '')+
+                    (t.status === 'Delivered' && t.sellerId === state.user?.id ?
+                    '<button class="btn btn-sm btn-info" onclick="releaseFunds(\''+t.id+'\')">Release</button>' : '')+
+                    ((t.status === 'Created' || t.status === 'AwaitingFunding') && t.buyerId === state.user?.id ?
+                    '<button class="btn btn-sm btn-warning" onclick="cancelTransaction(\''+t.id+'\')">Cancel</button>' : '')+
                     (canDisputeFromStatus(t.status, isBuyer) ? 
                     '<button class="btn btn-sm btn-danger" onclick="showDisputeForm(\''+t.id+'\')">Dispute</button>' : '')+
                 '</div></td>'+
