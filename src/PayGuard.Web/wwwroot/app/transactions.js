@@ -17,7 +17,7 @@ async function loadTransactions() {
         '<select id="statusFilter" onchange="doFilter()">'+
             '<option value="">All Statuses</option>'+
             '<option value="Created">Created</option><option value="AwaitingFunding">Awaiting Funding</option>'+
-            '<option value="Funded">Funded</option><option value="InProgress">'+(isBuyer?'Dispatched':'In Progress')+'</option>'+
+            '<option value="Funded">Funded</option><option value="InProgress">Dispatched</option>'+
             '<option value="Delivered">Delivered</option><option value="Disputed">Disputed</option>'+
             '<option value="Released">Released</option><option value="Cancelled">Cancelled</option>'+
         '</select>'+
@@ -56,7 +56,7 @@ async function loadTransactions() {
                 '<td class="cell-mono">'+esc(t.reference||shortId(t.id))+'</td>'+
                 '<td class="dash-txn-item"><span class="dash-txn-name">'+esc(parsed.shortText||shortId(t.id))+'</span></td>'+
                 '<td><strong>'+formatMoney(t.amount)+'</strong></td>'+
-                '<td>'+(isBuyer && t.status === 'InProgress' ? statusBadge('Dispatched') : statusBadge(t.status))+'</td>'+
+                '<td>'+(t.status === 'InProgress' ? statusBadge('Dispatched') : statusBadge(t.status))+'</td>'+
                 '<td>'+partyName+'</td>'+
                 '<td>'+formatDate(t.createdAt)+'</td>'+
                 '<td>'+(completedDate ? formatDate(completedDate) : '-')+'</td>'+
@@ -157,24 +157,25 @@ async function showTransactionDetail(id) {
     ]);
 
     const canDispatch = t.status === 'Funded' && isSeller && (!delivery || delivery.status === 'AwaitingDispatch');
-    const canTriggerDispatch = delivery && delivery.status === 'DispatchSubmitted' && isSeller;
-    const canConfirmDelivery = t.status === 'InProgress' && isBuyer && delivery && delivery.status === 'DispatchSubmitted';
-    const canInitiateDelivery = delivery && delivery.status === 'DispatchSubmitted' && isBuyer;
-    const canMockDtmf = delivery && delivery.status === 'DispatchSubmitted' && (isSeller || isBuyer);
-    const canStillWait = t.status === 'InProgress' && isBuyer && delivery && delivery.status === 'DispatchSubmitted';
+    const canTriggerDispatch = delivery && delivery.status === 'DispatchPinIssued' && isSeller;
+    const canConfirmDelivery = t.status === 'InProgress' && isBuyer && delivery && (delivery.status === 'DispatchPinIssued' || delivery.status === 'DispatchSubmitted');
+    const canInitiateDelivery = delivery && (delivery.status === 'InTransit' || delivery.status === 'DispatchConfirmed') && isBuyer;
+    const canMockDtmf = delivery && (delivery.status === 'DispatchCallInProgress' || delivery.status === 'DeliveryCallInProgress') && (isSeller || isBuyer);
+    const canStillWait = t.status === 'InProgress' && isBuyer && delivery && (delivery.status === 'InTransit' || delivery.status === 'DispatchConfirmed');
     const canConfirmReturn = ret && ret.status === 'ReturnDispatchSubmitted' && isSeller;
     const canSubmitReturn = ret && ret.status === 'ReturnRequired' && isBuyer;
     const canDisputeReturn = ret && (ret.status === 'ReturnDispatchSubmitted' || ret.status === 'ReturnReceiptConfirmed') && isSeller && !ret.sellerDisputedCondition;
     const canRelease = t.status === 'Delivered' && isSeller;
 
-    // Build delivery info section
+    // Build delivery info section — show for both roles once dispatch is submitted
     var deliveryHtml = '';
-    // Delivery details: only show for buyers once seller has dispatched (status >= InProgress)
-    // For sellers, only show after the transaction has been funded
-    var canShowDelivery = (isSeller && ['Funded','InProgress','Delivered','Released','Disputed','Cancelled','Refunded'].includes(t.status)) ||
-                          (isBuyer && ['InProgress','Delivered','Released','Disputed','Cancelled','Refunded'].includes(t.status));
-    if (delivery && delivery.status !== 'AwaitingDispatch' && canShowDelivery) {
+    var hasDelivery = delivery && delivery.status && delivery.status !== 'AwaitingDispatch';
+    var canShowDelivery = hasDelivery && (
+        isSeller || isBuyer
+    );
+    if (canShowDelivery) {
         var lastPing = delivery.lastStillWaitingPing ? formatDateTime(delivery.lastStillWaitingPing) : 'None';
+        var delLabel = friendlyStatus(delivery.status);
         deliveryHtml = '<div class="modal-section"><div class="modal-section-title"> Delivery Details</div>'+
             '<table class="detail-table">'+
                 '<tr><td class="dt-label">Dispatch Type</td><td class="dt-value">'+esc(delivery.dispatchType)+'</td></tr>'+
@@ -182,16 +183,16 @@ async function showTransactionDetail(id) {
                 (delivery.pickupStationName ? '<tr><td class="dt-label">Pickup Station</td><td class="dt-value">'+esc(delivery.pickupStationName)+'</td></tr>' : '')+
                 (delivery.formalCourierName ? '<tr><td class="dt-label">Courier</td><td class="dt-value">'+esc(delivery.formalCourierName)+' ('+esc(delivery.formalCourierTrackingCode||'')+')</td></tr>' : '')+
                 (delivery.handoffPhotoUrl ? '<tr><td class="dt-label">Handoff Photo</td><td class="dt-value"><a href="'+esc(delivery.handoffPhotoUrl)+'" target="_blank">View Photo</a></td></tr>' : '')+
-                '<tr><td class="dt-label">Status</td><td class="dt-value">'+statusBadge(delivery.status)+'</td></tr>'+
+                '<tr><td class="dt-label">Status</td><td class="dt-value">'+statusBadge(delivery.status, delLabel)+'</td></tr>'+
                 '<tr><td class="dt-label">Dispatched</td><td class="dt-value">'+formatDateTime(delivery.dispatchedAt)+'</td></tr>'+
                 (delivery.confirmedAt ? '<tr><td class="dt-label">Confirmed</td><td class="dt-value">'+formatDateTime(delivery.confirmedAt)+'</td></tr>' : '')+
                 '<tr><td class="dt-label">Still Waiting Pings</td><td class="dt-value">'+delivery.stillWaitingPingCount+' (last: '+lastPing+')</td></tr>'+
             '</table></div>';
     }
 
-    // Build return info section
+    // Build return info section — only show when there is an active dispute requiring return
     var returnHtml = '';
-    if (ret) {
+    if (ret && ret.faultParty && ret.faultParty !== 'None' && ret.status && ret.status !== 'None') {
         returnHtml = '<div class="modal-section"><div class="modal-section-title"> Return Details</div>'+
             '<table class="detail-table">'+
                 '<tr><td class="dt-label">Status</td><td class="dt-value">'+statusBadge(ret.status)+'</td></tr>'+
@@ -206,11 +207,13 @@ async function showTransactionDetail(id) {
             '</table></div>';
     }
 
+    const displayStatus = displayTxnStatus(t, delivery);
+
     openModal(640,
         // Redesigned header with stat cards (Amount, Status, Reference)
         '<div class="stats-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:16px">'+
             '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('dollar-sign')+'<div class="stat-label">Amount</div></div><div class="stat-value blue">'+formatMoney(t.amount)+'</div><div class="stat-sub">'+(t.currency||'NGN')+'</div></div>'+
-            '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('flag')+'<div class="stat-label">Status</div></div><div class="stat-value" style="padding:0">'+statusBadge(t.status)+'</div><div class="stat-sub">Transaction status</div></div>'+
+            '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('flag')+'<div class="stat-label">Status</div></div><div class="stat-value" style="padding:0">'+statusBadge(displayStatus)+'</div><div class="stat-sub">Transaction status</div></div>'+
             '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('transactions')+'<div class="stat-label">Reference</div></div><div class="stat-value cell-mono" style="font-size:14px">'+esc(t.reference||shortId(t.id))+'</div><div class="stat-sub">Created '+formatDate(t.createdAt)+'</div></div>'+
         '</div>'+
         // Description
@@ -222,15 +225,16 @@ async function showTransactionDetail(id) {
         (!isBuyer ? '<table class="detail-table" style="margin-bottom:12px">'+buildPartyProfileHTML(t.buyerName, t.buyerPhone, t.buyerTrustScore)+'</table>' : '')+
 
         // Delivery & Return summary stat cards
-        (delivery && delivery.status !== 'AwaitingDispatch' ? '<div class="stats-grid" style="grid-template-columns:repeat('+(ret?3:2)+',1fr);margin-bottom:16px">'+
-            '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('lock')+'<div class="stat-label">Delivery</div></div><div class="stat-value" style="padding:0;font-size:14px">'+statusBadge(delivery.status)+'</div><div class="stat-sub">'+(delivery.riderOrBusName?esc(delivery.riderOrBusName):'')+'</div></div>'+
+        var showRetCard = ret && ret.faultParty && ret.faultParty !== 'None' && ret.status && ret.status !== 'None';
+        (hasDelivery ? '<div class="stats-grid" style="grid-template-columns:repeat('+(showRetCard?3:2)+',1fr);margin-bottom:16px">'+
+            '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('lock')+'<div class="stat-label">Delivery</div></div><div class="stat-value" style="padding:0;font-size:14px">'+statusBadge(delivery.status, friendlyStatus(delivery.status))+'</div><div class="stat-sub">'+(delivery.riderOrBusName?esc(delivery.riderOrBusName):'')+'</div></div>'+
             '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('clock')+'<div class="stat-label">Elapsed</div></div><div class="stat-value" style="font-size:18px">'+(function(){ if(!delivery.dispatchedAt) return '-'; var d=Math.floor((Date.now()-new Date(delivery.dispatchedAt).getTime())/86400000); return d+' day'+(d!==1?'s':'')+' ago'; })()+'</div><div class="stat-sub">Since dispatch</div></div>'+
-            (ret ? '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('refresh')+'<div class="stat-label">Return</div></div><div class="stat-value" style="padding:0;font-size:14px">'+statusBadge(ret.status)+'</div><div class="stat-sub">'+(ret.faultParty?'Fault: '+esc(ret.faultParty):'')+'</div></div>' : '')+
+            (showRetCard ? '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('refresh')+'<div class="stat-label">Return</div></div><div class="stat-value" style="padding:0;font-size:14px">'+statusBadge(ret.status)+'</div><div class="stat-sub">'+(ret.faultParty?'Fault: '+esc(ret.faultParty):'')+'</div></div>' : '')+
         '</div>' : '')+
 
         // Timeline
         '<div class="modal-section"><div class="modal-section-title">Timeline</div>'+
-        buildTimelineHtml(t) +
+        buildTimelineHtml(t, delivery) +
         '</div>'+
 
         // Delivery Details
@@ -263,7 +267,7 @@ async function showTransactionDetail(id) {
 }
 
 // Build chained timeline HTML
-function buildTimelineHtml(t) {
+function buildTimelineHtml(t, delivery) {
     // Define the ordered stages
     const stageDefs = [
         { key: 'Created', label: 'Created', icon: 'file',
@@ -296,7 +300,7 @@ function buildTimelineHtml(t) {
             },
             getDescActiveExtra: function() { return ''; }
         },
-        { key: 'InProgress', label: 'Dispatched', icon: 'truck',
+        { key: 'InProgress', label: Dispatched, icon: 'truck',
             descActive: 'Item has been dispatched. Buyer should confirm delivery upon receipt',
             descUpcoming: 'The seller dispatches the item. The buyer inspects and confirms delivery.',
             getDetailCompleted: function(evt) {
@@ -323,7 +327,13 @@ function buildTimelineHtml(t) {
     ];
 
     const statusOrder = ['Created', 'AwaitingFunding', 'Funded', 'InProgress', 'Delivered', 'Released'];
-    const currentIdx = statusOrder.indexOf(t.status);
+    // Base currentIdx on transaction status, but advance to Dispatched (InProgress)
+    // when delivery has been submitted, even if transaction is still 'Funded'
+    var currentIdx = statusOrder.indexOf(t.status);
+    var hasActiveDelivery = delivery && delivery.status && delivery.status !== 'AwaitingDispatch';
+    if (hasActiveDelivery && currentIdx < 3) {
+        currentIdx = 3; // InProgress = Dispatched
+    }
 
     // Build event map: ToStatus -> { actorId, createdAt }
     var eventMap = {};

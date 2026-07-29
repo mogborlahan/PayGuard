@@ -194,6 +194,10 @@ public class DeliveryService
                 _logger.LogWarning(ex, "Failed to upsert rider reputation for phone {Phone}", command.RiderOrBusPhone);
             }
 
+            // Transition the transaction to InProgress (item is dispatched)
+            transaction.MarkInProgress();
+            await _repository.UpdateAsync(transaction);
+
             // Notify buyer with their 4-digit PIN
             try
             {
@@ -457,13 +461,8 @@ public class DeliveryService
                         await _repository.UpdateIvrCallLogAsync(successLog);
                     }
 
-                // Update the transaction to InProgress
+                // Transaction is already InProgress from SubmitDispatchAsync — reload for notification
                 var transaction = await _repository.GetByIdAsync(record.TransactionId);
-                if (transaction is not null)
-                {
-                    transaction.MarkInProgress();
-                    await _repository.UpdateAsync(transaction);
-                }
 
                 _logger.LogInformation(
                     "Dispatch confirmed via IVR for transaction {TxnId}",

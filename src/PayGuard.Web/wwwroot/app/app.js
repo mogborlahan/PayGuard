@@ -267,16 +267,41 @@ const apiPost = (p, b, options) => api('POST', p, b, options);
 const apiPut = (p, b, options) => api('PUT', p, b, options);
 const apiDel = (p, options) => api('DELETE', p, null, options);
 
-//  Status Badge 
-function statusBadge(s) {
+//  Status Badge — accepts a status key and optional display label
+//  If label is omitted, uses the raw status value as display text
+function statusBadge(s, label) {
     const m = {
-        'Released':'green','Completed':'green','Success':'green','Verified':'green','Active':'green','Resolved':'green','Approved':'green','Funded':'green','Delivered':'green','Dispatched':'green',
-        'Pending':'yellow','AwaitingFunding':'yellow','InProgress':'yellow','UnderReview':'yellow','Open':'yellow',
-        'Cancelled':'red','Refunded':'red','Failed':'red','Rejected':'red','Dismissed':'red','Closed':'red','Expired':'red','NotSubmitted':'gray','Incomplete':'gray',
-        'Created':'blue','Connected':'blue','BuyerAccepted':'blue','AwaitingBuyerAccept':'yellow',
+        'Released':'green','Completed':'green','Success':'green','Verified':'green','Active':'green','Resolved':'green','Approved':'green','Funded':'green','Delivered':'green','Dispatched':'green','InTransit':'green',
+        'Pending':'yellow','AwaitingFunding':'yellow','InProgress':'yellow','UnderReview':'yellow','Open':'yellow','DispatchPinIssued':'yellow','DispatchCallInProgress':'yellow','DeliveryCallInProgress':'yellow',
+        'Cancelled':'red','Refunded':'red','Failed':'red','Rejected':'red','Dismissed':'red','Closed':'red','Expired':'red','DispatchLocked':'red','DeliveryLocked':'red','DeliveryOverdue':'red','DeliveryDisputed':'red','NotSubmitted':'gray','Incomplete':'gray',
+        'Created':'blue','Connected':'blue','BuyerAccepted':'blue','AwaitingBuyerAccept':'yellow','AwaitingDispatch':'gray',
     };
     const c = m[s] || 'gray';
-    return `<span class="badge badge-${c}"><span class="badge-dot ${c}"></span>${esc(s)}</span>`;
+    const displayText = label || s;
+    return `<span class="badge badge-${c}"><span class="badge-dot ${c}"></span>${esc(displayText)}</span>`;
+}
+
+// Maps internal delivery/transaction statuses to user-friendly labels
+const friendlyStatusLabels = {
+    'DispatchPinIssued': 'Dispatched',
+    'DispatchCallInProgress': 'Calling Rider…',
+    'DispatchConfirmed': 'Dispatched',
+    'InTransit': 'In Transit',
+    'DeliveryCallInProgress': 'Verifying…',
+    'DeliveryLocked': 'Delivery Locked',
+    'DeliveryOverdue': 'Overdue',
+    'DeliveryDisputed': 'Delivery Disputed',
+    'InProgress': 'Dispatched',
+};
+function friendlyStatus(s) { return friendlyStatusLabels[s] || s; }
+
+// Returns the effective display status for a transaction given its delivery record
+function displayTxnStatus(t, delivery) {
+    // If delivery has been submitted, show 'Dispatched' even if tx is Funded or InProgress
+    if (delivery && delivery.status && delivery.status !== 'AwaitingDispatch') {
+        if (t.status === 'Funded' || t.status === 'InProgress') return 'Dispatched';
+    }
+    return t.status;
 }
 
 //  Auth 
@@ -468,4 +493,5 @@ Object.assign(window, {
     openModal, closeModal, goPage, doFilter, getInitials, getDeviceId,
     showForgotPassword, forgotPassword,
     clearFieldErrors, showFieldErrors, fieldIdForName,
+    friendlyStatusLabels, friendlyStatus, displayTxnStatus,
 });
