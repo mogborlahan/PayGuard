@@ -66,6 +66,8 @@ async function loadTransactions() {
                     '<button class="btn btn-sm btn-primary" onclick="fundTransaction(\''+t.id+'\')">Fund</button>' : '')+
                     (t.status === 'Funded' && t.sellerId === state.user?.id ?
                     '<button class="btn btn-sm btn-success" onclick="showDispatchForm(\''+t.id+'\')">Dispatch</button>' : '')+
+                    (t.status === 'InProgress' && t.sellerId === state.user?.id ?
+                    '<button class="btn btn-sm btn-primary" onclick="triggerDispatchCall(\''+t.id+'\')">Call Rider</button>' : '')+
                     (t.status === 'Delivered' && t.sellerId === state.user?.id ?
                     '<button class="btn btn-sm btn-info" onclick="releaseFunds(\''+t.id+'\')">Release</button>' : '')+
                     ((t.status === 'Created' || t.status === 'AwaitingFunding') && t.buyerId === state.user?.id ?
