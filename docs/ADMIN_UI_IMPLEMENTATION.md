@@ -17,7 +17,7 @@
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%236366f1'/><text x='16' y='22' font-size='18' font-weight='bold' text-anchor='middle' fill='white'>PG</text></svg>">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="admin.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@microsoft/signalr@8.0.0/dist/browser/signalr.min.js"></script>
@@ -35,7 +35,7 @@
 /* ═══════════════════════════════════════════════
    CSS — PayGuard Admin Portal
    Refined design system: deep dark palette,
-   Geist typography, gold admin accent, premium
+   Comfortaa typography, gold admin accent, premium
    admin dashboard feel.
    ═══════════════════════════════════════════════ */
 
@@ -125,7 +125,7 @@
 }
 
 body {
-    font-family: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-family: 'Comfortaa', sans-serif;
     background: var(--bg);
     color: var(--text);
     line-height: 1.5;
@@ -898,7 +898,7 @@ td .cell-secondary {
 }
 
 td .cell-mono {
-    font-family: 'Geist Mono', 'SF Mono', 'Fira Code', monospace;
+    font-family: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
     font-size: 12px;
 }
 
@@ -1528,7 +1528,7 @@ td .cell-mono {
 .admin-dash-txn-amount {
     text-align: right;
     font-weight: 600;
-    font-family: 'Geist Mono', 'SF Mono', 'Fira Code', monospace;
+    font-family: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
     font-size: 13px;
     color: var(--text);
 }
@@ -1713,7 +1713,7 @@ td .cell-mono {
 }
 
 .config-item .config-key {
-    font-family: 'Geist Mono', 'SF Mono', 'Fira Code', monospace;
+    font-family: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
     font-size: 11px;
     color: var(--accent);
     min-width: 140px;

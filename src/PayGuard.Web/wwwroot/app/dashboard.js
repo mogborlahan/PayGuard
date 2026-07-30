@@ -22,7 +22,9 @@ async function loadDashboard() {
 
     const scoreColor = trustScore >= 75 ? 'green' : trustScore >= 40 ? 'yellow' : 'red';
 
-    main.innerHTML =
+    var m = $('mainContent');
+    if (!m) return;
+    m.innerHTML =
     '<div class="section-header"><h2>Dashboard</h2><div class="subtitle">'+new Date().toLocaleDateString('en-US',{weekday:'long',year:'numeric',month:'long',day:'numeric'})+'</div></div>'+
 
     '<div class="role-banner">'+
@@ -34,28 +36,25 @@ async function loadDashboard() {
     '</div>'+
 
     '<div class="stats-grid">'+
-        // Trust Score Card (clickable  modal) — shows standing tier, not raw number
-        '<div class="stat-card" style="cursor:pointer" onclick="showTrustScoreModal()">'+
-            '<div class="stat-icon '+tierColor+'">'+icons.kyc+'</div>'+
-            '<div class="stat-label">Trust Score</div>'+
-            '<div class="stat-value '+(tierColor==='teal'?'green':tierColor)+'" style="font-size:22px"><span class="badge badge-'+tierColor+'">'+esc(tierLabel)+'</span></div>'+
-            '<div class="stat-sub">'+trendDir+' Click for details</div></div>'+
+        // Trust Score Card (clickable modal)
+        '<div class="stat-card dash-redesigned-card" style="cursor:pointer" onclick="showTrustScoreModal()">'+
+            '<div class="dash-card-header"><div class="stat-icon '+tierColor+'">'+icons.kyc+'</div><div class="stat-label">Trust Score</div></div>'+
+            '<div class="stat-value '+(tierColor==='teal'?'green':tierColor)+'"><span class="badge badge-'+tierColor+'">'+esc(tierLabel)+'</span></div>'+
+            '<div class="stat-sub">'+trendDir+'</div></div>'+
         // Funds in Escrow Card
-        '<div class="stat-card"><div class="stat-icon purple">'+icons.lock+'</div>'+
-            '<div class="stat-label">Funds in Escrow</div>'+
+        '<div class="stat-card dash-redesigned-card">'+
+            '<div class="dash-card-header"><div class="stat-icon purple">'+icons.lock+'</div><div class="stat-label">Funds in Escrow</div></div>'+
             '<div class="stat-value purple">'+formatMoney(fundsInEscrow)+'</div>'+
             '<div class="stat-sub">'+activeTxns.length+' active escrow(s)</div></div>'+
-        // Total Transactions Card (clickable  routes to Transactions)
-        '<div class="stat-card" style="cursor:pointer" onclick="switchView(\'transactions\')">'+
-            '<div class="stat-icon blue">'+icons.transactions+'</div>'+
-            '<div class="stat-label">Total Transactions</div>'+
+        // Total Transactions Card (clickable routes to Transactions)
+        '<div class="stat-card dash-redesigned-card" style="cursor:pointer" onclick="switchView(\'transactions\')">'+
+            '<div class="dash-card-header"><div class="stat-icon blue">'+icons.transactions+'</div><div class="stat-label">Total Transactions</div></div>'+
             '<div class="stat-value blue">'+txns.length+'</div>'+
             '<div class="stat-sub">'+activeTxns.length+' active &middot; Click to view</div></div>'+
         // KYC Status Card (hidden if verified)
         (kycStatus === 'Verified' ? '' :
-        '<div class="stat-card" style="cursor:pointer" onclick="switchView(\'kyc\')">'+
-            '<div class="stat-icon '+(kycStatus==='Rejected'?'red':'yellow')+'">'+icons.shield+'</div>'+
-            '<div class="stat-label">KYC Status</div>'+
+        '<div class="stat-card dash-redesigned-card" style="cursor:pointer" onclick="switchView(\'kyc\')">'+
+            '<div class="dash-card-header"><div class="stat-icon '+(kycStatus==='Rejected'?'red':'yellow')+'">'+icons.shield+'</div><div class="stat-label">KYC Status</div></div>'+
             '<div class="stat-value '+(kycStatus==='Rejected'?'red':'yellow')+'">'+(kycStatus==='Pending'?' Pending':kycStatus==='Rejected'?' Rejected':' Incomplete')+'</div>'+
             '<div class="stat-sub">'+(kycStatus==='Pending'?'Under review':'Complete the steps below')+'</div></div>')+
     '</div>'+
@@ -118,7 +117,9 @@ async function loadDashboard() {
     } catch (e) {
         console.error('loadDashboard error:', e);
         var errMsg = (e && e.message) ? esc(e.message.substring(0,200)) : 'Unknown error';
-        main.innerHTML = '<div class="empty-state"><div class="icon">'+icons.transactions+'</div>'+
+        var errIcon = (typeof icons !== 'undefined' && icons.transactions) ? icons.transactions : '<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
+        var m = $('mainContent');
+        if (m) m.innerHTML = '<div class="empty-state"><div class="icon">'+errIcon+'</div>'+
             '<h3>Failed to load dashboard</h3>'+
             '<p style="color:var(--danger);font-size:13px;word-break:break-all">'+errMsg+'</p>'+
             '<p>Try refreshing or ensure the API server is running.</p>'+

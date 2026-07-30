@@ -1,6 +1,7 @@
 # PayGuard — System As-Built
 
 > **Generated:** July 25, 2026  
+> **Last Updated:** July 30, 2026  
 > **Scope:** Full PayGuard solution — .NET 10 backend, F# 10 escrow engine, React Native mobile app, HTML/JS admin app  
 > **Built to spec:** `docs/System Specs/` (Escrow Orchestration, Dispatch Architecture, Delivery & Return Flow, Session Management, Trust Score System v2)
 
@@ -335,3 +336,33 @@ Runtime-switchable multi-provider pattern via `IAdapterSelector<T>`:
 | No multi-party release (royalty splits) | **Low** | Single buyer → single seller only |
 | No daily WINDOW_ROLLOFF job | **Low** | Handled by periodic TrustScoreCalculationService |
 | Device fingerprint beyond DeviceId | **Low** | Spec calls for user-agent + TLS fingerprinting |
+
+---
+
+## 14. Changelog — Recent Changes (July 2026)
+
+### July 30, 2026 — Mock Flow, Delivery PIN, Mobile Alignment
+
+| Change | Details | Files |
+|--------|---------|-------|
+| **Mock dispatch PIN fixed** | Changed from random GUID-based PIN to hardcoded `111111` for predictable mock testing | `MockFlowController.cs` |
+| **Mock confirm-delivery** | Rewrote to use raw SQL (bypasses EF Core change-tracking issues causing `DbUpdateException`) | `MockFlowController.cs` |
+| **Web: Confirm Delivery button** | Added inline "Confirm" button in buyer's transaction list when dispatch is submitted | `transactions.js` |
+| **Web: Rider column** | Added Rider name/phone column to transaction list table | `transactions.js`, `DTOs.cs`, `EscrowService.cs` |
+| **Web: Buyer/seller transaction views** | Split into role-specific endpoints (`buyer-transactions`, `seller-transactions`) with role-based labels | `transactions.js`, `TransactionsController.cs` |
+| **Web: Dispatch button greyed out** | After dispatch, button shows disabled "Dispatched" instead of hiding | `transactions.js` |
+| **Web: Delivery PIN shown** | Mock dispatch returns PIN `111111` in response for UI display | `MockFlowController.cs` |
+| **Web: Mock action buttons** | Added M-Fund, M-Dispatch, M-Confirm, M-Release buttons (toggled via `/mock` chat) | `transactions.js`, `mock-flow.js` |
+| **Web: Role-based transaction counts** | Dashboard shows "Purchases" for buyers, "Sales" for sellers | `transactions.js`, `dashboard.js` |
+| **Web: Security headers** | CSP, HSTS, XSS protection middleware added to both APIs | `SecurityHeadersMiddleware.cs` |
+| **Admin: User enrichment** | Transaction lists now show real buyer/seller names instead of raw IDs | `AdminController.cs` |
+| **Admin: Lockdown retirement** | Removed deprecated `global`, `releases`, `disputes` lockdown aspects | `LockdownController.cs` |
+| **Admin: Mock auto-create users** | Mock escrow runner auto-creates buyer/seller if they don't exist | `MockController.cs` |
+| **Admin: KYC dashboard filter** | Dashboard only counts `BusinessRegistration` documents for pending KYC | `DashboardService.cs` |
+| **Admin: Font refresh** | Switched from Geist to Comfortaa (UI) + JetBrains Mono (code) | `admin.css`, `admin.js`, `index.html` |
+| **Admin: Kill script fix** | Rewrote `kill-ports.ps1` to find processes by port (netstat) instead of broken process-name matching | `kill-ports.ps1`, `kill-port-5002.ps1` |
+| **Startup: Double-instance fix** | Replaced broken PowerShell kill script with direct port-based process killing in `start.bat` | `start.bat` |
+| **Mobile: Rider info** | Added rider name/phone display in transaction list cards | `TransactionsScreen.tsx` |
+| **Mobile: displayStatus** | Uses `displayStatus` for StatusBadge (shows "Dispatched" instead of "InProgress") | `TransactionsScreen.tsx` |
+| **Mobile: Mock flow endpoints** | Added 8 mock API endpoints to escrow service | `escrow.ts` |
+| **Mobile: Type updates** | Added `displayStatus`, `riderName`, `riderPhone`, `buyerPhone`, `sellerPhone` to TransactionResult | `types/index.ts` |

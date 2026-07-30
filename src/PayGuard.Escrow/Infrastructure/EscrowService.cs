@@ -294,28 +294,84 @@ public class EscrowService
         if (transaction is null)
             return Result.Failure<TransactionDetailResult>("Transaction not found");
 
-        return Result.Success(MapDetail(transaction));
+        // Fetch delivery record to compute DisplayStatus
+        DeliveryBrief? delivery = null;
+        try
+        {
+            var record = await _dbContext.DeliveryRecords
+                .Where(d => d.TransactionId == id && d.Status != DeliveryStatus.AwaitingDispatch)
+                .Select(d => new { d.Status, d.RiderOrBusName, d.RiderOrBusPhone })
+                .FirstOrDefaultAsync();
+            if (record is not null)
+                delivery = new DeliveryBrief(record.Status, record.RiderOrBusName, record.RiderOrBusPhone);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch delivery record for transaction {TxnId}", id);
+        }
+
+        return Result.Success(MapDetail(transaction, delivery));
     }
 
     public async Task<Result<IReadOnlyList<TransactionResult>>> GetUserTransactionsAsync(Guid userId)
     {
         var transactions = await _repository.GetByUserAsync(userId);
+
+        // Pre-fetch delivery records for all returned transactions to populate DisplayStatus
+        var txnIds = transactions.Select(t => t.Id).ToList();
+        var deliveryMap = await GetDeliveryStatusMapAsync(txnIds);
+
         return Result.Success<IReadOnlyList<TransactionResult>>(
-            transactions.Select(Map).ToList());
+            transactions.Select(t => Map(t, deliveryMap.GetValueOrDefault(t.Id))).ToList());
     }
 
     public async Task<Result<IReadOnlyList<TransactionResult>>> GetBuyerTransactionsAsync(Guid buyerId)
     {
         var transactions = await _repository.GetByBuyerAsync(buyerId);
+
+        var txnIds = transactions.Select(t => t.Id).ToList();
+        var deliveryMap = await GetDeliveryStatusMapAsync(txnIds);
+
         return Result.Success<IReadOnlyList<TransactionResult>>(
-            transactions.Select(Map).ToList());
+            transactions.Select(t => Map(t, deliveryMap.GetValueOrDefault(t.Id))).ToList());
     }
 
     public async Task<Result<IReadOnlyList<TransactionResult>>> GetSellerTransactionsAsync(Guid sellerId)
     {
         var transactions = await _repository.GetBySellerAsync(sellerId);
+
+        var txnIds = transactions.Select(t => t.Id).ToList();
+        var deliveryMap = await GetDeliveryStatusMapAsync(txnIds);
+
         return Result.Success<IReadOnlyList<TransactionResult>>(
-            transactions.Select(Map).ToList());
+            transactions.Select(t => Map(t, deliveryMap.GetValueOrDefault(t.Id))).ToList());
+    }
+
+    /// <summary>
+    /// Brief delivery info used to populate TransactionResult rider fields.
+    /// </summary>
+    private sealed record DeliveryBrief(DeliveryStatus Status, string? RiderName, string? RiderPhone);
+
+    /// <summary>
+    /// Pre-fetches delivery statuses and rider info for a batch of transaction IDs.
+    /// Used by list endpoints to populate DisplayStatus and RiderName/RiderPhone.
+    /// </summary>
+    private async Task<Dictionary<Guid, DeliveryBrief>> GetDeliveryStatusMapAsync(List<Guid> txnIds)
+    {
+        if (txnIds.Count == 0) return [];
+        try
+        {
+            var records = await _dbContext.DeliveryRecords
+                .Where(d => txnIds.Contains(d.TransactionId) && d.Status != DeliveryStatus.AwaitingDispatch)
+                .Select(d => new { d.TransactionId, d.Status, d.RiderOrBusName, d.RiderOrBusPhone })
+                .ToListAsync();
+            return records.ToDictionary(d => d.TransactionId, d => new DeliveryBrief(d.Status, d.RiderOrBusName, d.RiderOrBusPhone));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch delivery records for {Count} transactions", txnIds.Count);
+            return [];
+        }
     }
 
     public async Task<Result<IReadOnlyList<TransactionDetailResult>>> GetAllTransactionsAsync(
@@ -325,8 +381,12 @@ public class EscrowService
         var skip = (Math.Max(page, 1) - 1) * safePageSize;
         var transactions = await _repository.GetAllAsync(skip, safePageSize, status, search);
 
+        // Pre-fetch delivery records for all returned transactions to populate DisplayStatus
+        var txnIds = transactions.Select(t => t.Id).ToList();
+        var deliveryMap = await GetDeliveryStatusMapAsync(txnIds);
+
         return Result.Success<IReadOnlyList<TransactionDetailResult>>(
-            transactions.Select(MapDetail).ToList());
+            transactions.Select(t => MapDetail(t, deliveryMap.GetValueOrDefault(t.Id))).ToList());
     }
 
     /// <summary>
@@ -445,7 +505,7 @@ public class EscrowService
         var transactions = await _repository.GetFraudFlaggedAsync(skip, safePageSize);
 
         return Result.Success<IReadOnlyList<TransactionDetailResult>>(
-            transactions.Select(MapDetail).ToList());
+            transactions.Select(t => MapDetail(t)).ToList());
     }
 
     public async Task<Result<TransactionResult>> FundTransactionAsync(FundTransactionCommand command)
@@ -1276,22 +1336,60 @@ public class EscrowService
             FraudAction = fraudResult?.RecommendedAction
         };
 
-    private static TransactionResult Map(Transaction t) => new(
-        t.Id, t.Reference, t.Status.ToString(),
-        t.Amount, t.Currency, t.Description,
-        t.CreatedAt, t.FundedAt, t.DeliveredAt, t.ReleasedAt)
+    private static TransactionResult Map(Transaction t, DeliveryBrief? delivery = null)
     {
-        BuyerId = t.BuyerId,
-        SellerId = t.SellerId
-    };
+        var displayStatus = t.Status.ToString();
+        if (delivery is not null
+            && delivery.Status != DeliveryStatus.AwaitingDispatch
+            && (t.Status == TransactionStatus.Funded || t.Status == TransactionStatus.InProgress))
+        {
+            displayStatus = "Dispatched";
+        }
 
-    private static TransactionDetailResult MapDetail(Transaction t) => new(
-        t.Id, t.Reference, t.Status.ToString(),
-        t.Amount, t.Currency, t.Description, t.TimelineDays,
-        t.BuyerId, t.SellerId, t.CreatedAt,
-        t.FundedAt, t.DeliveredAt, t.ReleasedAt,
-        t.CancelledAt, t.RefundedAt, t.DisputeId,
-        t.Events.Select(e => new EventResult(
-            e.Id, e.FromStatus.ToString(), e.ToStatus.ToString(),
-            e.ActorId, e.Reason, e.CreatedAt)).ToList());
+        return new TransactionResult(
+            t.Id, t.Reference, t.Status.ToString(),
+            t.Amount, t.Currency, t.Description,
+            t.CreatedAt, t.FundedAt, t.DeliveredAt, t.ReleasedAt)
+        {
+            BuyerId = t.BuyerId,
+            SellerId = t.SellerId,
+            DisplayStatus = displayStatus,
+            RiderName = delivery?.RiderName,
+            RiderPhone = delivery?.RiderPhone,
+        };
+    }
+
+    private static TransactionDetailResult MapDetail(Transaction t, DeliveryBrief? delivery = null)
+    {
+        // Compute display status: if a delivery record exists and has progressed beyond AwaitingDispatch,
+        // show "Dispatched" for transactions still in Funded or InProgress state.
+        // IMPORTANT: delivery.Status == AwaitingDispatch means either no delivery record exists
+        // or delivery hasn't been submitted yet — never show "Dispatched" in that case.
+        var displayStatus = t.Status.ToString();
+        if (delivery is not null
+            && delivery.Status != DeliveryStatus.AwaitingDispatch
+            && (t.Status == TransactionStatus.Funded || t.Status == TransactionStatus.InProgress))
+        {
+            displayStatus = "Dispatched";
+        }
+
+        var eventResults = new List<EventResult>(t.Events.Count);
+        foreach (var ev in t.Events)
+        {
+            eventResults.Add(new EventResult(
+                ev.Id, ev.FromStatus.ToString(), ev.ToStatus.ToString(),
+                ev.ActorId, ev.Reason, ev.CreatedAt));
+        }
+
+        return new TransactionDetailResult(
+            t.Id, t.Reference, t.Status.ToString(),
+            t.Amount, t.Currency, t.Description, t.TimelineDays,
+            t.BuyerId, t.SellerId, t.CreatedAt,
+            t.FundedAt, t.DeliveredAt, t.ReleasedAt,
+            t.CancelledAt, t.RefundedAt, t.DisputeId,
+            eventResults)
+        {
+            DisplayStatus = displayStatus
+        };
+    }
 }

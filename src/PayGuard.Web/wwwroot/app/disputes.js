@@ -23,8 +23,10 @@ async function loadDisputes() {
             '<td><button class="btn btn-sm btn-outline" onclick="showDisputeDetail(\''+d.id+'\')">'+iconSvg('eye')+' View</button></td></tr>'
         ).join('');
 
-    main.innerHTML = main.innerHTML.replace('<div class="loading"><div class="spinner"></div></div>',
-        '<div class="table-container"><table><thead><tr><th>ID</th><th>Status</th><th>Reason</th><th>Date</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div>');
+    main.innerHTML =
+        '<div class="section-header"><h2>Disputes</h2><div class="subtitle">Your disputes and their status</div>'+
+            '<div class="actions"><button class="btn btn-sm btn-outline" onclick="loadDisputes()">'+iconSvg('refresh')+' Refresh</button></div></div>'+
+        '<div class="table-container"><table><thead><tr><th>ID</th><th>Status</th><th>Reason</th><th>Date</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div>';
 }
 
 async function showDisputeDetail(id) {

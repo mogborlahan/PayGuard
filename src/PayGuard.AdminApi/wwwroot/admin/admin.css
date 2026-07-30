@@ -1,9 +1,84 @@
 /* ═══════════════════════════════════════════════
    CSS — PayGuard Admin Portal
    Refined design system: deep dark palette,
-   Geist typography, gold admin accent, premium
+   Comfortaa typography, gold admin accent, premium
    admin dashboard feel.
    ═══════════════════════════════════════════════ */
+
+/* ── Self-hosted font fallbacks ────────────
+   Google Fonts (via <link> in HTML) is the priority.
+   These @font-face rules provide local fallback so
+   the admin portal renders correctly even when CSP
+   blocks external font loads.
+   ═══════════════════════════════════════════════ */
+
+/* Comfortaa — weights 300, 400, 500, 600, 700 */
+@font-face {
+    font-family: 'Comfortaa Local';
+    font-style: normal;
+    font-weight: 300;
+    font-display: swap;
+    src: url('fonts/comfortaa-300.woff2') format('woff2'),
+         url('fonts/comfortaa-300.ttf') format('truetype');
+}
+@font-face {
+    font-family: 'Comfortaa Local';
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url('fonts/comfortaa-400.woff2') format('woff2'),
+         url('fonts/comfortaa-400.ttf') format('truetype');
+}
+@font-face {
+    font-family: 'Comfortaa Local';
+    font-style: normal;
+    font-weight: 500;
+    font-display: swap;
+    src: url('fonts/comfortaa-500.woff2') format('woff2'),
+         url('fonts/comfortaa-500.ttf') format('truetype');
+}
+@font-face {
+    font-family: 'Comfortaa Local';
+    font-style: normal;
+    font-weight: 600;
+    font-display: swap;
+    src: url('fonts/comfortaa-600.woff2') format('woff2'),
+         url('fonts/comfortaa-600.ttf') format('truetype');
+}
+@font-face {
+    font-family: 'Comfortaa Local';
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+    src: url('fonts/comfortaa-700.woff2') format('woff2'),
+         url('fonts/comfortaa-700.ttf') format('truetype');
+}
+
+/* JetBrains Mono — weights 400, 500, 600 */
+@font-face {
+    font-family: 'JetBrains Mono Local';
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url('fonts/jetbrains-mono-400.woff2') format('woff2'),
+         url('fonts/jetbrains-mono-400.ttf') format('truetype');
+}
+@font-face {
+    font-family: 'JetBrains Mono Local';
+    font-style: normal;
+    font-weight: 500;
+    font-display: swap;
+    src: url('fonts/jetbrains-mono-500.woff2') format('woff2'),
+         url('fonts/jetbrains-mono-500.ttf') format('truetype');
+}
+@font-face {
+    font-family: 'JetBrains Mono Local';
+    font-style: normal;
+    font-weight: 600;
+    font-display: swap;
+    src: url('fonts/jetbrains-mono-600.woff2') format('woff2'),
+         url('fonts/jetbrains-mono-600.ttf') format('truetype');
+}
 
 /* ── Design Tokens ──────────────────────── */
 :root {
@@ -91,7 +166,7 @@
 }
 
 body {
-    font-family: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-family: 'Comfortaa', 'Comfortaa Local', sans-serif;
     background: var(--bg);
     color: var(--text);
     line-height: 1.5;
@@ -864,7 +939,7 @@ td .cell-secondary {
 }
 
 td .cell-mono {
-    font-family: 'Geist Mono', 'SF Mono', 'Fira Code', monospace;
+    font-family: 'JetBrains Mono', 'JetBrains Mono Local', 'SF Mono', 'Fira Code', monospace;
     font-size: 12px;
 }
 
@@ -1494,7 +1569,7 @@ td .cell-mono {
 .admin-dash-txn-amount {
     text-align: right;
     font-weight: 600;
-    font-family: 'Geist Mono', 'SF Mono', 'Fira Code', monospace;
+    font-family: 'JetBrains Mono', 'JetBrains Mono Local', 'SF Mono', 'Fira Code', monospace;
     font-size: 13px;
     color: var(--text);
 }
@@ -1754,7 +1829,7 @@ td .cell-mono {
 }
 
 .config-item .config-key {
-    font-family: 'Geist Mono', 'SF Mono', 'Fira Code', monospace;
+    font-family: 'JetBrains Mono', 'JetBrains Mono Local', 'SF Mono', 'Fira Code', monospace;
     font-size: 11px;
     color: var(--accent);
     min-width: 140px;

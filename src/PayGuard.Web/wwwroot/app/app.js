@@ -52,6 +52,7 @@ const state = {
     devices: [],
     paymentImages: [],
     lastValidationErrors: null, // populated by api() on 400 validation failures
+    showMockActions: false, // toggle for mock action buttons
 };
 
 const API = '/api/v1';
@@ -376,6 +377,9 @@ function renderSidebar() {
             { id: 'kyc', icon: 'kyc', label: 'KYC Verification' },
             { id: 'disputes', icon: 'disputes', label: 'Disputes' },
         ]},
+        { label: 'Testing', items: [
+            { id: 'mock-flow', icon: 'eye', label: 'Mock Flow' },
+        ]},
         { label: 'Alerts', items: [
             { id: 'notifications', icon: 'notifications', label: 'Notifications' },
         ]},
@@ -405,8 +409,9 @@ function renderSidebar() {
             '<div class="sidebar-user">'+
                 '<div class="sidebar-user-avatar">'+initials+'</div>'+
                 '<div class="sidebar-user-info">'+
-                    '<div class="sidebar-user-name">'+esc(state.user?.username || state.user?.firstName||'')+' '+(state.user?.username?'':esc(state.user?.lastName||''))+'</div>'+
+                    '<div class="sidebar-user-name">'+esc((state.user?.firstName||'')+' '+(state.user?.lastName||''))+'</div>'+
                     '<div class="sidebar-user-role">'+esc(role)+'</div>'+
+                    (state.user?.username ? '<div class="sidebar-user-username">@'+esc(state.user.username)+'</div>' : '')+
                 '</div>'+
                 '<button class="switch-role-btn '+(role==='Buyer'?'buyer':'seller')+'" onclick="switchRole()" title="Switch role">'+
                     (role==='Buyer'?' Buyer':' Seller')+
@@ -438,6 +443,7 @@ function refreshView() {
         case 'disputes': loadDisputes(); break;
         case 'notifications': loadNotifications(); break;
         case 'profile': loadProfilePage(); break;
+        case 'mock-flow': loadMockFlow(); break;
     }
 }
 
@@ -452,7 +458,25 @@ async function switchRole() {
         localStorage.setItem('pg_test_token', res.accessToken);
         localStorage.setItem('pg_test_refresh', res.refreshToken);
         localStorage.setItem('pg_test_role', newRole);
-        state.profile = await apiGet('/auth/profile');
+        var newProfile = await apiGet('/auth/profile');
+        state.profile = newProfile;
+        if (newProfile) {
+            state.user = {
+                id: newProfile.id,
+                email: newProfile.email,
+                firstName: newProfile.firstName,
+                lastName: newProfile.lastName,
+                username: newProfile.username || '',
+                roles: newProfile.roles || ['Buyer'],
+                kycStatus: newProfile.kycStatus || 'Incomplete',
+                emailVerified: newProfile.emailVerified,
+                phoneVerified: newProfile.phoneVerified,
+                trustScore: newProfile.trustScore || 50,
+                createdAt: newProfile.createdAt,
+                escrowId: newProfile.escrowId || null,
+                buyerEscrowId: newProfile.buyerEscrowId || null,
+            };
+        }
         toast('Switched to '+newRole, 'success');
         renderApp();
     }
@@ -507,7 +531,7 @@ Object.assign(window, {
     api, apiGet, apiPost, apiPut, apiDel, statusBadge, iconSvg, icons,
     state, API,
     logout, verifyAndLoad, switchView, refreshView, switchRole,
-    renderSidebar, renderLogin, renderApp,
+    renderSidebar,
     openModal, closeModal, goPage, doFilter, getInitials, getDeviceId,
     showForgotPassword, forgotPassword,
     clearFieldErrors, showFieldErrors, fieldIdForName,

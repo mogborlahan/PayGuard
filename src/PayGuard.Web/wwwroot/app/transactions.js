@@ -9,8 +9,9 @@ async function loadTransactions() {
 
     try {
         // ── Header + Filter bar (shared between loading and final render) ──
+        var roleLabel = isBuyer ? 'Purchases' : 'Sales';
         var headerHtml =
-        '<div class="section-header"><h2>Transactions</h2><div class="subtitle">Escrow transactions &amp; account activity</div>'+
+        '<div class="section-header"><h2>'+roleLabel+'</h2><div class="subtitle">'+(isBuyer?'Items you are buying':'Items you are selling')+'</div>'+
             '<div class="actions">'+
                 (!isBuyer ? '<button class="btn btn-sm btn-primary" onclick="switchView(\'payment-links\')">'+iconSvg('plus-circle')+' New Escrow</button>' : '')+
                 '<button class="btn btn-sm btn-outline" onclick="loadTransactions()">'+iconSvg('refresh')+' Refresh</button></div></div>'+
@@ -28,8 +29,11 @@ async function loadTransactions() {
         var spinnerHtml = '<div class="loading"><div class="spinner"></div></div>';
         main.innerHTML = headerHtml + spinnerHtml;
 
+        // ── Use role-specific endpoint ──
+        // Dashboard shows ALL transactions; Transactions page shows only role-specific ones
+        var endpoint = isBuyer ? '/escrow/buyer-transactions' : '/escrow/seller-transactions';
         const [txns] = await Promise.all([
-            apiGet('/escrow'),
+            apiGet(endpoint),
         ]);
 
         const items = Array.isArray(txns) ? txns : [];
@@ -46,7 +50,7 @@ async function loadTransactions() {
             return s === 'InProgress' || s === 'Delivered';
         }
 
-        const rows = paged.length === 0 ? '<tr><td colspan="8" style="text-align:center;padding:32px;color:var(--text-muted)">No transactions found</td></tr>'
+        const rows = paged.length === 0 ? '<tr><td colspan="9" style="text-align:center;padding:32px;color:var(--text-muted)">No '+(isBuyer?'purchases':'sales')+' found</td></tr>'
             : paged.map(t => {
                 const partyName = isBuyer 
                     ? esc(t.sellerName || t.sellerUsername || shortId(t.sellerId)) + 
@@ -55,11 +59,18 @@ async function loadTransactions() {
                       (t.buyerTrustScore != null ? ' <span style="font-size:11px;font-weight:400;color:var(--text-muted)">'+Math.round(t.buyerTrustScore)+'</span>' : '');
                 var parsed = parseDescription(t.description);
                 var completedDate = (t.status === 'Released' || t.status === 'Completed') ? (t.releasedAt || t.updatedAt || '') : '';
+
+                // Check if mock actions are visible
+                var showMock = state.showMockActions;
+
                 return '<tr>'+
                     '<td class="cell-mono">'+esc(t.reference||shortId(t.id))+'</td>'+
                     '<td class="dash-txn-item"><span class="dash-txn-name">'+esc(parsed.shortText||shortId(t.id))+'</span></td>'+
                     '<td><strong>'+formatMoney(t.amount)+'</strong></td>'+
-                    '<td>'+(t.status === 'InProgress' ? statusBadge('Dispatched') : statusBadge(t.status))+'</td>'+
+                    '<td>'+statusBadge(t.displayStatus || (t.status === 'InProgress' ? 'Dispatched' : t.status))+'</td>'+
+                    '<td class="cell-mono" style="font-size:12px;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+
+                        (t.riderName ? esc(t.riderName) + (t.riderPhone ? '<br><span style="font-size:11px;color:var(--text-muted)">'+esc(t.riderPhone)+'</span>' : '') : '<span style="color:var(--text-muted)">—</span>')+
+                    '</td>'+
                     '<td>'+partyName+'</td>'+
                     '<td>'+formatDate(t.createdAt)+'</td>'+
                     '<td>'+(completedDate ? formatDate(completedDate) : '-')+'</td>'+
@@ -67,8 +78,14 @@ async function loadTransactions() {
                         '<button class="btn btn-sm btn-primary" onclick="showTransactionDetail(\''+t.id+'\')">View</button>'+
                         (t.status === 'AwaitingFunding' && t.buyerId === state.user?.id ?
                         '<button class="btn btn-sm btn-primary" onclick="fundTransaction(\''+t.id+'\')">Fund</button>' : '')+
-                        (t.status === 'Funded' && t.sellerId === state.user?.id ?
-                        '<button class="btn btn-sm btn-success" onclick="showDispatchForm(\''+t.id+'\')">Dispatch</button>' : '')+
+                        // Dispatch button: active when Funded+no delivery, disabled when already dispatched
+                        (t.sellerId === state.user?.id && (t.status === 'Funded' || t.displayStatus === 'Dispatched') ?
+                            (t.displayStatus === 'Dispatched' || t.status === 'InProgress' ?
+                                '<button class="btn btn-sm btn-success" disabled title="Dispatch already submitted" style="opacity:0.5;cursor:not-allowed">Dispatched</button>' :
+                                '<button class="btn btn-sm btn-success" onclick="showDispatchForm(\''+t.id+'\')">Dispatch</button>') : '')+
+                        // Confirm Delivery button: buyer clicks after receiving item
+                        ((t.displayStatus === 'Dispatched' || t.status === 'InProgress') && t.buyerId === state.user?.id ?
+                        '<button class="btn btn-sm btn-success" onclick="showConfirmDeliveryPinForm(\''+t.id+'\')">Confirm</button>' : '')+
                         (t.status === 'InProgress' && t.sellerId === state.user?.id ?
                         '<button class="btn btn-sm btn-primary" onclick="triggerDispatchCall(\''+t.id+'\')">Call Rider</button>' : '')+
                         (t.status === 'Delivered' && t.sellerId === state.user?.id ?
@@ -77,6 +94,17 @@ async function loadTransactions() {
                         '<button class="btn btn-sm btn-warning" onclick="cancelTransaction(\''+t.id+'\')">Cancel</button>' : '')+
                         (canDisputeFromStatus(t.status, isBuyer) ? 
                         '<button class="btn btn-sm btn-danger" onclick="showDisputeForm(\''+t.id+'\')">Dispute</button>' : '')+
+                        // Mock action buttons (hidden by default, toggle with /mock)
+                        (showMock && t.status === 'AwaitingFunding' && t.buyerId === state.user?.id ?
+                        '<button class="btn btn-sm btn-purple" onclick="mockFundStep(\''+t.id+'\')">M-Fund</button>' : '')+
+                        (showMock && t.sellerId === state.user?.id && (t.status === 'Funded' || t.displayStatus === 'Dispatched') ?
+                            (t.displayStatus === 'Dispatched' || t.status === 'InProgress' ?
+                                '<button class="btn btn-sm btn-purple" disabled style="opacity:0.4;cursor:not-allowed">M-Dispatched</button>' :
+                                '<button class="btn btn-sm btn-purple" onclick="mockDispatchStep(\''+t.id+'\')">M-Dispatch</button>') : '')+
+                        (showMock && (t.status === 'InProgress' || t.displayStatus === 'Dispatched') && t.buyerId === state.user?.id ?
+                        '<button class="btn btn-sm btn-purple" onclick="mockConfirmDeliveryStep(\''+t.id+'\')">M-Confirm</button>' : '')+
+                        (showMock && t.status === 'Delivered' && t.sellerId === state.user?.id ?
+                        '<button class="btn btn-sm btn-purple" onclick="mockReleaseStep(\''+t.id+'\')">M-Release</button>' : '')+
                     '</div></td>'+
                 '</tr>';
             }).join('');
@@ -99,7 +127,7 @@ async function loadTransactions() {
         // Build content HTML (table + pagination)
         var contentHtml =
             txnTypeSummary +
-            '<div class="table-container"><table><thead><tr><th>Reference</th><th>Item</th><th>Amount</th><th>Status</th><th>'+partyHeader+'</th><th>Created</th><th>Completed</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
+            '<div class="table-container"><table><thead><tr><th>Reference</th><th>Item</th><th>Amount</th><th>Status</th><th>Rider</th><th>'+partyHeader+'</th><th>Created</th><th>Completed</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
             '<div class="pagination"><span class="page-info">'+totalCount+' total  Page '+state.page+' of '+pages+'</span>'+
             '<div class="page-buttons"><button onclick="goPage('+(state.page-1)+')" '+(state.page<=1?'disabled':'')+'>Prev</button>'+
             Array.from({length:pages},(_,i)=>i+1).filter(p=>Math.abs(p-state.page)<=2||p===1||p===pages).map(p=>
@@ -107,12 +135,15 @@ async function loadTransactions() {
             ).join('')+
             '<button onclick="goPage('+(state.page+1)+')" '+(state.page>=pages?'disabled':'')+'>Next</button></div></div>';
 
-        // Replace entire innerHTML with header + content (using in-memory var, no fragile .replace() on innerHTML)
-        main.innerHTML = headerHtml + contentHtml;
+        // Replace entire innerHTML with header + content (re-query main to avoid stale element after await)
+        const m = $('mainContent');
+        if (m) m.innerHTML = headerHtml + contentHtml;
     } catch (e) {
         console.error('loadTransactions error:', e);
-        main.innerHTML = '<div class="empty-state"><div class="icon">'+icons.transactions+'</div>'+
-            '<h3>Failed to load transactions</h3>'+
+        var errIcon = (typeof icons !== 'undefined' && icons.transactions) ? icons.transactions : '<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
+        var errMain = $('mainContent');
+        if (errMain) errMain.innerHTML = '<div class="empty-state"><div class="icon">'+errIcon+'</div>'+
+            '<h3>Failed to load '+(isBuyer?'purchases':'sales')+'</h3>'+
             '<p>An unexpected error occurred. Please try refreshing the page.</p>'+
             '<button class="btn btn-primary" onclick="loadTransactions()">Retry</button></div>';
     }
@@ -236,11 +267,10 @@ async function showTransactionDetail(id) {
         (!isBuyer ? '<table class="detail-table" style="margin-bottom:12px">'+buildPartyProfileHTML(t.buyerName, t.buyerPhone, t.buyerTrustScore)+'</table>' : '')+
 
         // Delivery & Return summary stat cards
-        var showRetCard = ret && ret.faultParty && ret.faultParty !== 'None' && ret.status && ret.status !== 'None';
-        (hasDelivery ? '<div class="stats-grid" style="grid-template-columns:repeat('+(showRetCard?3:2)+',1fr);margin-bottom:16px">'+
+        (hasDelivery ? '<div class="stats-grid" style="grid-template-columns:repeat('+((ret && ret.faultParty && ret.faultParty !== 'None' && ret.status && ret.status !== 'None')?3:2)+',1fr);margin-bottom:16px">'+
             '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('lock')+'<div class="stat-label">Delivery</div></div><div class="stat-value" style="padding:0;font-size:14px">'+statusBadge(delivery.status, friendlyStatus(delivery.status))+'</div><div class="stat-sub">'+(delivery.riderOrBusName?esc(delivery.riderOrBusName):'')+'</div></div>'+
             '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('clock')+'<div class="stat-label">Elapsed</div></div><div class="stat-value" style="font-size:18px">'+(function(){ if(!delivery.dispatchedAt) return '-'; var d=Math.floor((Date.now()-new Date(delivery.dispatchedAt).getTime())/86400000); return d+' day'+(d!==1?'s':'')+' ago'; })()+'</div><div class="stat-sub">Since dispatch</div></div>'+
-            (showRetCard ? '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('refresh')+'<div class="stat-label">Return</div></div><div class="stat-value" style="padding:0;font-size:14px">'+statusBadge(ret.status)+'</div><div class="stat-sub">'+(ret.faultParty?'Fault: '+esc(ret.faultParty):'')+'</div></div>' : '')+
+            ((ret && ret.faultParty && ret.faultParty !== 'None' && ret.status && ret.status !== 'None') ? '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('refresh')+'<div class="stat-label">Return</div></div><div class="stat-value" style="padding:0;font-size:14px">'+statusBadge(ret.status)+'</div><div class="stat-sub">'+(ret.faultParty?'Fault: '+esc(ret.faultParty):'')+'</div></div>' : '')+
         '</div>' : '')+
 
         // Timeline
@@ -856,6 +886,64 @@ async function disputeReturnCondition(id) {
     if (res) { toast('Return condition disputed. Admin will review.', 'warning'); closeModal(); showTransactionDetail(id); }
 }
 
+// ── Mock Action Helpers (single-click mock steps) ──────────────────
+
+async function mockFundStep(id) {
+    toast('Mock: Funding escrow...', 'info');
+    const res = await apiPost('/mock/'+id+'/fund');
+    if (res) { toast('Mock: Escrow funded!', 'success'); loadTransactions(); }
+  return res;
+}
+
+async function mockDispatchStep(id) {
+    toast('Mock: Dispatching...', 'info');
+    const res = await apiPost('/mock/'+id+'/dispatch');
+    if (res) { toast('Mock: Item dispatched!', 'success'); loadTransactions(); }
+  return res;
+}
+
+async function mockConfirmDeliveryStep(id) {
+    toast('Mock: Confirming delivery...', 'info');
+    const res = await apiPost('/mock/'+id+'/confirm-delivery');
+    if (res) { toast('Mock: Delivery confirmed!', 'success'); loadTransactions(); }
+  return res;
+}
+
+async function mockReleaseStep(id) {
+    toast('Mock: Releasing funds...', 'info');
+    const res = await apiPost('/mock/'+id+'/release');
+    if (res) { toast('Mock: Funds released!', 'success'); loadTransactions(); }
+  return res;
+}
+
+async function mockDisputeStep(id) {
+    toast('Mock: Opening dispute...', 'info');
+    const res = await apiPost('/mock/'+id+'/dispute', { reason: 'Mock test dispute' });
+    if (res) { toast('Mock: Dispute opened!', 'warning'); loadTransactions(); }
+  return res;
+}
+
+async function mockResolveStep(id, inFavor) {
+    toast('Mock: Resolving dispute...', 'info');
+    const res = await apiPost('/mock/'+id+'/resolve-dispute', { inFavorOf: inFavor || 'buyer' });
+    if (res) { toast('Mock: Dispute resolved in '+ (inFavor||'buyer')+'\'s favor', 'success'); loadTransactions(); }
+  return res;
+}
+
+async function mockReturnStep(id) {
+    toast('Mock: Submitting return...', 'info');
+    const res = await apiPost('/mock/'+id+'/return');
+    if (res) { toast('Mock: Return submitted!', 'success'); loadTransactions(); }
+  return res;
+}
+
+async function mockRefundStep(id) {
+    toast('Mock: Processing refund...', 'info');
+    const res = await apiPost('/mock/'+id+'/refund');
+    if (res) { toast('Mock: Refund processed!', 'success'); loadTransactions(); }
+  return res;
+}
+
 Object.assign(window, {
     loadTransactions, showTransactionDetail,
     fundTransaction, releaseFunds, cancelTransaction,
@@ -869,4 +957,7 @@ Object.assign(window, {
     showReturnDispatchForm, submitReturnDispatch,
     showConfirmReturnPinForm, confirmReturnByPin,
     disputeReturnCondition,
+    // Mock action helpers
+    mockFundStep, mockDispatchStep, mockConfirmDeliveryStep, mockReleaseStep,
+    mockDisputeStep, mockResolveStep, mockReturnStep, mockRefundStep,
 });

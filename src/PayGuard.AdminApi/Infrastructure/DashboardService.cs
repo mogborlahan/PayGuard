@@ -5,6 +5,7 @@ using PayGuard.Admin.Application;
 using PayGuard.Dispute.Infrastructure;
 using PayGuard.Escrow.Infrastructure;
 using PayGuard.Identity.Domain;
+using PayGuard.KYC.Domain;
 using PayGuard.KYC.Infrastructure;
 using PayGuard.Payments.Domain;
 using PayGuard.Payments.Infrastructure;
@@ -80,9 +81,14 @@ public class DashboardService
                 .Where(u => u.UserType == UserType.Backend)
                 .Select(u => u.Id)
                 .ToListAsync(), new List<Guid>());
+        // Only count BusinessRegistration documents for pending KYC — individual
+        // identity docs (NIN, BVN, face match) are auto-verified via Prembly
+        // and do not require manual admin review (matching GetPendingReviewsAsync logic).
         var pendingKyc = await SafeQuery(
             () => _kycDb.KYCDocuments.LongCountAsync(d =>
-                d.Status == KYCStatus.Pending && !adminUserIds.Contains(d.UserId)), 0L);
+                d.Status == KYCStatus.Pending
+                && d.DocumentType == DocumentType.BusinessRegistration
+                && !adminUserIds.Contains(d.UserId)), 0L);
 
         // Debug: log pending KYC document IDs to diagnose phantom count issues
         if (pendingKyc > 0)
@@ -254,10 +260,16 @@ public class DashboardService
             }
         }
 
-        var kycPendingCount = await Sq(() => _kycDb.KYCDocuments.LongCountAsync(d => d.Status == KYCStatus.Pending));
+        // Only count BusinessRegistration documents for KYC compliance —
+        // individual identity docs are auto-verified via Prembly and don't need manual admin review.
+        var kycPendingCount = await Sq(() => _kycDb.KYCDocuments.LongCountAsync(d =>
+            d.Status == KYCStatus.Pending && d.DocumentType == DocumentType.BusinessRegistration));
         var kycBreached = await Sq(() => _kycDb.KYCDocuments
-            .LongCountAsync(d => d.Status == KYCStatus.Pending && d.CreatedAt <= DateTime.UtcNow.AddHours(-24)));
-        var kycTotal = await Sq(() => _kycDb.KYCDocuments.LongCountAsync(d => d.Status != KYCStatus.Pending));
+            .LongCountAsync(d => d.Status == KYCStatus.Pending
+                && d.DocumentType == DocumentType.BusinessRegistration
+                && d.CreatedAt <= DateTime.UtcNow.AddHours(-24)));
+        var kycTotal = await Sq(() => _kycDb.KYCDocuments.LongCountAsync(d =>
+            d.Status != KYCStatus.Pending));
         var kycCompliance = kycTotal + kycPendingCount > 0
             ? (double)(kycTotal - kycBreached) / (kycTotal + kycPendingCount) * 100
             : 100.0;
@@ -309,7 +321,8 @@ public class DashboardService
             await Sq(() => _paymentDb.PaymentLinks.LongCountAsync()),
             await Sq(() => _disputeDb.Disputes.LongCountAsync(d =>
                 d.Status == DisputeStatus.Open || d.Status == DisputeStatus.UnderReview)),
-            await Sq(() => _kycDb.KYCDocuments.LongCountAsync(d => d.Status == KYCStatus.Pending)),
+            await Sq(() => _kycDb.KYCDocuments.LongCountAsync(d =>
+                d.Status == KYCStatus.Pending && d.DocumentType == DocumentType.BusinessRegistration)),
             await Sq(() => _escrowDb.Transactions.LongCountAsync()),
             KybThreshold: thresholdSellers.Count);
     }

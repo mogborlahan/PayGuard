@@ -12,6 +12,7 @@ using PayGuard.Escrow.Application;
 using PayGuard.Escrow.Infrastructure;
 using PayGuard.Payments.Infrastructure;
 using PayGuard.Shared.DTOs;
+using PayGuard.Shared.Enums;
 
 namespace PayGuard.AdminApi.Controllers;
 
@@ -314,13 +315,10 @@ public class MockController : AdminBaseController
         var riderName = string.IsNullOrWhiteSpace(request.RiderName) ? cfgRiderName : request.RiderName;
         var riderPhone = string.IsNullOrWhiteSpace(request.RiderPhone) ? cfgRiderPhone : request.RiderPhone;
 
-        var buyer = await _userManager.FindByEmailAsync(buyerEmail);
-        if (buyer is null)
-            return BadRequest(new ErrorResponse($"Buyer not found: {buyerEmail}. Register this user first.", 400));
-
-        var seller = await _userManager.FindByEmailAsync(sellerEmail);
-        if (seller is null)
-            return BadRequest(new ErrorResponse($"Seller not found: {sellerEmail}. Register this user first.", 400));
+        var buyer = await _userManager.FindByEmailAsync(buyerEmail)
+            ?? await CreateMockUserAsync(buyerEmail, "Alice", "Adebayo", "Buyer");
+        var seller = await _userManager.FindByEmailAsync(sellerEmail)
+            ?? await CreateMockUserAsync(sellerEmail, "Bob", "Okafor", "Seller");
 
         steps.Add(new { step = 1, action = "Users found", buyer = buyer.Email, seller = seller.Email });
 
@@ -662,6 +660,37 @@ public class MockController : AdminBaseController
             _logger.LogError(ex, "[MOCK] Reset failed: {Message}", ex.Message);
             return BadRequest(new ErrorResponse($"Mock data reset failed: {ex.Message}", 500));
         }
+    }
+
+    private const string MockPassword = "Test@123";
+
+    private async Task<ApplicationUser> CreateMockUserAsync(string email, string firstName, string lastName, string role)
+    {
+        var user = new ApplicationUser
+        {
+            Id = Guid.NewGuid(),
+            UserName = email,
+            Email = email,
+            FirstName = firstName,
+            LastName = lastName,
+            EmailConfirmed = true,
+            PhoneNumber = "0901234567" + new Random().Next(0, 9),
+            UserType = UserType.Backend,
+            CreatedAt = DateTime.UtcNow,
+            KYCStatus = KYCStatus.Verified,
+            TrustScore = 70
+        };
+
+        var createResult = await _userManager.CreateAsync(user, MockPassword);
+        if (!createResult.Succeeded)
+        {
+            var errors = string.Join("; ", createResult.Errors.Select(e => e.Description));
+            _logger.LogError("[MOCK] Failed to create mock user {Email}: {Errors}", email, errors);
+            throw new InvalidOperationException($"Failed to create mock user {email}: {errors}");
+        }
+
+        _logger.LogInformation("[MOCK] Created mock user {Email} ({Role}) with password {Password}", email, role, MockPassword);
+        return user;
     }
 
     private async Task LogAsync(Guid adminId, string action, string entityType, string entityId, string? details = null)

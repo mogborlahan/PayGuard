@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛡️</text></svg>" />
+  <title>PayGuard — Service Documents</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --navy: #0A254A;
+      --indigo: #635BFF;
+      --slate-50: #F8FAFC;
+      --slate-100: #F1F5F9;
+      --slate-200: #E2E8F0;
+      --slate-400: #94A3B8;
+      --slate-500: #64748B;
+      --slate-600: #475569;
+      --slate-800: #1E293B;
+      --font-display: 'Outfit', sans-serif;
+      --font-body: 'Inter', sans-serif;
+    }
+    body {
+      font-family: var(--font-body);
+      background: var(--slate-50);
+      color: var(--slate-800);
+      line-height: 1.6;
+    }
+    .header {
+      background: linear-gradient(135deg, var(--navy) 0%, #06182F 100%);
+      padding: 48px 0 40px;
+      color: white;
+    }
+    .header h1 {
+      font-family: var(--font-display);
+      font-size: 2rem;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+    .header p {
+      color: var(--slate-400);
+      font-size: 0.95rem;
+      max-width: 600px;
+    }
+    .container {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+    .intro {
+      padding: 32px 0;
+    }
+    .intro p {
+      color: var(--slate-500);
+      max-width: 720px;
+    }
+    .intro strong {
+      color: var(--slate-800);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 16px;
+      padding-bottom: 64px;
+    }
+    .card {
+      background: white;
+      border: 1px solid var(--slate-200);
+      border-radius: 14px;
+      padding: 24px;
+      text-decoration: none;
+      color: inherit;
+      transition: all 0.3s ease;
+      display: flex;
+      flex-direction: column;
+    }
+    .card:hover {
+      border-color: var(--indigo);
+      box-shadow: 0 4px 12px rgba(99, 91, 255, 0.1);
+      transform: translateY(-2px);
+    }
+    .card-num {
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 2rem;
+      background: linear-gradient(135deg, var(--indigo), #7C3AED);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      line-height: 1;
+      margin-bottom: 8px;
+    }
+    .card h3 {
+      font-family: var(--font-display);
+      font-size: 1rem;
+      font-weight: 600;
+      margin-bottom: 4px;
+      color: var(--navy);
+    }
+    .card p {
+      font-size: 0.82rem;
+      color: var(--slate-500);
+      line-height: 1.5;
+      flex: 1;
+    }
+    .card .tag {
+      display: inline-block;
+      margin-top: 12px;
+      font-size: 0.7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--indigo);
+      background: rgba(99, 91, 255, 0.08);
+      padding: 3px 10px;
+      border-radius: 999px;
+      align-self: flex-start;
+    }
+    .footer-bar {
+      padding: 24px 0;
+      border-top: 1px solid var(--slate-200);
+      font-size: 0.82rem;
+      color: var(--slate-400);
+      text-align: center;
+    }
+    @media (max-width: 600px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+    .category-label {
+      font-family: var(--font-display);
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      color: var(--slate-400);
+      margin-bottom: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="container">
+      <h1>PayGuard — Service Documents</h1>
+      <p>A complete set of legal and business agreements for PayGuard, a Nigerian escrow and transaction protection platform. These documents are aligned with Nigerian law (CAMA 2020, NDPA 2023, Labour Act, etc.) and tailored to fintech operations.</p>
+    </div>
+  </div>
+
+  <div class="container">
+    <div class="intro">
+      <p>This folder contains <strong>16 legal document templates</strong> covering corporate governance, employment, intellectual property, fundraising, data protection, and commercial engagements. Each document is formatted for browser preview and print-to-PDF. <strong>These are templates and should be reviewed by a qualified Nigerian legal practitioner before execution.</strong></p>
+    </div>
+
+    <div class="category-label">Corporate &amp; Founders</div>
+    <div class="grid">
+      <a href="01-founder-agreement.html" class="card">
+        <div class="card-num">01</div>
+        <h3>Founder Agreement</h3>
+        <p>Equity split, vesting, roles, IP assignment, and departure terms between co-founders under CAMA 2020.</p>
+        <span class="tag">Corporate</span>
+      </a>
+      <a href="10-board-consent.html" class="card">
+        <div class="card-num">10</div>
+        <h3>Board Consent</h3>
+        <p>Written resolutions for board approvals — share issuance, SAFE execution, bank accounts, and officer appointments.</p>
+        <span class="tag">Governance</span>
+      </a>
+      <a href="11-stock-purchase-agreement.html" class="card">
+        <div class="card-num">11</div>
+        <h3>Stock Purchase Agreement</h3>
+        <p>Definitive agreement for priced equity rounds with representations, warranties, and closing conditions.</p>
+        <span class="tag">Corporate</span>
+      </a>
+      <a href="16-term-sheet.html" class="card">
+        <div class="card-num">16</div>
+        <h3>Term Sheet</h3>
+        <p>Summary of financial and governance terms for proposed investments — valuation, liquidation preferences, board composition.</p>
+        <span class="tag">Fundraising</span>
+      </a>
+    </div>
+
+    <div class="category-label">Employment &amp; Contractors</div>
+    <div class="grid">
+      <a href="03-employment-agreement.html" class="card">
+        <div class="card-num">03</div>
+        <h3>Employment Agreement</h3>
+        <p>Full-time employment terms compliant with the Nigerian Labour Act — compensation, termination, confidentiality.</p>
+        <span class="tag">Employment</span>
+      </a>
+      <a href="02-contractor-agreement.html" class="card">
+        <div class="card-num">02</div>
+        <h3>Contractor Agreement</h3>
+        <p>Independent contractor engagement for project-based work — deliverables, IP assignment, payment terms.</p>
+        <span class="tag">Contractor</span>
+      </a>
+      <a href="07-personal-service-agreement.html" class="card">
+        <div class="card-num">07</div>
+        <h3>Personal-Service Agreement</h3>
+        <p>For specialized individual contractors (fractional CTO, security auditors) — personal expertise as core deliverable.</p>
+        <span class="tag">Contractor</span>
+      </a>
+      <a href="12-advisor-agreement.html" class="card">
+        <div class="card-num">12</div>
+        <h3>Advisor Agreement</h3>
+        <p>Engagement terms for strategic advisors — advisory shares, vesting, KPIs, confidentiality.</p>
+        <span class="tag">Advisory</span>
+      </a>
+    </div>
+
+    <div class="category-label">Intellectual Property &amp; Confidentiality</div>
+    <div class="grid">
+      <a href="04-non-disclosure-agreement.html" class="card">
+        <div class="card-num">04</div>
+        <h3>Non-Disclosure Agreement</h3>
+        <p>Mutual NDA for investor discussions, vendor evaluations, and partnership talks — protects proprietary fintech IP.</p>
+        <span class="tag">IP</span>
+      </a>
+      <a href="08-ip-assignment-agreement.html" class="card">
+        <div class="card-num">08</div>
+        <h3>IP Assignment Agreement</h3>
+        <p>Transfers past, present, and future intellectual property from creators to the company — essential for due diligence.</p>
+        <span class="tag">IP</span>
+      </a>
+    </div>
+
+    <div class="category-label">Commercial &amp; Services</div>
+    <div class="grid">
+      <a href="05-master-service-agreement.html" class="card">
+        <div class="card-num">05</div>
+        <h3>Master Service Agreement</h3>
+        <p>Overarching framework for enterprise client engagements — liability caps, dispute resolution, service standards.</p>
+        <span class="tag">Commercial</span>
+      </a>
+      <a href="06-statement-of-work.html" class="card">
+        <div class="card-num">06</div>
+        <h3>Statement of Work</h3>
+        <p>Project-specific deliverables, timelines, and pricing under an existing MSA — for merchant onboarding and API integration.</p>
+        <span class="tag">Commercial</span>
+      </a>
+      <a href="15-letter-of-intent.html" class="card">
+        <div class="card-num">15</div>
+        <h3>Letter of Intent</h3>
+        <p>Non-binding preliminary terms for acquisitions, partnerships, or investments — with binding confidentiality/exclusivity.</p>
+        <span class="tag">Commercial</span>
+      </a>
+    </div>
+
+    <div class="category-label">Fundraising</div>
+    <div class="grid">
+      <a href="09-safe-agreement.html" class="card">
+        <div class="card-num">09</div>
+        <h3>Simple Agreement for Future Equity (SAFE)</h3>
+        <p>Y Combinator-style SAFE for early-stage fundraising — valuation cap, discount rate, MFN provisions.</p>
+        <span class="tag">Fundraising</span>
+      </a>
+    </div>
+
+    <div class="category-label">Data Protection &amp; Compliance</div>
+    <div class="grid">
+      <a href="13-data-processing-agreement.html" class="card">
+        <div class="card-num">13</div>
+        <h3>Data Processing Agreement</h3>
+        <p>GDPR/NDPA-compliant data processing terms for controllers and processors — data subject rights, security measures.</p>
+        <span class="tag">Compliance</span>
+      </a>
+      <a href="14-business-associate-agreement.html" class="card">
+        <div class="card-num">14</div>
+        <h3>Business Associate Agreement</h3>
+        <p>Vendor data protection addendum — audit rights, breach notification, NDPC reporting obligations.</p>
+        <span class="tag">Compliance</span>
+      </a>
+    </div>
+  </div>
+
+  <div class="footer-bar">
+    <div class="container">
+      <p><strong>Disclaimer:</strong> These documents are templates for informational purposes. They do not constitute legal advice. PayGuard and its contributors disclaim all liability. Engage a qualified Nigerian legal practitioner to review and finalize any agreement before execution.</p>
+    </div>
+  </div>
+</body>
+</html>

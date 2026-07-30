@@ -1,0 +1,449 @@
+# PayGuard Admin Portal — Design System
+
+> **Version:** 1.1
+> **Source:** `src/PayGuard.AdminApi/wwwroot/admin/admin.css`, `admin.js`
+> **Last synced:** July 29, 2026
+> **Regenerate from this file if CSS is lost or corrupted.**
+
+---
+
+## 1. Design Philosophy
+
+Admin dashboard with a distinct identity from the user app. Same deep dark fintech base, but differentiated by a **gold accent (#F5A623)** instead of indigo. The admin experience signals authority, monitoring, and control through its color choices and denser information density.
+
+**Key principle:** Admin should feel powerful and trustworthy — gold communicates premium oversight. Charts, config management, and data tables are first-class citizens.
+
+---
+
+## 2. Design Tokens (CSS Custom Properties)
+
+### 2.1 Background Layers
+
+```css
+--bg:            #080c18;   /* Page background */
+--bg-surface:    #0f1525;   /* Elevated panels, modals */
+--bg-elevated:   #161e30;   /* Hover states */
+--bg-hover:      #1a2338;   /* Row/button hover */
+--bg-input:      #0a0f1e;   /* Form inputs */
+--bg-sidebar:    #060a14;   /* Left navigation */
+--bg-card:       #0f1525;   /* Cards */
+--bg-card-hover: #161e30;   /* Card hover */
+```
+
+**Identical to web app** — shared foundation, differentiated by accent color only.
+
+### 2.2 Borders
+
+```css
+--border:       #1e2a45;
+--border-light: #2a3a5c;
+```
+
+### 2.3 Text Colors
+
+```css
+--text:        #f0f4fc;
+--text-muted:  #8899b4;
+--text-dim:    #7a8ba8;
+```
+
+### 2.4 Accent — Gold (Admin Distinction)
+
+```css
+--accent:        #F5A623;   /* Gold */
+--accent-hover:  #d4941f;
+--accent-active: #b8831a;
+--accent-light:  rgba(245, 166, 35, 0.10);
+--accent-glow:   rgba(245, 166, 35, 0.18);
+--accent-text:   #F5A623;
+```
+
+### 2.5 Theme Tokens (Mapped to Gold)
+
+```css
+--theme-primary:       #F5A623;
+--theme-accent:        #F5A623;
+--theme-accent-dark:   #d4941f;
+--theme-accent-light:  rgba(245, 166, 35, 0.10);
+--theme-glow:          rgba(245, 166, 35, 0.18);
+```
+
+### 2.6 Semantic Colors, Radius, Shadows, Motion
+
+Identical to web app — see web design system §2.6-2.9.
+
+**Difference from web app:** Selection color uses `var(--accent)` with `color: #121212` (dark text on gold) instead of white text.
+
+---
+
+## 3. Typography
+
+Identical to web app — see web design system §3.
+
+---
+
+## 4. Component Patterns
+
+### 4.1 App Shell
+
+Same layout as web app (sidebar 240px + main content), with these differences:
+- Sidebar has a **refresh row** below logo (`sidebar-refresh-row`)
+- Sidebar has **audit pulse indicator** (gold dot animation)
+- Main content has `.main > .loading` with flex: 1 for centering
+- Environment banner at very top of sidebar
+
+### 4.2 Sidebar Differences from Web
+
+- `.sidebar` uses `overflow: hidden` instead of `overflow-y: auto`
+- Logo: text only "PayGuard Admin" (no icon square with letter)
+- Additional `.sidebar-refresh-row` for manual data refresh
+- `.sidebar-nav` preserves scroll position across re-renders via `requestAnimationFrame`
+- Nav items organized in labeled sections: MAIN, USERS, SETTINGS
+
+### 4.3 Buttons
+
+Same `.btn` base, with these admin-specific behaviors:
+
+| Variant | Background | Text | Notes |
+|---------|-----------|------|-------|
+| Primary | `--accent` (#F5A623) | #121212 | Gold primary — dark text |
+| Primary:hover | `--accent-hover` | — | Glow effect |
+| Primary:active | `--accent-active` | — | Reduced glow |
+| Primary:disabled | #333 | #666 | Muted, no glow |
+| Info | `--info-btn` (#3b82f6) | #fff | Blue glow on hover |
+| Purple | `--pink-btn` (#ec4899) | #fff | Pink glow on hover |
+| Outline | transparent + `--border` | text | Hover: `--bg-hover` |
+| Ghost | transparent | muted | Hover: `--bg-hover`, `--text` |
+| Success | #15803d | #fff | Green glow |
+| Warning | `--warning` (#f59e0b) | #000 | — |
+
+Note: Admin primary uses the accent directly (`--accent`), not `--theme-accent-dark`.
+
+### 4.4 Stats Grid & Stat Cards
+
+Same grid and card structure as web app, plus:
+
+**Progress bars within stat cards:**
+```css
+.stat-progress { height: 4px; background: var(--border); border-radius: 2px; }
+.stat-progress-bar { height: 100%; border-radius: 2px; transition: width 0.5s ease; }
+```
+Colors: `.green` / `.yellow` / `.red` — matching semantic colors.
+
+**Clickable stat cards:** Use `[data-onclick]:hover { cursor: pointer; }` attribute selector.
+
+### 4.5 Redesigned Dashboard Stat Cards
+
+```css
+.dash-redesigned-card {
+    display: flex; flex-direction: column;
+    padding: 20px 16px; min-height: 140px; position: relative;
+}
+```
+
+- Header row: icon (28x28) + label (10px) — both top-aligned
+- Value: flex: 1, centered both axes, **32px** font, 800 weight
+- Subtitle: bottom-center, 11px, `--text-dim`
+- Admin stat value is larger (32px) than web (28px)
+
+### 4.6 Charts
+
+```css
+.charts-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 16px;
+}
+```
+
+- Chart tabs (7-day / 30-day / 90-day): pill tabs with gold active state
+- Canvas wrapper: `height: 280px`, canvas fills 100% width/height
+- Chart type: line chart with `#F5A623` line, 0.08 opacity fill, tension 0.3
+- Axes: grid `rgba(255,255,255,0.04)`, tick labels `#8899b4` at 10px
+- Responsive: 2 cols at <=1024px, 1 col at <=768px
+
+### 4.7 Tables
+
+Same base as web app, with these additions:
+- `.cell-secondary`: 11px, `--text-dim`, for secondary row info
+- Admin-specific dashboard table: `.admin-dash-txn-table` (prefix to avoid conflicts)
+
+### 4.8 Modals
+
+Same as web app, with these additions:
+- `.modal .close-btn`: dedicated close button (x character), 20px, `--text-muted`, hover becomes `--text` + `--bg-hover`
+- `.modal-detail-grid`: 2-column grid, gap 12px
+- `.modal-detail-item label`: 11px, `--text-dim`
+- `.modal-detail-item span`: 14px, font-weight 500
+- `.modal-header`: flex row, space-between, align-center, margin-bottom 16px
+
+### 4.9 Toggle Switch
+
+Two variants (functionally identical):
+
+**`.switch` + `.slider` (modern):**
+```css
+.switch { width: 44px; height: 24px; }
+.switch .slider { background: var(--border); border-radius: 24px; }
+.switch .slider::before { content: ''; height: 18px; width: 18px;
+    left: 3px; bottom: 3px; background: var(--text); border-radius: 50%;
+    transition: transform 0.2s ease; }
+.switch input:checked + .slider { background: var(--success); }
+.switch input:checked + .slider::before { transform: translateX(20px); background: #fff; }
+```
+
+**`switch-lg` variant:** width 52px, height 28px, 22px knob, translates 24px.
+
+**`.toggle-switch` + `.toggle-slider` (legacy):** Same dimensions. Kept for backward compatibility.
+
+### 4.10 Config Service Grid
+
+```css
+.config-services-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+    gap: 12px;
+}
+```
+
+Each card: flex row, icon + info (name + description) + action toggle. Hover: `--border-light`, `--bg-hover`.
+
+### 4.11 Config List & Search
+
+- Items: flex row between key (monospace), value, description, action buttons
+- Key: 11px JetBrains Mono, gold color, max 220px, truncated with ellipsis
+- Category header: 10px uppercase, `--text-dim`, gap 8px, with count badge
+- Search: icon inside input, 36px left padding, `--accent-glow` on focus
+- No results: centered, muted text with icon
+- Row hover: `--bg-hover`
+
+### 4.12 Badges
+
+Same badge system as web app:
+- `.badge-green`, `.badge-yellow`, `.badge-red`, `.badge-blue`, `.badge-gray`, `.badge-purple`, `.badge-pink`
+- `.badge-dot`: 6px circle, green/yellow/red/blue variants
+
+### 4.13 Detail Sidebar
+
+```css
+.detail-sidebar {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
+    padding: 16px; background: var(--bg);
+    border: 1px solid var(--border); border-radius: var(--radius);
+}
+```
+
+### 4.14 Avatar Circles
+
+```css
+.avatar-circle { width: 36px; height: 36px; border-radius: 50%; font-weight: 700; font-size: 13px; display: flex; align-items: center; justify-content: center; }
+.blue   { background: var(--info-bg);    color: var(--info); }
+.green  { background: var(--success-bg); color: var(--success); }
+.purple { background: var(--purple-bg);  color: var(--purple); }
+.red    { background: var(--danger-bg);  color: var(--danger); }
+.gold   { background: var(--accent-light); color: var(--accent); }
+```
+
+### 4.15 User Row
+
+```css
+.user-row { display: flex; align-items: center; gap: 10px; }
+.user-name { font-weight: 600; font-size: 13px; }
+.user-email { font-size: 11px; color: var(--text-dim); }
+```
+
+### 4.16 File Link
+
+```css
+.file-link { color: var(--accent); font-size: 12px; max-width: 200px;
+    display: inline-block; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; }
+```
+
+### 4.17 Tier Badge
+
+```css
+.tier-badge { font-size: 10px; padding: 2px 8px; border-radius: 10px; }
+```
+
+### 4.18 Timeline Chain
+
+Identical to web app. See web design system section 5.10.
+
+### 4.19 Payment Links Stats Grid
+
+```css
+.payment-links-stats {
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+}
+.payment-links-stats .stat-value {
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+```
+
+### 4.20 Button Icon Muted
+
+```css
+.btn-icon-muted {
+    background: none; border: none; cursor: pointer; font-size: 12px;
+    margin-left: 4px; color: var(--text-muted);
+    transition: color var(--transition);
+}
+.btn-icon-muted:hover { color: var(--text); }
+```
+
+---
+
+## 5. Admin-Specific Features
+
+### 5.1 Environment Banner
+
+```css
+.env-banner { padding: 8px 12px; font-size: 11px; font-weight: 700;
+    text-align: center; letter-spacing: 0.5px; text-transform: uppercase; }
+.env-production  { background: linear-gradient(90deg, #7f1d1d, #991b1b, #7f1d1d); color: #fecaca; border-bottom: 2px solid #ef4444; animation: envPulse 2s ease-in-out infinite; }
+.env-staging     { background: linear-gradient(90deg, #713f12, #854d0e, #713f12); color: #fef9c3; border-bottom: 2px solid #eab308; }
+.env-development { background: linear-gradient(90deg, #064e3b, #065f46, #064e3b); color: #a7f3d0; border-bottom: 2px solid #22c55e; }
+```
+
+### 5.2 Audit Pulse
+
+```css
+.sidebar-audit-pulse {
+    display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+    background: var(--accent); margin-left: auto;
+    animation: auditPulse 1.5s ease-out; box-shadow: 0 0 6px var(--accent);
+}
+```
+
+### 5.3 Lockdown State
+
+```css
+.restricted-state { text-align: center; padding: 32px; }
+.restricted-state .lock-icon { font-size: 40px; margin-bottom: 8px; }
+```
+
+---
+
+## 6. Layout Patterns
+
+| Pattern            | CSS                                                    |
+|--------------------|--------------------------------------------------------|
+| Stats grid         | `repeat(auto-fill, minmax(220px, 1fr)); gap: 14px`     |
+| Charts row         | `repeat(3, 1fr); gap: 16px`                            |
+| Config grid        | `repeat(auto-fill, minmax(340px, 1fr)); gap: 12px`     |
+| Form rows          | `1fr 1fr; gap: 12px`                                   |
+| Modal detail grid  | `1fr 1fr; gap: 12px`                                   |
+| Payment links stats| `repeat(auto-fill, minmax(200px, 1fr))`                |
+| Pagination         | `flex-between`, border-top, 12px 16px padding          |
+
+---
+
+## 7. Animations
+
+| Name         | Duration | Usage                        |
+|--------------|----------|------------------------------|
+| `spin`       | 0.6s     | Loading spinners             |
+| `slideIn`    | 0.25s    | Toast notifications          |
+| `fadeIn`     | 0.15s    | Modal overlay                |
+| `slideUp`    | 0.2s     | Modal panel                  |
+| `tl-pulse`   | 2s       | Active timeline dot          |
+| `tl-fadeIn`  | 0.2s     | Timeline detail expand       |
+| `auditPulse` | 1.5s     | Audit indicator notification |
+| `envPulse`   | 2s       | Production banner attention  |
+
+---
+
+## 8. Responsive Breakpoints
+
+| Breakpoint | Changes                                                           |
+|------------|-------------------------------------------------------------------|
+| <=1024px   | `main` padding to 20px, charts to 2 cols, modal-detail-grid to 1 col |
+| <=768px    | Sidebar hidden, stats to 2 cols, form-row to 1 col, chart-height to 200px, pagination to column |
+| <=480px    | Stats to 1 col, modal padding to 16px                              |
+
+---
+
+## 9. Utility Classes
+
+```css
+.text-muted { color: var(--text-muted); }
+.text-dim   { color: var(--text-dim); }
+.text-center { text-align: center; }
+.flex-row   { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.flex-between { display: flex; justify-content: space-between; align-items: center; }
+.btn-xs     { font-size: 11px; padding: 2px 8px; border-radius: var(--radius-sm); }
+.section-subtitle { font-size: 13px; color: var(--text-muted); margin-bottom: 16px; }
+.stat-card--clickable { cursor: pointer; }
+.stat-icon--lg svg { width: 20px; height: 20px; }
+.form-label { font-size: 11px; color: var(--text-muted); display: block; margin-bottom: 4px; }
+.form-label-compact { font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.btn-icon-muted { background: none; border: none; cursor: pointer; font-size: 12px; color: var(--text-muted); }
+```
+
+---
+
+## 10. JavaScript API Functions (from admin.js)
+
+| Function | Purpose |
+|----------|---------|
+| `apiGet(path)` | GET request to admin API |
+| `apiPost(path, body)` | POST request to admin API |
+| `apiPut(path, body)` | PUT request to admin API |
+| `apiDel(path)` | DELETE request to admin API |
+| `authPost(path, body)` | POST to auth endpoint |
+| `escapeHtml(str)` | HTML entity escaping |
+| `renderPagination()` | Renders Previous/Next pagination |
+| `sidebarIcon(svgContent)` | Wraps SVG in icon span |
+| `prevPage()` / `nextPage()` | Pagination navigation |
+| `doSearch()` | Trigger search from input |
+| `handleLogout()` | Clears token and renders login |
+| `loadTrendChart(days, btn)` | Renders Chart.js trend line |
+| `toggleAdapter(type, name, enable)` | Toggle adapter provider |
+| `setActiveAdapterProvider(type)` | Set active adapter provider |
+| `setAdapterRoutingMode(type)` | Set adapter routing mode |
+| `editAdapterPriority(type, name)` | Edit adapter priority |
+
+---
+
+## 11. Regeneration Checklist
+
+1. Rebuild `:root` custom properties (section 2)
+2. Rebuild base reset and typography (section 3)
+3. Rebuild sidebar with environment banner, logo, refresh row, nav groups (4.1-4.2)
+4. Rebuild buttons with gold primary, danger, success, info, outline, ghost variants (4.3)
+5. Rebuild stat cards with progress bars (4.4-4.5)
+6. Rebuild chart containers with tabs and Chart.js integration (4.6)
+7. Rebuild tables with header/cell styles (4.7)
+8. Rebuild modals with detail grid and close button (4.8)
+9. Rebuild toggle switches — both modern `.switch` and legacy `.toggle-switch` (4.9)
+10. Rebuild config grid, config list, config search with inline editing (4.10-4.11)
+11. Rebuild badges, pagination, timeline, detail sidebar, avatar circles (4.12-4.18)
+12. Rebuild payment links stats grid (4.19)
+13. Rebuild environment banners (5.1)
+14. Rebuild animations (section 7)
+15. Rebuild responsive breakpoints (section 8)
+16. Rebuild utility classes (section 9)
+17. Rebuild JavaScript API helpers and admin functions (section 10)
+
+---
+
+## 12. Key Visual Differences from Web App
+
+| Feature             | Web App                  | Admin Portal              |
+|---------------------|--------------------------|---------------------------|
+| Accent color        | Indigo `#818cf8`         | Gold `#F5A623`            |
+| Primary button      | `--theme-accent-dark`    | `--accent` (gold)         |
+| Selection color     | White text on accent     | Dark text (#121212) on gold |
+| Login glow          | Indigo radial gradient   | Gold radial gradient      |
+| Tab active          | `--theme-accent`         | `--accent`                |
+| Spinner top color   | `--theme-accent`         | `--accent` (gold)         |
+| Disabled primary    | Inherited opacity        | Explicit: #333 / #666     |
+| Chart support       | None                     | Canvas charts with tabs   |
+| Config management   | None                     | Full config CRUD UI       |
+| Toggle switches     | None                     | Custom toggle component   |
+| Environment banner  | None                     | Full-width env indicator  |
+| Logo style          | Icon + text              | Text only "PayGuard Admin"|
+| Role switching      | Buyer/Seller toggle      | None                      |
+| Sidebar sections    | 5 sections               | 3 sections (MAIN, USERS, SETTINGS) |
+| Navigation views    | 7 views                  | 17 admin views            |

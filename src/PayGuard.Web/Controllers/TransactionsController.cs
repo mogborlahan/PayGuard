@@ -109,25 +109,25 @@ public class TransactionsController : BaseController
             .Distinct()
             .ToList();
 
-        var users = new Dictionary<Guid, ApplicationUser>();
+        var userInfos = new Dictionary<Guid, (string? firstName, string? lastName, string? userName, decimal trustScore)>();
         foreach (var id in allUserIds)
         {
             var user = await _userManager.FindByIdAsync(id.ToString());
             if (user is not null)
-                users[id] = user;
+                userInfos[id] = (user.FirstName, user.LastName, user.UserName, user.TrustScore);
         }
 
         return transactions.Select(t =>
         {
-            var buyer = users.GetValueOrDefault(t.BuyerId);
-            var seller = users.GetValueOrDefault(t.SellerId);
+            userInfos.TryGetValue(t.BuyerId, out var buyer);
+            userInfos.TryGetValue(t.SellerId, out var seller);
 
             return t with
             {
-                BuyerName = buyer?.FirstName != null ? $"{buyer.FirstName} {buyer.LastName}" : buyer?.UserName ?? "Unknown",
-                BuyerTrustScore = buyer?.TrustScore ?? 0,
-                SellerName = seller?.FirstName != null ? $"{seller.FirstName} {seller.LastName}" : seller?.UserName ?? "Unknown",
-                SellerTrustScore = seller?.TrustScore ?? 0,
+                BuyerName = BuildDisplayName(buyer.firstName, buyer.lastName) ?? buyer.userName ?? "Unknown",
+                BuyerTrustScore = buyer.trustScore,
+                SellerName = BuildDisplayName(seller.firstName, seller.lastName) ?? seller.userName ?? "Unknown",
+                SellerTrustScore = seller.trustScore,
             };
         }).ToList();
     }
@@ -153,10 +153,10 @@ public class TransactionsController : BaseController
 
         var enriched = detail with
         {
-            SellerName = seller?.FirstName != null ? $"{seller.FirstName} {seller.LastName}" : seller?.UserName ?? "Unknown",
+            SellerName = BuildDisplayName(seller?.FirstName, seller?.LastName) ?? seller?.UserName ?? "Unknown",
             SellerPhone = seller?.PhoneNumber,
             SellerTrustScore = seller?.TrustScore ?? 0,
-            BuyerName = buyer?.FirstName != null ? $"{buyer.FirstName} {buyer.LastName}" : buyer?.UserName ?? "Unknown",
+            BuyerName = BuildDisplayName(buyer?.FirstName, buyer?.LastName) ?? buyer?.UserName ?? "Unknown",
             BuyerPhone = buyer?.PhoneNumber,
             BuyerTrustScore = buyer?.TrustScore ?? 0,
         };
@@ -313,6 +313,12 @@ public class TransactionsController : BaseController
             return NotFound(new ErrorResponse(transaction.Error!, 404));
 
         return Ok(transaction.Value!.Events);
+    }
+
+    private static string? BuildDisplayName(string? firstName, string? lastName)
+    {
+        var fullName = $"{firstName ?? ""} {lastName ?? ""}".Trim();
+        return string.IsNullOrWhiteSpace(fullName) ? null : fullName;
     }
 
     private async Task NotifyTransactionUpdate(string transactionId, string eventType, object data)

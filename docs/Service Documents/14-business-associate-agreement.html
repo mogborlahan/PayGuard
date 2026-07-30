@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Business Associate Agreement — PayGuard</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Inter', -apple-system, serif; color: #1a1a2e; background: #f8f9fc; padding: 40px 20px; line-height: 1.7; }
+  .document { max-width: 900px; margin: 0 auto; background: #fff; padding: 60px 70px; box-shadow: 0 2px 24px rgba(0,0,0,0.08); border-radius: 4px; }
+  h1 { font-size: 22px; font-weight: 700; text-align: center; margin-bottom: 4px; color: #1a1a2e; letter-spacing: 1px; }
+  h2 { font-size: 18px; font-weight: 600; margin-top: 28px; margin-bottom: 10px; color: #1a1a2e; border-bottom: 2px solid #e2e8f0; padding-bottom: 6px; }
+  h3 { font-size: 15px; font-weight: 600; margin-top: 18px; margin-bottom: 8px; color: #2d3748; }
+  .subtitle { text-align: center; font-size: 13px; color: #718096; margin-bottom: 24px; font-weight: 500; }
+  p { margin-bottom: 10px; text-align: justify; font-size: 14px; }
+  ol, ul { margin: 8px 0 12px 28px; font-size: 14px; }
+  li { margin-bottom: 6px; }
+  .party-block { display: flex; justify-content: space-between; margin: 20px 0; padding: 16px 20px; background: #f7fafc; border-radius: 4px; border-left: 4px solid #4a5568; }
+  .party-block div { flex: 1; }
+  .party-block .label { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #718096; font-weight: 600; }
+  .signature-block { margin-top: 36px; padding-top: 28px; border-top: 2px solid #e2e8f0; }
+  .signature-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 36px; margin-top: 16px; }
+  .sig-line { margin-top: 36px; border-top: 1px solid #a0aec0; padding-top: 6px; font-size: 13px; color: #4a5568; }
+  .sig-label { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #718096; font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 14px; }
+  table th, table td { border: 1px solid #e2e8f0; padding: 8px 12px; text-align: left; }
+  table th { background: #f7fafc; font-weight: 600; font-size: 13px; }
+  .recital { margin: 16px 0; padding: 12px 18px; background: #f7fafc; border-left: 4px solid #4a5568; border-radius: 4px; font-style: italic; font-size: 13px; }
+  .info-box { margin: 14px 0; padding: 14px 18px; background: #fffbeb; border-left: 4px solid #d69e2e; border-radius: 4px; font-size: 13px; }
+  @media print { body { background: #fff; padding: 0; } .document { box-shadow: none; padding: 40px 50px; } }
+  @media (max-width: 768px) { .document { padding: 30px 24px; } .party-block { flex-direction: column; gap: 12px; } .signature-grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="document">
+  <h1>BUSINESS ASSOCIATE AGREEMENT</h1>
+  <p class="subtitle">For the Protection of Protected Health Information (PHI) under Applicable Privacy Laws</p>
+
+  <div class="party-block">
+    <div>
+      <div class="label">Covered Entity</div>
+      <strong>___________________________</strong><br>
+      <span style="font-size:13px; color:#718096;">(the "Covered Entity")</span>
+    </div>
+    <div>
+      <div class="label">Business Associate</div>
+      <strong>PayGuard Technologies Limited</strong><br>
+      <span style="font-size:13px; color:#718096;">RC ___________________, Lagos, Nigeria</span>
+    </div>
+  </div>
+  <p style="text-align:center; font-size:13px; color:#718096;">Date: ___________________</p>
+
+  <div class="info-box">
+    <strong>Scope Note:</strong> This Business Associate Agreement is designed to cover engagements where the Covered Entity is subject to HIPAA (US), the Nigeria Data Protection Act 2023, or equivalent privacy regulations. For engagements governed solely by Nigerian law where healthcare data is not involved, the <a href="13-data-processing-agreement.html" style="color:#3182ce;">Data Processing Agreement (Document 13)</a> may be the appropriate instrument. Where both HIPAA and NDPA apply, this BAA serves as the combined compliance document.
+  </div>
+
+  <div class="recital">
+    <strong>WHEREAS:</strong>
+    <ol type="1" style="margin-top:6px;">
+      <li>The Covered Entity is a healthcare provider, health plan, or healthcare clearinghouse that creates, receives, maintains, or transmits Protected Health Information ("PHI").</li>
+      <li>The Business Associate provides payment processing, escrow, and related administrative services to the Covered Entity that may involve the use or disclosure of PHI.</li>
+      <li>The parties intend this Agreement to comply with the Health Insurance Portability and Accountability Act of 1996 ("HIPAA") and the Nigeria Data Protection Act 2023 ("NDPA") with respect to the protection of PHI.</li>
+    </ol>
+  </div>
+
+  <h2>1. Definitions</h2>
+  <p>Capitalised terms used but not defined in this Agreement shall have the meanings given in HIPAA, HITECH, and the NDPA, as applicable.</p>
+  <p class="def" style="margin:4px 0 4px 20px; font-size:13px;"><strong>"Protected Health Information (PHI)"</strong> has the meaning given in 45 CFR § 160.103, limited to PHI created, received, maintained, or transmitted by the Business Associate on behalf of the Covered Entity.</p>
+  <p class="def" style="margin:4px 0 4px 20px; font-size:13px;"><strong>"Electronic Protected Health Information (ePHI)"</strong> means PHI that is transmitted by or maintained in electronic media.</p>
+  <p class="def" style="margin:4px 0 4px 20px; font-size:13px;"><strong>"Security Incident"</strong> means the attempted or successful unauthorised access, use, disclosure, modification, or destruction of information or interference with system operations in an information system.</p>
+  <p class="def" style="margin:4px 0 4px 20px; font-size:13px;"><strong>"Data Aggregation"</strong> has the meaning given in 42 CFR § 164.501.</p>
+
+  <h2>2. Obligations and Activities of Business Associate</h2>
+  <p>The Business Associate agrees to:</p>
+  <ol type="a">
+    <li>Use and disclose PHI only as permitted or required by this Agreement or as required by law;</li>
+    <li>Use appropriate safeguards (including administrative, physical, and technical safeguards) to prevent use or disclosure of PHI other than as provided for by this Agreement;</li>
+    <li>Report to the Covered Entity any Security Incident or breach of unsecured PHI of which it becomes aware, within [48] hours of discovery, including all information required under 45 CFR § 164.410;</li>
+    <li>Ensure that any agent, including a subcontractor, to whom the Business Associate provides PHI agrees to the same restrictions and conditions that apply to the Business Associate under this Agreement;</li>
+    <li>Make internal practices, books, and records relating to the use and disclosure of PHI available to the Secretary of the U.S. Department of Health and Human Services (or the Nigeria Data Protection Commission, as applicable) for purposes of determining compliance with applicable privacy laws;</li>
+    <li>At the termination of this Agreement, if feasible, return or destroy all PHI received from the Covered Entity and retain no copies; and</li>
+    <li>Provide access to PHI in a designated record set to the Covered Entity or to an individual as directed by the Covered Entity, within [10] business days of a request.</li>
+  </ol>
+
+  <h2>3. Permitted Uses and Disclosures by Business Associate</h2>
+  <p>The Business Associate may:</p>
+  <ol type="a">
+    <li>Use and disclose PHI to perform the functions, activities, or services for the Covered Entity as specified in the underlying service agreement, including payment processing, escrow administration, identity verification, and dispute resolution;</li>
+    <li>Use PHI for the proper management and administration of the Business Associate's business or to carry out its legal responsibilities;</li>
+    <li>Disclose PHI for the proper management and administration of the Business Associate, provided that any disclosures are required by law, or the Business Associate obtains reasonable assurances from the recipient that the PHI will be held confidentially and used or further disclosed only as required by law or for the purpose for which it was disclosed; and</li>
+    <li>Use PHI for Data Aggregation purposes as permitted by 45 CFR § 164.504(e)(2)(i)(B).</li>
+  </ol>
+
+  <h2>4. Obligations of Covered Entity</h2>
+  <p>The Covered Entity agrees to:</p>
+  <ol type="a">
+    <li>Notify the Business Associate of any limitation(s) in the Covered Entity's notice of privacy practices that may affect the Business Associate's use or disclosure of PHI;</li>
+    <li>Notify the Business Associate of any changes in, or revocation of, an individual's authorisation to use or disclose PHI;</li>
+    <li>Notify the Business Associate of any restriction on the use or disclosure of PHI that the Covered Entity has agreed to in accordance with 45 CFR § 164.522; and</li>
+    <li>Not request the Business Associate to use or disclose PHI in any manner that would violate HIPAA, the NDPA, or other applicable law if done by the Covered Entity.</li>
+  </ol>
+
+  <h2>5. Breach Notification</h2>
+  <p>The Business Associate shall report any Breach of Unsecured PHI to the Covered Entity within [48] hours of discovery. The notification shall include:</p>
+  <ol type="a">
+    <li>The identification of each individual whose Unsecured PHI has been, or is reasonably believed to have been, accessed, acquired, used, or disclosed;</li>
+    <li>A brief description of what happened, including the date of the Breach and the date of discovery;</li>
+    <li>A description of the types of Unsecured PHI involved;</li>
+    <li>Any steps the Business Associate recommends the individual take to protect themselves from potential harm;</li>
+    <li>A description of what the Business Associate is doing to investigate and mitigate the Breach and prevent future occurrences; and</li>
+    <li>The contact information for the Business Associate's privacy officer or designated contact.</li>
+  </ol>
+
+  <h2>6. Subcontractors and Agents</h2>
+  <p>The Business Associate shall ensure that all subcontractors and agents who create, receive, maintain, or transmit PHI on behalf of the Business Associate agree in writing to the same restrictions, conditions, and requirements that apply to the Business Associate under this Agreement.</p>
+
+  <h2>7. Access to PHI and Amendment</h2>
+  <p>Within [10] business days of a request from the Covered Entity, the Business Associate shall make available PHI in a designated record set for the purpose of access by, or providing a copy to, an individual or the Covered Entity. The Business Associate shall make any amendment to PHI in a designated record set as directed by the Covered Entity within [15] business days of such direction.</p>
+
+  <h2>8. Accounting of Disclosures</h2>
+  <p>Within [15] business days of a request from the Covered Entity, the Business Associate shall provide information sufficient to enable the Covered Entity to produce an accounting of disclosures as required by 45 CFR § 164.528. This requirement shall apply to disclosures of PHI by the Business Associate for the [6] years prior to the request date.</p>
+
+  <h2>9. Electronic Safeguards (Security Rule)</h2>
+  <p>The Business Associate shall implement administrative, physical, and technical safeguards that reasonably and appropriately protect the confidentiality, integrity, and availability of ePHI that it creates, receives, maintains, or transmits on behalf of the Covered Entity. Specifically, the Business Associate shall:</p>
+  <ol type="a">
+    <li>Implement access controls, including encryption of ePHI at rest (AES-256) and in transit (TLS 1.3);</li>
+    <li>Maintain audit controls and activity logs for all systems containing ePHI;</li>
+    <li>Implement integrity controls to ensure that ePHI is not improperly altered or destroyed;</li>
+    <li>Ensure person or entity authentication prior to granting access to ePHI; and</li>
+    <li>Implement security incident procedures for timely detection and reporting.</li>
+  </ol>
+
+  <h2>10. Term and Termination</h2>
+  <p>This Agreement shall be effective as of the date first written above and shall terminate when the underlying service agreement terminates or when the Covered Entity terminates this Agreement for the Business Associate's material breach. Upon termination, the Business Associate shall, within [30] days, either return or destroy all PHI received from the Covered Entity. If return or destruction is not feasible, the Business Associate shall extend the protections of this Agreement to the PHI and limit further uses and disclosures to those purposes that make the return or destruction infeasible, for so long as the Business Associate maintains such PHI.</p>
+
+  <h2>11. Governing Law and Dispute Resolution</h2>
+  <p>This Agreement shall be governed by the laws of the Federal Republic of Nigeria. Any dispute arising out of this Agreement shall be resolved by arbitration in Lagos under the Arbitration and Conciliation Act, Cap A18, LFN 2004.</p>
+
+  <div class="signature-block">
+    <h2 style="border:none; margin-top:0;">Signature Page</h2>
+    <div class="signature-grid">
+      <div>
+        <p style="font-weight:600;">COVERED ENTITY:</p>
+        <p>___________________________</p>
+        <div style="margin-top:24px;">
+          <div class="sig-label">By</div>
+          <div class="sig-line">Signature</div>
+          <div class="sig-line" style="margin-top:14px;">Name: ___________________________</div>
+          <div class="sig-line" style="margin-top:14px;">Title: ___________________________</div>
+          <div class="sig-line" style="margin-top:14px;">Date: ___________________________</div>
+        </div>
+      </div>
+      <div>
+        <p style="font-weight:600;">BUSINESS ASSOCIATE:</p>
+        <p><strong>PayGuard Technologies Limited</strong></p>
+        <div style="margin-top:24px;">
+          <div class="sig-label">By</div>
+          <div class="sig-line">Signature</div>
+          <div class="sig-line" style="margin-top:14px;">Name: ___________________________</div>
+          <div class="sig-line" style="margin-top:14px;">Title: Managing Director</div>
+          <div class="sig-line" style="margin-top:14px;">Date: ___________________________</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="info-box">
+    <strong>Note:</strong> This Business Associate Agreement is designed to comply with HIPAA Privacy, Security, and Breach Notification Rules (45 CFR Parts 160, 162, and 164), HITECH Act requirements, and equivalent provisions under the Nigeria Data Protection Act 2023. For healthcare clients operating in Nigeria, the NDPC provisions shall prevail to the extent of any conflict.
+  </div>
+</div>
+</body>
+</html>

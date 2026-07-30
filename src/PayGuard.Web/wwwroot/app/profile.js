@@ -51,7 +51,7 @@ async function loadProfilePage() {
             '<div class="profile-header" style="display:flex;align-items:center;gap:50px;padding:20px 24px">'+
                 '<div class="profile-avatar" style="flex-shrink:0;width:64px;height:64px;border-radius:32px;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:800">'+getInitials()+'</div>'+
                 '<div>'+
-                    '<h2 style="font-size:22px;font-weight:700;margin:0">'+esc(u.firstName+' '+u.lastName)+'</h2>'+
+                    '<h2 style="font-size:22px;font-weight:700;margin:0">'+esc(((u.firstName||'')+' '+(u.lastName||'')).trim() || u.email || 'User')+'</h2>'+
                     '<div style="color:var(--text-muted);font-size:13px;margin-top:2px">@'+esc(u.username||'no-username')+'</div>'+
                     '<div style="margin-top:6px">'+statusBadge(state.activeRole)+'</div>'+
                 '</div>'+

@@ -1,90 +1,45 @@
-<#
-.SYNOPSIS
-    Kills any processes listening on the specified TCP ports.
-    Designed to be called from launchSettings.json "nativeDebugging" or 
-    as a pre-start step in any development workflow.
-
-.DESCRIPTION
-    Uses Get-NetTCPConnection to find processes holding given ports,
-    then force-kills them (process + children). Safe to call even if
-    a port is already free — silently continues.
-
-.PARAMETER Ports
-    One or more port numbers to free up.
-
-.PARAMETER AllDotnet
-    If set, also kills all stale dotnet.exe and VBCSCompiler.exe processes.
-
-.EXAMPLE
-    .\scripts\kill-ports.ps1 -Ports 5001,5002 -AllDotnet
-    Kills processes on 5001 + 5002 and all dotnet/VBCSCompiler processes.
-
-.EXAMPLE
-    .\scripts\kill-ports.ps1 -Ports 5002
-    Kills whatever is holding port 5002 only.
-#>
-
 param(
     [int[]]$Ports = @(5001, 5002),
     [switch]$AllDotnet
 )
 
-$ErrorActionPreference = "SilentlyContinue"
-$killedAny = $false
+$ErrorActionPreference = "Stop"
 
-# ── Kill stale dotnet processes ──────────────────────────────
-if ($AllDotnet) {
-    $dotnetProcs = Get-Process dotnet -ErrorAction SilentlyContinue
-    if ($dotnetProcs) {
-        $dotnetProcs | ForEach-Object {
-            Write-Host "[KILL]  Stale dotnet process (PID: $($_.Id))"
-            $killedAny = $true
-        }
-        $dotnetProcs | Stop-Process -Force
+Write-Host "[KILL] Scanning for processes holding ports: $($Ports -join ', ')" -ForegroundColor Cyan
 
-        # Kill the compiler as well (often holds file locks)
-        Get-Process VBCSCompiler -ErrorAction SilentlyContinue | Stop-Process -Force
-    }
-}
+$killedPids = @{}
 
-# ── Kill processes on specific ports ─────────────────────────
 foreach ($port in $Ports) {
-    $connections = Get-NetTCPConnection -LocalPort $port -ErrorAction SilentlyContinue
-    if (-not $connections) {
-        Write-Host "[OK]    Port $port is free"
-        continue
+    try {
+        $connections = netstat -ano | Select-String ":$port\s"
+        foreach ($conn in $connections) {
+            $parts = $conn -split '\s+'
+            $pid = $parts[-1]  # Last column is always PID
+            if ($pid -and $pid -match '^\d+$' -and -not $killedPids.ContainsKey($pid)) {
+                $processName = (Get-Process -Id $pid -ErrorAction SilentlyContinue).ProcessName
+                Write-Host "  Killing PID $pid ($processName) on port $port" -ForegroundColor Yellow
+                taskkill /F /PID $pid /T 2>&1 | Out-Null
+                $killedPids[$pid] = $true
+            }
+        }
+    } catch {
+        Write-Host "  Error scanning port $port : $_" -ForegroundColor Red
     }
+}
 
-    $seenPids = @{}
-    foreach ($conn in $connections) {
-        $pid = $conn.OwningProcess
-        if ($seenPids.ContainsKey($pid)) { continue }
-        $seenPids[$pid] = $true
-
-        try {
-            $proc = Get-Process -Id $pid -ErrorAction Stop
-            Write-Host "[KILL]  Port $port — killing $($proc.ProcessName) (PID: $pid)"
-            taskkill /F /PID $pid /T 2>$null | Out-Null
-            $killedAny = $true
-        } catch {
-            Write-Host "[WARN]  Port $port — PID $pid no longer exists"
+if ($AllDotnet) {
+    $dotnetProcs = Get-Process -Name "dotnet" -ErrorAction SilentlyContinue
+    foreach ($proc in $dotnetProcs) {
+        if (-not $killedPids.ContainsKey($proc.Id)) {
+            Write-Host "  Killing dotnet PID $($proc.Id)" -ForegroundColor Yellow
+            taskkill /F /PID $proc.Id /T 2>&1 | Out-Null
+            $killedPids[$proc.Id] = $true
         }
     }
-
-    # Brief pause to let TCP TIME_WAIT clear
-    Start-Sleep -Milliseconds 500
-
-    # Verify
-    $remaining = Get-NetTCPConnection -LocalPort $port -ErrorAction SilentlyContinue
-    if (-not $remaining) {
-        Write-Host "[OK]    Port $port is free now"
-    } else {
-        Write-Host "[WARN]  Port $port may still be in TIME_WAIT (will clear in ~2min)"
-    }
 }
 
-if (-not $killedAny) {
-    Write-Host "[INFO]  No stale processes found — all clear"
+if ($killedPids.Count -eq 0) {
+    Write-Host "[KILL] No stale processes found — all clear" -ForegroundColor Green
+} else {
+    Write-Host "[KILL] Killed $($killedPids.Count) process(es)" -ForegroundColor Green
 }
-
-exit 0

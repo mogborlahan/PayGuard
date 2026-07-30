@@ -1,9 +1,84 @@
 /* ═══════════════════════════════════════════════
    CSS — PayGuard Test App
    Refined design system: deep dark fintech palette,
-   Geist typography, intentional spacing, restrained
+   Comfortaa typography, intentional spacing, restrained
    color, premium feel.
    ═══════════════════════════════════════════════ */
+
+/* ── Self-hosted font fallbacks ────────────
+   Google Fonts (via <link> in HTML) is the priority.
+   These @font-face rules provide local fallback so
+   the app renders correctly even when CSP blocks
+   external font loads.
+   ═══════════════════════════════════════════════ */
+
+/* Comfortaa — weights 300, 400, 500, 600, 700 */
+@font-face {
+    font-family: 'Comfortaa Local';
+    font-style: normal;
+    font-weight: 300;
+    font-display: swap;
+    src: url('fonts/comfortaa-300.woff2') format('woff2'),
+         url('fonts/comfortaa-300.ttf') format('truetype');
+}
+@font-face {
+    font-family: 'Comfortaa Local';
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url('fonts/comfortaa-400.woff2') format('woff2'),
+         url('fonts/comfortaa-400.ttf') format('truetype');
+}
+@font-face {
+    font-family: 'Comfortaa Local';
+    font-style: normal;
+    font-weight: 500;
+    font-display: swap;
+    src: url('fonts/comfortaa-500.woff2') format('woff2'),
+         url('fonts/comfortaa-500.ttf') format('truetype');
+}
+@font-face {
+    font-family: 'Comfortaa Local';
+    font-style: normal;
+    font-weight: 600;
+    font-display: swap;
+    src: url('fonts/comfortaa-600.woff2') format('woff2'),
+         url('fonts/comfortaa-600.ttf') format('truetype');
+}
+@font-face {
+    font-family: 'Comfortaa Local';
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+    src: url('fonts/comfortaa-700.woff2') format('woff2'),
+         url('fonts/comfortaa-700.ttf') format('truetype');
+}
+
+/* JetBrains Mono — weights 400, 500, 600 */
+@font-face {
+    font-family: 'JetBrains Mono Local';
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url('fonts/jetbrains-mono-400.woff2') format('woff2'),
+         url('fonts/jetbrains-mono-400.ttf') format('truetype');
+}
+@font-face {
+    font-family: 'JetBrains Mono Local';
+    font-style: normal;
+    font-weight: 500;
+    font-display: swap;
+    src: url('fonts/jetbrains-mono-500.woff2') format('woff2'),
+         url('fonts/jetbrains-mono-500.ttf') format('truetype');
+}
+@font-face {
+    font-family: 'JetBrains Mono Local';
+    font-style: normal;
+    font-weight: 600;
+    font-display: swap;
+    src: url('fonts/jetbrains-mono-600.woff2') format('woff2'),
+         url('fonts/jetbrains-mono-600.ttf') format('truetype');
+}
 
 /* ── Design Tokens ──────────────────────── */
 :root {
@@ -89,7 +164,7 @@
 }
 
 body {
-    font-family: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-family: 'Comfortaa', 'Comfortaa Local', sans-serif;
     background: var(--bg);
     color: var(--text);
     line-height: 1.5;
@@ -210,6 +285,15 @@ body {
     font-size: 10px;
     color: var(--theme-accent);
     font-weight: 500;
+}
+
+.sidebar-user-username {
+    font-size: 10px;
+    color: var(--text-muted);
+    font-weight: 400;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 /* Sidebar nav */
@@ -1152,7 +1236,7 @@ tr:hover td {
 }
 
 .cell-mono {
-    font-family: 'Geist Mono', 'SF Mono', 'Fira Code', monospace;
+    font-family: 'JetBrains Mono', 'JetBrains Mono Local', 'SF Mono', 'Fira Code', monospace;
     font-size: 12px;
 }
 
@@ -1945,8 +2029,9 @@ tr:hover td {
 .dash-txn-amount {
     text-align: right;
     font-weight: 600;
-    font-family: 'Geist Mono', 'SF Mono', 'Fira Code', monospace;
+    font-family: 'JetBrains Mono', 'JetBrains Mono Local', 'SF Mono', 'Fira Code', monospace;
     font-size: 13px;
+    font-family: 'JetBrains Mono', 'JetBrains Mono Local', 'SF Mono', 'Fira Code', monospace;
     color: var(--text);
 }
 
@@ -2107,6 +2192,132 @@ tr:hover td {
 
 .role-banner .role-toggle {
     margin-left: auto;
+}
+
+/* ═══════════════════════════════════════════════
+   Mock Flow Wizard Styles
+   ═══════════════════════════════════════════════ */
+
+.mf-step {
+    animation: fadeIn 0.2s ease;
+}
+
+.mf-step-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 16px;
+    font-weight: 700;
+    margin-bottom: 16px;
+    letter-spacing: -0.02em;
+}
+
+.mf-step-num {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    font-weight: 700;
+    flex-shrink: 0;
+}
+
+.mf-step-done .mf-step-num {
+    background: var(--success);
+}
+
+.mf-step-body {
+    padding: 8px 0;
+}
+
+.mf-step-result {
+    min-height: 60px;
+}
+
+.mf-step-actions {
+    display: flex;
+    gap: 10px;
+    justify-content: flex-end;
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+    align-items: center;
+}
+
+.mf-role-select {
+    display: flex;
+    gap: 12px;
+    justify-content: center;
+}
+
+.mf-role-select .btn {
+    min-width: 180px;
+}
+
+.mf-progress {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-bottom: 20px;
+    padding: 12px 0;
+    overflow-x: auto;
+}
+
+.mf-progress-step {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 10px;
+    color: var(--text-dim);
+    white-space: nowrap;
+    padding: 4px 8px;
+    border-radius: 12px;
+    transition: background var(--transition), color var(--transition);
+}
+
+.mf-progress-step.active {
+    background: var(--accent-light);
+    color: var(--accent);
+    font-weight: 600;
+}
+
+.mf-progress-step.done {
+    color: var(--success);
+}
+
+.mf-progress-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--border);
+    flex-shrink: 0;
+}
+
+.mf-progress-step.active .mf-progress-dot { background: var(--accent); }
+.mf-progress-step.done .mf-progress-dot { background: var(--success); }
+.mf-progress-step .mf-progress-label { font-size: 9px; }
+
+.mf-counterparty-info {
+    text-align: center;
+}
+
+/* ── Mock Badges ────────────────────────── */
+.badge-mock {
+    background: var(--purple-bg);
+    color: var(--purple);
+}
+
+.btn-purple {
+    background: var(--purple);
+    color: #fff;
+}
+
+.btn-purple:hover {
+    box-shadow: 0 0 20px rgba(139, 92, 246, 0.25);
 }
 
 /* ── Quick Actions ──────────────────────── */

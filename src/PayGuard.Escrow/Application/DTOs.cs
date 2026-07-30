@@ -53,6 +53,17 @@ public record TransactionResult(
     public string? SellerName { get; init; }
     public decimal BuyerTrustScore { get; init; }
     public decimal SellerTrustScore { get; init; }
+
+    /// <summary>
+    /// Display-friendly status that accounts for delivery state.
+    /// Shows "Dispatched" when a delivery record exists (status is Funded/InProgress
+    /// with a delivery that has been submitted). Falls back to raw Status otherwise.
+    /// </summary>
+    public string DisplayStatus { get; init; } = string.Empty;
+
+    // Delivery info — populated when a delivery record exists
+    public string? RiderName { get; init; }
+    public string? RiderPhone { get; init; }
 };
 
 public record TransactionDetailResult(
@@ -81,6 +92,13 @@ public record TransactionDetailResult(
     public string? BuyerName { get; init; }
     public string? BuyerPhone { get; init; }
     public decimal BuyerTrustScore { get; init; }
+
+    /// <summary>
+    /// Display-friendly status that accounts for delivery state.
+    /// Shows "Dispatched" when a delivery record exists (status is Funded/InProgress
+    /// with a delivery that has been submitted). Falls back to raw Status otherwise.
+    /// </summary>
+    public string DisplayStatus { get; init; } = string.Empty;
 };
 
 public record EventResult(

@@ -884,35 +884,29 @@ using (var scope = app.Services.CreateScope())
     await SeedDefaultAdminAsync(userManager, roleManager);
 }
 
-// Middleware pipeline
-app.UseDefaultFiles();
-app.UseStaticFiles();
-
-// Inject environment config into admin SPA HTML responses
-app.Use(async (context, next) =>
-{
-    if (context.Request.Path == "/admin/index.html" || context.Request.Path == "/" || context.Request.Path == "/admin")
-    {
-        var originalBody = context.Response.Body;
-        using var memStream = new MemoryStream();
-        context.Response.Body = memStream;
-        await next();
-        memStream.Position = 0;
-        var html = await new StreamReader(memStream).ReadToEndAsync();
-        var envName = context.RequestServices.GetRequiredService<IHostEnvironment>().EnvironmentName;
-        html = html.Replace("</head>", $"<script>window.APP_ENV='{envName}';</script></head>");
-        context.Response.Body = originalBody;
-        await context.Response.WriteAsync(html);
-    }
-    else
-    {
-        await next();
-    }
-});
-
+// Middleware pipeline — security headers MUST be before static files
+// because UseStaticFiles() short-circuits the pipeline, so middlewares
+// registered after never see static file responses.
 app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseMiddleware<ApiVersioningMiddleware>();
 app.UseMiddleware<SecurityHeadersMiddleware>();
+
+// Prevent browser caching of admin SPA pages (headers must be set before
+// UseStaticFiles since it short-circuits the pipeline)
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path == "/admin/index.html" || context.Request.Path == "/" || context.Request.Path == "/admin" || context.Request.Path == "/admin/")
+    {
+        context.Response.Headers["Cache-Control"] = "no-cache, no-store, must-revalidate";
+        context.Response.Headers["Pragma"] = "no-cache";
+        context.Response.Headers["Expires"] = "0";
+    }
+    await next();
+});
+
+app.UseDefaultFiles();
+app.UseStaticFiles();
+
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseMiddleware<RequestLoggingMiddleware>();
 app.UseMiddleware<AdminHostRestrictionMiddleware>();

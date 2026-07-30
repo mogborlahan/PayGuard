@@ -1,0 +1,15 @@
+{
+  "name": "payguard-landing",
+  "version": "1.0.0",
+  "private": true,
+  "description": "PayGuard — Nigeria's Trusted Escrow Platform",
+  "type": "module",
+  "scripts": {
+    "dev": "vercel dev",
+    "deploy": "vercel --prod",
+    "preview": "vercel"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

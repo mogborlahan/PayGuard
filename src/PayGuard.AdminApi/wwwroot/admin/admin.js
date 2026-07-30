@@ -635,7 +635,7 @@ async function loadDashboard() {
                 <div class="stat-sub">Total value in escrow</div>
             </div>
             <div class="stat-card dash-redesigned-card">
-                <div class="dash-card-header">${statIcon('<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>', 'purple')}<span class="stat-label">Platform Revenue</span></div>
+                <div class="dash-card-header">${statIcon('<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>', 'purple')}<span class="stat-label">Platform Fees (2%)</span></div>
                 <div class="stat-value">₦${Number(metrics.platformRevenue).toLocaleString()}</div>
                 <div class="stat-sub">Total fees collected</div>
             </div>
@@ -886,41 +886,40 @@ async function enableUser(id) {
 async function loadTransactions() {
     const main = document.getElementById('mainContent');
     const searchParam = state.search ? `&search=${encodeURIComponent(state.search)}` : '';
-    main.innerHTML = `
+    var headerHtml = `
         <div class="section-header"><h2>Transactions</h2></div>
         <div class="search-bar">
             <input type="text" id="searchInput" placeholder="Search by reference..." value="${escapeHtml(state.search)}" onkeydown="if(event.key==='Enter')doSearch()">
             <button class="btn btn-primary btn-sm" onclick="doSearch()">Search</button>
-        </div>
-        <div class="loading"><div class="spinner"></div></div>`;
+        </div>`;
+    main.innerHTML = headerHtml + '<div class="loading"><div class="spinner"></div></div>';
 
     const res = await apiGet(`/transactions?page=${state.page}&pageSize=${state.pageSize}${searchParam}`);
-    if (!res) { main.innerHTML = '<p>Failed to load transactions</p>'; return; }
+    if (!res) { main.innerHTML = headerHtml + '<p>Failed to load transactions</p>'; return; }
 
     state.totalCount = res.totalCount || 0;
     var items = res.items || [];
     const rows = items.map(t => `
         <tr>
             <td>${escapeHtml(t.reference)}</td>
-            <td>${escapeHtml(t.buyerEmail || '')}</td>
-            <td>${escapeHtml(t.sellerEmail || '')}</td>
+            <td>${escapeHtml(t.buyerName || '')}</td>
+            <td>${escapeHtml(t.sellerName || '')}</td>
             <td>₦${Number(t.amount).toLocaleString()}</td>
-            <td><span class="badge badge-${t.status === 'Released' ? 'green' : t.status === 'Pending' ? 'yellow' : t.status === 'Cancelled' ? 'red' : 'blue'}">${t.status}</span></td>
+            <td><span class="badge badge-${t.displayStatus === 'Dispatched' ? 'green' : t.status === 'Released' ? 'green' : t.status === 'Pending' ? 'yellow' : t.status === 'Cancelled' ? 'red' : 'blue'}">${t.displayStatus || t.status}</span></td>
             <td>${t.createdAt ? new Date(t.createdAt).toLocaleDateString() : '-'}</td>
             <td>
                 <button class="btn btn-sm btn-outline" onclick="showTransaction('${t.id}')">View</button>
-                <button class="btn btn-xs btn-outline" onclick="manageSplits('${t.id}')" title="Manage royalty splits">💲</button>
             </td>
         </tr>`).join('');
 
-    main.innerHTML = main.innerHTML.replace('<div class="loading"><div class="spinner"></div></div>', `
+    main.innerHTML = headerHtml + `
         <div class="table-container">
             <table>
                 <thead><tr><th>Reference</th><th>Buyer</th><th>Seller</th><th>Amount</th><th>Status</th><th>Date</th><th>Actions</th></tr></thead>
                 <tbody>${rows}</tbody>
             </table>
         </div>
-        ${renderPagination()}`);
+        ${renderPagination()}`;
 }
 
 async function showTransaction(id) {
@@ -928,16 +927,37 @@ async function showTransaction(id) {
     if (!tx) return;
     const modal = document.createElement('div');
     modal.className = 'modal-overlay';
+    var buyerDisplay = tx.buyerName || tx.buyerEmail || tx.buyerPhone || 'Unknown';
+    var sellerDisplay = tx.sellerName || tx.sellerEmail || tx.sellerPhone || 'Unknown';
+    var eventsHtml = (tx.events && tx.events.length > 0)
+        ? tx.events.map(function(e) {
+            return '<tr><td>' + new Date(e.createdAt).toLocaleString() + '</td><td>' + e.fromStatus + ' → ' + e.toStatus + '</td><td>' + (e.reason || '-') + '</td></tr>';
+          }).join('')
+        : '<tr><td colspan="3" class="text-muted">No events</td></tr>';
+    var displayStatus = tx.displayStatus || tx.status;
     modal.innerHTML = `
-        <div class="modal">
+        <div class="modal" style="max-width:600px">
             <h3>Transaction ${escapeHtml(tx.reference)}</h3>
             <div class="stats-grid" style="margin-bottom:16px">
                 <div class="stat-card"><div class="stat-label">Amount</div>₦${Number(tx.amount).toLocaleString()}</div>
-                <div class="stat-card"><div class="stat-label">Status</div>${tx.status}</div>
-                <div class="stat-card"><div class="stat-label">Buyer</div>${escapeHtml(tx.buyerEmail || '')}</div>
-                <div class="stat-card"><div class="stat-label">Seller</div>${escapeHtml(tx.sellerEmail || '')}</div>
+                <div class="stat-card"><div class="stat-label">Status</div><span class="badge badge-${displayStatus === 'Dispatched' ? 'green' : tx.status === 'Released' ? 'green' : tx.status === 'Pending' ? 'yellow' : tx.status === 'Cancelled' ? 'red' : 'blue'}">${escapeHtml(displayStatus)}</span></div>
+                <div class="stat-card"><div class="stat-label">Buyer</div>${escapeHtml(buyerDisplay)}</div>
+                <div class="stat-card"><div class="stat-label">Seller</div>${escapeHtml(sellerDisplay)}</div>
+                <div class="stat-card"><div class="stat-label">Currency</div>${escapeHtml(tx.currency || 'NGN')}</div>
+                <div class="stat-card"><div class="stat-label">Description</div>${escapeHtml(tx.description || '-')}</div>
+                <div class="stat-card"><div class="stat-label">Created</div>${tx.createdAt ? new Date(tx.createdAt).toLocaleString() : '-'}</div>
+                <div class="stat-card"><div class="stat-label">Funded</div>${tx.fundedAt ? new Date(tx.fundedAt).toLocaleString() : '-'}</div>
+                <div class="stat-card"><div class="stat-label">Delivered</div>${tx.deliveredAt ? new Date(tx.deliveredAt).toLocaleString() : '-'}</div>
+                <div class="stat-card"><div class="stat-label">Released</div>${tx.releasedAt ? new Date(tx.releasedAt).toLocaleString() : '-'}</div>
             </div>
-            <div class="modal-actions">
+            <div class="section-header" style="margin-top:8px"><h4>Event Timeline</h4></div>
+            <div class="table-container" style="max-height:200px;overflow-y:auto">
+                <table>
+                    <thead><tr><th>Time</th><th>Transition</th><th>Reason</th></tr></thead>
+                    <tbody>${eventsHtml}</tbody>
+                </table>
+            </div>
+            <div class="modal-actions" style="margin-top:12px">
                 <button class="btn btn-outline" onclick="this.closest('.modal-overlay').remove()">Close</button>
                 <button class="btn btn-sm btn-primary" onclick="this.closest('.modal-overlay').remove();manageSplits('${id}')">Manage Splits</button>
                 ${tx.status === 'Pending' ? `<button class="btn btn-danger" onclick="cancelTransaction('${id}')">Cancel</button>` : ''}
@@ -1167,12 +1187,11 @@ async function showDispute(id) {
 // ── Payments ──────────────────────────────────────────
 async function loadPayments() {
     const main = document.getElementById('mainContent');
-    main.innerHTML = `
-        <div class="section-header"><h2>Payments</h2></div>
-        <div class="loading"><div class="spinner"></div></div>`;
+    const headerHtml = '<div class="section-header"><h2>Payments</h2></div>';
+    main.innerHTML = headerHtml + '<div class="loading"><div class="spinner"></div></div>';
 
     const res = await apiGet(`/payments?page=${state.page}&pageSize=${state.pageSize}`);
-    if (!res) { main.innerHTML = '<p>Failed to load payments</p>'; return; }
+    if (!res) { main.innerHTML = headerHtml + '<p>Failed to load payments</p>'; return; }
 
     state.totalCount = res.totalCount || 0;
     const items = res.items || [];
@@ -1185,14 +1204,14 @@ async function loadPayments() {
             <td>${p.createdAt ? new Date(p.createdAt).toLocaleDateString() : '-'}</td>
         </tr>`).join('');
 
-    main.innerHTML = main.innerHTML.replace('<div class="loading"><div class="spinner"></div></div>', `
+    main.innerHTML = headerHtml + `
         <div class="table-container">
             <table>
                 <thead><tr><th>Reference</th><th>Amount</th><th>Currency</th><th>Status</th><th>Date</th></tr></thead>
                 <tbody>${rows}</tbody>
             </table>
         </div>
-        ${renderPagination()}`);
+        ${renderPagination()}`;
 }
 
 // ── Audit Logs ────────────────────────────────────────
@@ -1277,14 +1296,15 @@ async function fetchAuditLogs() {
             <td>${l.createdAt ? new Date(l.createdAt).toLocaleString() : '-'}</td>
         </tr>`).join('');
 
-    main.innerHTML = main.innerHTML.replace('<div class="loading"><div class="spinner"></div></div>', `
+    // Replace the auditResults div content (no innerHTML.replace on the whole main)
+    ac.innerHTML = `
         <div class="table-container">
             <table>
                 <thead><tr><th>Actioned by</th><th>Action</th><th>Entity</th><th>Entity ID</th><th>Source</th><th>Timestamp</th></tr></thead>
                 <tbody>${rows}</tbody>
             </table>
         </div>
-        ${renderPagination()}`);
+        ${renderPagination()}`;
 }
 
 // ── Configuration Governance (§13) ─────────────────────────────
@@ -2060,39 +2080,25 @@ async function loadLockdown() {
     main.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
     var status = await apiGet('/lockdown/status');
     if (!status) { main.innerHTML = '<p>Failed to load lockdown status</p>'; return; }
-    var aspects = ['global', 'registration', 'transactions', 'withdrawals', 'releases', 'disputes'];
+    var aspects = ['registration', 'transactions', 'withdrawals'];
     var labels = {
-        global: 'Global Lockdown',
         registration: 'User Registration',
         transactions: 'New Transactions',
-        withdrawals: 'Withdrawals',
-        releases: 'Fund Releases',
-        disputes: 'New Disputes'
+        withdrawals: 'Withdrawals'
     };
     var icons = {
-        global: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
         registration: '<path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/>',
         transactions: '<path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>',
-        withdrawals: '<path d="M21 12a9 9 0 1 1-9-9"/><polyline points="21 3 12 12 15 12 21 3"/>',
-        releases: '<polyline points="23 18 13 18 16 13"/><polyline points="1 6 11 6 8 11"/>',
-        disputes: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>'
+        withdrawals: '<path d="M21 12a9 9 0 1 1-9-9"/><polyline points="21 3 12 12 15 12 21 3"/>'
     };
     var cards = aspects.map(function(a) {
         var aspect = status.aspects ? status.aspects[a] : null;
         var isActive = aspect ? aspect.enabled : false;
-        var isGlobal = a === 'global';
-        var disabled = isGlobal ? false : status.globalActive;
         var bgCls = isActive ? 'red' : 'green';
         var bgColor = isActive ? 'var(--danger)' : 'var(--success)';
-        var statusText = isActive ? 'ACTIVE' : 'Inactive';
         var checkedAttr = isActive ? 'checked' : '';
-        var disabledAttr = disabled ? 'disabled' : '';
         var note = '';
-        if (isGlobal && status.globalActive) {
-            note = '<p style="font-size:12px;color:var(--danger);margin-top:4px">Global lockdown active - all aspects frozen</p>';
-        } else if (!isGlobal && disabled) {
-            note = '<p style="font-size:12px;color:var(--text-muted);margin-top:4px">Global lockdown overrides individual toggles</p>';
-        } else if (aspect && aspect.updatedAt) {
+        if (aspect && aspect.updatedAt) {
             note = '<p style="font-size:11px;color:var(--text-muted);margin-top:4px">Updated: ' + new Date(aspect.updatedAt).toLocaleString() + '</p>';
         }
         return '<div class="stat-card" style="border-left:4px solid ' + bgColor + '">' +
@@ -2101,14 +2107,13 @@ async function loadLockdown() {
             '<span class="stat-label">' + labels[a] + '</span></div>' +
             '<div style="margin:12px 0;display:flex;align-items:center;justify-content:space-between">' +
             '<span class="badge badge-' + bgCls + '" style="font-size:14px">' + (isActive ? 'ACTIVE' : 'Inactive') + '</span>' +
-            '<label class="switch switch-lg"><input type="checkbox" ' + checkedAttr + ' ' + disabledAttr + ' onchange="toggleLockdown(\'' + a + '\', this.checked)"><span class="slider switch-lg"></span></label>' +
+            '<label class="switch switch-lg"><input type="checkbox" ' + checkedAttr + ' onchange="toggleLockdown(\'' + a + '\', this.checked)"><span class="slider switch-lg"></span></label>' +
             '</div>' + note + '</div>';
     }).join('');
     main.innerHTML = '<div class="section-header">' +
         '<h2>System Lockdown</h2>' +
         '<p class="section-subtitle">Freeze specific platform capabilities during fraud/security incidents. ' +
-        (status.globalActive ? '<span style="color:var(--danger)">GLOBAL LOCKDOWN ACTIVE</span>' :
-         status.activeAspects > 0 ? '<span style="color:var(--warning)">' + status.activeAspects + ' aspect(s) locked</span>' :
+        (status.activeAspects > 0 ? '<span style="color:var(--warning)">' + status.activeAspects + ' aspect(s) locked</span>' :
          '<span style="color:var(--success)">All systems normal</span>') +
         '</p></div>' +
         '<p style="margin-bottom:16px;font-size:13px">' + (status.message || '') + '</p>' +
@@ -2134,13 +2139,13 @@ async function setLockdownBypassToken() {
     var el = document.getElementById('lockdownBypassToken');
     var token = el ? el.value : null;
     if (!token || !token.trim()) { toast('Enter a bypass token', 'error'); return; }
-    var res = await apiPut('/config', { key: 'lockdown.bypass_token', value: token.trim(), description: 'Emergency lockdown bypass token' });
+    var res = await apiPut('/config/governance/lockdown.bypass_token', { value: token.trim(), reason: 'Emergency lockdown bypass token' });
     if (res) { toast('Bypass token saved', 'success'); }
 }
 
 async function clearLockdownBypassToken() {
     if (!confirm('Clear the lockdown bypass token?')) return;
-    var res = await apiPost('/config', { key: 'lockdown.bypass_token', value: '', description: 'Emergency lockdown bypass token (cleared)' });
+    var res = await apiPut('/config/governance/lockdown.bypass_token', { value: '', reason: 'Emergency lockdown bypass token (cleared)' });
     if (res) { toast('Bypass token cleared', 'success'); }
 }
 
@@ -2150,7 +2155,7 @@ async function loadMockMode() {
     main.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
     var status = await apiGet('/mock/status');
     if (!status) { main.innerHTML = '<p>Failed to load mock mode status</p>'; return; }
-    var isEnabled = status.mockEnabled;
+    var isEnabled = status.enabled;
     var configEntries = [
         { key: 'mock.enabled', label: 'Mock Mode Enabled', type: 'toggle' },
         { key: 'mock.default_buyer_email', label: 'Default Buyer Email', type: 'text' },
@@ -2162,9 +2167,12 @@ async function loadMockMode() {
         { key: 'mock.step_delay_ms', label: 'Step Delay (ms)', type: 'number' },
         { key: 'mock.auto_refresh', label: 'Auto Refresh Dashboard', type: 'toggle' },
     ];
-    var isMockEnabled = status.config && (status.config['mock.enabled'] === 'true' || status.config['mock.enabled'] === true);
+    var cfgLookup = status.configs || [];
+    var cfgMap = {};
+    cfgLookup.forEach(function(c) { cfgMap[c.key] = c.value; });
+    var isMockEnabled = cfgMap['mock.enabled'] === 'true' || cfgMap['mock.enabled'] === true;
     var configCards = configEntries.map(function(c) {
-        var val = status.config ? status.config[c.key] : undefined;
+        var val = cfgMap[c.key];
         var displayVal = val !== undefined && val !== null ? String(val) : '';
         var cfgId = 'cfg-' + c.key.replace(/[.]/g, '-');
         var toggleChecked = displayVal === 'true' ? 'checked' : '';
@@ -2202,9 +2210,9 @@ async function loadMockMode() {
         '<div class="section-header" style="margin-top:20px"><h3>Run E2E Mock Escrow</h3></div>' +
         '<div class="card" style="padding:20px;margin-bottom:20px;text-align:left">' +
         '<div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:8px">' +
-        '<div style="flex:1;min-width:150px"><label class="form-label-compact">Buyer Email</label><input type="email" id="mockBuyerEmail" placeholder="' + (status.config ? status.config['mock.default_buyer_email'] || 'alice@test.com' : 'alice@test.com') + '" style="width:100%;font-size:13px;padding:8px"></div>' +
-        '<div style="flex:1;min-width:150px"><label class="form-label-compact">Seller Email</label><input type="email" id="mockSellerEmail" placeholder="' + (status.config ? status.config['mock.default_seller_email'] || 'bob@test.com' : 'bob@test.com') + '" style="width:100%;font-size:13px;padding:8px"></div>' +
-        '<div style="flex:1;min-width:120px"><label class="form-label-compact">Amount (NGN)</label><input type="number" id="mockAmount" placeholder="' + (status.config ? status.config['mock.default_amount'] || '50000' : '50000') + '" style="width:100%;font-size:13px;padding:8px"><div style="flex:2;min-width:200px"><label class="form-label-compact">Description</label><input type="text" id="mockDescription" placeholder="Mock Item" style="width:100%;font-size:13px;padding:8px"></div><div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:12px"><div style="flex:1;min-width:200px"><label class="form-label-compact">Rider</label><select id="mockRider" style="width:100%;font-size:13px;padding:8px"><option value="">-- Select a mock rider --</option>' + (mockRiders.length > 0 ? mockRiders.map(function(r) { return '<option value=\\"'+escapeHtml(r.name)+'|'+escapeHtml(r.phone)+'\\">'+escapeHtml(r.name)+' ('+escapeHtml(r.phone)+')</option>'; }).join('') : '<option value=\\"Emeka Nwosu|08051234569\\">Emeka Nwosu (08051234569)</option>') + '</select></div></div></div>' +
+        '<div style="flex:1;min-width:150px"><label class="form-label-compact">Buyer Email</label><input type="email" id="mockBuyerEmail" placeholder="' + (cfgMap['mock.default_buyer_email'] || 'alice@test.com') + '" style="width:100%;font-size:13px;padding:8px"></div>' +
+        '<div style="flex:1;min-width:150px"><label class="form-label-compact">Seller Email</label><input type="email" id="mockSellerEmail" placeholder="' + (cfgMap['mock.default_seller_email'] || 'bob@test.com') + '" style="width:100%;font-size:13px;padding:8px"></div>' +
+        '<div style="flex:1;min-width:120px"><label class="form-label-compact">Amount (NGN)</label><input type="number" id="mockAmount" placeholder="' + (cfgMap['mock.default_amount'] || '50000') + '" style="width:100%;font-size:13px;padding:8px"><div style="flex:2;min-width:200px"><label class="form-label-compact">Description</label><input type="text" id="mockDescription" placeholder="Mock Item" style="width:100%;font-size:13px;padding:8px"></div><div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:12px"><div style="flex:1;min-width:200px"><label class="form-label-compact">Rider</label><select id="mockRider" style="width:100%;font-size:13px;padding:8px"><option value="">-- Select a mock rider --</option>' + (mockRiders.length > 0 ? mockRiders.map(function(r) { return '<option value=\\"'+escapeHtml(r.name)+'|'+escapeHtml(r.phone)+'\\">'+escapeHtml(r.name)+' ('+escapeHtml(r.phone)+')</option>'; }).join('') : '<option value=\\"Emeka Nwosu|08051234569\\">Emeka Nwosu (08051234569)</option>') + '</select></div></div></div>' +
         '</div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
         '<button class="btn btn-primary" onclick="runMockEscrow()">Run Full Escrow Flow</button>' +

@@ -750,8 +750,10 @@ public class AdminController : AdminBaseController
             _logger.LogWarning(ex, "Failed to count transactions");
         }
 
+        var items = await EnrichWithUserNames(result.Value ?? []);
+
         return Ok(new AdminPagedResponse<PayGuard.Escrow.Application.TransactionDetailResult>(
-            Math.Max(page, 1), safePageSize, (int)totalCount, result.Value ?? []));
+            Math.Max(page, 1), safePageSize, (int)totalCount, items));
     }
 
     [HttpGet("transactions/fraud-flagged")]
@@ -774,7 +776,8 @@ public class AdminController : AdminBaseController
         if (result.IsFailure)
             return NotFound(new ErrorResponse(result.Error!, 404));
 
-        return Ok(result.Value);
+        var enriched = await EnrichWithUserNames(new[] { result.Value! });
+        return Ok(enriched[0]);
     }
 
     [HttpPost("transactions/{id:guid}/cancel")]
@@ -1486,6 +1489,48 @@ public class AdminController : AdminBaseController
     private async Task LogAsync(Guid adminId, string action, string entityType, string entityId, string? details = null) =>
         await _adminService.LogAdminActionAsync(new LogAdminActionCommand(
             adminId, action, entityType, entityId, details));
+
+    private async Task<IReadOnlyList<PayGuard.Escrow.Application.TransactionDetailResult>> EnrichWithUserNames(
+        IReadOnlyList<PayGuard.Escrow.Application.TransactionDetailResult> items)
+    {
+        if (items is null || items.Count == 0) return items ?? [];
+
+        var userIds = items
+            .SelectMany(t => new[] { t.BuyerId, t.SellerId })
+            .Distinct()
+            .ToList();
+
+        if (userIds.Count == 0) return items;
+
+        var users = await _userManager.Users
+            .Where(u => userIds.Contains(u.Id))
+            .Select(u => new { u.Id, u.FirstName, u.LastName, u.Email, u.PhoneNumber })
+            .ToListAsync();
+
+        var userMap = users.ToDictionary(u => u.Id);
+        var enriched = new List<PayGuard.Escrow.Application.TransactionDetailResult>(items.Count);
+
+        foreach (var t in items)
+        {
+            var buyer = userMap.GetValueOrDefault(t.BuyerId);
+            var seller = userMap.GetValueOrDefault(t.SellerId);
+            enriched.Add(t with
+            {
+                BuyerName = BuildDisplayName(buyer?.FirstName, buyer?.LastName, buyer?.Email, t.BuyerId),
+                SellerName = BuildDisplayName(seller?.FirstName, seller?.LastName, seller?.Email, t.SellerId),
+                BuyerPhone = buyer?.PhoneNumber,
+                SellerPhone = seller?.PhoneNumber
+            });
+        }
+
+        return enriched;
+    }
+
+    private static string BuildDisplayName(string? firstName, string? lastName, string? email, Guid userId)
+    {
+        var fullName = $"{firstName ?? ""} {lastName ?? ""}".Trim();
+        return !string.IsNullOrWhiteSpace(fullName) ? fullName : email ?? userId.ToString()[..8] + "...";
+    }
 
     private static AdminUserDto MapUser(ApplicationUser user, IReadOnlyList<string> roles) => new(
         user.Id,
