@@ -10,147 +10,219 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>@ViewData["Title"]</title>
-    <link href="https://fonts.googleapis.com/css2?family=Ubuntu:wght@300;400;500;700&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
     <style>
+        :root {
+            --bg: #080c18;
+            --bg-surface: #0f1525;
+            --bg-elevated: #161e30;
+            --bg-hover: #1a2338;
+            --bg-input: #0a0f1e;
+            --border: #1e2a45;
+            --border-light: #2a3a5c;
+            --text: #f0f4fc;
+            --text-muted: #8899b4;
+            --text-dim: #7a8ba8;
+            --accent: #818cf8;
+            --accent-hover: #6d7df4;
+            --accent-light: rgba(129, 140, 248, 0.10);
+            --accent-glow: rgba(129, 140, 248, 0.18);
+            --success: #22c55e;
+            --success-bg: rgba(34, 197, 94, 0.10);
+            --warning: #f59e0b;
+            --warning-bg: rgba(245, 158, 11, 0.10);
+            --danger: #f87171;
+            --danger-bg: rgba(248, 113, 113, 0.10);
+            --info: #60a5fa;
+            --info-bg: rgba(96, 165, 250, 0.10);
+            --purple: #a78bfa;
+            --purple-bg: rgba(167, 139, 250, 0.10);
+            --theme-primary: #6366f1;
+            --theme-accent: #6366f1;
+            --theme-accent-dark: #5b5fd7;
+            --theme-accent-light: rgba(99, 102, 241, 0.10);
+            --theme-glow: rgba(99, 102, 241, 0.18);
+            --radius-sm: 6px;
+            --radius: 8px;
+            --radius-lg: 12px;
+            --radius-xl: 16px;
+            --shadow: 0 2px 8px rgba(0, 0, 0, 0.40);
+            --shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.50);
+            --shadow-xl: 0 16px 48px rgba(0, 0, 0, 0.60);
+        }
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
-            font-family: 'Ubuntu', sans-serif;
-            background: #000000;
-            color: #FFFFFF;
+            font-family: 'Comfortaa', sans-serif;
+            background:
+                radial-gradient(ellipse at 50% 0%, rgba(99, 102, 241, 0.06), transparent 50%),
+                var(--bg);
+            color: var(--text);
             min-height: 100vh;
-            padding: 20px;
+            padding: 28px 20px;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
         }
-        .container { max-width: 960px; margin: 0 auto; }
+        ::selection { background: var(--accent); color: #fff; }
+        .container { max-width: 980px; margin: 0 auto; }
         .header {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            margin-bottom: 32px;
+            margin-bottom: 28px;
             padding-bottom: 16px;
-            border-bottom: 1px solid #1F2937;
+            border-bottom: 1px solid var(--border);
         }
-        .header .logo { font-size: 20px; font-weight: 700; color: #6366F1; }
-        .header .title { font-size: 18px; color: #FFFFFF; font-weight: 500; }
-        .header .subtitle { font-size: 13px; color: #6B7280; }
+        .header .logo {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 19px;
+            font-weight: 700;
+            color: var(--text);
+            letter-spacing: -0.02em;
+        }
+        .header .logo-mark {
+            width: 30px;
+            height: 30px;
+            background: var(--theme-accent);
+            border-radius: var(--radius);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 11px;
+            font-weight: 800;
+            color: #fff;
+        }
+        .header .title { font-size: 16px; color: var(--text); font-weight: 600; }
+        .header .subtitle { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
 
-        /* Analytics Cards */
+        /* Analytics Cards — stat-card pattern from the main app */
         .analytics-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-            gap: 12px;
-            margin-bottom: 32px;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 14px;
+            margin-bottom: 28px;
         }
         .analytics-card {
-            backdrop-filter: blur(11px) brightness(0.5) saturate(4);
-            background: rgba(255,255,255,0.03);
-            border: 1px solid #1F2937;
-            border-radius: 12px;
-            padding: 16px;
+            background: var(--bg-surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-lg);
+            padding: 18px 16px;
             text-align: center;
+            transition: border-color 0.15s ease, background 0.15s ease;
         }
+        .analytics-card:hover { border-color: var(--border-light); background: var(--bg-elevated); }
         .analytics-card .value {
             font-size: 24px;
             font-weight: 700;
-            color: #FFFFFF;
+            color: var(--text);
             margin-bottom: 4px;
+            letter-spacing: -0.02em;
+            font-family: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
         }
         .analytics-card .label {
-            font-size: 12px;
-            color: #6B7280;
+            font-size: 10px;
+            color: var(--text-muted);
             text-transform: uppercase;
             letter-spacing: 0.5px;
+            font-weight: 600;
         }
-        .analytics-card .value.green { color: #10B981; }
-        .analytics-card .value.blue { color: #6366F1; }
-        .analytics-card .value.yellow { color: #F59E0B; }
-        .analytics-card .value.red { color: #EF4444; }
-        .analytics-card .value.purple { color: #8B5CF6; }
+        .analytics-card .value.green { color: var(--success); }
+        .analytics-card .value.blue { color: var(--accent); }
+        .analytics-card .value.yellow { color: var(--warning); }
+        .analytics-card .value.red { color: var(--danger); }
+        .analytics-card .value.purple { color: var(--purple); }
 
         /* Filters */
-        .filters {
-            display: flex;
-            gap: 8px;
-            margin-bottom: 16px;
-            flex-wrap: wrap;
-        }
+        .filters { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
         .filter-btn {
             padding: 6px 16px;
             border-radius: 20px;
-            font-size: 13px;
-            font-family: 'Ubuntu', sans-serif;
+            font-size: 12px;
+            font-family: 'Comfortaa', sans-serif;
             cursor: pointer;
-            border: 1px solid #1F2937;
+            border: 1px solid var(--border);
             background: transparent;
-            color: #9CA3AF;
-            transition: all 0.2s ease;
+            color: var(--text-muted);
+            transition: all 0.15s ease;
         }
-        .filter-btn:hover { border-color: #6366F1; color: #FFFFFF; }
-        .filter-btn.active { background: #6366F1; border-color: #6366F1; color: #FFFFFF; }
+        .filter-btn:hover { border-color: var(--accent); color: var(--text); }
+        .filter-btn.active { background: var(--theme-accent-dark); border-color: var(--theme-accent-dark); color: #fff; font-weight: 600; }
 
         /* Table */
         .table-container {
-            backdrop-filter: blur(11px) brightness(0.5) saturate(4);
-            background: rgba(255,255,255,0.03);
-            border: 1px solid #1F2937;
-            border-radius: 12px;
+            background: var(--bg-surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-lg);
             overflow: hidden;
         }
         table { width: 100%; border-collapse: collapse; }
+        thead { background: var(--bg); }
         th {
             text-align: left;
-            padding: 12px 16px;
-            font-size: 12px;
-            color: #6B7280;
+            padding: 11px 14px;
+            font-size: 10px;
+            color: var(--text-dim);
             text-transform: uppercase;
             letter-spacing: 0.5px;
-            border-bottom: 1px solid #1F2937;
-            background: rgba(255,255,255,0.02);
+            font-weight: 600;
+            border-bottom: 1px solid var(--border);
+            white-space: nowrap;
         }
         td {
-            padding: 12px 16px;
-            font-size: 14px;
-            border-bottom: 1px solid rgba(31, 41, 55, 0.5);
+            padding: 11px 14px;
+            font-size: 13px;
+            border-bottom: 1px solid var(--border);
+            vertical-align: middle;
         }
         tr:last-child td { border-bottom: none; }
-        tr:hover { background: rgba(99, 102, 241, 0.04); }
+        tbody tr:hover td { background: var(--bg-hover); }
         .status-badge {
             display: inline-block;
-            padding: 2px 10px;
+            padding: 3px 10px;
             border-radius: 20px;
-            font-size: 12px;
-            font-weight: 500;
+            font-size: 11px;
+            font-weight: 600;
         }
-        .status-active { background: rgba(16, 185, 129, 0.15); color: #10B981; }
-        .status-used { background: rgba(99, 102, 241, 0.15); color: #6366F1; }
-        .status-expired { background: rgba(239, 68, 68, 0.15); color: #EF4444; }
-        .status-cancelled { background: rgba(107, 114, 128, 0.15); color: #9CA3AF; }
+        .status-active { background: var(--success-bg); color: var(--success); }
+        .status-used { background: var(--accent-light); color: var(--accent); }
+        .status-expired { background: var(--danger-bg); color: var(--danger); }
+        .status-cancelled { background: rgba(148, 163, 184, 0.10); color: var(--text-muted); }
         .action-link {
-            color: #6366F1;
+            color: var(--accent);
             text-decoration: none;
-            font-size: 13px;
+            font-size: 12px;
             cursor: pointer;
             background: none;
             border: none;
-            font-family: 'Ubuntu', sans-serif;
+            font-family: 'Comfortaa', sans-serif;
             padding: 4px 0;
+            font-weight: 600;
         }
-        .action-link:hover { color: #4F46E5; text-decoration: underline; }
-        .action-link.danger { color: #EF4444; }
-        .action-link.danger:hover { color: #DC2626; }
-        .empty-state {
-            padding: 40px 16px;
-            text-align: center;
-            color: #6B7280;
+        .action-link:hover { color: var(--accent-hover); text-decoration: underline; }
+        .action-link.danger { color: var(--danger); }
+        .action-link.danger:hover { color: #ef4444; }
+        .link-input {
+            background: var(--bg-input);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            color: var(--text-muted);
+            font-size: 11px;
+            padding: 4px 8px;
+            width: 110px;
+            font-family: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
         }
+        .link-input:focus { outline: none; border-color: var(--accent); }
+        .empty-state { padding: 44px 16px; text-align: center; color: var(--text-muted); }
         .empty-state .icon { font-size: 40px; margin-bottom: 12px; }
-        .empty-state .msg { font-size: 14px; }
+        .empty-state .msg { font-size: 13px; }
 
-        .footer { text-align: center; margin-top: 24px; font-size: 12px; color: #6B7280; }
-        .footer a { color: #6366F1; text-decoration: none; }
+        .footer { text-align: center; margin-top: 28px; font-size: 12px; color: var(--text-dim); }
+        .footer a { color: var(--accent); text-decoration: none; }
 
         @@media (max-width: 640px) {
             .analytics-grid { grid-template-columns: repeat(2, 1fr); }
-            table { font-size: 13px; }
+            table { font-size: 12px; }
             th, td { padding: 8px 10px; }
         }
     </style>
@@ -159,7 +231,7 @@
     <div class="container">
         <div class="header">
             <div>
-                <div class="logo">PayGuard</div>
+                <div class="logo"><span class="logo-mark">PG</span>PayGuard</div>
                 <div class="subtitle">Seller Dashboard</div>
             </div>
             <div class="title">Payment Links</div>
@@ -167,8 +239,9 @@
 
         <!-- Analytics Cards -->
         <div class="analytics-grid">
-            <div class="analytics-card">                    <div class="value blue">@Model.Analytics.TotalLinks</div>
-                    <div class="label">Total Created</div>
+            <div class="analytics-card">
+                <div class="value blue">@Model.Analytics.TotalLinks</div>
+                <div class="label">Total Created</div>
             </div>
             <div class="analytics-card">
                 <div class="value green">@Model.Analytics.ActiveLinks</div>
@@ -230,7 +303,7 @@
                                 <td>@link.Description</td>
                                 <td>
                                     <input type="text" value="@link.ShareUrl" readonly
-                                           style="background:transparent;border:1px solid #374151;border-radius:4px;color:#C7D2FE;font-size:12px;padding:2px 6px;width:100px;font-family:'Ubuntu',sans-serif;"
+                                           class="link-input"
                                            onclick="this.select();" title="Click to select the link URL" />
                                 </td>
                                 <td>@link.TotalPrice.ToString("N2") @link.Currency</td>
@@ -246,18 +319,18 @@
                         <input type="hidden" name="extensionDays" value="7" />
                         <button type="submit" class="action-link">Extend</button>
                     </form>
-                    <span style="color:#374151;margin:0 4px;">|</span>
+                    <span style="color:var(--text-dim);margin:0 4px;">|</span>
                     <form method="post" action="/api/v1/payment-links/@link.Id.ToString()/dashboard-cancel" style="display:inline;" onsubmit="return confirm('Cancel this payment link?');">
                         <button type="submit" class="action-link danger">Cancel</button>
                     </form>
                                     }
                                     else if (link.Status == "Used" && link.TransactionId.HasValue)
                                     {
-                                        <span style="color:#6366F1;font-size:12px;">Txn: @link.TransactionId.Value.ToString("N")[..8]</span>
+                                        <span style="color:var(--accent);font-size:12px;font-family:'JetBrains Mono','SF Mono','Fira Code',monospace;">Txn: @link.TransactionId.Value.ToString("N")[..8]</span>
                                     }
                                     else
                                     {
-                                        <span style="color:#6B7280;font-size:12px;">—</span>
+                                        <span style="color:var(--text-dim);font-size:12px;">—</span>
                                     }
                                 </td>
                             </tr>

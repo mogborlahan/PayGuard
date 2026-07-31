@@ -12,191 +12,221 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="referrer" content="no-referrer" />
     <title>@ViewData["Title"]</title>
-    <link href="https://fonts.googleapis.com/css2?family=Ubuntu:wght@300;400;500;700&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
     <style>
+        :root {
+            --bg: #080c18;
+            --bg-surface: #0f1525;
+            --bg-elevated: #161e30;
+            --bg-hover: #1a2338;
+            --bg-input: #0a0f1e;
+            --border: #1e2a45;
+            --border-light: #2a3a5c;
+            --text: #f0f4fc;
+            --text-muted: #8899b4;
+            --text-dim: #7a8ba8;
+            --accent: #818cf8;
+            --accent-hover: #6d7df4;
+            --accent-light: rgba(129, 140, 248, 0.10);
+            --accent-glow: rgba(129, 140, 248, 0.18);
+            --success: #22c55e;
+            --success-bg: rgba(34, 197, 94, 0.10);
+            --warning: #f59e0b;
+            --warning-bg: rgba(245, 158, 11, 0.10);
+            --danger: #f87171;
+            --danger-bg: rgba(248, 113, 113, 0.10);
+            --theme-primary: #6366f1;
+            --theme-accent: #6366f1;
+            --theme-accent-dark: #5b5fd7;
+            --theme-accent-light: rgba(99, 102, 241, 0.10);
+            --theme-glow: rgba(99, 102, 241, 0.18);
+            --radius: 8px;
+            --radius-lg: 12px;
+            --radius-xl: 16px;
+            --shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.50);
+            --shadow-xl: 0 16px 48px rgba(0, 0, 0, 0.60);
+        }
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
-            font-family: 'Ubuntu', sans-serif;
-            background: #000000;
-            color: #FFFFFF;
+            font-family: 'Comfortaa', sans-serif;
+            background:
+                radial-gradient(ellipse at 50% 0%, rgba(99, 102, 241, 0.06), transparent 50%),
+                var(--bg);
+            color: var(--text);
             min-height: 100vh;
             display: flex;
             align-items: center;
             justify-content: center;
             padding: 20px;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
         }
-        .glass3d {
-            backdrop-filter: blur(11px) brightness(0.5) saturate(4);
-            background: rgba(255,255,255,0.03);
-            box-shadow: 0 8px 14px rgba(0,0,0,0.4);
-            border-radius: 16px;
-            border: 1px solid #1F2937;
-        }
-        .container {
-            max-width: 480px;
-            width: 100%;
-        }
+        ::selection { background: var(--accent); color: #fff; }
+        .container { max-width: 480px; width: 100%; }
         .card {
-            padding: 32px;
+            background: var(--bg-surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-xl);
+            box-shadow: var(--shadow-xl);
+            padding: 36px 32px;
         }
-        .header {
-            text-align: center;
-            margin-bottom: 28px;
-        }
+        .header { text-align: center; margin-bottom: 28px; }
         .header .logo {
-            font-size: 24px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            font-size: 22px;
             font-weight: 700;
-            color: #6366F1;
-            margin-bottom: 8px;
+            color: var(--text);
+            letter-spacing: -0.02em;
+            margin-bottom: 6px;
         }
-        .header .subtitle {
-            font-size: 14px;
-            color: #C7D2FE;
+        .header .logo-mark {
+            width: 32px;
+            height: 32px;
+            background: var(--theme-accent);
+            border-radius: var(--radius);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+            font-weight: 800;
+            color: #fff;
         }
-        .item-details {
-            margin-bottom: 24px;
-        }
-        .item-details h2 {
-            font-size: 18px;
-            color: #FFFFFF;
-            margin-bottom: 12px;
-            font-weight: 500;
-        }
+        .header .subtitle { font-size: 13px; color: var(--text-muted); }
+
+        .item-details { margin-bottom: 24px; }
+        .item-details h2 { font-size: 17px; color: var(--text); margin-bottom: 12px; font-weight: 600; }
         .detail-row {
             display: flex;
             justify-content: space-between;
-            padding: 8px 0;
-            border-bottom: 1px solid #1F2937;
-            font-size: 14px;
+            align-items: center;
+            padding: 9px 0;
+            border-bottom: 1px solid var(--border);
+            font-size: 13px;
         }
         .detail-row:last-child { border-bottom: none; }
-        .detail-label { color: #C7D2FE; }
-        .detail-value { color: #FFFFFF; font-weight: 500; }
-        .detail-row.fee { color: #F59E0B; }
-        .detail-row.total { border-top: 2px solid #6366F1; margin-top: 4px; padding-top: 12px; }
-        .detail-row.total .detail-value { color: #6366F1; font-size: 20px; font-weight: 700; }
+        .detail-label { color: var(--text-muted); }
+        .detail-value {
+            color: var(--text);
+            font-weight: 600;
+            font-family: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
+            font-size: 12.5px;
+        }
+        .detail-row.fee .detail-label,
+        .detail-row.fee .detail-value { color: var(--warning); }
+        .detail-row.total {
+            border-top: 1px solid var(--border-light);
+            margin-top: 4px;
+            padding-top: 12px;
+        }
+        .detail-row.total .detail-label {
+            color: var(--text-dim);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            font-size: 11px;
+            font-weight: 600;
+        }
+        .detail-row.total .detail-value { color: var(--accent); font-size: 20px; font-weight: 700; }
+
         .success-banner {
-            background: rgba(16, 185, 129, 0.12);
-            border: 1px solid rgba(16, 185, 129, 0.3);
-            border-radius: 8px;
+            background: var(--success-bg);
+            border: 1px solid rgba(34, 197, 94, 0.25);
+            border-radius: var(--radius-lg);
             padding: 16px;
             margin-bottom: 20px;
             text-align: center;
         }
-        .success-banner .icon { font-size: 32px; margin-bottom: 8px; }
-        .success-banner .title { color: #10B981; font-size: 16px; font-weight: 600; margin-bottom: 4px; }
-        .success-banner .desc { color: #A7F3D0; font-size: 13px; }
+        .success-banner .icon { font-size: 32px; margin-bottom: 8px; color: var(--success); }
+        .success-banner .title { color: var(--success); font-size: 15px; font-weight: 700; margin-bottom: 4px; }
+        .success-banner .desc { color: var(--text-muted); font-size: 13px; line-height: 1.5; }
 
         /* Auth-gated generic preview (§4) */
-        .auth-preview {
-            text-align: center;
-            padding: 20px 0;
-        }
+        .auth-preview { text-align: center; padding: 20px 0; }
         .auth-preview .lock-icon {
             font-size: 48px;
-            color: #6366F1;
+            color: var(--accent);
             margin-bottom: 16px;
         }
-        .auth-preview h2 {
-            font-size: 18px;
-            color: #FFFFFF;
-            margin-bottom: 8px;
-            font-weight: 500;
-        }
+        .auth-preview h2 { font-size: 17px; color: var(--text); margin-bottom: 8px; font-weight: 600; }
         .auth-preview p {
-            font-size: 14px;
-            color: #C7D2FE;
+            font-size: 13.5px;
+            color: var(--text-muted);
             line-height: 1.6;
             margin-bottom: 24px;
         }
 
         .already-paid-banner {
-            background: rgba(99, 102, 241, 0.12);
-            border: 1px solid rgba(99, 102, 241, 0.3);
-            border-radius: 8px;
+            background: var(--accent-light);
+            border: 1px solid rgba(129, 140, 248, 0.25);
+            border-radius: var(--radius-lg);
             padding: 16px;
             margin-bottom: 20px;
             text-align: center;
         }
-        .already-paid-banner .title {
-            color: #6366F1;
-            font-size: 16px;
-            font-weight: 600;
-            margin-bottom: 4px;
-        }
-        .already-paid-banner .desc {
-            color: #C7D2FE;
-            font-size: 13px;
-        }
+        .already-paid-banner .title { color: var(--accent); font-size: 15px; font-weight: 700; margin-bottom: 4px; }
+        .already-paid-banner .desc { color: var(--text-muted); font-size: 13px; line-height: 1.5; }
 
         .btn {
             display: inline-flex;
             align-items: center;
             justify-content: center;
             width: 100%;
-            padding: 14px 24px;
-            border-radius: 8px;
-            font-size: 16px;
-            font-weight: 500;
-            font-family: 'Ubuntu', sans-serif;
+            padding: 12px 24px;
+            border-radius: var(--radius);
+            font-size: 14px;
+            font-weight: 600;
+            font-family: 'Comfortaa', sans-serif;
             cursor: pointer;
             border: none;
-            transition: all 0.2s ease;
+            transition: background 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
             text-decoration: none;
         }
-        .btn-primary {
-            background: #6366F1;
-            color: #FFFFFF;
-        }
+        .btn:active { transform: scale(0.97); }
+        .btn-primary { background: var(--theme-accent-dark); color: #fff; }
         .btn-primary:hover {
-            background: #4F46E5;
+            background: var(--theme-accent);
+            box-shadow: 0 0 20px var(--theme-glow);
             transform: translateY(-1px);
-            box-shadow: 0 4px 12px rgba(99, 102, 241, 0.4);
         }
         .btn-primary:disabled {
-            background: #374151;
+            background: var(--bg-elevated);
+            color: var(--text-dim);
             cursor: not-allowed;
             transform: none;
             box-shadow: none;
         }
-        .btn-secondary {
-            background: transparent;
-            color: #6366F1;
-            border: 1px solid #6366F1;
-        }
-        .btn-secondary:hover {
-            background: rgba(99, 102, 241, 0.1);
-        }
+        .btn-secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+        .btn-secondary:hover { background: var(--accent-light); }
+
         .info-box {
-            background: rgba(99, 102, 241, 0.08);
-            border: 1px solid rgba(99, 102, 241, 0.2);
-            border-radius: 8px;
+            background: var(--accent-light);
+            border: 1px solid rgba(129, 140, 248, 0.2);
+            border-radius: var(--radius-lg);
             padding: 12px 16px;
             margin: 16px 0;
             font-size: 13px;
-            color: #C7D2FE;
+            color: var(--text-muted);
+            line-height: 1.5;
         }
-        .info-box strong { color: #FFFFFF; }
+        .info-box strong { color: var(--text); }
         .actions { margin-top: 24px; }
         .actions .btn + .btn { margin-top: 10px; }
-        .footer {
-            text-align: center;
-            margin-top: 20px;
-            font-size: 12px;
-            color: #6B7280;
-        }
-        .footer a { color: #6366F1; text-decoration: none; }
+        .footer { text-align: center; margin-top: 24px; font-size: 12px; color: var(--text-dim); }
+        .footer a { color: var(--accent); text-decoration: none; }
+
         @@media (max-width: 480px) {
-            .card { padding: 24px 16px; }
-            .detail-row { font-size: 13px; }
+            .card { padding: 24px 18px; }
+            .detail-row { font-size: 12.5px; }
         }
     </style>
 </head>
 <body>
     <div class="container">
-        <div class="card glass3d">
+        <div class="card">
             <div class="header">
-                <div class="logo">PayGuard</div>
+                <div class="logo"><span class="logo-mark">PG</span>PayGuard</div>
                 <div class="subtitle">Secure Escrow Transaction</div>
             </div>
 
@@ -241,7 +271,7 @@
                 @if (Model.RedeemedSuccessfully)
                 {
                     <div class="success-banner">
-                        <div class="icon" style="font-size:32px;margin-bottom:8px;color:#10B981">&#10003;</div>
+                        <div class="icon">&#10003;</div>
                         <div class="title">Escrow Created Successfully!</div>
                         <div class="desc">
                             Your escrow transaction has been initiated.
@@ -293,14 +323,14 @@
                     }
                     else if (link.Status == "Used")
                     {
-                        <div class="info-box" style="border-color: #6366F1; color: #6366F1;">
+                        <div class="info-box" style="border-color: var(--accent); color: var(--accent);">
                             <strong>Payment Link Redeemed</strong><br />
                             This link has been used. @if (link.TransactionId.HasValue) { <text>Transaction ID: @link.TransactionId.Value.ToString("N")[..8]...</text> }
                         </div>
                     }
                     else
                     {
-                        <div class="info-box" style="border-color: #EF4444; color: #EF4444;">
+                        <div class="info-box" style="border-color: var(--danger); color: var(--danger);">
                             <strong>Link @link.Status</strong><br />
                             This payment link is no longer active.
                         </div>

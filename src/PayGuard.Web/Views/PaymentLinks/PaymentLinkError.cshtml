@@ -10,51 +10,104 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>@ViewData["Title"] — PayGuard</title>
-    <link href="https://fonts.googleapis.com/css2?family=Ubuntu:wght@300;400;500;700&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
     <style>
+        :root {
+            --bg: #080c18;
+            --bg-surface: #0f1525;
+            --bg-elevated: #161e30;
+            --bg-hover: #1a2338;
+            --border: #1e2a45;
+            --border-light: #2a3a5c;
+            --text: #f0f4fc;
+            --text-muted: #8899b4;
+            --text-dim: #7a8ba8;
+            --accent: #818cf8;
+            --accent-hover: #6d7df4;
+            --accent-light: rgba(129, 140, 248, 0.10);
+            --accent-glow: rgba(129, 140, 248, 0.18);
+            --danger: #f87171;
+            --danger-bg: rgba(248, 113, 113, 0.10);
+            --theme-primary: #6366f1;
+            --theme-accent: #6366f1;
+            --theme-accent-dark: #5b5fd7;
+            --theme-accent-light: rgba(99, 102, 241, 0.10);
+            --theme-glow: rgba(99, 102, 241, 0.18);
+            --radius: 8px;
+            --radius-lg: 12px;
+            --radius-xl: 16px;
+            --shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.50);
+            --shadow-xl: 0 16px 48px rgba(0, 0, 0, 0.60);
+        }
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
-            font-family: 'Ubuntu', sans-serif;
-            background: #000000;
-            color: #FFFFFF;
+            font-family: 'Comfortaa', sans-serif;
+            background:
+                radial-gradient(ellipse at 50% 0%, rgba(99, 102, 241, 0.06), transparent 50%),
+                var(--bg);
+            color: var(--text);
             min-height: 100vh;
             display: flex;
             align-items: center;
             justify-content: center;
             padding: 20px;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
         }
-        .glass3d {
-            backdrop-filter: blur(11px) brightness(0.5) saturate(4);
-            background: rgba(255,255,255,0.03);
-            box-shadow: 0 8px 14px rgba(0,0,0,0.4);
-            border-radius: 16px;
-            border: 1px solid #1F2937;
+        ::selection { background: var(--accent); color: #fff; }
+        .card {
+            background: var(--bg-surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-xl);
+            box-shadow: var(--shadow-xl);
             max-width: 420px;
             width: 100%;
-            padding: 32px;
+            padding: 36px 32px;
             text-align: center;
         }
-        .icon { font-size: 48px; margin-bottom: 16px; }
-        h1 { font-size: 20px; font-weight: 500; margin-bottom: 8px; }
-        p { color: #C7D2FE; font-size: 14px; line-height: 1.6; margin-bottom: 24px; }
+        .icon {
+            width: 64px;
+            height: 64px;
+            margin: 0 auto 18px;
+            border-radius: 50%;
+            background: var(--danger-bg);
+            border: 1px solid rgba(248, 113, 113, 0.25);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 28px;
+            color: var(--danger);
+        }
+        h1 { font-size: 19px; font-weight: 700; margin-bottom: 8px; letter-spacing: -0.02em; }
+        p { color: var(--text-muted); font-size: 13.5px; line-height: 1.6; margin-bottom: 24px; }
         .btn {
             display: inline-block;
-            padding: 12px 24px;
-            background: #6366F1;
-            color: #FFFFFF;
-            border-radius: 8px;
+            padding: 12px 28px;
+            background: var(--theme-accent-dark);
+            color: #fff;
+            border-radius: var(--radius);
             text-decoration: none;
-            font-size: 14px;
-            font-weight: 500;
-            font-family: 'Ubuntu', sans-serif;
-            transition: all 0.2s ease;
+            font-size: 13px;
+            font-weight: 600;
+            font-family: 'Comfortaa', sans-serif;
+            transition: background 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
         }
-        .btn:hover { background: #4F46E5; transform: translateY(-1px); }
-        .error-code { font-size: 12px; color: #6B7280; margin-top: 16px; }
+        .btn:hover {
+            background: var(--theme-accent);
+            box-shadow: 0 0 20px var(--theme-glow);
+            transform: translateY(-1px);
+        }
+        .btn:active { transform: scale(0.97); }
+        .error-code {
+            font-size: 11px;
+            color: var(--text-dim);
+            margin-top: 18px;
+            font-family: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
+        }
     </style>
 </head>
 <body>
-    <div class="glass3d">
+    <div class="card">
         <div class="icon">⛔</div>
         <h1>Link Unavailable</h1>
         <p>@Model.Error</p>

@@ -6,7 +6,7 @@
 <title>PayGuard Design System — Living Style Guide</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 /* PayGuard Design System — Style Guide Styles */
 :root {
@@ -46,7 +46,7 @@
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
 body {
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: 'Comfortaa', 'Comfortaa Local', sans-serif;
     background: var(--bg);
     color: var(--text);
     line-height: 1.5;
@@ -114,7 +114,7 @@ body {
 .sg-color-hex {
     font-size: 11px;
     font-weight: 700;
-    font-family: 'SF Mono', 'Fira Code', monospace;
+    font-family: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
     background: rgba(0,0,0,0.5);
     padding: 2px 6px;
     border-radius: 4px;
@@ -159,7 +159,7 @@ body {
     text-align: right;
     font-size: 10px;
     color: var(--text-dim);
-    font-family: 'SF Mono', 'Fira Code', monospace;
+    font-family: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
     white-space: nowrap;
 }
 
@@ -285,7 +285,7 @@ body {
 .sg-spacing-grid { display: flex; flex-direction: column; gap: 4px; }
 .sg-spacing-bar { display: flex; align-items: center; gap: 8px; }
 .sg-spacing-block { background: var(--accent-indigo); border-radius: 3px; flex-shrink: 0; opacity: 0.5; }
-.sg-spacing-label { font-size: 11px; color: var(--text-muted); font-family: 'SF Mono', monospace; }
+.sg-spacing-label { font-size: 11px; color: var(--text-muted); font-family: 'JetBrains Mono', 'SF Mono', monospace; }
 
 /* Shadow demo */
 .sg-shadow-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
@@ -298,7 +298,7 @@ body {
     font-size: 12px;
     color: var(--text-dim);
 }
-.sg-shadow-box span { display: block; margin-top: 8px; font-family: 'SF Mono', monospace; font-size: 10px; }
+.sg-shadow-box span { display: block; margin-top: 8px; font-family: 'JetBrains Mono', 'SF Mono', monospace; font-size: 10px; }
 
 /* Form demo */
 .demo-form-group { margin-bottom: 14px; }
@@ -406,7 +406,7 @@ body {
 }
 .sg-token-table td { padding: 8px 12px; border-bottom: 1px solid var(--border); }
 .sg-token-table tr:last-child td { border-bottom: none; }
-.sg-token-table .mono { font-family: 'SF Mono', 'Fira Code', monospace; font-size: 11px; }
+.sg-token-table .mono { font-family: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace; font-size: 11px; }
 .sg-token-table .swatch { display: inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: middle; margin-right: 6px; border: 1px solid rgba(255,255,255,0.1); }
 
 /* Responsive */
@@ -609,7 +609,7 @@ body {
                         <div><div style="font-size:11px;color:var(--text-dim)">Buyer</div><div style="font-size:14px;font-weight:500">John Doe</div></div>
                         <div><div style="font-size:11px;color:var(--text-dim)">Seller</div><div style="font-size:14px;font-weight:500">Jane Smith</div></div>
                         <div><div style="font-size:11px;color:var(--text-dim)">Amount</div><div style="font-size:14px;font-weight:500">NGN 50,000</div></div>
-                        <div><div style="font-size:11px;color:var(--text-dim)">Reference</div><div style="font-size:14px;font-weight:500;font-family:'SF Mono',monospace">PG-A1B2</div></div>
+                        <div><div style="font-size:11px;color:var(--text-dim)">Reference</div><div style="font-size:14px;font-weight:500;font-family:'JetBrains Mono','SF Mono',monospace">PG-A1B2</div></div>
                     </div>
                     <div style="display:flex;gap:8px;justify-content:flex-end;border-top:1px solid var(--border);padding-top:12px">
                         <button class="btn btn-outline">Cancel</button>
