@@ -1,0 +1,3 @@
+[submodule "src/PayGuard.Mobile"]
+	path = src/PayGuard.Mobile
+	url = git@github.com:mogborlahan/PayGuard-Mobile.git
