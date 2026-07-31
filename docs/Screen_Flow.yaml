@@ -1,0 +1,1134 @@
+# ============================================================================
+# PayGuard.Web — Complete Screen Flow Document
+# Format: YAML 1.2 | Agent-parseable | Human-readable
+# Purpose: Maps every screen, modal, navigation path, branching logic, guard,
+#          and state transition in the PayGuard.Web frontend SPA.
+# ============================================================================
+meta:
+  project: PayGuard.Web
+  framework: ASP.NET Core MVC + Vanilla JavaScript SPA
+  entry_point: src/PayGuard.Web/wwwroot/app/index.html
+  fallback_route: src/PayGuard.Web/Program.cs → app.MapFallbackToFile("app/index.html")
+  total_screens: 9
+  total_modals: 27
+  total_server_pages: 3
+  state_management: Global `state` object (app.js)
+  client_routing: switchView() dispatch pattern
+  auth: JWT token in localStorage + auto-refresh + auto-logout on 401
+  realtime: SignalR hubs (/hubs/transaction, /hubs/notification)
+  api_base: /api/v1
+
+# ============================================================================
+# 1. APPLICATION ENTRY POINTS (Server-Rendered)
+# ============================================================================
+server_pages:
+  - id: SPLA
+    name: Payment Link Landing
+    url: /pay/{token}
+    file: src/PayGuard.Web/Views/PaymentLinks/PaymentLinkLanding.cshtml
+    controller: PaymentLinksController.ResolvePaymentLink()
+    type: public_unauthenticated
+    description: >
+      Public landing page for a payment link. Buyer sees seller info, item details,
+      and Accept/Reject buttons. After accept, buyer is redirected to the SPA login
+      or dashboard to complete the transaction.
+    branches:
+      - action: Accept → redirects to SPA login (or dashboard if already authenticated)
+      - action: Expired → shows PaymentLinkError page
+
+  - id: SPLE
+    name: Payment Link Error
+    url: /pay/{token}/error
+    file: src/PayGuard.Web/Views/PaymentLinks/PaymentLinkError.cshtml
+    type: public_unauthenticated
+    description: Error fallback for invalid/expired payment links.
+
+  - id: SPDB
+    name: Seller Dashboard
+    url: /payment-links/dashboard
+    file: src/PayGuard.Web/Views/PaymentLinks/Dashboard.cshtml
+    type: authenticated_seller
+    description: Server-rendered seller dashboard for payment link analytics and management.
+
+# ============================================================================
+# 2. SPA SHELL & ROUTING
+# ============================================================================
+spa_shell:
+  layout:
+    unauthenticated: >
+      Full-screen centered login/register card rendered into #app.
+      No sidebar. No navigation.
+    authenticated: >
+      Sidebar (left) + Main content area (#mainContent).
+      Sidebar has: logo, user info + role switch, nav sections, sign out.
+  sidebar_sections:
+    - name: Main
+      items:
+        - { view: dashboard, label: Dashboard, icon: dashboard, roles: [Buyer, Seller] }
+        - { view: transactions, label: Transactions, icon: transactions, roles: [Buyer, Seller] }
+    - name: Sell
+      items:
+        - { view: payment-links, label: Escrow, icon: payment-links, roles: [Seller] }
+    - name: Compliance
+      items:
+        - { view: kyc, label: KYC Verification, icon: kyc, roles: [Buyer, Seller] }
+        - { view: disputes, label: Disputes, icon: disputes, roles: [Buyer, Seller] }
+    - name: Testing
+      items:
+        - { view: mock-flow, label: Mock Flow, icon: eye, roles: [Buyer, Seller] }
+    - name: Alerts
+      items:
+        - { view: notifications, label: Notifications, icon: notifications, roles: [Buyer, Seller] }
+    - name: Account
+      items:
+        - { view: profile, label: Profile, icon: profile, roles: [Buyer, Seller] }
+
+  auth_flow:
+    on_DOMContentLoaded:
+      - check localStorage for pg_test_token
+      - if token exists:
+          - call GET /api/v1/auth/profile to verify session
+          - on success: set state.user, state.activeRole, renderApp() (sidebar + dashboard)
+          - on failure: logout() → renderLogin()
+      - if no token:
+          - renderLogin()
+
+  state_object:
+    token: string | null
+    refreshToken: string | null
+    view: string        # current view name (login | dashboard | transactions | payment-links | kyc | disputes | notifications | profile | mock-flow)
+    page: integer       # pagination page
+    pageSize: integer   # 20 (default)
+    search: string
+    statusFilter: string
+    data: any           # generic data cache
+    totalCount: integer
+    user: object        # { id, email, firstName, lastName, username, roles[], kycStatus, emailVerified, phoneVerified, trustScore, createdAt, escrowId, buyerEscrowId }
+    profile: object     # raw profile response from API
+    activeRole: string  # Buyer | Seller
+    sellerInfo: object  # seller info for payment link redemption
+    devices: array
+    paymentImages: array  # uploaded product images (data URLs)
+    lastValidationErrors: object | null  # populated on 400 validation failures
+    showMockActions: boolean  # toggle for mock action buttons on transaction rows
+
+# ============================================================================
+# 3. AUTHENTICATION SCREEN
+# ============================================================================
+screens:
+  - id: LOGIN
+    name: Login / Register
+    file: src/PayGuard.Web/wwwroot/app/auth.js
+    entry_function: renderLogin()
+    state_view: login
+    sidebar_visible: false
+    description: >
+      Multi-step registration (NIN-based) + login in a single view.
+      Renders full-screen centered card. Toggles between Login form
+      and Register flow.
+
+    subscreens:
+      - id: LOGIN_FORM
+        name: Sign In
+        fields: [ email/username, password ]
+        actions:
+          - login() → POST /api/v1/auth/login → { accessToken, refreshToken }
+            - on success: set state.token, state.activeRole, renderApp()
+            - on failure: show error toast
+          - "Forgot Password?" → opens showForgotPassword() modal
+          - "Create Account" → switches to REGISTER_STEP1
+
+      - id: REGISTER_STEP1
+        name: NIN Registration
+        description: Enter Nigerian National Identification Number (NIN)
+        fields: [ nin (11 digits) ]
+        actions:
+          - register() → POST /api/v1/auth/register { nin }
+            - respects kill-switch (registrationLockedUntil in app config)
+            - on success: stores regToken in sessionStorage (60-min TTL)
+            - advances to REGISTER_STEP2
+
+      - id: REGISTER_STEP2
+        name: Set Email
+        description: Enter email address (OTP sent after)
+        fields: [ email ]
+        actions:
+          - submitEmail() → POST /api/v1/auth/set-email { email, regToken }
+          - on success: advances to REGISTER_STEP3
+
+      - id: REGISTER_STEP3
+        name: Verify Email OTP
+        fields: [ otp (6 digits) ]
+        actions:
+          - verifyEmail() → POST /api/v1/auth/verify-email { otp, regToken }
+          - on success: advances to REGISTER_STEP4
+
+      - id: REGISTER_STEP4
+        name: Set Phone
+        fields: [ phone (Nigerian mobile) ]
+        actions:
+          - submitPhone() → POST /api/v1/auth/set-phone { phone, regToken }
+          - on success: advances to REGISTER_STEP5
+
+      - id: REGISTER_STEP5
+        name: Verify Phone OTP
+        description: Voice OTP call or SMS
+        fields: [ otp (6 digits) ]
+        actions:
+          - verifyPhone() → POST /api/v1/auth/verify-phone { otp, regToken }
+          - on success: advances to REGISTER_STEP6
+
+      - id: REGISTER_STEP6
+        name: Set Credentials
+        fields: [ username, password, confirmPassword ]
+        actions:
+          - setupCredentials() → POST /api/v1/auth/setup-credentials { username, password, regToken }
+          - on success: logs user in automatically → renderApp()
+
+    modals:
+      - id: MODAL_FORGOT_PASSWORD
+        name: Forgot Password
+        trigger: Click "Forgot Password?" link
+        file: src/PayGuard.Web/wwwroot/app/app.js
+        function: showForgotPassword()
+        fields: [ email ]
+        api: POST /api/v1/auth/forgot-password { email }
+        on_success: toast + close modal
+
+  - id: DASHBOARD
+    name: Dashboard
+    file: src/PayGuard.Web/wwwroot/app/dashboard.js
+    entry_function: loadDashboard()
+    state_view: dashboard
+    sidebar_visible: true
+    default_after_login: true
+    description: >
+      Main landing after authentication. Shows trust score, wallet balance,
+      KYC status banner, quick action cards, and recent active transactions.
+      Buyer and Seller themes (blue vs green) applied via state.activeRole.
+
+    ui_components:
+      - Trust Score Card (clickable → opens Trust Score Modal)
+      - Funds in Escrow summary
+      - Total Transactions count
+      - KYC Status banner (redirects to KYC if incomplete)
+      - Quick Actions section (role-dependent)
+      - Active Transactions table (last 5)
+
+    quick_actions:
+      buyer:
+        - { label: "Verify Payment Link", action: showPaymentLinkVerification() }
+        - { label: "My Transactions", action: switchView('transactions') }
+        - { label: "Complete KYC", action: switchView('kyc') }
+      seller:
+        - { label: "New Escrow", action: switchView('payment-links') }
+        - { label: "Transactions", action: switchView('transactions') }
+        - { label: "Complete KYC", action: switchView('kyc') }
+
+    modals:
+      - id: MODAL_TRUST_SCORE
+        name: Trust Score Details
+        trigger: Click trust score card
+        function: showTrustScoreModal()
+        content:
+          - Two-axis breakdown: Experience (transaction volume, dispute ratio) + Standing (fulfillment ratio, response time)
+          - Current score with factor list
+          - Recent score changes with Appeal button per change
+
+      - id: MODAL_SCORE_APPEAL
+        name: Score Appeal
+        trigger: Click "Appeal" on a score change
+        function: showScoreAppeal(eventId)
+        fields: [ reason (textarea) ]
+        api: POST /api/v1/score-appeal { eventId, reason }
+        on_success: toast + close modal + refresh dashboard
+
+    branches:
+      - target: LOGIN (if token expires → logout)
+      - target: TRANSACTIONS (via quick action)
+      - target: KYC (via quick action or KYC banner)
+      - target: PAYMENT_LINKS (via seller quick action)
+      - target: PAYMENT_LINK_VERIFICATION (verify payment link modal)
+
+  - id: TRANSACTIONS
+    name: Transactions List
+    file: src/PayGuard.Web/wwwroot/app/transactions.js
+    entry_function: loadTransactions()
+    state_view: transactions
+    sidebar_visible: true
+    description: >
+      Filterable, searchable, paginated table of escrow transactions.
+      Data source is role-dependent: buyer uses /escrow/buyer-transactions,
+      seller uses /escrow/seller-transactions. Column headers and action
+      buttons adjust per role.
+
+    ui_components:
+      - Search bar + Status filter dropdown
+      - Paginated table (state.page, state.pageSize)
+      - Each row: Reference, Amount, Status badge, Buyer/Seller, Date, Action buttons
+      - Mock actions toggle (state.showMockActions)
+      - Real-time updates via SignalR /hubs/transaction
+
+    row_actions: &transaction_actions
+      - View → showTransactionDetail(id)
+      - Fund (buyer, PENDING_FUNDING) → POST /api/v1/escrow/{id}/fund
+      - Dispatch (seller, FUNDED) → open dispatch modal
+      - Confirm Delivery (buyer, DISPATCHED) → open delivery PIN modal
+      - Call Rider IVR (buyer, DISPATCHED) → POST /api/v1/delivery/{id}/trigger-dispatch-call
+      - Initiate Delivery IVR (seller, DISPATCHED) → POST /api/v1/delivery/{id}/initiate-delivery-call
+      - Still Waiting (buyer, DISPATCHED) → POST /api/v1/delivery/{id}/still-waiting
+      - Release Funds (buyer, DELIVERED) → confirm → POST /api/v1/escrow/{id}/release
+      - Cancel (buyer, PENDING_FUNDING) → prompt reason → POST /api/v1/escrow/{id}/cancel
+      - Open Dispute (either, active) → open dispute modal
+      - Submit Return Dispatch (seller, DELIVERED_RETURN_PENDING) → open return dispatch modal
+      - Confirm Return (buyer, RETURN_DISPATCHED) → open return PIN modal
+      - Dispute Return Condition (seller, RETURN_CONFIRMED) → POST /api/v1/delivery/{id}/dispute-return
+      - Enter DTMF Mock → open DTMF mock modal
+
+    modals:
+      - id: MODAL_TXN_DETAIL
+        name: Transaction Detail
+        trigger: Click "View" on any transaction row
+        function: showTransactionDetail(id)
+        api: GET /api/v1/escrow/{id}
+        content:
+          - Amount/Status/Reference stat cards
+          - Party profiles (avatar + trust score ring + name)
+          - Delivery info block (dispatch type, rider, tracking)
+          - Return info block (if applicable)
+          - Timeline chain (status history)
+          - Action buttons (context-sensitive, same as row_actions above)
+
+      - id: MODAL_DISPATCH_FORM
+        name: Submit Dispatch
+        trigger: Click "Dispatch" (seller, FUNDED state)
+        function: showDispatchForm(id)
+        fields:
+          - dispatchType: select [InformalRider, BusPark, FormalCourier]
+          - riderName: text
+          - riderPhone: text
+          - pickupStation: text (if BusPark)
+          - courierCompany: text (if FormalCourier)
+          - courierTrackingId: text (if FormalCourier)
+          - photoUrl: text (optional)
+          - acknowledgeTerms: checkbox
+        api: POST /api/v1/delivery/{id}/submit-dispatch { ... }
+        on_success: toast + refresh detail modal
+
+      - id: MODAL_DELIVERY_PIN
+        name: Confirm Delivery PIN
+        trigger: Click "Confirm Delivery" (buyer, DISPATCHED state)
+        function: showConfirmDeliveryPinForm(id)
+        fields: [ pin (6 digits) ]
+        api: POST /api/v1/delivery/{id}/confirm-delivery { pin }
+        on_success: toast + refresh detail modal
+
+      - id: MODAL_MOCK_DTMF
+        name: Mock DTMF Entry
+        trigger: Click "Enter DTMF (Mock)" (visible when showMockActions=true)
+        function: showMockDtmfForm(id)
+        fields: [ callSid, pin (4 digits), callLeg (select: agent/customer) ]
+        api: POST /api/v1/delivery/mock-enter-dtmf { ... }
+        on_success: toast + refresh detail modal
+
+      - id: MODAL_DISPUTE_FORM
+        name: Open Dispute
+        trigger: Click "Open Dispute"
+        function: showDisputeForm(id)
+        content:
+          - Transaction summary (reference, amount, parties)
+          - Reason textarea
+        api: POST /api/v1/escrow/{id}/dispute { reason }
+        on_success: toast + close modal + reload transactions list
+
+      - id: MODAL_RETURN_DISPATCH
+        name: Submit Return Dispatch
+        trigger: Click "Submit Return Dispatch" (seller, DELIVERED_RETURN_PENDING)
+        function: showReturnDispatchForm(id)
+        fields:
+          - riderName: text
+          - riderPhone: text
+          - pickupStation: text
+          - photoUrl: text
+        api: POST /api/v1/delivery/{id}/submit-return { ... }
+        on_success: toast + refresh detail modal
+
+      - id: MODAL_RETURN_PIN
+        name: Confirm Return PIN
+        trigger: Click "Confirm Return" (buyer, RETURN_DISPATCHED)
+        function: showConfirmReturnPinForm(id)
+        fields: [ pin (6 digits) ]
+        api: POST /api/v1/delivery/{id}/confirm-return { pin }
+        on_success: toast + refresh detail modal
+
+      - id: MODAL_CANCEL_CONFIRM
+        name: Cancel Transaction
+        trigger: Click "Cancel" (buyer, PENDING_FUNDING)
+        type: prompt()
+        fields: [ reason (text) ]
+        api: POST /api/v1/escrow/{id}/cancel { reason }
+        on_success: toast + close modal + reload transactions
+
+    branches:
+      - target: DASHBOARD (via sidebar)
+      - target: TRANSACTION_DETAIL modal (via row action)
+
+  - id: PAYMENT_LINKS
+    name: Payment Links (Escrow) — Seller
+    file: src/PayGuard.Web/wwwroot/app/escrow.js
+    entry_function: loadPaymentLinks()
+    state_view: payment-links
+    sidebar_visible: true
+    roles: [Seller]
+    guard:
+      condition: state.activeRole !== 'Seller'
+      on_fail: redirect to DASHBOARD
+      secondary: if user has no escrowId (KYC incomplete), show warning banner
+
+    description: >
+      Payment link management for sellers. View existing links (active/inactive),
+      generate new links, manage inventory. Links have created/active/expired/cancelled states.
+
+    ui_components:
+      - "Generate New Escrow Link" button
+      - Payment links table (title, amount, status, date, actions)
+      - Analytics summary (total links, active, conversion rate)
+      - Inline KYC warning banner if no escrowId
+
+    modals:
+      - id: MODAL_CREATE_LINK_STEP1
+        name: Verify Buyer by EscrowID
+        trigger: Click "Generate Link"
+        function: showCreatePaymentLink()
+        fields: [ escrowId ]
+        api: GET /api/v1/escrow/resolve/{escrowId}
+        on_success: Shows verified buyer card (name, trust score) → advances to step 2
+
+      - id: MODAL_CREATE_LINK_STEP2
+        name: Create Payment Link Form
+        trigger: After buyer verification
+        function: showCreatePaymentLinkForm()
+        fields:
+          - title: text
+          - price: number
+          - quantity: number (default 1)
+          - deliveryFee: number
+          - category: text
+          - currency: select [NGN, USD, EUR, GBP]
+          - inspectionWindowDays: number (default 3)
+          - description: textarea (optional)
+          - images: file upload (max 5)
+        api: POST /api/v1/payment-links { ... }
+        preview: Shows fee breakdown via GET /api/v1/payment-links/fee-preview
+        on_success: Shows MODAL_LINK_GENERATED
+
+      - id: MODAL_LINK_GENERATED
+        name: Payment Link Created
+        trigger: After successful link creation
+        function: showLinkGeneratedModal(url)
+        content:
+          - Full payment link URL with Copy button
+          - Share instructions
+
+      - id: MODAL_VERIFY_LINK
+        name: Verify Payment Link (Buyer Side)
+        trigger: Click "Verify Payment Link" from dashboard quick action
+        function: showPaymentLinkVerification()
+        fields: [ linkUrl or token ]
+        api: GET /api/v1/payment-links/{token}
+        on_success: Shows MODAL_ACCEPT_VIEW
+
+      - id: MODAL_ACCEPT_VIEW
+        name: Payment Link Detail & Accept
+        trigger: After link verification
+        function: showPaymentLinkAcceptView(link, token)
+        content:
+          - Seller info (name, trust score)
+          - Buyer info (name, trust score)
+          - Product details with images
+          - Fee breakdown
+          - Status (Valid/Expired/Cancelled)
+          - Accept / Reject buttons
+        actions:
+          - Accept → POST /api/v1/payment-links/{token}/redeem → creates escrow transaction → redirect to TRANSACTIONS
+          - Reject → close modal
+
+    branches:
+      - target: DASHBOARD (via sidebar)
+      - target: TRANSACTIONS (after link redeemed)
+
+  - id: KYC
+    name: KYC Verification
+    file: src/PayGuard.Web/wwwroot/app/kyc.js
+    entry_function: loadKyc()
+    state_view: kyc
+    sidebar_visible: true
+    description: >
+      Know Your Customer verification. Shows current KYC status (Complete/Incomplete/Pending).
+      Two verification steps: BVN verification + Bank Account setup.
+
+    ui_components:
+      - KYC Status banner (Complete → green check, Incomplete → warning)
+      - "Verify BVN" card
+      - "Add Payout Bank Account" card
+      - Current KYC details summary
+
+    modals:
+      - id: MODAL_BVN_VERIFICATION
+        name: BVN Verification
+        trigger: Click "Verify BVN"
+        function: showBvnVerification()
+        fields:
+          - bvn: text (11 digits)
+          - selfieUrl: text (optional, for face match)
+        actions:
+          - Verify BVN only → POST /api/v1/kyc/verify-bvn { bvn }
+          - Verify BVN with Face → POST /api/v1/kyc/verify-bvn-with-face { bvn, selfieUrl }
+        on_success: toast + refresh KYC page
+
+      - id: MODAL_BANK_ACCOUNT
+        name: Bank Account Setup
+        trigger: Click "Add Payout Bank Account"
+        function: showBankAccountForm()
+        fields:
+          - bankName: select (Nigerian bank list)
+          - accountNumber: text (10 digits)
+          - accountHolderName: text
+        api: POST /api/v1/kyc/bank-account { ... }
+        on_success: toast + refresh KYC page
+
+    branches:
+      - target: DASHBOARD (via sidebar)
+      - target: PAYMENT_LINKS (indirect — KYC is prerequisite for payment links)
+
+  - id: DISPUTES
+    name: Disputes List
+    file: src/PayGuard.Web/wwwroot/app/disputes.js
+    entry_function: loadDisputes()
+    state_view: disputes
+    sidebar_visible: true
+    description: >
+      Table of all disputes the user is involved in (as buyer or seller).
+      Shows dispute status, related transaction, amount, date.
+
+    ui_components:
+      - Disputes table (status, transaction ref, amount, opened date, View button)
+
+    modals:
+      - id: MODAL_DISPUTE_DETAIL
+        name: Dispute Detail
+        trigger: Click "View" on dispute row
+        function: showDisputeDetail(id)
+        api: GET /api/v1/dispute/{id}
+        content:
+          - Status card
+          - Transaction card (reference, amount, parties)
+          - Opened date card
+          - Reason text
+          - Resolution text (if resolved)
+          - Evidence list (if any)
+
+    branches:
+      - target: DASHBOARD (via sidebar)
+      - target: TRANSACTIONS (indirect — disputes link to transactions)
+
+  - id: NOTIFICATIONS
+    name: Notifications
+    file: src/PayGuard.Web/wwwroot/app/notifications.js
+    entry_function: loadNotifications()
+    state_view: notifications
+    sidebar_visible: true
+    description: >
+      Notification history with real-time updates via SignalR /hubs/notification.
+      Shows read/unread status, notification type, timestamp.
+      Supports bulk actions and configuration.
+
+    ui_components:
+      - Notification list (type, message, timestamp, read/unread indicator)
+      - "Mark All Read" button
+      - "Digest" button
+      - "Preferences" button
+      - Real-time SignalR connection for new notifications
+
+    modals:
+      - id: MODAL_NOTIF_PREFERENCES
+        name: Notification Preferences
+        trigger: Click "Preferences"
+        function: showNotificationPreferences()
+        api: GET + PUT /api/v1/notifications/preferences
+        content:
+          - Table of event types × delivery channels with enable/disable toggles
+          - "Add New Preference" form (event, channel combo)
+          - Channels: InApp, Email, SMS, Push
+
+      - id: MODAL_NOTIF_DIGEST
+        name: Notification Digest
+        trigger: Click "Digest"
+        function: showDigest()
+        api: GET /api/v1/notifications/digest
+        content:
+          - Grouped unread notifications by type/category
+
+    branches:
+      - target: DASHBOARD (via sidebar)
+      - target: TRANSACTIONS (notifications may link to transactions)
+
+  - id: PROFILE
+    name: Profile
+    file: src/PayGuard.Web/wwwroot/app/profile.js
+    entry_function: loadProfilePage()
+    state_view: profile
+    sidebar_visible: true
+    description: >
+      User profile page showing account info, trust score, escrow IDs,
+      device sessions, and password management.
+
+    ui_components:
+      - User info card (name, email, phone, username, member since)
+      - Email verification status (with "Verify" button if unverified)
+      - Phone verification status
+      - Trust score display
+      - Escrow ID display (with "Rotate" button)
+      - Active sessions / devices list
+      - "Change Password" button
+      - "Logout All Devices" button
+
+    modals:
+      - id: MODAL_CHANGE_PASSWORD
+        name: Change Password
+        trigger: Click "Change Password"
+        function: showChangePassword()
+        fields: [ currentPassword, newPassword, confirmPassword ]
+        api: POST /api/v1/auth/change-password { currentPassword, newPassword }
+        on_success: toast + close modal
+
+      - id: MODAL_VERIFY_EMAIL_PROFILE
+        name: Verify Email (from Profile)
+        trigger: Click "Verify" on email
+        function: showVerifyEmail() (from auth.js)
+        fields: [ otp (6 digits) ]
+        api: POST /api/v1/auth/verify-email { otp }
+        on_success: toast + refresh profile
+
+      - id: MODAL_STEP_UP_INITIATE
+        name: Step-Up Auth Initiation
+        trigger: Sensitive actions (e.g., escrow ID rotation)
+        function: showStepUpAuth()
+        api: POST /api/v1/auth/step-up/initiate
+        content: OTP sent to email/phone, shows verification step
+
+      - id: MODAL_STEP_UP_VERIFY
+        name: Step-Up Auth Verify
+        trigger: After OTP sent
+        function: showStepUpVerify()
+        fields: [ otp (6 digits) ]
+        api: POST /api/v1/auth/step-up/verify { otp, stepUpToken }
+        on_success: proceed with sensitive action
+
+      - id: MODAL_LOGOUT_ALL_CONFIRM
+        name: Logout All Devices Confirmation
+        trigger: Click "Logout All"
+        type: confirm()
+        api: POST /api/v1/auth/logout-all
+        on_success: toast + logout (force re-login)
+
+    branches:
+      - target: DASHBOARD (via sidebar)
+      - target: LOGIN (if password changed or logout all → force re-auth)
+
+  - id: MOCK_FLOW
+    name: Mock Flow — E2E Testing Wizard
+    file: src/PayGuard.Web/wwwroot/app/mock-flow.js
+    entry_function: loadMockFlow()
+    state_view: mock-flow
+    sidebar_visible: true
+    description: >
+      Complete mock escrow transaction flow for end-to-end testing.
+      Supports step-by-step guided wizard and one-click quick flows.
+      Creates transactions between mock counterparties.
+
+    ui_components:
+      - "Step Wizard" card (launches guided step wizard)
+      - "Quick Flow: Happy Path" button
+      - "Quick Flow: Dispute Path" button
+      - "Toggle Mock Actions" switch (state.showMockActions)
+      - Mock counterparty list
+
+    modals:
+      - id: MODAL_MOCK_WIZARD
+        name: Mock Flow Step Wizard
+        trigger: Click "Step Wizard"
+        function: showMockFlowWizard()
+        steps:
+          - step: 1
+            name: Choose Role
+            action: Select Buyer/Seller role for each side
+          - step: 2
+            name: Configure Escrow
+            action: Enter item, amount, counterparty
+            api: POST /api/v1/mock/create
+          - step: 3
+            name: Fund Escrow
+            api: POST /api/v1/mock/{id}/fund
+          - step: 4
+            name: Submit Dispatch
+            api: POST /api/v1/mock/{id}/dispatch
+          - step: 5
+            name: Confirm Delivery
+            api: POST /api/v1/mock/{id}/confirm-delivery
+          - step: 6
+            name: Release Funds
+            api: POST /api/v1/mock/{id}/release
+          - # Dispute branch:
+          - step: D1
+            name: Open Dispute
+            api: POST /api/v1/mock/{id}/dispute
+          - step: D2
+            name: Resolve Dispute
+            api: POST /api/v1/mock/{id}/resolve-dispute
+          - step: D3
+            name: Return Item
+            api: POST /api/v1/mock/{id}/return
+          - step: D4
+            name: Process Refund
+            api: POST /api/v1/mock/{id}/refund
+
+    quick_flows:
+      - id: QUICK_HAPPY_PATH
+        name: Happy Path
+        api: POST /api/v1/mock/run-all
+        body: { includeDispute: false }
+        on_complete: Show results summary modal
+
+      - id: QUICK_DISPUTE_PATH
+        name: Dispute Path
+        api: POST /api/v1/mock/run-all
+        body: { includeDispute: true }
+        on_complete: Show results summary modal
+
+    branches:
+      - target: DASHBOARD (via sidebar)
+      - target: TRANSACTIONS (mock flow results reference real transactions)
+
+# ============================================================================
+# 4. COMPLETE NAVIGATION FLOW MAP
+# ============================================================================
+# Legend:
+#   (S) = Server-side rendered page
+#   [screen] = SPA full-page view
+#   {modal} = Modal dialog/overlay
+#   ──> = navigation action
+#   --(guard)--> = conditional navigation with guard
+# ============================================================================
+
+navigation_flow:
+  - path: "Entry (unauthenticated)"
+    steps:
+      - "User visits any URL → fallback to app/index.html"
+      - "DOMContentLoaded → no token in localStorage"
+      - "[LOGIN] rendered"
+      - branches:
+          - "Login form success ──> [DASHBOARD]"
+          - "Create Account ──> Register Step 1 (NIN)"
+          - "Forgot Password ──> {Forgot Password Modal}"
+
+  - path: "Registration Flow"
+    steps:
+      - "[LOGIN] → Register Step 1: NIN Input"
+      - "├── Step 2: Set Email"
+      - "├── Step 3: Verify Email OTP"
+      - "├── Step 4: Set Phone"
+      - "├── Step 5: Verify Phone OTP"
+      - "└── Step 6: Set Credentials (username + password)"
+      - "    └── success ──> auto-login ──> [DASHBOARD]"
+
+  - path: "Entry (authenticated)"
+    steps:
+      - "User visits any URL → fallback to app/index.html"
+      - "DOMContentLoaded → pg_test_token in localStorage"
+      - "Verify token via GET /auth/profile"
+      - "On success ──> [DASHBOARD]"
+      - "On failure ──> [LOGIN]"
+
+  - path: "Dashboard → Transactions"
+    steps:
+      - "[DASHBOARD] ──> sidebar 'Transactions' or quick action ──> [TRANSACTIONS]"
+      - "In [TRANSACTIONS]:"
+      - "  ├── View row ──> {Transaction Detail}"
+      - "  │   ├── Fund ──> API call ──> refresh"
+      - "  │   ├── Dispatch ──> {Dispatch Form} ──> API ──> refresh"
+      - "  │   ├── Confirm Delivery ──> {Delivery PIN} ──> API ──> refresh"
+      - "  │   ├── Call Rider IVR ──> API ──> refresh"
+      - "  │   ├── Still Waiting ──> API ──> refresh"
+      - "  │   ├── Release Funds ──> confirm ──> API ──> close modal ──> refresh list"
+      - "  │   ├── Cancel ──> prompt ──> API ──> close modal ──> refresh list"
+      - "  │   ├── Open Dispute ──> {Dispute Form} ──> API ──> close modal ──> refresh list"
+      - "  │   ├── Submit Return Dispatch ──> {Return Dispatch} ──> API ──> refresh"
+      - "  │   ├── Confirm Return ──> {Return PIN} ──> API ──> refresh"
+      - "  │   ├── Dispute Return Condition ──> confirm ──> API ──> refresh"
+      - "  │   └── Enter DTMF Mock ──> {Mock DTMF} ──> API ──> refresh"
+
+  - path: "Dashboard → Payment Links (Seller only)"
+    steps:
+      - "[DASHBOARD] ──> sidebar 'Escrow' (only visible for Seller role)"
+      - "  Guard: if activeRole != 'Seller' ──> redirect to [DASHBOARD]"
+      - "[PAYMENT LINKS]"
+      - "  ├── Generate Link ──> {Verify Buyer} ──> {Create Link Form}"
+      - "  │   └── success ──> {Generated Link} with copy"
+      - "  └── (buyer side) {Verify Payment Link} ──> {Payment Link Detail}"
+      - "      └── Accept ──> API ──> creates escrow ──> [TRANSACTIONS]"
+
+  - path: "Dashboard → KYC"
+    steps:
+      - "[DASHBOARD] ──> sidebar 'KYC Verification' or quick action"
+      - "[KYC]"
+      - "  ├── Verify BVN ──> {BVN Verification}"
+      - "  └── Add Bank Account ──> {Bank Account Form}"
+
+  - path: "Dashboard → Disputes"
+    steps:
+      - "[DASHBOARD] ──> sidebar 'Disputes'"
+      - "[DISPUTES]"
+      - "  └── View ──> {Dispute Detail}"
+
+  - path: "Dashboard → Notifications"
+    steps:
+      - "[DASHBOARD] ──> sidebar 'Notifications'"
+      - "[NOTIFICATIONS]"
+      - "  ├── Mark All Read"
+      - "  ├── Preferences ──> {Notification Preferences}"
+      - "  └── Digest ──> {Notification Digest}"
+
+  - path: "Dashboard → Profile"
+    steps:
+      - "[DASHBOARD] ──> sidebar 'Profile'"
+      - "[PROFILE]"
+      - "  ├── Change Password ──> {Change Password}"
+      - "  ├── Verify Email ──> {Verify Email (profile)}"
+      - "  ├── Rotate Escrow ID ──> {Step-Up Auth} ──> API ──> refresh"
+      - "  ├── Logout All Devices ──> confirm ──> API ──> [LOGIN]"
+      - "  └── View Active Sessions (inline)"
+
+  - path: "Dashboard → Mock Flow"
+    steps:
+      - "[DASHBOARD] ──> sidebar 'Mock Flow'"
+      - "[MOCK FLOW]"
+      - "  ├── Step Wizard ──> {Mock Flow Wizard}"
+      - "  │   └── navigates steps 1-6 (happy) or 1→D1-D4 (dispute)"
+      - "  ├── Quick Flow: Happy Path ──> API ──> results"
+      - "  ├── Quick Flow: Dispute Path ──> API ──> results"
+      - "  └── Toggle Mock Actions ──> toggles state.showMockActions"
+
+  - path: "Role Switch (from any screen)"
+    steps:
+      - "Any authenticated screen ──> click role button in sidebar"
+      - "POST /api/v1/auth/switch-role { newRole }"
+      - "Update state.activeRole, state.token"
+      - "Re-render entire app with new role theme"
+      - "If switching to Buyer: 'Sell' section hides from sidebar"
+      - "If switching to Seller: 'Sell' section appears in sidebar"
+
+  - path: "Logout (from any screen)"
+    steps:
+      - "Any authenticated screen ──> click 'Sign Out' in sidebar footer"
+      - "Clear state.token, state.user, localStorage"
+      - "[LOGIN]"
+
+  - path: "Session Expiry (from any screen)"
+    steps:
+      - "Any API call returns 401"
+      - "Auto-call logout()"
+      - "[LOGIN]"
+
+  - path: "Payment Link Landing (Server, unauthenticated)"
+    steps:
+      - "Visit /pay/{token}"
+      - "Resolve payment link"
+      - "If valid: {Payment Link Landing} with Accept/Reject"
+      - "  └── Accept ──> redirect to /app/index.html ──> [LOGIN] or [DASHBOARD]"
+      - "If expired/invalid: {Payment Link Error}"
+
+# ============================================================================
+# 5. GUARD CONDITIONS & BRANCHING RULES
+# ============================================================================
+guards:
+  - id: AUTH_REQUIRED
+    type: global
+    description: All SPA views except LOGIN require valid JWT token
+    logic: |
+      IF state.token === null → renderLogin()
+      IF API returns 401 → logout() → renderLogin()
+      ELSE → proceed
+
+  - id: SELLER_ONLY
+    type: view-level
+    target: payment-links
+    logic: |
+      IF state.activeRole !== 'Seller' → switchView('dashboard')
+      IF state.user.escrowId === null → show warning banner (KYC incomplete)
+      ELSE → proceed
+
+  - id: KYC_PREREQUISITE
+    type: action-level
+    target: Generate Payment Link
+    logic: |
+      IF state.user.kycStatus !== 'Complete' → redirect to [KYC]
+      IF state.user.escrowId === null → show KYC requirement message
+      ELSE → proceed
+
+  - id: STEP_UP_REQUIRED
+    type: action-level
+    target: Rotate Escrow ID, Sensitive operations
+    server_middleware: RequireStepUpAttribute
+    logic: |
+      Initiate step-up → send OTP → verify OTP → proceed with action
+
+  - id: REGISTRATION_LOCKED
+    type: action-level
+    target: Register
+    server_middleware: LockdownMiddleware
+    logic: |
+      IF app config has registrationLockedUntil in the future
+      → show "Registration is currently locked" message
+      → block registration
+
+# ============================================================================
+# 6. API ENDPOINT REFERENCE (All endpoints consumed by screens)
+# ============================================================================
+api_endpoints:
+  auth:
+    - { method: POST, path: /auth/register, screen: LOGIN }
+    - { method: POST, path: /auth/set-email, screen: LOGIN }
+    - { method: POST, path: /auth/set-phone, screen: LOGIN }
+    - { method: POST, path: /auth/setup-credentials, screen: LOGIN }
+    - { method: POST, path: /auth/verify-email, screen: LOGIN }
+    - { method: POST, path: /auth/verify-phone, screen: LOGIN }
+    - { method: POST, path: /auth/login, screen: LOGIN }
+    - { method: POST, path: /auth/refresh, screen: GLOBAL }
+    - { method: POST, path: /auth/switch-role, screen: GLOBAL }
+    - { method: POST, path: /auth/change-password, screen: PROFILE }
+    - { method: POST, path: /auth/forgot-password, screen: LOGIN }
+    - { method: POST, path: /auth/reset-password, screen: LOGIN }
+    - { method: GET, path: /auth/profile, screen: GLOBAL }
+    - { method: POST, path: /auth/logout, screen: GLOBAL }
+    - { method: POST, path: /auth/logout-all, screen: PROFILE }
+    - { method: POST, path: /auth/step-up/initiate, screen: PROFILE }
+    - { method: POST, path: /auth/step-up/verify, screen: PROFILE }
+
+  escrow:
+    - { method: GET, path: /escrow, screen: TRANSACTIONS }
+    - { method: GET, path: /escrow/buyer-transactions, screen: TRANSACTIONS }
+    - { method: GET, path: /escrow/seller-transactions, screen: TRANSACTIONS }
+    - { method: GET, path: /escrow/{id}, screen: TRANSACTIONS (detail modal) }
+    - { method: POST, path: /escrow, screen: PAYMENT_LINKS }
+    - { method: POST, path: /escrow/{id}/fund, screen: TRANSACTIONS }
+    - { method: POST, path: /escrow/{id}/release, screen: TRANSACTIONS }
+    - { method: POST, path: /escrow/{id}/cancel, screen: TRANSACTIONS }
+    - { method: POST, path: /escrow/{id}/dispute, screen: TRANSACTIONS }
+
+  payment_links:
+    - { method: GET, path: /payment-links, screen: PAYMENT_LINKS }
+    - { method: POST, path: /payment-links, screen: PAYMENT_LINKS }
+    - { method: GET, path: /payment-links/{token}, screen: PAYMENT_LINKS }
+    - { method: POST, path: /payment-links/{token}/redeem, screen: PAYMENT_LINKS }
+    - { method: GET, path: /payment-links/analytics, screen: PAYMENT_LINKS }
+    - { method: GET, path: /payment-links/fee-preview, screen: PAYMENT_LINKS }
+    - { method: PUT, path: /payment-links/{id}, screen: PAYMENT_LINKS }
+    - { method: DELETE, path: /payment-links/{id}, screen: PAYMENT_LINKS }
+    - { method: GET, path: /escrow/resolve/{escrowId}, screen: PAYMENT_LINKS }
+
+  delivery:
+    - { method: GET, path: /delivery/{txnId}/delivery, screen: TRANSACTIONS }
+    - { method: GET, path: /delivery/{txnId}/return, screen: TRANSACTIONS }
+    - { method: POST, path: /delivery/{id}/submit-dispatch, screen: TRANSACTIONS }
+    - { method: POST, path: /delivery/{id}/confirm-delivery, screen: TRANSACTIONS }
+    - { method: POST, path: /delivery/{id}/trigger-dispatch-call, screen: TRANSACTIONS }
+    - { method: POST, path: /delivery/{id}/initiate-delivery-call, screen: TRANSACTIONS }
+    - { method: POST, path: /delivery/{id}/still-waiting, screen: TRANSACTIONS }
+    - { method: POST, path: /delivery/{id}/submit-return, screen: TRANSACTIONS }
+    - { method: POST, path: /delivery/{id}/confirm-return, screen: TRANSACTIONS }
+    - { method: POST, path: /delivery/{id}/dispute-return, screen: TRANSACTIONS }
+    - { method: POST, path: /delivery/mock-enter-dtmf, screen: TRANSACTIONS }
+
+  dispute:
+    - { method: GET, path: /dispute, screen: DISPUTES }
+    - { method: GET, path: /dispute/{id}, screen: DISPUTES }
+    - { method: POST, path: /dispute, screen: TRANSACTIONS }
+    - { method: POST, path: /dispute/{id}/message, screen: DISPUTES }
+    - { method: POST, path: /dispute/{id}/evidence, screen: DISPUTES }
+
+  kyc:
+    - { method: GET, path: /kyc/status, screen: KYC }
+    - { method: GET, path: /kyc/verification-status, screen: KYC }
+    - { method: POST, path: /kyc/verify-bvn, screen: KYC }
+    - { method: POST, path: /kyc/verify-bvn-with-face, screen: KYC }
+    - { method: POST, path: /kyc/bank-account, screen: KYC }
+    - { method: POST, path: /kyc/rotate-escrow-id, screen: PROFILE }
+
+  notifications:
+    - { method: GET, path: /notifications, screen: NOTIFICATIONS }
+    - { method: POST, path: /notifications/{id}/read, screen: NOTIFICATIONS }
+    - { method: GET, path: /notifications/preferences, screen: NOTIFICATIONS }
+    - { method: PUT, path: /notifications/preferences, screen: NOTIFICATIONS }
+    - { method: GET, path: /notifications/digest, screen: NOTIFICATIONS }
+
+  trust_score:
+    - { method: GET, path: /trust-score/me, screen: DASHBOARD }
+    - { method: POST, path: /score-appeal, screen: DASHBOARD }
+
+  mock:
+    - { method: POST, path: /mock/create, screen: MOCK_FLOW }
+    - { method: POST, path: /mock/{id}/fund, screen: MOCK_FLOW }
+    - { method: POST, path: /mock/{id}/dispatch, screen: MOCK_FLOW }
+    - { method: POST, path: /mock/{id}/confirm-delivery, screen: MOCK_FLOW }
+    - { method: POST, path: /mock/{id}/release, screen: MOCK_FLOW }
+    - { method: POST, path: /mock/{id}/dispute, screen: MOCK_FLOW }
+    - { method: POST, path: /mock/{id}/resolve-dispute, screen: MOCK_FLOW }
+    - { method: POST, path: /mock/{id}/return, screen: MOCK_FLOW }
+    - { method: POST, path: /mock/{id}/refund, screen: MOCK_FLOW }
+    - { method: POST, path: /mock/run-all, screen: MOCK_FLOW }
+    - { method: GET, path: /mock/counterparties, screen: MOCK_FLOW }
+
+  realtime_hubs:
+    - { path: /hubs/transaction, description: Real-time transaction status updates }
+    - { path: /hubs/notification, description: Real-time notification push }
+
+# ============================================================================
+# 7. TRANSACTION STATE MACHINE
+# ============================================================================
+# Maps the lifecycle of an escrow transaction and which actions are available
+# at each state, for each role.
+# ============================================================================
+transaction_state_machine:
+  states:
+    - state: PENDING_FUNDING
+      buyer_actions: [Fund, Cancel]
+      seller_actions: [View]
+
+    - state: FUNDED
+      buyer_actions: [View]
+      seller_actions: [View, Dispatch]
+
+    - state: DISPATCHED
+      buyer_actions: [View, Confirm Delivery, Call Rider IVR, Still Waiting, Open Dispute, Enter DTMF Mock]
+      seller_actions: [View, Initiate Delivery IVR]
+
+    - state: DELIVERED
+      buyer_actions: [View, Release Funds]
+      seller_actions: [View]
+
+    - state: COMPLETED
+      buyer_actions: [View]
+      seller_actions: [View]
+
+    - state: CANCELLED
+      buyer_actions: [View]
+      seller_actions: [View]
+
+    - state: DISPUTED
+      buyer_actions: [View]
+      seller_actions: [View]
+
+    - state: RESOLVED
+      buyer_actions: [View]
+      seller_actions: [View]
+
+    - state: DELIVERED_RETURN_PENDING
+      buyer_actions: [View]
+      seller_actions: [View, Submit Return Dispatch, Dispute Return Condition]
+
+    - state: RETURN_DISPATCHED
+      buyer_actions: [View, Confirm Return]
+      seller_actions: [View]
+
+    - state: RETURN_CONFIRMED
+      buyer_actions: [View]
+      seller_actions: [View, Dispute Return Condition]
+
+    - state: REFUNDED
+      buyer_actions: [View]
+      seller_actions: [View]
+
+# ============================================================================
+# 8. ESCROW STATUS DISPLAY MAPPING
+# ============================================================================
+status_display:
+  PENDING_FUNDING: { label: "Pending Funding", class: "status-warning", icon: clock }
+  FUNDED: { label: "Funded", class: "status-info", icon: check-circle }
+  DISPATCHED: { label: "Dispatched", class: "status-info", icon: send }
+  DELIVERED: { label: "Delivered", class: "status-success", icon: check-circle }
+  COMPLETED: { label: "Completed", class: "status-success", icon: check-circle }
+  CANCELLED: { label: "Cancelled", class: "status-muted", icon: x-circle }
+  DISPUTED: { label: "Disputed", class: "status-danger", icon: alert-triangle }
+  RESOLVED: { label: "Resolved", class: "status-warning", icon: flag }
+  DELIVERED_RETURN_PENDING: { label: "Return Pending", class: "status-warning", icon: clock }
+  RETURN_DISPATCHED: { label: "Return Dispatched", class: "status-info", icon: send }
+  RETURN_CONFIRMED: { label: "Return Confirmed", class: "status-success", icon: check-circle }
+  REFUNDED: { label: "Refunded", class: "status-success", icon: check-circle }
+
+# ============================================================================
+# 9. FILE INDEX (All source files that participate in the screen flow)
+# ============================================================================
+file_index:
+  - role: SPA Entry
+    path: src/PayGuard.Web/wwwroot/app/index.html
+
+  - role: Core Framework (state, routing, sidebar, API, modals)
+    path: src/PayGuard.Web/wwwroot/app/app.js
+
+  - role: Auth (login + 6-step registration)
+    path: src/PayGuard.Web/wwwroot/app/auth.js
+
+  - role: Dashboard
+    path: src/PayGuard.Web/wwwroot/app/dashboard.js
+
+  - role: Transactions + all transaction modals
+    path: src/PayGuard.Web/wwwroot/app/transactions.js
+
+  - role: Payment Links (seller create + buyer verify)
+    path: src/PayGuard.Web/wwwroot/app/escrow.js
+
+  - role: KYC Verification
+    path: src/PayGuard.Web/wwwroot/app/kyc.js
+
+  - role: Notifications
+    path: src/PayGuard.Web/wwwroot/app/notifications.js
+
+  - role: Disputes
+    path: src/PayGuard.Web/wwwroot/app/disputes.js
+
+  - role: Profile + password + step-up
+    path: src/PayGuard.Web/wwwroot/app/profile.js
+
+  - role: Mock Flow Wizard
+    path: src/PayGuard.Web/wwwroot/app/mock-flow.js
+
+  - role: Design System
+    path: src/PayGuard.Web/wwwroot/app/app.css
+
+  - role: Server: Payment Link Landing
+    path: src/PayGuard.Web/Views/PaymentLinks/PaymentLinkLanding.cshtml
+
+  - role: Server: Payment Link Error
+    path: src/PayGuard.Web/Views/PaymentLinks/PaymentLinkError.cshtml
+
+  - role: Server: Seller Dashboard
+    path: src/PayGuard.Web/Views/PaymentLinks/Dashboard.cshtml
+
+  - role: Server: App startup + route mapping
+    path: src/PayGuard.Web/Program.cs
+
+  - role: Server: API versioning convention
+    path: src/PayGuard.Web/Infrastructure/VersionPrefixConvention.cs
+
+  - role: Server: Step-up auth middleware
+    path: src/PayGuard.Web/Middleware/RequireStepUpAttribute.cs
+
+  - role: Server: Lockdown middleware
+    path: src/PayGuard.Web/Middleware/LockdownMiddleware.cs
+
+  - role: Server: Transaction SignalR Hub
+    path: src/PayGuard.Web/Hubs/TransactionHub.cs
+
+  - role: Server: Notification SignalR Hub
+    path: src/PayGuard.Web/Hubs/NotificationHub.cs

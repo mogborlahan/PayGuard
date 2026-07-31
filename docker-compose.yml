@@ -125,6 +125,43 @@ services:
       start_period: 15s
     restart: unless-stopped
 
+  payguard-web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: payguard-web
+    ports:
+      - "${WEB_API_PORT:-5001}:8080"
+    env_file:
+      - .env
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - CONNECTIONSTRINGS__DEFAULT=Host=postgres;Port=5432;Database=payguard;Username=payguard;Password=payguard_dev;Pooling=true
+      - CONNECTIONSTRINGS__REDIS=redis:6379,password=payguard_dev,abortConnect=False
+      - CONNECTIONSTRINGS__RABBITMQ=amqp://payguard:payguard_dev@rabbitmq:5672
+      - MINIO__ENDPOINT=minio:9000
+      - MINIO__ACCESSKEY=payguard
+      - MINIO__SECRETKEY=payguard_dev
+      - MINIO__USESSL=false
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      immudb:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/api/health/ready"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    restart: unless-stopped
+
 volumes:
   postgres_data:
   redis_data:
