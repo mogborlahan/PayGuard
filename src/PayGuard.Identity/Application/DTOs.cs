@@ -3,7 +3,19 @@ namespace PayGuard.Identity.Application;
 // ── Registration (NIN-only initial step) ───────────────────────
 public record RegisterCommand(
     string Nin,
-    string? DeviceId = null);
+    string? DeviceId = null,
+    bool ConsentToNinVerification = false);
+
+/// <summary>
+/// Result of NIN-only registration. Contains the registration token for subsequent
+/// steps plus the verified identity data (masked name + blurred photo) returned to
+/// the client so the user can confirm the NIN they entered belongs to them.
+/// </summary>
+public record RegisterResult(
+    string RegistrationToken,
+    string? FirstName = null,
+    string? LastName = null,
+    string? PhotoUrl = null);
 
 /// <summary>Sets the email on a pending registration, sends OTP.</summary>
 public record SetEmailCommand(

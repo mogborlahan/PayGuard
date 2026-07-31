@@ -7,7 +7,18 @@ async function loadDashboard() {
     const main = $('mainContent');
     const isBuyer = state.activeRole === 'Buyer';
     try {
-        const transactions = await apiGet('/escrow');
+        const [transactions, profile] = await Promise.all([
+            apiGet('/escrow'),
+            apiGet('/auth/profile').catch(function() { return null; }),
+        ]);
+
+        // Refresh profile state so the KYC status card / escrow IDs always
+        // reflect the latest verification state (not a stale login snapshot).
+        if (profile && state.user) {
+            if (profile.kycStatus) state.user.kycStatus = profile.kycStatus;
+            if (profile.escrowId) state.user.escrowId = profile.escrowId;
+            if (profile.buyerEscrowId) state.user.buyerEscrowId = profile.buyerEscrowId;
+        }
 
         const txns = Array.isArray(transactions) ? transactions : [];
         const activeTxns = txns.filter(t => !['Released','Cancelled','Refunded','Closed'].includes(t.status));

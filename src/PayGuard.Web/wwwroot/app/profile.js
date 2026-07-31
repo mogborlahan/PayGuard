@@ -15,8 +15,19 @@ async function loadProfilePage() {
     const u = state.user;
     const p = state.profile;
 
-    const hasEscrow = !!u.escrowId;
-    const hasBuyerEscrow = !!u.buyerEscrowId;
+    // §EscrowId disclosure: Escrow IDs are only displayed once verification is complete
+    // (BVN verified + payout bank account). Backend withholds them in the profile payload
+    // until then; this client-side check prevents stale cached IDs from showing.
+    // A backend-returned escrowId is authoritative (backend only returns it when verified),
+    // so we treat its presence as verified even if kycStatus hasn't loaded yet.
+    const kycStatusStr = u.kycStatus || p?.kycStatus;
+    // A backend-returned escrowId is authoritative only when the status hasn't loaded
+    // yet (fresh login before profile/kyc fetch). If any known non-verified status is
+    // present (Incomplete/NotSubmitted/Pending/Rejected), don't show stale cached IDs.
+    const kycVerified = kycStatusStr === 'Verified'
+        || (!kycStatusStr && (!!u.escrowId || !!u.buyerEscrowId));
+    const hasEscrow = kycVerified && !!u.escrowId;
+    const hasBuyerEscrow = kycVerified && !!u.buyerEscrowId;
     const formattedSellerEscrow = hasEscrow ? u.escrowId.replace(/^(.{4})(.{4})(.)$/, '$1-$2-$3') : '-';
     const formattedBuyerEscrow = hasBuyerEscrow ? u.buyerEscrowId.replace(/^(.{4})(.{4})(.)$/, '$1-$2-$3') : '-';
 
@@ -46,6 +57,9 @@ async function loadProfilePage() {
     main.innerHTML =
     '<div class="profile-page">'+
         '<div class="section-header"><h2> Profile</h2><div class="actions"><button class="btn btn-sm btn-outline" onclick="loadProfilePage()">'+iconSvg('refresh')+' Refresh</button></div></div>'+
+        (kycVerified ? '' : '<div class="card" style="padding:12px 16px;margin-bottom:12px;display:flex;gap:10px;align-items:center">'+
+            '<span style="font-size:16px">&#128274;</span>'+
+            '<div style="font-size:12px;color:var(--text-muted)"><strong>Escrow IDs locked</strong> — complete KYC verification (BVN + bank account) to receive your Escrow IDs.</div></div>')+
 
         '<div class="card">'+
             '<div class="profile-header" style="display:flex;align-items:center;gap:50px;padding:20px 24px">'+

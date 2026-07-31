@@ -14,15 +14,15 @@ namespace PayGuard.KYC.Infrastructure;
 /// known test NINs, BVNs, and phone numbers auto-pass without calling the real API.
 /// Face match also auto-passes for any test profile.
 ///
-/// Test profiles (auto-verify):    /// ┌────────┬──────────────┬──────────────┬──────────────┬───────────┬──────────┬─────────────────┐
-    /// │ #      │ NIN          │ BVN          │ Phone        │ FirstName │ LastName │ Bank Account    │
-    /// ├────────┼──────────────┼──────────────┼──────────────┼───────────┼──────────┼─────────────────┤
-    /// │ User 1 │ 91234567891  │ 22123456781  │ 09012345671  │ User      │ One      │ 0123456789/First│
-    /// │ User 2 │ 91234567892  │ 22123456782  │ 09012345672  │ User      │ Two      │ 0234567890/GTB  │
-    /// │ User 3 │ 91234567893  │ 22123456783  │ 09012345673  │ User      │ Three    │ 0345678901/UBA  │
-    /// │ User 4 │ 91234567894  │ 22123456784  │ 09012345674  │ User      │ Four     │ 0456789012/Access│
-    /// │ User 5 │ 91234567895  │ 22123456785  │ 09012345675  │ User      │ Five     │ 0567890123/Stanbic│
-    /// └────────┴──────────────┴──────────────┴──────────────┴───────────┴──────────┴─────────────────┘
+/// Test profiles (auto-verify):    /// ┌────────┬──────────────┬──────────────┬──────────────┬───────────┬───────────┬─────────────────┐
+    /// │ #      │ NIN          │ BVN          │ Phone        │ FirstName │ LastName  │ Bank Account    │
+    /// ├────────┼──────────────┼──────────────┼──────────────┼───────────┼───────────┼─────────────────┤
+    /// │ User 1 │ 91234567891  │ 22123456781  │ 09012345671  │ Adebayo   │ Okafor    │ 0123456789/First│
+    /// │ User 2 │ 91234567892  │ 22123456782  │ 09012345672  │ Chiamaka  │ Eze       │ 0234567890/GTB  │
+    /// │ User 3 │ 91234567893  │ 22123456783  │ 09012345673  │ Emeka     │ Okonkwo   │ 0345678901/UBA  │
+    /// │ User 4 │ 91234567894  │ 22123456784  │ 09012345674  │ Funmilayo │ Balogun   │ 0456789012/Access│
+    /// │ User 5 │ 91234567895  │ 22123456785  │ 09012345675  │ Ibrahim   │ Musa      │ 0567890123/Stanbic│
+    /// └────────┴──────────────┴──────────────┴──────────────┴───────────┴───────────┴─────────────────┘
 ///
 /// Fail-closed behavior (§2): if Prembly is unreachable and mock mode is off,
 /// all verification attempts return a failure result — never silently bypass.
@@ -47,11 +47,11 @@ public class PremblyIdentityAdapter : IIdentityVendorAdapter
     // Format: NIN -> { FirstName, LastName, DOB, Phone, BVN }
     private static readonly Dictionary<string, MockProfile> TestProfilesByNin = new()
     {
-        ["91234567891"] = new("User", "One", "1990-05-15", "09012345671", "22123456781"),
-        ["91234567892"] = new("User", "Two", "1988-11-22", "09012345672", "22123456782"),
-        ["91234567893"] = new("User", "Three", "1995-03-08", "09012345673", "22123456783"),
-        ["91234567894"] = new("User", "Four", "1992-07-30", "09012345674", "22123456784"),
-        ["91234567895"] = new("User", "Five", "1987-12-01", "09012345675", "22123456785"),
+        ["91234567891"] = new("Adebayo", "Okafor", "1990-05-15", "09012345671", "22123456781"),
+        ["91234567892"] = new("Chiamaka", "Eze", "1988-11-22", "09012345672", "22123456782"),
+        ["91234567893"] = new("Emeka", "Okonkwo", "1995-03-08", "09012345673", "22123456783"),
+        ["91234567894"] = new("Funmilayo", "Balogun", "1992-07-30", "09012345674", "22123456784"),
+        ["91234567895"] = new("Ibrahim", "Musa", "1987-12-01", "09012345675", "22123456785"),
     };
 
     // BVN -> Profile lookup
@@ -574,16 +574,16 @@ public class PremblyIdentityAdapter : IIdentityVendorAdapter
     // passes the name-crossmatch check (bank name vs verified identity).
     private static readonly Dictionary<string, string> MockBankAccounts = new()
     {
-        ["0123456789"] = "User One",
-        ["0234567890"] = "User Two",
-        ["0345678901"] = "User Three",
-        ["0456789012"] = "User Four",
-        ["0567890123"] = "User Five",
-        ["1012345678"] = "User One",
-        ["1023456789"] = "User Two",
-        ["1034567890"] = "User Three",
-        ["1045678901"] = "User Four",
-        ["1056789012"] = "User Five",
+        ["0123456789"] = "Adebayo Okafor",
+        ["0234567890"] = "Chiamaka Eze",
+        ["0345678901"] = "Emeka Okonkwo",
+        ["0456789012"] = "Funmilayo Balogun",
+        ["0567890123"] = "Ibrahim Musa",
+        ["1012345678"] = "Adebayo Okafor",
+        ["1023456789"] = "Chiamaka Eze",
+        ["1034567890"] = "Emeka Okonkwo",
+        ["1045678901"] = "Funmilayo Balogun",
+        ["1056789012"] = "Ibrahim Musa",
     };
 
     private BankAccountVerificationResult? TryMockBankAccountVerification(string accountNumber, string bankCode)
@@ -606,7 +606,7 @@ public class PremblyIdentityAdapter : IIdentityVendorAdapter
         return new BankAccountVerificationResult(
             IsVerified: true,
             AccountNumber: accountNumber,
-            AccountName: $"User {accountNumber[^1]}",
+            AccountName: $"Verified Customer {accountNumber[^1]}",
             BankCode: bankCode,
             VerificationReference: $"MOCK-BANK-{Guid.NewGuid():N}"[..20],
             ErrorMessage: null);

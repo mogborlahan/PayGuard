@@ -123,6 +123,12 @@ public class KYCController : BaseController
             user.PhoneVerified, user.EmailVerified,
             user.BvnVerified, bankAccountAdded);
 
+        // §EscrowId disclosure: only expose Escrow IDs once verification is complete
+        // (BVN verified + payout bank account supplied). Withheld until then.
+        var verificationComplete = user.BvnVerified && bankAccountAdded;
+        var escrowId = verificationComplete ? user.EscrowId : null;
+        var buyerEscrowId = verificationComplete ? user.BuyerEscrowId : null;
+
         return Ok(new
         {
             ninVerified = user.NinVerified,
@@ -139,9 +145,9 @@ public class KYCController : BaseController
             trustScore = currentBuyerScore,
             buyerTrustScore = currentBuyerScore,
             kycStatus = user.KYCStatus.ToString(),
-            hasEscrowId = !string.IsNullOrEmpty(user.EscrowId) || !string.IsNullOrEmpty(user.BuyerEscrowId),
-            escrowId = user.EscrowId,
-            buyerEscrowId = user.BuyerEscrowId,
+            hasEscrowId = !string.IsNullOrEmpty(escrowId) || !string.IsNullOrEmpty(buyerEscrowId),
+            escrowId = escrowId,
+            buyerEscrowId = buyerEscrowId,
             scoring = new
             {
                 ninLiveness = user.NinVerified && user.FaceMatched ? KycScoreCalculator.NinPlusLivenessScore : 0,
@@ -643,6 +649,7 @@ public class KYCController : BaseController
             verificationRef = user.BankVerificationRef,
             isVerified = true,
             kycStatus = user.KYCStatus.ToString(),
+            // Verification is complete now that the bank account is set — IDs may be disclosed
             escrowId = user.EscrowId,
             buyerEscrowId = user.BuyerEscrowId
         });

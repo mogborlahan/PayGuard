@@ -75,9 +75,17 @@ public class AuthService
     /// Creates a pending user from NIN only. No email/password required yet.
     /// Returns a registration token that must be used in subsequent steps
     /// (set-email, verify-email-otp, setup-credentials) to complete registration.
+    /// Also returns the NIN-verified identity data (name + photo) so the client
+    /// can show the user a masked confirmation of who the NIN belongs to.
+    /// Requires explicit consent to verify the NIN with NIMC (§3.3).
     /// </summary>
-    public async Task<Result<string>> RegisterAsync(RegisterCommand command)
+    public async Task<Result<RegisterResult>> RegisterAsync(RegisterCommand command)
     {
+        // Consent gate (§3.3): registration cannot proceed without explicit consent
+        if (!command.ConsentToNinVerification)
+            return Result.Failure<RegisterResult>(
+                "You must consent to NIN verification with NIMC to create an account.");
+
         // Check NIN not already used on a completed account
         var existingNin = await _userManager.Users
             .FirstOrDefaultAsync(u => u.NinNumber == command.Nin);
@@ -91,7 +99,7 @@ public class AuthService
             }
             else
             {
-                return Result.Failure<string>("This NIN is already registered on another account");
+                return Result.Failure<RegisterResult>("This NIN is already registered on another account");
             }
         }
 
@@ -99,7 +107,7 @@ public class AuthService
         {
             UserName = Guid.NewGuid().ToString("N")[..16], // temporary username
             Email = $"temp-{Guid.NewGuid():N}@pending.payguard.local", // temporary email for Identity validation
-            FirstName = "User",
+            FirstName = "User", // placeholder — replaced by NIN-verified name below
             LastName = string.Empty,
             DeviceId = command.DeviceId,
             NinNumber = command.Nin,
@@ -111,13 +119,16 @@ public class AuthService
         if (!result.Succeeded)
         {
             var errors = string.Join("; ", result.Errors.Select(e => e.Description));
-            return Result.Failure<string>(errors);
+            return Result.Failure<RegisterResult>(errors);
         }
 
         // Auto-verify NIN as part of stage one registration
         // The NIN was entered by the user during registration — verify it immediately
         // so the KYC page doesn't ask the user to re-verify it.
         // In mock mode, known test NINs (91234567891-5) auto-pass.
+        string? verifiedFirstName = null;
+        string? verifiedLastName = null;
+        string? verifiedPhotoUrl = null;
         try
         {
             var ninResult = await _identityVendor.VerifyNinAsync(command.Nin);
@@ -126,18 +137,28 @@ public class AuthService
                 user.NinVerified = true;
                 user.NinVerificationRef = ninResult.VerificationReference;
 
+                // Store the NIN-verified name as the user's real name (replaces "User" placeholder)
+                verifiedFirstName = ninResult.FirstName;
+                verifiedLastName = ninResult.LastName;
+                if (!string.IsNullOrWhiteSpace(verifiedFirstName))
+                    user.FirstName = verifiedFirstName;
+                if (!string.IsNullOrWhiteSpace(verifiedLastName))
+                    user.LastName = verifiedLastName;
+
                 // If Prembly returned a photo, we consider face match/liveness auto-completed
                 // since the NIN verification confirms identity with biometric data
                 if (!string.IsNullOrWhiteSpace(ninResult.PhotoUrl))
                 {
                     user.FaceMatched = true;
                     user.FaceMatchRef = $"NIN-{ninResult.VerificationReference}";
+                    verifiedPhotoUrl = ninResult.PhotoUrl;
                 }
 
                 await _userManager.UpdateAsync(user);
                 _logger.LogInformation(
-                    "NIN auto-verified during registration for user {UserId}: ref={Ref}, faceMatch={FaceMatch}",
-                    user.Id, ninResult.VerificationReference, user.FaceMatched);
+                    "NIN auto-verified during registration for user {UserId}: ref={Ref}, faceMatch={FaceMatch}, name={Name}",
+                    user.Id, ninResult.VerificationReference, user.FaceMatched,
+                    $"{verifiedFirstName} {verifiedLastName}".Trim());
             }
             else
             {
@@ -164,7 +185,11 @@ public class AuthService
         _logger.LogInformation("NIN-only registration created for NIN={Nin}, UserId={UserId}",
             command.Nin[..3] + "***", user.Id);
 
-        return Result.Success(regToken);
+        return Result.Success(new RegisterResult(
+            regToken,
+            verifiedFirstName ?? user.FirstName,
+            verifiedLastName ?? user.LastName,
+            verifiedPhotoUrl));
     }
 
     // ── Set Email on Pending Registration ────────────────────────────
@@ -317,15 +342,9 @@ public class AuthService
         await _userManager.AddToRoleAsync(user, "Buyer");
         await _userManager.AddToRoleAsync(user, "Seller");
 
-        // Generate EscrowId (public identifier for payment link sharing) if not already set
-        if (string.IsNullOrEmpty(user.EscrowId))
-        {
-            user.EscrowId = EscrowIdGenerator.Generate();
-        }
-        if (string.IsNullOrEmpty(user.BuyerEscrowId))
-        {
-            user.BuyerEscrowId = EscrowIdGenerator.Generate();
-        }
+        // NOTE: Escrow IDs are intentionally NOT generated at registration time anymore.
+        // They are minted only when KYC verification completes (BVN + bank account) via
+        // TryCompleteKycFromComponents, and withheld from API responses until then.
         await _userManager.UpdateAsync(user);
 
         // Issue JWT
@@ -733,6 +752,13 @@ public class AuthService
         var roles = await _userManager.GetRolesAsync(user);
         var primaryRole = roles.FirstOrDefault() ?? "Buyer";
 
+        // §EscrowId disclosure: Escrow IDs are only exposed once verification is complete
+        // (BVN verified + payout bank account supplied). Until then they are withheld
+        // from the profile payload even if a value exists internally.
+        var verificationComplete = user.BvnVerified && !string.IsNullOrWhiteSpace(user.BankAccountNumber);
+        var escrowId = verificationComplete ? user.EscrowId : null;
+        var buyerEscrowId = verificationComplete ? user.BuyerEscrowId : null;
+
         return Result.Success(new UserProfileResult(
             user.Id,
             user.Email ?? string.Empty,
@@ -745,7 +771,7 @@ public class AuthService
             user.CreatedAt,
             user.Username,
             user.DeviceId,
-            user.EscrowId,
+            escrowId,
             roles.ToList(),
             user.NinVerified,
             user.BvnVerified,
@@ -756,7 +782,7 @@ public class AuthService
             user.BankName,
             user.BankAccountNumber,
             user.BankAccountName,
-            user.BuyerEscrowId));
+            buyerEscrowId));
     }
 
     /// <summary>

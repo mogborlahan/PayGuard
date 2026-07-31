@@ -5,7 +5,9 @@ namespace PayGuard.Shared.DTOs;
 public record RegisterRequest(
     [Required, StringLength(11, MinimumLength = 11, ErrorMessage = "NIN must be exactly 11 digits"), RegularExpression(@"^\d{11}$", ErrorMessage = "NIN must be exactly 11 digits")]
     string Nin,
-    string? DeviceId = null);
+    string? DeviceId = null,
+    [Required(ErrorMessage = "You must consent to NIN verification to create an account")]
+    bool ConsentToNinVerification = false);
 
 public record SetEmailRequest(
     [Required] string RegistrationToken,

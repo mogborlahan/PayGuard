@@ -55,10 +55,14 @@ public class AuthController : BaseController
             return BadRequest(new ErrorResponse(
                 "New account registration is temporarily disabled. Please try again later.", 400));
 
-        var result = await _authService.RegisterAsync(new RegisterCommand(request.Nin, request.DeviceId));
+        var result = await _authService.RegisterAsync(new RegisterCommand(request.Nin, request.DeviceId, request.ConsentToNinVerification));
 
         return result.IsSuccess
-            ? Ok(new RegisterResponse(result.Value!))
+            ? Ok(new RegisterResponse(
+                result.Value!.RegistrationToken,
+                result.Value.FirstName,
+                result.Value.LastName,
+                result.Value.PhotoUrl))
             : BadRequest(new ErrorResponse(result.Error!, 400));
     }
 

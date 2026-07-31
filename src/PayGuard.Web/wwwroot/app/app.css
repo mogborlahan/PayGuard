@@ -754,6 +754,143 @@ body {
     padding-right: 30px;
 }
 
+/* ── Searchable Bank Dropdown ──────────────────────────────── */
+.bank-search-wrap {
+    position: relative;
+}
+
+/* The field looks like a plain text input with a dropdown caret affordance */
+.bank-search-wrap input {
+    padding-right: 34px;
+    cursor: pointer;
+}
+
+.bank-search-wrap::after {
+    content: '';
+    position: absolute;
+    right: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 0;
+    height: 0;
+    border-left: 5px solid transparent;
+    border-right: 5px solid transparent;
+    border-top: 6px solid var(--text-dim);
+    pointer-events: none;
+}
+
+.bank-search-list {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    max-height: 220px;
+    overflow-y: auto;
+    background: var(--bg-input, #0f1620);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    z-index: 50;
+}
+
+.bank-search-item {
+    display: block;
+    width: 100%;
+    text-align: left;
+    padding: 9px 12px;
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid var(--border);
+    color: var(--text);
+    font-size: 13px;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background 0.12s ease;
+}
+
+.bank-search-item:last-child {
+    border-bottom: none;
+}
+
+.bank-search-item:hover {
+    background: var(--bg-hover, rgba(99, 102, 241, 0.12));
+}
+
+.bank-search-item.active {
+    background: var(--accent);
+    color: #fff;
+}
+
+.bank-search-empty {
+    padding: 12px;
+    color: var(--text-dim);
+    font-size: 12px;
+    text-align: center;
+}
+
+/* ── NIN Verification Consent & Confirmation ─────────────── */
+.consent-box {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    background: var(--bg-card, #141b27);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px;
+    margin-bottom: 16px;
+}
+
+.consent-box input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    margin-top: 2px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+}
+
+.consent-box label {
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-secondary, #cbd5e1);
+    margin: 0;
+    cursor: pointer;
+}
+
+.nin-confirm {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    background: var(--bg-card, #141b27);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+    margin-bottom: 16px;
+}
+
+.nin-confirm-photo {
+    width: 72px;
+    height: 72px;
+    border-radius: 12px;
+    object-fit: cover;
+    filter: blur(10px);
+    background: var(--bg-input, #0f1620);
+    border: 1px solid var(--border);
+    flex-shrink: 0;
+}
+
+.nin-confirm-info .nin-masked-name {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text);
+    letter-spacing: 0.5px;
+}
+
+.nin-confirm-info .nin-masked-sub {
+    font-size: 11px;
+    color: var(--text-dim);
+    margin-top: 4px;
+}
+
 .select-wrapper::after {
     content: '';
     position: absolute;

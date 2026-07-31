@@ -13,6 +13,7 @@ using PayGuard.Escrow.Infrastructure;
 using PayGuard.Payments.Infrastructure;
 using PayGuard.Shared.DTOs;
 using PayGuard.Shared.Enums;
+using PayGuard.Shared.Infrastructure;
 
 namespace PayGuard.AdminApi.Controllers;
 
@@ -678,7 +679,19 @@ public class MockController : AdminBaseController
             UserType = UserType.Backend,
             CreatedAt = DateTime.UtcNow,
             KYCStatus = KYCStatus.Verified,
-            TrustScore = 70
+            TrustScore = 70,
+            // Verification-complete mock user: mint Escrow IDs + verified flags so
+            // profile/verification-status responses expose the IDs (gated on completeness).
+            EscrowId = EscrowIdGenerator.Generate(),
+            BuyerEscrowId = EscrowIdGenerator.Generate(),
+            NinVerified = true,
+            BvnVerified = true,
+            FaceMatched = true,
+            EmailVerified = true,
+            PhoneVerified = true,
+            BankName = "GTBank",
+            BankAccountNumber = "0123456789",
+            BankAccountName = $"{firstName} {lastName}"
         };
 
         var createResult = await _userManager.CreateAsync(user, MockPassword);

@@ -164,8 +164,11 @@ function showRegisterForm() {
             showRegStep5(); // phone OTP entry
         } else if (regState.step === 4) {
             showRegStep4(); // phone number entry
-        } else if (regState.email) {
+        } else if (regState.step === 3 && regState.email) {
             showRegStep3(); // email OTP entry
+        } else if (regState.step === 2 && !regState.email) {
+            // NIN verified but identity confirmation not yet acknowledged — show it again
+            showRegNinConfirm();
         } else {
             showRegStep2(); // have token but no email yet
         }
@@ -178,15 +181,19 @@ function showRegisterForm() {
     showRegStep1();
 }
 
-// Step 1: NIN only
+// Step 1: NIN + consent to verify with NIMC
 function showRegStep1() {
     $('loginFormContainer').innerHTML =
         '<form id="registerForm">'+
             '<div style="margin-bottom:16px">'+
                 '<h3 style="margin:0 0 4px">Step 1 of 5: Create Account</h3>'+
-                '<p style="color:var(--text-muted);font-size:12px;margin:0">Enter your NIN to get started.</p>'+
+                '<p style="color:var(--text-muted);font-size:12px;margin:0">Enter your NIN to get started. Your NIN is verified with NIMC to retrieve your name and photograph for identity verification.</p>'+
             '</div>'+
             '<div class="form-group"><label>NIN (11 digits)</label><input type="text" id="regNin" placeholder="91234567891" maxlength="11" pattern="[0-9]{11}" autocomplete="off"><div class="field-error" id="FE_regNin"></div></div>'+
+            '<div class="consent-box">'+
+                '<input type="checkbox" id="regNinConsent">'+
+                '<label for="regNinConsent">I authorize PayGuard to verify my NIN with NIMC to retrieve my name and photograph for identity verification.</label>'+
+            '</div>'+
             '<button type="submit" class="btn btn-primary btn-full btn-lg" id="registerBtn">Continue</button>'+
         '</form>'+
         '<p id="loginError" style="display:none;color:var(--danger);font-size:13px;margin-top:12px"></p>';
@@ -199,19 +206,29 @@ function showRegStep1() {
             err.style.display = 'block';
             return;
         }
-        btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Creating account...';
+        if (!$('regNinConsent')?.checked) {
+            err.textContent = 'You must consent to NIN verification to create an account';
+            err.style.display = 'block';
+            return;
+        }
+        btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Verifying NIN...';
         err.style.display = 'none';
         clearFieldErrors();
         const res = await apiPost('/auth/register', {
             nin: nin,
             deviceId: getDeviceId(),
+            consentToNinVerification: true,
         });
         if (res && res.registrationToken) {
             regState.registrationToken = res.registrationToken;
+            regState.ninFirstName = res.firstName || '';
+            regState.ninLastName = res.lastName || '';
+            regState.ninPhotoUrl = res.photoUrl || '';
+            regState.nin = nin;
             regState.step = 2;
             saveRegProgress();
-            toast('Account created! Now set your email.', 'success');
-            showRegStep2();
+            // Show masked identity confirmation before proceeding
+            showRegNinConfirm();
         } else {
             if (state.lastValidationErrors) {
                 showFieldErrors(state.lastValidationErrors);
@@ -223,6 +240,45 @@ function showRegStep1() {
             btn.disabled = false; btn.textContent = 'Continue';
         }
     });
+}
+
+// Step 1b: Masked NIN identity confirmation (name keeps first 3 letters, photo blurred)
+function showRegNinConfirm() {
+    const firstName = regState.ninFirstName || '';
+    const lastName = regState.ninLastName || '';
+    const photoUrl = regState.ninPhotoUrl || '';
+    const hasIdentity = firstName || lastName || photoUrl;
+
+    $('loginFormContainer').innerHTML =
+        '<div style="margin-bottom:16px">'+
+            '<h3 style="margin:0 0 4px">Confirm Your Identity</h3>'+
+            '<p style="color:var(--text-muted);font-size:12px;margin:0">We found a NIN record. Please confirm it is yours before continuing. For your privacy, names are partially masked and the photo is blurred.</p>'+
+        '</div>'+
+        (hasIdentity
+            ? '<div class="nin-confirm">'+
+                (photoUrl ? '<img class="nin-confirm-photo" src="'+esc(photoUrl)+'" alt="NIN photo (blurred)" onerror="this.style.display=\'none\'">' : '<div class="nin-confirm-photo" style="display:flex;align-items:center;justify-content:center;color:var(--text-dim);font-size:10px;filter:none">No photo</div>')+
+                '<div class="nin-confirm-info">'+
+                    '<div class="nin-masked-name">'+esc(maskNinName(firstName))+' '+esc(maskNinName(lastName))+'</div>'+
+                    '<div class="nin-masked-sub">NIN ending '+esc(String(regState.nin||'').slice(-4))+'</div>'+
+                '</div>'+
+            '</div>'
+            : '')+
+        '<div class="modal-actions" style="justify-content:space-between;margin-top:8px">'+
+            '<button class="btn btn-outline" onclick="restartRegistration()">Not Me</button>'+
+            '<button class="btn btn-primary" id="ninConfirmBtn" onclick="proceedAfterNinConfirm()">Yes, Continue</button></div>'+
+        '<p id="loginError" style="display:none;color:var(--danger);font-size:13px;margin-top:12px"></p>';
+}
+
+// Masks a name keeping the first 3 letters (e.g. Adebayo → Ade••••)
+function maskNinName(name) {
+    if (!name) return '';
+    if (name.length <= 3) return name + '***';
+    return name.substring(0, 3) + '\u2022\u2022\u2022';
+}
+
+function proceedAfterNinConfirm() {
+    toast('Identity confirmed! Now set your email.', 'success');
+    showRegStep2();
 }
 
 // Step 2: Set email + OTP verification
@@ -547,4 +603,5 @@ Object.assign(window, {
     renderLogin, showLoginForm, showRegisterForm, renderApp,
     showVerifyEmail, verifyEmail,
     togglePwReveal,
+    showRegNinConfirm, proceedAfterNinConfirm, maskNinName,
 });

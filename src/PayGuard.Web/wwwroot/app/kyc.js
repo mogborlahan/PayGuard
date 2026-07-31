@@ -167,26 +167,32 @@ async function submitBvnVerification() {
     }
 }
 
-//  Bank Account Setup Modal 
+//  Bank Account Setup Modal — searchable bank dropdown 
+// Banks are filtered live as the user types; selecting one fills the field.
+const PAYGUARD_BANKS = [
+    'Access Bank', 'Citibank', 'Ecobank', 'Fidelity Bank', 'First Bank',
+    'First City Monument Bank (FCMB)', 'Globus Bank', 'GTBank', 'Heritage Bank',
+    'Jaiz Bank', 'Keystone Bank', 'Kuda Bank', 'Moniepoint', 'OPay',
+    'Polaris Bank', 'Providus Bank', 'Stanbic IBTC Bank', 'Standard Chartered',
+    'Sterling Bank', 'Suntrust Bank', 'Titan Trust Bank', 'Union Bank',
+    'United Bank for Africa (UBA)', 'Unity Bank', 'VFD Microfinance Bank',
+    'Wema Bank', 'Zenith Bank'
+];
+
+let kycSelectedBank = '';
+
 function showBankAccountForm() {
     clearFieldErrors();
-    const banks = [
-        'Access Bank', 'Citibank', 'Ecobank', 'Fidelity Bank', 'First Bank',
-        'First City Monument Bank (FCMB)', 'Globus Bank', 'GTBank', 'Heritage Bank',
-        'Jaiz Bank', 'Keystone Bank', 'Kuda Bank', 'Moniepoint', 'OPay',
-        'Polaris Bank', 'Providus Bank', 'Stanbic IBTC Bank', 'Standard Chartered',
-        'Sterling Bank', 'Suntrust Bank', 'Titan Trust Bank', 'Union Bank',
-        'United Bank for Africa (UBA)', 'Unity Bank', 'VFD Microfinance Bank',
-        'Wema Bank', 'Zenith Bank'
-    ];
-    const bankOptions = banks.map(b => '<option value="'+esc(b)+'">'+esc(b)+'</option>').join('');
+    kycSelectedBank = '';
     
     openModal(500,
         '<h3> Add Payout Bank Account</h3>'+
         '<p style="color:var(--text-muted);font-size:13px;margin-bottom:16px">Add your bank account to receive payouts. The name on this account MUST match your verified BVN/NIN name.</p>'+
-        '<div class="form-group"><label>Bank Name *</label><div class="select-wrapper"><select id="kycBank">'+
-            '<option value="">Select your bank...</option>'+bankOptions+
-        '</select><div class="field-error" id="FE_kycBank"></div></div></div>'+
+        '<div class="form-group"><label>Bank Name *</label><div class="bank-search-wrap">'+
+            '<input type="text" id="kycBankSearch" placeholder="Select or search your bank..." autocomplete="off" onclick="showBankList()" onfocus="showBankList()" oninput="filterBanks()">'+
+            '<div class="bank-search-list" id="kycBankList"></div>'+
+            '<input type="hidden" id="kycBank" value="">'+
+            '<div class="field-error" id="FE_kycBank"></div></div></div>'+
         '<div class="form-group"><label>Account Number * (10 digits)</label>'+
         '<input type="text" id="kycAccountNum" placeholder="0123456789" maxlength="10" pattern="[0-9]{10}"><div class="field-error" id="FE_kycAccountNum"></div></div>'+
         '<div class="form-group"><label>Account Holder Name (optional — verified via Prembly)</label>'+
@@ -195,10 +201,72 @@ function showBankAccountForm() {
             '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'+
             '<button class="btn btn-primary" onclick="submitBankAccount()"> Save Account</button></div>'
     );
+
+    // Dropdown stays closed until the field is clicked/focused.
+    // showBankList() opens it; filterBanks() live-filters while typing.
 }
 
+// Renders the filtered bank list; empty query shows all banks.
+function renderBankList(query) {
+    const list = $('kycBankList');
+    if (!list) return;
+    const q = (query || '').trim().toLowerCase();
+    const filtered = q
+        ? PAYGUARD_BANKS.filter(function(b) { return b.toLowerCase().indexOf(q) !== -1; })
+        : PAYGUARD_BANKS;
+    if (filtered.length === 0) {
+        list.innerHTML = '<div class="bank-search-empty">Not found — no bank matches "'+esc(query)+'"</div>';
+        return;
+    }
+    list.innerHTML = filtered.map(function(b) {
+        return '<button type="button" class="bank-search-item'+(b === kycSelectedBank ? ' active' : '')+'" onclick="selectBank(\''+b.replace(/'/g, "\\'")+'\')">'+esc(b)+'</button>';
+    }).join('');
+}
+
+// Opens the dropdown. Empty query → all banks; otherwise filtered by current input.
+function showBankList() {
+    const search = $('kycBankSearch');
+    renderBankList(search ? search.value : '');
+}
+
+function filterBanks() {
+    renderBankList($('kycBankSearch')?.value || '');
+}
+
+function selectBank(name) {
+    kycSelectedBank = name;
+    const search = $('kycBankSearch');
+    const hidden = $('kycBank');
+    if (search) search.value = name;
+    if (hidden) hidden.value = name;
+    // Close the dropdown after a selection
+    const list = $('kycBankList');
+    if (list) list.innerHTML = '';
+    // Clear the field error (if any) for the bank selector
+    const fe = $('FE_kycBank');
+    if (fe) fe.textContent = '';
+}
+
+// Hide the dropdown when clicking outside the search wrapper
+function closeBankListOnOutside(e) {
+    const wrap = document.querySelector('.bank-search-wrap');
+    if (wrap && !wrap.contains(e.target)) {
+        const list = $('kycBankList');
+        if (list) list.innerHTML = '';
+    }
+}
+
+document.addEventListener('click', closeBankListOnOutside);
+
+document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') {
+        const list = $('kycBankList');
+        if (list) list.innerHTML = '';
+    }
+});
+
 async function submitBankAccount() {
-    const bank = $('kycBank')?.value;
+    const bank = $('kycBank')?.value || kycSelectedBank;
     const accountNum = $('kycAccountNum')?.value?.trim();
     const accountName = $('kycAccountName')?.value?.trim() || null;
     if (!bank) { toast('Select your bank', 'warning'); return; }
@@ -222,4 +290,5 @@ Object.assign(window, {
     loadKyc,
     showBvnVerification, submitBvnVerification,
     showBankAccountForm, submitBankAccount,
+    showBankList, filterBanks, selectBank,
 });

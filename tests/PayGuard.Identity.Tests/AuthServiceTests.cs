@@ -117,6 +117,19 @@ public class AuthServiceTests
     // ── Register ───────────────────────────────────────────────────────────
 
     [Fact]
+    public async Task RegisterAsync_WithoutConsent_ReturnsFailure()
+    {
+        var emptyUsers = new TestAsyncEnumerable<ApplicationUser>(new List<ApplicationUser>());
+        _userManager.Setup(x => x.Users).Returns(() => emptyUsers);
+
+        var command = new RegisterCommand("12345678901", ConsentToNinVerification: false);
+        var result = await _authService.RegisterAsync(command);
+
+        Assert.True(result.IsFailure);
+        Assert.Contains("consent", result.Error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task RegisterAsync_WhenNinAlreadyExists_ReturnsFailure()
     {
         // UserManager.Users must support async queries (RegisterAsync queries Users.FirstOrDefaultAsync by NIN)
@@ -131,7 +144,7 @@ public class AuthServiceTests
         var queryable = new TestAsyncEnumerable<ApplicationUser>(userList);
         _userManager.Setup(x => x.Users).Returns(() => queryable);
 
-        var command = new RegisterCommand("12345678901");
+        var command = new RegisterCommand("12345678901", ConsentToNinVerification: true);
         var result = await _authService.RegisterAsync(command);
 
         Assert.True(result.IsFailure);
@@ -151,11 +164,11 @@ public class AuthServiceTests
         _redisDb.Setup(x => x.StringSetAsync(It.IsAny<RedisKey>(), It.IsAny<RedisValue>(), It.IsAny<TimeSpan>(), It.IsAny<bool>(), It.IsAny<When>(), It.IsAny<CommandFlags>()))
                 .ReturnsAsync(true);
 
-        var command = new RegisterCommand("12345678901");
+        var command = new RegisterCommand("12345678901", ConsentToNinVerification: true);
         var result = await _authService.RegisterAsync(command);
 
         Assert.True(result.IsSuccess);
-        Assert.False(string.IsNullOrEmpty(result.Value)); // Returns a registration token
+        Assert.False(string.IsNullOrEmpty(result.Value!.RegistrationToken)); // Returns a registration token
     }
 
     // ── Login ──────────────────────────────────────────────────────────────

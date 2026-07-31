@@ -10,6 +10,7 @@ using PayGuard.Escrow.Infrastructure;
 using PayGuard.Identity.Domain;
 using PayGuard.Shared.DTOs;
 using PayGuard.Shared.Enums;
+using PayGuard.Shared.Infrastructure;
 using PayGuard.Web.Hubs;
 using Microsoft.AspNetCore.SignalR;
 
@@ -34,9 +35,11 @@ public class MockFlowController : BaseController
     private readonly ILogger<MockFlowController> _logger;
 
     private const string MockPassword = "Test@123";
+    // Realistic mock identity names (per product decision): NIN/BVN profiles use
+    // real-looking names instead of "Mock User". Mock users mirror those profiles.
     private static readonly (string Email, string First, string Last, string Role)[] MockUsers = [
-        ("mock.seller@payguard.test", "Mock", "Seller", "Seller"),
-        ("mock.buyer@payguard.test", "Mock", "Buyer", "Buyer"),
+        ("mock.seller@payguard.test", "Emeka", "Nwosu", "Seller"),
+        ("mock.buyer@payguard.test", "Chioma", "Adeyemi", "Buyer"),
     ];
 
     public MockFlowController(
@@ -75,7 +78,19 @@ public class MockFlowController : BaseController
             UserType = UserType.Backend,
             CreatedAt = DateTime.UtcNow,
             KYCStatus = KYCStatus.Verified,
-            TrustScore = 70
+            TrustScore = 70,
+            // Verification-complete mock user: mint Escrow IDs + verified flags so
+            // profile/verification-status responses expose the IDs (gated on completeness).
+            EscrowId = EscrowIdGenerator.Generate(),
+            BuyerEscrowId = EscrowIdGenerator.Generate(),
+            NinVerified = true,
+            BvnVerified = true,
+            FaceMatched = true,
+            EmailVerified = true,
+            PhoneVerified = true,
+            BankName = "GTBank",
+            BankAccountNumber = "0123456789",
+            BankAccountName = $"{firstName} {lastName}"
         };
 
         var createResult = await _userManager.CreateAsync(user, MockPassword);

@@ -102,13 +102,13 @@ public class PremblyIdentityAdapterMockTests
     [Fact]
     public async Task VerifyBvnAsync_KnownBvn_ReturnsCorrectNames()
     {
-        // BVN 22123456781 → User One
+        // BVN 22123456781 → Adebayo Okafor (realistic mock profile)
         var result = await _adapter.VerifyBvnAsync("22123456781");
 
         Assert.NotNull(result);
         Assert.True(result.IsVerified);
-        Assert.Equal("User", result.FirstName);
-        Assert.Equal("One", result.LastName);
+        Assert.Equal("Adebayo", result.FirstName);
+        Assert.Equal("Okafor", result.LastName);
     }
 
     [Fact]
@@ -127,26 +127,26 @@ public class PremblyIdentityAdapterMockTests
     [Fact]
     public async Task VerifyBvnAsync_AllFiveTestBvns_ReturnMatchingNamesPerNIN()
     {
-        // The test uses BVN→NIN→Profile mapping
+        // The test uses BVN→NIN→Profile mapping (realistic mock profiles)
         var userOne = await _adapter.VerifyBvnAsync("22123456781");
-        Assert.Equal("User", userOne!.FirstName);
-        Assert.Equal("One", userOne.LastName);
+        Assert.Equal("Adebayo", userOne!.FirstName);
+        Assert.Equal("Okafor", userOne.LastName);
 
         var userTwo = await _adapter.VerifyBvnAsync("22123456782");
-        Assert.Equal("User", userTwo!.FirstName);
-        Assert.Equal("Two", userTwo.LastName);
+        Assert.Equal("Chiamaka", userTwo!.FirstName);
+        Assert.Equal("Eze", userTwo.LastName);
 
         var userThree = await _adapter.VerifyBvnAsync("22123456783");
-        Assert.Equal("User", userThree!.FirstName);
-        Assert.Equal("Three", userThree.LastName);
+        Assert.Equal("Emeka", userThree!.FirstName);
+        Assert.Equal("Okonkwo", userThree.LastName);
 
         var userFour = await _adapter.VerifyBvnAsync("22123456784");
-        Assert.Equal("User", userFour!.FirstName);
-        Assert.Equal("Four", userFour.LastName);
+        Assert.Equal("Funmilayo", userFour!.FirstName);
+        Assert.Equal("Balogun", userFour.LastName);
 
         var userFive = await _adapter.VerifyBvnAsync("22123456785");
-        Assert.Equal("User", userFive!.FirstName);
-        Assert.Equal("Five", userFive.LastName);
+        Assert.Equal("Ibrahim", userFive!.FirstName);
+        Assert.Equal("Musa", userFive.LastName);
     }
 
     [Fact]
@@ -177,12 +177,12 @@ public class PremblyIdentityAdapterMockTests
     [Fact]
     public async Task VerifyNinAsync_KnownNin_ReturnsCorrectNames()
     {
-        var result = await _adapter.VerifyNinAsync("91234567892"); // User Two
+        var result = await _adapter.VerifyNinAsync("91234567892"); // Chiamaka Eze
 
         Assert.NotNull(result);
         Assert.True(result.IsVerified);
-        Assert.Equal("User", result.FirstName);
-        Assert.Equal("Two", result.LastName);
+        Assert.Equal("Chiamaka", result.FirstName);
+        Assert.Equal("Eze", result.LastName);
     }
 
     [Fact]
@@ -203,29 +203,29 @@ public class PremblyIdentityAdapterMockTests
     public async Task VerifyNinAsync_AllFiveTestNins_ReturnCorrectProfileData()
     {
         var userOne = await _adapter.VerifyNinAsync("91234567891");
-        Assert.Equal("User", userOne!.FirstName);
-        Assert.Equal("One", userOne.LastName);
+        Assert.Equal("Adebayo", userOne!.FirstName);
+        Assert.Equal("Okafor", userOne.LastName);
         Assert.Equal("1990-05-15", userOne.DateOfBirth);
         Assert.Equal("09012345671", userOne.PhoneNumber);
         Assert.NotNull(userOne.PhotoUrl);
 
         var userTwo = await _adapter.VerifyNinAsync("91234567892");
-        Assert.Equal("User", userTwo!.FirstName);
-        Assert.Equal("Two", userTwo.LastName);
+        Assert.Equal("Chiamaka", userTwo!.FirstName);
+        Assert.Equal("Eze", userTwo.LastName);
         Assert.Equal("1988-11-22", userTwo.DateOfBirth);
         Assert.Equal("09012345672", userTwo.PhoneNumber);
 
         var userThree = await _adapter.VerifyNinAsync("91234567893");
-        Assert.Equal("User", userThree!.FirstName);
-        Assert.Equal("Three", userThree.LastName);
+        Assert.Equal("Emeka", userThree!.FirstName);
+        Assert.Equal("Okonkwo", userThree.LastName);
 
         var userFour = await _adapter.VerifyNinAsync("91234567894");
-        Assert.Equal("User", userFour!.FirstName);
-        Assert.Equal("Four", userFour.LastName);
+        Assert.Equal("Funmilayo", userFour!.FirstName);
+        Assert.Equal("Balogun", userFour.LastName);
 
         var userFive = await _adapter.VerifyNinAsync("91234567895");
-        Assert.Equal("User", userFive!.FirstName);
-        Assert.Equal("Five", userFive.LastName);
+        Assert.Equal("Ibrahim", userFive!.FirstName);
+        Assert.Equal("Musa", userFive.LastName);
     }
 
     [Fact]
@@ -321,15 +321,15 @@ public class PremblyIdentityAdapterMockTests
     public async Task VerifyNinWithFaceAsync_KnownNin_ReturnsCorrectProfileData()
     {
         var userOne = await _adapter.VerifyNinWithFaceAsync("91234567891", "selfie.jpg");
-        Assert.Equal("User", userOne!.FirstName);
-        Assert.Equal("One", userOne.LastName);
+        Assert.Equal("Adebayo", userOne!.FirstName);
+        Assert.Equal("Okafor", userOne.LastName);
         Assert.Equal("1990-05-15", userOne.DateOfBirth);
         Assert.Equal("09012345671", userOne.PhoneNumber);
         Assert.Equal("91234567891", userOne.NinNumber);
 
         var userTwo = await _adapter.VerifyNinWithFaceAsync("91234567892", "selfie.jpg");
-        Assert.Equal("User", userTwo!.FirstName);
-        Assert.Equal("Two", userTwo.LastName);
+        Assert.Equal("Chiamaka", userTwo!.FirstName);
+        Assert.Equal("Eze", userTwo.LastName);
         Assert.Equal("1988-11-22", userTwo.DateOfBirth);
     }
 
@@ -396,15 +396,15 @@ public class PremblyIdentityAdapterMockTests
     public async Task VerifyBvnWithFaceAsync_KnownBvn_ReturnsCorrectProfileData()
     {
         var userOne = await _adapter.VerifyBvnWithFaceAsync("22123456781", "selfie.jpg");
-        Assert.Equal("User", userOne!.FirstName);
-        Assert.Equal("One", userOne.LastName);
+        Assert.Equal("Adebayo", userOne!.FirstName);
+        Assert.Equal("Okafor", userOne.LastName);
         Assert.Equal("1990-05-15", userOne.DateOfBirth);
         Assert.Equal("09012345671", userOne.PhoneNumber);
         Assert.Equal("22123456781", userOne.BvnNumber);
 
         var userTwo = await _adapter.VerifyBvnWithFaceAsync("22123456782", "selfie.jpg");
-        Assert.Equal("User", userTwo!.FirstName);
-        Assert.Equal("Two", userTwo.LastName);
+        Assert.Equal("Chiamaka", userTwo!.FirstName);
+        Assert.Equal("Eze", userTwo.LastName);
         Assert.Equal("1988-11-22", userTwo.DateOfBirth);
     }
 
@@ -511,7 +511,7 @@ public class PremblyIdentityAdapterMockTests
 
         Assert.NotNull(result);
         Assert.True(result.IsVerified);
-        Assert.Equal("User One", result.AccountName);
+        Assert.Equal("Adebayo Okafor", result.AccountName);
     }
 
     [Fact]
@@ -545,7 +545,7 @@ public class PremblyIdentityAdapterMockTests
 
         Assert.NotNull(result);
         Assert.True(result.IsVerified);
-        Assert.Equal("User 9", result.AccountName);
+        Assert.Equal("Verified Customer 9", result.AccountName);
     }
 
     [Fact]
@@ -591,37 +591,37 @@ public class PremblyIdentityAdapterMockTests
     [Fact]
     public async Task VerifyBankAccountAsync_AccountNumberMatchesUserOneName()
     {
-        // 0123456789 maps to "User One" – matches NIN/BVN profile for User One
+        // 0123456789 maps to "Adebayo Okafor" – matches NIN/BVN profile for User 1
         var result = await _adapter.VerifyBankAccountAsync("0123456789", "011");
-        Assert.Equal("User One", result.AccountName);
+        Assert.Equal("Adebayo Okafor", result.AccountName);
     }
 
     [Fact]
     public async Task VerifyBankAccountAsync_AccountNumberMatchesUserTwoName()
     {
         var result = await _adapter.VerifyBankAccountAsync("0234567890", "058");
-        Assert.Equal("User Two", result.AccountName);
+        Assert.Equal("Chiamaka Eze", result.AccountName);
     }
 
     [Fact]
     public async Task VerifyBankAccountAsync_AccountNumberMatchesUserThreeName()
     {
         var result = await _adapter.VerifyBankAccountAsync("0345678901", "033");
-        Assert.Equal("User Three", result.AccountName);
+        Assert.Equal("Emeka Okonkwo", result.AccountName);
     }
 
     [Fact]
     public async Task VerifyBankAccountAsync_AccountNumberMatchesUserFourName()
     {
         var result = await _adapter.VerifyBankAccountAsync("0456789012", "044");
-        Assert.Equal("User Four", result.AccountName);
+        Assert.Equal("Funmilayo Balogun", result.AccountName);
     }
 
     [Fact]
     public async Task VerifyBankAccountAsync_AccountNumberMatchesUserFiveName()
     {
         var result = await _adapter.VerifyBankAccountAsync("0567890123", "221");
-        Assert.Equal("User Five", result.AccountName);
+        Assert.Equal("Ibrahim Musa", result.AccountName);
     }
 
     [Fact]
