@@ -31,6 +31,10 @@ async function loadProfilePage() {
     const formattedSellerEscrow = hasEscrow ? u.escrowId.replace(/^(.{4})(.{4})(.)$/, '$1-$2-$3') : '-';
     const formattedBuyerEscrow = hasBuyerEscrow ? u.buyerEscrowId.replace(/^(.{4})(.{4})(.)$/, '$1-$2-$3') : '-';
 
+    // §Contact/Support: rendered with defaults immediately (non-blocking),
+    // then updated async with values from the backend (Support:Email / Support:Url config)
+    const support = getSupportInfoSync();
+
     var activeRole = state.activeRole || 'Buyer';
     var isBuyerView = activeRole === 'Buyer';
     var displayId = isBuyerView ? formattedBuyerEscrow : formattedSellerEscrow;
@@ -94,7 +98,50 @@ async function loadProfilePage() {
                 '<button class="btn btn-primary" style="padding:12px 32px;font-size:15px" onclick="showChangePassword()"> Change Password</button>'+
             '</div>'+
         '</div>'+
+
+        // Contact & Support card (mirrors the mobile About screen)
+        '<div class="card" style="margin-top:16px">'+
+            '<div class="modal-section-title">Contact & Support</div>'+
+            '<div style="padding:4px 0">'+
+                '<a id="supportMailLink" href="mailto:'+esc(support.email)+'" style="display:flex;align-items:center;justify-content:space-between;padding:14px 16px;text-decoration:none;color:inherit;border-bottom:1px solid var(--border)">'+
+                    '<span id="supportMailText" style="font-size:14px;font-weight:500;color:var(--text)">'+esc(support.email)+'</span>'+
+                    '<span style="color:var(--text-muted)">'+iconSvg('send')+'</span></a>'+
+                '<a id="supportUrlLink" href="'+esc(support.url)+'" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:space-between;padding:14px 16px;text-decoration:none;color:inherit">'+
+                    '<span style="font-size:14px;font-weight:500;color:var(--text)">Support Center</span>'+
+                    '<span style="color:var(--text-muted)">'+iconSvg('send')+'</span></a>'+
+            '</div>'+
+        '</div>'+
     '</div>';
+
+    // Fire the support-info fetch without blocking the render
+    getSupportInfo().then(updateSupportCard);
+}
+
+// Support contact info — fetched once from the public /support endpoint
+// (falls back to defaults if the request fails or the endpoint is unavailable)
+let supportInfoCache = null;
+const SUPPORT_DEFAULTS = { email: 'support@payguard.com', url: 'https://payguard.io/support' };
+
+function getSupportInfoSync() {
+    return supportInfoCache || SUPPORT_DEFAULTS;
+}
+
+async function getSupportInfo() {
+    if (supportInfoCache) return supportInfoCache;
+    const res = await apiGet('/support', { silent: true });
+    supportInfoCache = res || SUPPORT_DEFAULTS;
+    return supportInfoCache;
+}
+
+// Updates the rendered Contact & Support card with fetched values (if present)
+function updateSupportCard(support) {
+    if (!support) return;
+    const mailLink = $('supportMailLink');
+    const mailText = $('supportMailText');
+    const urlLink = $('supportUrlLink');
+    if (mailLink && support.email) mailLink.href = 'mailto:' + support.email;
+    if (mailText && support.email) mailText.textContent = support.email;
+    if (urlLink && support.url) urlLink.href = support.url;
 }
 
 function copyEscrowId(text) {
@@ -215,7 +262,7 @@ async function submitStepUpOtp() {
 }
 
 Object.assign(window, {
-    showProfilePage, loadProfilePage, copyEscrowId, rotateEscrowId,
+    showProfilePage, loadProfilePage, copyEscrowId, rotateEscrowId, getSupportInfo, updateSupportCard,
     showChangePassword, changePassword,
     showStepUpAuth, initiateStepUp, showStepUpVerify, submitStepUpOtp,
     logoutAllDevices,

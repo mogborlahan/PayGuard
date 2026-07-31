@@ -79,7 +79,14 @@ builder.Services.AddSwaggerGen(options =>
         Title = "PayGuard API",
         Version = "v1",
         Description = "Escrow payment platform API",
-        Contact = new() { Name = "PayGuard Support", Email = "support@payguard.com" }
+        Contact = new()
+        {
+            Name = "PayGuard Support",
+            Email = builder.Configuration["Support:Email"] ?? "support@payguard.com",
+            Url = Uri.TryCreate(builder.Configuration["Support:Url"], UriKind.Absolute, out var supportUrl)
+                ? supportUrl
+                : null
+        }
     });
     options.AddServer(new Microsoft.OpenApi.OpenApiServer { Url = "http://localhost:5001", Description = "Local development" });
     options.AddSecurityDefinition("Bearer", new Microsoft.OpenApi.OpenApiSecurityScheme
