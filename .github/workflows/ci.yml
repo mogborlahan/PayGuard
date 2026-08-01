@@ -46,6 +46,14 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      # Guard: a malformed .slnx (e.g. missing quote) previously failed restore
+      # with an opaque MSB4025 XML error. Fail fast with a clear message instead.
+      - name: Validate solution files (XML well-formedness)
+        run: |
+          for f in PayGuard.slnx PayGuard.User.slnx PayGuard.Admin.slnx; do
+            python3 -c "import xml.dom.minidom,sys; xml.dom.minidom.parse(sys.argv[1]); print('$f: OK')" "$f"
+          done
+
       - name: Restore User solution
         run: dotnet restore PayGuard.User.slnx
 
@@ -119,6 +127,14 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+
+      # Guard: a malformed .slnx (e.g. missing quote) previously failed restore
+      # with an opaque MSB4025 XML error. Fail fast with a clear message instead.
+      - name: Validate solution files (XML well-formedness)
+        run: |
+          for f in PayGuard.slnx PayGuard.User.slnx PayGuard.Admin.slnx; do
+            python3 -c "import xml.dom.minidom,sys; xml.dom.minidom.parse(sys.argv[1]); print('$f: OK')" "$f"
+          done
 
       - name: Restore Admin solution
         run: dotnet restore PayGuard.Admin.slnx
