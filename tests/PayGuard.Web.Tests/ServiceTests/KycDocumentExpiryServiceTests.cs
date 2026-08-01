@@ -69,6 +69,29 @@ public class KycDocumentExpiryServiceTests : IDisposable
         return doc;
     }
 
+    /// <summary>
+    /// Polls until the predicate is satisfied or the timeout elapses.
+    /// The background service processes on its own thread, so a fixed
+    /// sleep is flaky under parallel test execution — polling for the
+    /// expected state makes the tests deterministic regardless of load.
+    /// </summary>
+    private static async Task WaitUntilAsync(Func<bool> condition, string failureMessage)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (condition())
+            {
+                return;
+            }
+            await Task.Delay(50);
+        }
+        Assert.Fail($"Timed out waiting for background service: {failureMessage}");
+    }
+
+    /// <summary>True once the service has completed its first pass (started log + pass outcome log).</summary>
+    private bool FirstPassCompleted() => _logger.Invocations.Count >= 2;
+
     // ── Tests ──────────────────────────────────────────────────────────
 
     [Fact]
@@ -79,7 +102,9 @@ public class KycDocumentExpiryServiceTests : IDisposable
 
         // Act
         await _service.StartAsync(CancellationToken.None);
-        await Task.Delay(300);
+        await WaitUntilAsync(
+            () => _kycCtx.KYCDocuments.Any(d => d.Id == expiredDoc.Id && d.Status == KYCStatus.Expired),
+            "the expired document was not marked as expired");
         await _service.StopAsync(CancellationToken.None);
 
         // Assert — the document should be marked as expired
@@ -95,9 +120,9 @@ public class KycDocumentExpiryServiceTests : IDisposable
         // Arrange — seed a document that expires in 30 days (still valid)
         await SeedDocumentAsync(DateTime.UtcNow.AddDays(30));
 
-        // Act
+        // Act — wait for the service to complete its first pass, then assert nothing expired
         await _service.StartAsync(CancellationToken.None);
-        await Task.Delay(300);
+        await WaitUntilAsync(FirstPassCompleted, "the service never completed its first pass");
         await _service.StopAsync(CancellationToken.None);
 
         // Assert — no documents should be expired
@@ -108,9 +133,9 @@ public class KycDocumentExpiryServiceTests : IDisposable
     [Fact]
     public async Task DoesNothing_WhenNoExpiredDocuments()
     {
-        // Act — no documents seeded at all
+        // Act — wait for the service to complete its first pass (no documents seeded at all)
         await _service.StartAsync(CancellationToken.None);
-        await Task.Delay(300);
+        await WaitUntilAsync(FirstPassCompleted, "the service never completed its first pass");
         await _service.StopAsync(CancellationToken.None);
 
         // Assert
@@ -127,7 +152,9 @@ public class KycDocumentExpiryServiceTests : IDisposable
 
         // Act
         await _service.StartAsync(CancellationToken.None);
-        await Task.Delay(300);
+        await WaitUntilAsync(
+            () => _kycCtx.KYCDocuments.Count(d => d.Status == KYCStatus.Expired) == 1,
+            "exactly one document was not marked as expired");
         await _service.StopAsync(CancellationToken.None);
 
         // Assert — only the expired document should be expired
@@ -144,7 +171,9 @@ public class KycDocumentExpiryServiceTests : IDisposable
 
         // Act — start and stop should not throw
         await _service.StartAsync(CancellationToken.None);
-        await Task.Delay(300);
+        await WaitUntilAsync(
+            () => _kycCtx.KYCDocuments.Any(d => d.Status == KYCStatus.Expired),
+            "the document was not expired before cancellation");
         await _service.StopAsync(CancellationToken.None);
 
         // Assert — document should have been expired before cancellation
