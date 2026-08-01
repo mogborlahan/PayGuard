@@ -883,7 +883,8 @@ using (var scope = app.Services.CreateScope())
 
     var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
     var configuration = scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>();
-    await SeedDefaultAdminAsync(userManager, roleManager, configuration);
+    var environment = scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Hosting.IHostEnvironment>();
+    await SeedDefaultAdminAsync(userManager, roleManager, configuration, environment);
 }
 
 // Middleware pipeline — security headers MUST be before static files
@@ -935,16 +936,26 @@ static async Task SeedRolesAsync(RoleManager<IdentityRole<Guid>> roleManager)
 }
 
 static async Task SeedDefaultAdminAsync(UserManager<ApplicationUser> userManager, RoleManager<IdentityRole<Guid>> roleManager,
-    Microsoft.Extensions.Configuration.IConfiguration configuration)
+    Microsoft.Extensions.Configuration.IConfiguration configuration,
+    Microsoft.Extensions.Hosting.IHostEnvironment environment)
 {
     const string adminEmail = "admin@payguard.com";
 
     // Bootstrap admin password comes from configuration — NO hardcoded fallback.
-    // If unset, a strong random password is generated so no known-default credential
-    // is ever provisioned. Set Admin:BootstrapPassword in production .env.
+    // Set Admin:BootstrapPassword in production .env.
     var adminPassword = configuration["Admin:BootstrapPassword"];
     if (string.IsNullOrEmpty(adminPassword))
     {
+        // Fail closed in Production: never provision a default admin with a
+        // generated (and console-logged) password in prod. Dev/Staging may
+        // generate and log a one-time bootstrap password instead.
+        if (environment.IsProduction())
+        {
+            throw new InvalidOperationException(
+                "Admin:BootstrapPassword must be configured in Production — refusing to seed " +
+                "the default admin with a generated password.");
+        }
+
         adminPassword = AdminController.GenerateStrongPassword();
         // The generated password is logged ONCE at startup so the operator can
         // sign in and rotate it. MustChangePassword is set as a signal to rotate;

@@ -39,13 +39,23 @@ public class OtpServiceTests
           .ReturnsAsync(true)
           .Callback((RedisKey k, RedisValue v, TimeSpan? t, bool keep, When when, CommandFlags flags) => stored = v.ToString());
 
-        var otp = await service.GenerateOtpAsync("verify_email:test@example.com", TimeSpan.FromMinutes(5));
+        // Generate two OTPs. If the generator were a hardcoded constant (the
+        // original vulnerability), both values would be identical and this test
+        // would fail. (Crypto-RNG collision chance is ~1/900,000 per pair.)
+        var otp1 = await service.GenerateOtpAsync("verify_email:test@example.com", TimeSpan.FromMinutes(5));
+        var stored1 = stored;
+        var otp2 = await service.GenerateOtpAsync("verify_email:test@example.com", TimeSpan.FromMinutes(5));
 
-        Assert.NotNull(otp);
-        Assert.True(Regex.IsMatch(otp, @"^\d{6}$"), $"OTP '{otp}' is not 6 digits");
-        // The stored value must equal the returned OTP — proves the value is
-        // written to Redis rather than being a hardcoded constant.
-        Assert.Equal(otp, stored);
+        Assert.NotNull(otp1);
+        Assert.NotNull(otp2);
+        Assert.True(Regex.IsMatch(otp1, @"^\d{6}$"), $"OTP '{otp1}' is not 6 digits");
+        Assert.True(Regex.IsMatch(otp2, @"^\d{6}$"), $"OTP '{otp2}' is not 6 digits");
+        // Each generated OTP must equal what was written to Redis — proves the
+        // value flows through the store rather than being a constant.
+        Assert.Equal(otp1, stored1);
+        Assert.Equal(otp2, stored);
+        // Distinct values across calls — not a hardcoded constant.
+        Assert.NotEqual(otp1, otp2);
     }
 
     [Theory]
