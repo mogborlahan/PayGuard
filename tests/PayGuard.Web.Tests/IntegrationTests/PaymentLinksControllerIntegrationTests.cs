@@ -1,5 +1,7 @@
 using System.Net;
 using PayGuard.Payments.Application;
+using PayGuard.Shared.Extensions;
+using PayGuard.Shared.Infrastructure;
 
 namespace PayGuard.Web.Tests.IntegrationTests;
 
@@ -342,6 +344,132 @@ public class PaymentLinksControllerIntegrationTests : IntegrationTestBase
         Assert.Contains("Payment Link Dashboard", body);
         Assert.Contains("PayGuard", body);
         Assert.Contains("Seller Dashboard", body);
+    }
+
+    // ── Decline Link (buyer cancel → seller sees Cancelled) ───────────
+    //
+    // NOTE: payment-link tokens are HMACs over (buyerId, sellerId), so every
+    // link created for the SAME buyer+seller pair shares a token. These tests
+    // therefore mint a UNIQUE buyer per test so token lookups never collide
+    // with links created by earlier tests in this class.
+
+    [Fact]
+    public async Task DeclineLink_WithoutAuth_ReturnsUnauthorized()
+    {
+        // Act
+        var response = await AnonymousClient.PostAsync("/api/v1/payment-links/some-token/decline", null);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task DeclineLink_AsSeller_ReturnsBadRequest()
+    {
+        // Arrange — a seller cannot decline their own link. Unique buyer so the
+        // token is unique to this test.
+        var buyerId = Guid.NewGuid();
+        var buyerEscrowId = EscrowIdGenerator.Generate();
+        await EnsureUserAsync(SellerId, "seller@payguard.test", "Seller", "User",
+            Shared.Enums.KYCStatus.Verified, escrowId: TestSellerEscrowId);
+        await EnsureUserAsync(buyerId, $"buyer-{buyerId:N}@payguard.test", "Buyer", "User",
+            Shared.Enums.KYCStatus.Verified, buyerEscrowId: buyerEscrowId);
+
+        var created = await SellerClient.PostAsync("/api/v1/payment-links", ToJson(new
+        {
+            description = "Decline Test Item",
+            detailedDescription = "An item created to test the buyer decline flow",
+            category = "Electronics",
+            quantity = 1,
+            unitPrice = 2500m,
+            currency = "NGN",
+            inspectionWindowHours = 48,
+            buyerPublicId = buyerEscrowId
+        }));
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        var link = await ReadAsAsync<PaymentLinkResult>(created);
+        var token = link!.ShareUrl.Split('/').Last();
+
+        // Act — seller (who created it) tries to decline
+        var response = await SellerClient.PostAsync($"/api/v1/payment-links/{token}/decline", null);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task DeclineLink_AsLockedBuyer_MarksLinkCancelled()
+    {
+        // Arrange — create a link locked to a UNIQUE buyer (unique token)
+        var buyerId = Guid.NewGuid();
+        var buyerEscrowId = EscrowIdGenerator.Generate();
+        await EnsureUserAsync(SellerId, "seller@payguard.test", "Seller", "User",
+            Shared.Enums.KYCStatus.Verified, escrowId: TestSellerEscrowId);
+        await EnsureUserAsync(buyerId, $"buyer-{buyerId:N}@payguard.test", "Buyer", "User",
+            Shared.Enums.KYCStatus.Verified, buyerEscrowId: buyerEscrowId);
+        var buyerClient = CreateAuthenticatedClient(buyerId, "Buyer", new[] { "escrow:fund" });
+
+        var created = await SellerClient.PostAsync("/api/v1/payment-links", ToJson(new
+        {
+            description = "Decline Test Item",
+            detailedDescription = "An item created to test the buyer decline flow",
+            category = "Electronics",
+            quantity = 1,
+            unitPrice = 2500m,
+            currency = "NGN",
+            inspectionWindowHours = 48,
+            buyerPublicId = buyerEscrowId
+        }));
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        var link = await ReadAsAsync<PaymentLinkResult>(created);
+        var token = link!.ShareUrl.Split('/').Last();
+
+        // Act — the locked buyer declines
+        var response = await buyerClient.PostAsync($"/api/v1/payment-links/{token}/decline", null);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        // The seller's list now shows the link as Cancelled
+        var list = await SellerClient.GetAsync("/api/v1/payment-links");
+        var links = await ReadAsAsync<IReadOnlyList<PaymentLinkListItemResult>>(list);
+        Assert.NotNull(links);
+        var declined = links!.Single(l => l.Id == link.Id);
+        Assert.Equal("Cancelled", declined.Status);
+    }
+
+    [Fact]
+    public async Task DeclineLink_AsNonLockedBuyer_ReturnsBadRequest()
+    {
+        // Arrange — a third-party user is NOT the locked buyer
+        var sellerId = Guid.NewGuid();
+        var sellerEscrowId = EscrowIdGenerator.Generate();
+        await EnsureUserAsync(sellerId, $"seller-{sellerId:N}@payguard.test", "Seller", "User",
+            Shared.Enums.KYCStatus.Verified, escrowId: sellerEscrowId);
+        await EnsureUserAsync(BuyerId, "buyer@payguard.test", "Buyer", "User",
+            Shared.Enums.KYCStatus.Verified, buyerEscrowId: TestBuyerEscrowId);
+        var thirdPartySellerClient = CreateAuthenticatedClient(sellerId, "Seller", new[] { "escrow:release" });
+
+        var created = await SellerClient.PostAsync("/api/v1/payment-links", ToJson(new
+        {
+            description = "Decline Test Item",
+            detailedDescription = "An item created to test the buyer decline flow",
+            category = "Electronics",
+            quantity = 1,
+            unitPrice = 2500m,
+            currency = "NGN",
+            inspectionWindowHours = 48,
+            buyerPublicId = TestBuyerEscrowId
+        }));
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        var link = await ReadAsAsync<PaymentLinkResult>(created);
+        var token = link!.ShareUrl.Split('/').Last();
+
+        // Act — a different authenticated user (not the locked buyer) declines
+        var response = await thirdPartySellerClient.PostAsync($"/api/v1/payment-links/{token}/decline", null);
+
+        // Assert — non-locked caller is rejected with 400 (lock check)
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
     // ── Extend Link Expiry (seller only) ───────────────────────────────

@@ -151,6 +151,39 @@ public class PaymentLinkService
         return Result.Success();
     }
 
+    /// <summary>
+    /// Buyer declines an active payment link, marking it Cancelled so the seller
+    /// sees the declined status on their payment-links screen.
+    /// Only the locked buyer may decline; the seller cannot decline their own link.
+    /// </summary>
+    public virtual async Task<Result> DeclineLinkAsync(string token, Guid buyerUserId)
+    {
+        var link = await _repository.GetByTokenAsync(token);
+        if (link is null)
+            return Result.Failure("Payment link not found");
+
+        if (link.SellerUserId == buyerUserId)
+            return Result.Failure("You cannot decline your own payment link");
+
+        // Only the locked buyer may decline (§4 buyer lock)
+        var lockedBuyerId = link.LockedBuyerId;
+        if (lockedBuyerId.HasValue && lockedBuyerId.Value != buyerUserId)
+            return Result.Failure("This payment link is not provisioned for you");
+
+        if (!link.IsRedeemable)
+            return Result.Failure(
+                link.IsExpired ? "This payment link has expired" : "This payment link has already been used");
+
+        link.Cancel();
+        await _repository.UpdateAsync(link);
+
+        _logger.LogInformation(
+            "Payment link declined by buyer: {LinkId}, Buyer={BuyerId}, Seller={SellerId}",
+            link.Id, buyerUserId, link.SellerUserId);
+
+        return Result.Success();
+    }
+
     public virtual async Task<Result> ExtendLinkExpiryAsync(Guid id, Guid userId, TimeSpan extension)
     {
         var link = await _repository.GetByIdAsync(id);

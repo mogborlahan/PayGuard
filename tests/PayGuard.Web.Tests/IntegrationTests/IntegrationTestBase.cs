@@ -64,7 +64,12 @@ public abstract class IntegrationTestBase : IClassFixture<CustomWebApplicationFa
         });
     }
 
-    private HttpClient CreateAuthenticatedClient(Guid userId, string role, string[] scopes)
+    /// <summary>
+    /// Creates an authenticated HttpClient for an arbitrary user id. Exposed so tests
+    /// that need a UNIQUE user (e.g. a dedicated locked buyer for payment-link tokens,
+    /// which are deterministic per buyer+seller pair) can mint their own client.
+    /// </summary>
+    protected HttpClient CreateAuthenticatedClient(Guid userId, string role, string[] scopes)
     {
         var client = Factory.CreateClient(new WebApplicationFactoryClientOptions
         {

@@ -297,6 +297,28 @@ public class PaymentLinksController : BaseController
         });
     }
 
+    /// <summary>
+    /// Buyer declines an active payment link, marking it Cancelled so the seller
+    /// sees the declined status on their payment-links screen. Rate-limited: 20/min.
+    /// Only the locked buyer may decline (§4 buyer lock).
+    /// </summary>
+    [HttpPost("{token}/decline")]
+    [Authorize]
+    [EnableRateLimiting("PayLink")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    [ProducesResponseType(typeof(ErrorResponse), 403)]
+    public async Task<IActionResult> DeclineLink(string token)
+    {
+        var buyerId = GetUserId();
+        var result = await _paymentLinkService.DeclineLinkAsync(token, buyerId);
+        if (result.IsFailure)
+            return BadRequest(new ErrorResponse(result.Error!, 400));
+
+        _logger.LogInformation("Payment link {Token} declined by buyer {BuyerId}", token, buyerId);
+        return Ok(new { message = "Payment link declined" });
+    }
+
     /// <summary>Lists the authenticated user's payment links with optional status filter.</summary>
     [HttpGet]
     [Authorize]
