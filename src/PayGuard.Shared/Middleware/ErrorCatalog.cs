@@ -36,6 +36,13 @@ public static class ErrorCatalog
         "Something unexpected happened. If this persists, please contact support.",
         false, "CONTACT_SUPPORT");
 
+    /// <summary>
+    /// All known error codes mapped to their catalog entries.
+    /// Exposed for the message-writing enforcement test/lint, which asserts every
+    /// entry pairs "what happened" with "what to do next".
+    /// </summary>
+    public static IReadOnlyDictionary<string, ErrorCatalogEntry> AllEntries => Entries;
+
     private static readonly Dictionary<string, ErrorCatalogEntry> Entries = new()
     {
         ["VALIDATION_ERROR"] = new("One or more fields are invalid.", false, "REVIEW_INPUT"),

@@ -47,72 +47,73 @@ public class AdminHardeningSpecTests : IntegrationTestBase
 
     // ════════════════════════════════════════════════════════════════
     // §18.1 — Config Governance (auth enforcement)
+    // NOTE: config governance endpoints live under /config/governance and are
+    // protected by SystemConfig.View (GET) / SystemConfig.Edit (PUT/POST), which
+    // only the SuperAdmin role holds (see RolePermissions).
     // ════════════════════════════════════════════════════════════════
 
-    [Fact(DisplayName = "§18.1a: Non-SuperAdmin (SupportAgent) gets 403 on GET /config list")]
+    [Fact(DisplayName = "§18.1a: Non-SuperAdmin (SupportAgent) gets 403 on GET /config/governance list")]
     public async Task GetConfig_WithSupportAgent_ReturnsForbidden()
     {
-        var response = await _supportAdminClient.GetAsync("/api/v1/admin/config");
+        var response = await _supportAdminClient.GetAsync("/api/v1/admin/config/governance");
         Assert.Equal(System.Net.HttpStatusCode.Forbidden, response.StatusCode);
     }
 
-    [Fact(DisplayName = "§18.1b: Non-SuperAdmin (SupportAgent) gets 403 on GET /config?prefix=")]
+    [Fact(DisplayName = "§18.1b: Non-SuperAdmin (SupportAgent) gets 403 on GET /config/governance?prefix=")]
     public async Task GetConfigByPrefix_WithSupportAgent_ReturnsForbidden()
     {
-        var response = await _supportAdminClient.GetAsync("/api/v1/admin/config?prefix=kill-switch");
+        var response = await _supportAdminClient.GetAsync("/api/v1/admin/config/governance?prefix=kill-switch");
         Assert.Equal(System.Net.HttpStatusCode.Forbidden, response.StatusCode);
     }
 
-    [Fact(DisplayName = "§18.1c: Non-SuperAdmin (SupportAgent) gets 403 on GET /config/{key}")]
+    [Fact(DisplayName = "§18.1c: Non-SuperAdmin (SupportAgent) gets 403 on GET /config/governance/{key}")]
     public async Task GetConfigByKey_WithSupportAgent_ReturnsForbidden()
     {
-        var response = await _supportAdminClient.GetAsync("/api/v1/admin/config/kill-switch:new-escrows");
+        var response = await _supportAdminClient.GetAsync("/api/v1/admin/config/governance/kill-switch:new-escrows");
         Assert.Equal(System.Net.HttpStatusCode.Forbidden, response.StatusCode);
     }
 
-    [Fact(DisplayName = "§18.1d: Non-SuperAdmin (Admin) gets 403 on GET /config list")]
+    [Fact(DisplayName = "§18.1d: Non-SuperAdmin (Admin) gets 403 on GET /config/governance list")]
     public async Task GetConfig_WithAdminRole_ReturnsForbidden()
     {
         // AdminClient is already authenticated as Admin (not SuperAdmin)
-        var response = await AdminClient.GetAsync("/api/v1/admin/config");
+        var response = await AdminClient.GetAsync("/api/v1/admin/config/governance");
         Assert.Equal(System.Net.HttpStatusCode.Forbidden, response.StatusCode);
     }
 
-    [Fact(DisplayName = "§18.1e: Non-SuperAdmin gets 403 on PUT /config/{key}")]
+    [Fact(DisplayName = "§18.1e: Non-SuperAdmin gets 403 on PUT /config/governance/{key}")]
     public async Task SetConfig_WithAdminRole_ReturnsForbidden()
     {
         var payload = new { value = "test", reason = "test update" };
-        var response = await AdminClient.PutAsync("/api/v1/admin/config/kill-switch:new-escrows", ToJson(payload));
+        var response = await AdminClient.PutAsync("/api/v1/admin/config/governance/kill-switch:new-escrows", ToJson(payload));
         Assert.Equal(System.Net.HttpStatusCode.Forbidden, response.StatusCode);
     }
 
-    [Fact(DisplayName = "§18.1f: Non-SuperAdmin gets 403 on POST /config/{key}/rollback")]
+    [Fact(DisplayName = "§18.1f: Non-SuperAdmin gets 403 on POST /config/governance/{key}/rollback")]
     public async Task RollbackConfig_WithSupportAgent_ReturnsForbidden()
     {
         var payload = new { targetVersion = 1, reason = "test rollback" };
         var response = await _supportAdminClient.PostAsync(
-            "/api/v1/admin/config/kill-switch:new-escrows/rollback", ToJson(payload));
+            "/api/v1/admin/config/governance/kill-switch:new-escrows/rollback", ToJson(payload));
         Assert.Equal(System.Net.HttpStatusCode.Forbidden, response.StatusCode);
     }
 
     [Fact(DisplayName = "§18.1g: Anonymous user gets 401 on config endpoints")]
     public async Task GetConfig_WithoutAuth_ReturnsUnauthorized()
     {
-        var response = await AnonymousClient.GetAsync("/api/v1/admin/config");
+        var response = await AnonymousClient.GetAsync("/api/v1/admin/config/governance");
         Assert.Equal(System.Net.HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
     [Fact(DisplayName = "§18.1h: Non-SuperAdmin gets 403 on kill-switch endpoint")]
     public async Task ToggleKillSwitch_WithAdminRole_ReturnsForbidden()
     {
-        // The kill-switch endpoint requires SuperAdmin (SystemConfigEdit permission)
-        // In test environment, returns 403 (Forbidden) when permission denied
-        var payload = new { active = true };
-        var response = await AdminClient.PostAsync("/api/v1/admin/kill-switch/new-escrows", ToJson(payload));
-        Assert.Contains(response.StatusCode, new[] {
-            System.Net.HttpStatusCode.Forbidden,
-            System.Net.HttpStatusCode.NotFound  // Accept 404 if route unavailable with Admin role
-        });
+        // Kill switches are config keys (kill-switch:*) written via the governance
+        // PUT endpoint, which requires SystemConfig.Edit — SuperAdmin only.
+        var payload = new { value = "true", reason = "test kill-switch toggle" };
+        var response = await AdminClient.PutAsync(
+            "/api/v1/admin/config/governance/kill-switch:new-escrows", ToJson(payload));
+        Assert.Equal(System.Net.HttpStatusCode.Forbidden, response.StatusCode);
     }
 
     // ════════════════════════════════════════════════════════════════
@@ -122,14 +123,14 @@ public class AdminHardeningSpecTests : IntegrationTestBase
     [Fact(DisplayName = "§18.7a: SuperAdmin can access config list")]
     public async Task GetConfig_WithSuperAdmin_ReturnsOk()
     {
-        var response = await _superAdminClient.GetAsync("/api/v1/admin/config");
+        var response = await _superAdminClient.GetAsync("/api/v1/admin/config/governance");
         Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
     }
 
-    [Fact(DisplayName = "§18.7b: SuperAdmin can access config by prefix")]
+    [Fact(DisplayName = "§18.7b: SuperAdmin can access config list with query params")]
     public async Task GetConfigByPrefix_WithSuperAdmin_ReturnsOk()
     {
-        var response = await _superAdminClient.GetAsync("/api/v1/admin/config?prefix=kill-switch");
+        var response = await _superAdminClient.GetAsync("/api/v1/admin/config/governance?prefix=kill-switch");
         Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
     }
 
@@ -140,7 +141,7 @@ public class AdminHardeningSpecTests : IntegrationTestBase
     [Fact(DisplayName = "§18.2a: Config list returns OK for SuperAdmin — secret values are not plaintext")]
     public async Task GetConfigList_SecretsAreMasked()
     {
-        var response = await _superAdminClient.GetAsync("/api/v1/admin/config");
+        var response = await _superAdminClient.GetAsync("/api/v1/admin/config/governance");
         Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
 
         var body = await response.Content.ReadAsStringAsync();
@@ -172,7 +173,7 @@ public class AdminHardeningSpecTests : IntegrationTestBase
     [Fact(DisplayName = "§18.8a: SuperAdmin can read config history (accepts 404 if key doesn't exist in test DB)")]
     public async Task GetConfigHistory_WithSuperAdmin_ReturnsOk()
     {
-        var response = await _superAdminClient.GetAsync("/api/v1/admin/config/kill-switch:new-escrows/history");
+        var response = await _superAdminClient.GetAsync("/api/v1/admin/config/governance/kill-switch:new-escrows/history");
         // In test InMemory DB, the key may not exist (it's seeded in real PostgreSQL only).
         // The important assertion is that we DON'T get 401/403 — SuperAdmin access is confirmed.
         Assert.Contains(response.StatusCode, new[] {
@@ -188,13 +189,12 @@ public class AdminHardeningSpecTests : IntegrationTestBase
     [Fact(DisplayName = "§18.3a: Non-SuperAdmin cannot toggle kill switches")]
     public async Task ToggleKillSwitch_WithoutSuperAdmin_ReturnsForbidden()
     {
-        // Kill-switch toggling requires SystemConfigEdit (SuperAdmin-only)
-        var payload = new { active = true };
-        var response = await AdminClient.PostAsync("/api/v1/admin/kill-switch/new-escrows", ToJson(payload));
-        Assert.Contains(response.StatusCode, new[] {
-            System.Net.HttpStatusCode.Forbidden,
-            System.Net.HttpStatusCode.NotFound  // Accept 404 if route unavailable with Admin role
-        });
+        // Kill-switch toggling is writing a kill-switch:* config key, which requires
+        // SystemConfigEdit (SuperAdmin-only). Admin role must get 403.
+        var payload = new { value = "true", reason = "test kill-switch toggle" };
+        var response = await AdminClient.PutAsync(
+            "/api/v1/admin/config/governance/kill-switch:new-escrows", ToJson(payload));
+        Assert.Equal(System.Net.HttpStatusCode.Forbidden, response.StatusCode);
     }
 
     // ════════════════════════════════════════════════════════════════

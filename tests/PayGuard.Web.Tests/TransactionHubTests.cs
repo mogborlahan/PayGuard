@@ -276,7 +276,6 @@ public class NotificationHubTests : IClassFixture<SignalRTestFixture>
     {
         _fixture = fixture;
     }
-
     [Fact]
     public async Task JoinUserGroup_ThenClientReceivesNotification()
     {
@@ -346,10 +345,21 @@ public class NotificationHubTests : IClassFixture<SignalRTestFixture>
 
     private HubConnection CreateConnection()
     {
+        // NotificationHub is [Authorize] — provide a valid test auth token via the
+        // access_token query parameter (TestAuthHandler reads it, mirroring JwtBearer).
+        var claims = new TestAuthClaims
+        {
+            UserId = Guid.Parse("D4444444-4444-4444-4444-444444444444"),
+            Role = "Buyer"
+        };
+        var token = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(
+            System.Text.Json.JsonSerializer.Serialize(claims)));
+
         return new HubConnectionBuilder()
             .WithUrl("http://localhost/hubs/notification", options =>
             {
                 options.HttpMessageHandlerFactory = _ => _fixture.Server.CreateHandler();
+                options.AccessTokenProvider = () => Task.FromResult(token);
             })
             .Build();
     }

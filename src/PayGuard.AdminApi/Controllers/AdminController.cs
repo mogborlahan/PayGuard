@@ -1067,6 +1067,73 @@ public class AdminController : AdminBaseController
         return Ok(result);
     }
 
+    // ── Audit Retention & Verifiable Export (§ PAYGUARD_AUDIT_TRAIL_ARCHITECTURE) ─
+
+    /// <summary>
+    /// Recomputes the SHA-256 hash chain over audit records (optionally date-scoped)
+    /// and reports which records (if any) fail verification.
+    /// </summary>
+    [HttpGet("audit-logs/verify-chain")]
+    [Authorize(Policy = Permissions.AuditView)]
+    [ProducesResponseType(typeof(AuditChainVerificationResult), 200)]
+    public async Task<IActionResult> VerifyAuditChain(
+        [FromQuery] DateTime? fromDate = null,
+        [FromQuery] DateTime? toDate = null)
+    {
+        var service = HttpContext.RequestServices.GetRequiredService<AuditExportService>();
+        var result = await service.VerifyChainAsync(fromDate, toDate);
+        await LogAsync(GetUserId(), "VerifyAuditChain", "AuditLog", "",
+            $"Chain verification: {result.VerifiedRecords}/{result.TotalRecords} valid, {result.MismatchedRecords} mismatch(es)");
+        return Ok(result);
+    }
+
+    /// <summary>
+    /// Produces an HMAC-SHA256 signed, verifiable export of the audit trail
+    /// (optionally date-scoped). The manifest hash covers the canonical JSON of the
+    /// record set; the signature allows third-party verification without DB access.
+    /// </summary>
+    [HttpGet("audit-logs/export")]
+    [Authorize(Policy = Permissions.AuditView)]
+    [ProducesResponseType(typeof(AuditExportResult), 200)]
+    public async Task<IActionResult> ExportAuditLogs(
+        [FromQuery] DateTime? fromDate = null,
+        [FromQuery] DateTime? toDate = null)
+    {
+        var service = HttpContext.RequestServices.GetRequiredService<AuditExportService>();
+        var result = await service.ExportAsync(fromDate, toDate);
+        await LogAsync(GetUserId(), "ExportAuditLogs", "AuditLog", result.ExportId,
+            $"Exported {result.RecordCount} records (chain valid: {result.ChainVerification.IsValid})");
+        return Ok(result);
+    }
+
+    /// <summary>
+    /// Reports the configured retention window and how many audit records fall
+    /// inside vs outside it (informational — records are append-only and never deleted).
+    /// </summary>
+    [HttpGet("audit-logs/retention")]
+    [Authorize(Policy = Permissions.AuditView)]
+    [ProducesResponseType(typeof(AuditRetentionResult), 200)]
+    public async Task<IActionResult> GetAuditRetention()
+    {
+        var service = HttpContext.RequestServices.GetRequiredService<AuditExportService>();
+        var result = await service.GetRetentionInfoAsync();
+        return Ok(result);
+    }
+
+    /// <summary>
+    /// Verifies an exported envelope's HMAC signature against its manifest hash
+    /// without DB access — proves an extract was produced by this server and not tampered with.
+    /// </summary>
+    [HttpPost("audit-logs/export/verify")]
+    [Authorize(Policy = Permissions.AuditView)]
+    [ProducesResponseType(200)]
+    public IActionResult VerifyAuditExport([FromBody] VerifyAuditExportRequest request)
+    {
+        var service = HttpContext.RequestServices.GetRequiredService<AuditExportService>();
+        var isValid = service.VerifyExportSignature(request.ManifestHash, request.Signature);
+        return Ok(new { isValid, message = isValid ? "Signature matches manifest hash" : "Signature does not match manifest hash — export may be tampered with or produced with a different key" });
+    }
+
     // ── Configuration Governance (§13) ─────────────────────────────────────
 
     [HttpGet("config/governance")]

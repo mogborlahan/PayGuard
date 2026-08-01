@@ -132,6 +132,7 @@ public class MockFlowController : BaseController
     /// Returns the mock counterparty info for the current user's role.
     /// </summary>
     [HttpGet("counterparties")]
+    [ProducesResponseType(typeof(IReadOnlyList<object>), 200)]
     public async Task<IActionResult> GetCounterparties()
     {
         var counterparties = new List<object>();
@@ -159,6 +160,8 @@ public class MockFlowController : BaseController
     /// Creates a mock escrow transaction between the current user and a mock counterparty.
     /// </summary>
     [HttpPost("create")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> CreateMockTransaction([FromBody] MockCreateRequest request)
     {
         var userId = GetUserId();
@@ -189,6 +192,8 @@ public class MockFlowController : BaseController
     /// Funds a mock transaction using raw SQL to bypass EF Core change tracking issues.
     /// </summary>
     [HttpPost("{id:guid}/fund")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> FundMockTransaction(Guid id)
     {
         var txn = await LoadTxnAsync(id);
@@ -218,6 +223,8 @@ public class MockFlowController : BaseController
     /// Submits dispatch with mock delivery data — uses raw SQL to bypass EF Core tracking.
     /// </summary>
     [HttpPost("{id:guid}/dispatch")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> DispatchMockTransaction(Guid id)
     {
         var txn = await LoadTxnAsync(id);
@@ -284,6 +291,8 @@ public class MockFlowController : BaseController
     /// Confirms delivery using raw SQL — bypasses EF Core tracking.
     /// </summary>
     [HttpPost("{id:guid}/confirm-delivery")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> ConfirmMockDelivery(Guid id)
     {
         var txn = await LoadTxnAsync(id);
@@ -325,6 +334,8 @@ public class MockFlowController : BaseController
     /// Releases funds using raw SQL. Bypasses EF Core tracking entirely.
     /// </summary>
     [HttpPost("{id:guid}/release")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> ReleaseMockFunds(Guid id)
     {
         var txn = await LoadTxnAsync(id);
@@ -355,6 +366,8 @@ public class MockFlowController : BaseController
     /// Opens a dispute using raw SQL.
     /// </summary>
     [HttpPost("{id:guid}/dispute")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> DisputeMockTransaction(Guid id)
     {
         var txn = await LoadTxnAsync(id);
@@ -383,6 +396,8 @@ public class MockFlowController : BaseController
     /// Auto-resolves a dispute (mock admin action).
     /// </summary>
     [HttpPost("{id:guid}/resolve-dispute")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> ResolveMockDispute(Guid id, [FromBody] MockResolveRequest request)
     {
         var txn = await LoadTxnAsync(id);
@@ -470,6 +485,8 @@ public class MockFlowController : BaseController
     /// Processes a refund using raw SQL.
     /// </summary>
     [HttpPost("{id:guid}/refund")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> RefundMockTransaction(Guid id)
     {
         try
@@ -509,6 +526,8 @@ public class MockFlowController : BaseController
     /// Submits a mock return dispatch.
     /// </summary>
     [HttpPost("{id:guid}/return")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> ReturnMockTransaction(Guid id)
     {
         var userId = GetUserId();
@@ -532,6 +551,8 @@ public class MockFlowController : BaseController
     /// Confirms return receipt with mock PIN.
     /// </summary>
     [HttpPost("{id:guid}/confirm-return")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> ConfirmMockReturn(Guid id)
     {
         var userId = GetUserId();
@@ -554,6 +575,8 @@ public class MockFlowController : BaseController
     /// Runs the complete mock end-to-end flow in one request — all raw SQL.
     /// </summary>
     [HttpPost("run-all")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> RunAll([FromBody] MockRunAllRequest request)
     {
         var userId = GetUserId();

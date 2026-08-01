@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Moq;
 using PayGuard.Identity.Domain;
 using PayGuard.Escrow.Application;
@@ -57,7 +58,7 @@ public class TransactionsControllerTests
         var controller = new TransactionsController(
             _escrowService.Object,
             _hubContext.Object,
-            Mock.Of<UserManager<ApplicationUser>>());
+            CreateUserManagerMock().Object);
 
         // Set the user principal with an admin user ID claim
         var identity = new System.Security.Claims.ClaimsIdentity(new[]
@@ -75,6 +76,24 @@ public class TransactionsControllerTests
         };
 
         return controller;
+    }
+
+    /// <summary>
+    /// Creates a mockable UserManager. Moq cannot proxy UserManager via Mock.Of&lt;T&gt;()
+    /// (its constructor can't be satisfied by Castle), so we supply explicit ctor args.
+    /// </summary>
+    private static Mock<UserManager<ApplicationUser>> CreateUserManagerMock()
+    {
+        return new Mock<UserManager<ApplicationUser>>(
+            Mock.Of<IUserStore<ApplicationUser>>(),
+            Mock.Of<IOptions<IdentityOptions>>(),
+            new PasswordHasher<ApplicationUser>(),
+            Array.Empty<IUserValidator<ApplicationUser>>(),
+            Array.Empty<IPasswordValidator<ApplicationUser>>(),
+            new UpperInvariantLookupNormalizer(),
+            new IdentityErrorDescriber(),
+            Mock.Of<IServiceProvider>(),
+            Mock.Of<ILogger<UserManager<ApplicationUser>>>());
     }
 
     /// <summary>
@@ -102,7 +121,7 @@ public class TransactionsControllerTests
             Mock.Of<IKycStatusCheck>(),
             Mock.Of<IKillSwitchCheck>(),
             Mock.Of<ISettlementService>(),
-            Mock.Of<EscrowRuleOverrideService>(),
+            new Mock<EscrowRuleOverrideService>(escrowCtx, Mock.Of<ILogger<EscrowRuleOverrideService>>()).Object,
             escrowCtx,
             Mock.Of<ILogger<EscrowService>>());
 

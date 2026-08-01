@@ -28,6 +28,7 @@ public static class DependencyInjection
         services.AddScoped<BreakGlassService>();
         services.AddScoped<ErrorEventsService>();
         services.AddScoped<ImmuDbAuditService>();
+        services.AddScoped<AuditExportService>();
 
         // Register the AdapterConfigurationProvider as a singleton global service.
         // It reads adapter provider configs from the SystemConfiguration table via a delegate

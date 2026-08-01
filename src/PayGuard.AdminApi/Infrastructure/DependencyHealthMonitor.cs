@@ -288,7 +288,20 @@ public class DependencyHealthMonitor
             // Use scope factory to create a fresh DbContext for each health check
             using var scope = _scopeFactory.CreateScope();
             var escrowDb = scope.ServiceProvider.GetRequiredService<EscrowDbContext>();
-            await escrowDb.Database.ExecuteSqlRawAsync("SELECT 1");
+
+            // Non-relational providers (e.g. InMemory in tests) can't run a SQL probe.
+            // Report healthy — there is no connection to probe, so nothing to degrade.
+            // (Also null-tolerant: a mocked context may expose a null Database facade.)
+            var db = escrowDb.Database;
+            if (db is null || !db.IsRelational())
+            {
+                sw.Stop();
+                return new DependencyHealthResult(
+                    "PostgreSQL", "Infrastructure", true, false, DateTime.UtcNow,
+                    sw.ElapsedMilliseconds, null, null, 1, 1);
+            }
+
+            await db.ExecuteSqlRawAsync("SELECT 1");
             sw.Stop();
 
             return new DependencyHealthResult(

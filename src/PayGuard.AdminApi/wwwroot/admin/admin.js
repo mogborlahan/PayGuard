@@ -161,7 +161,7 @@ function renderSidebar() {
         { id: 'dashboard', label: 'Dashboard', icon: '<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>' },
         { id: 'transactions', label: 'Transactions', icon: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/>' },
         { id: 'kyc', label: 'KYC Reviews', icon: '<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>' },
-        { id: 'disputes', label: 'Disputes', icon: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>' },
+        { id: 'disputes', label: 'Disputes', icon: '<path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/>' },
         { id: 'payments', label: 'Payments', icon: '<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>' },
         { id: 'kyb', label: 'KYB Threshold', icon: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>' },
         { id: 'approvals', label: 'Approvals', icon: '<polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>' },
@@ -620,7 +620,7 @@ async function loadDashboard() {
                 <div class="stat-sub" style="cursor:pointer" onclick="switchView('transactions')">${metrics.completedTransactions} completed</div>
             </div>
             <div class="stat-card dash-redesigned-card">
-                <div class="dash-card-header">${statIcon('<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>', 'red')}<span class="stat-label">Active Disputes</span></div>
+                <div class="dash-card-header">${statIcon('<path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/>', 'red')}<span class="stat-label">Active Disputes</span></div>
                 <div class="stat-value red">${metrics.activeDisputes}</div>
                 <div class="stat-sub">Open & under review</div>
             </div>
@@ -1218,7 +1218,10 @@ async function loadPayments() {
 async function loadAuditLogs() {
     const main = document.getElementById('mainContent');
     main.innerHTML = `
-        <div class="section-header"><h2>Audit Logs</h2></div>
+        <div class="section-header"><h2>Audit Logs</h2>
+            <p class="section-subtitle">Append-only trail with SHA-256 hash chaining. Records can never be edited or deleted.</p>
+        </div>
+        <div id="auditTools"></div>
         <div class="filter-bar" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:16px;padding:12px;background:var(--bg-alt);border-radius:10px;">
             <input type="text" id="auditSearch" placeholder="Search actioned by, action, entity..." value="${escapeHtml(state.auditSearch || '')}"
                 style="flex:1;min-width:180px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;" />
@@ -1248,7 +1251,175 @@ async function loadAuditLogs() {
         </div>
         <div id="auditResults"><div class="loading"><div class="spinner"></div></div></div>`;
 
-    await fetchAuditLogs();
+    await Promise.all([fetchAuditLogs(), loadAuditTools()]);
+}
+
+async function loadAuditTools() {
+    const el = document.getElementById('auditTools');
+    if (!el) return;
+
+    const [retention, verify] = await Promise.all([
+        apiGet('/audit-logs/retention'),
+        apiGet('/audit-logs/verify-chain'),
+    ]);
+
+    const retentionHtml = retention
+        ? `<div class="stat-card" style="padding:14px;min-width:200px">
+            <div class="stat-label">Retention Window</div>
+            <div class="stat-value" style="font-size:18px">${retention.retentionDays} days</div>
+            <div class="stat-sub">Records outside window: <b>${retention.outsideRetentionCount}</b> of ${retention.totalRecords} total</div>
+           </div>`
+        : '';
+
+    const verifyHtml = verify
+        ? `<div class="stat-card" id="auditVerifyCard" style="padding:14px;min-width:200px">
+            <div class="stat-label">Hash-Chain Integrity</div>
+            <div class="stat-value" id="auditVerifyValue" style="font-size:18px;color:${verify.isValid ? 'var(--success)' : 'var(--danger)'}">${verify.isValid ? '✓ Verified' : '✗ MISMATCH'}</div>
+            <div class="stat-sub" id="auditVerifySub">${verify.verifiedRecords}/${verify.totalRecords} records verified</div>
+           </div>`
+        : '';
+
+    el.innerHTML = `
+        <div class="stats-grid" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr));margin-bottom:16px">
+            ${retentionHtml}${verifyHtml}
+            <div class="stat-card" style="padding:14px;min-width:200px;display:flex;flex-direction:column;justify-content:center;gap:8px">
+                <button class="btn btn-primary btn-sm" onclick="exportAuditLogs()" style="justify-content:center">⬇ Export signed extract</button>
+                <button class="btn btn-outline btn-sm" onclick="openAuditExportVerify()" style="justify-content:center">🔎 Verify exported extract</button>
+                <button class="btn btn-outline btn-sm" onclick="reVerifyAuditChain()" style="justify-content:center">⟳ Re-verify chain</button>
+            </div>
+        </div>`;
+}
+
+async function exportAuditLogs() {
+    toast('Generating signed audit export...', 'info');
+    const data = await apiGet('/audit-logs/export');
+    if (!data) { toast('Export failed', 'error'); return; }
+
+    if (data.chainVerification && !data.chainVerification.isValid) {
+        toast(`Chain has ${data.chainVerification.mismatchedRecords} mismatch(es) — investigate before relying on export`, 'error');
+    }
+
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${data.exportId || 'audit-export'}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    state.lastAuditExport = { exportId: data.exportId, manifestHash: data.manifestHash, signature: data.signature };
+    toast(`Exported ${data.recordCount} records (${data.signatureAlgorithm})`, 'success');
+}
+
+async function reVerifyAuditChain() {
+    toast('Re-verifying hash chain...', 'info');
+    const result = await apiGet('/audit-logs/verify-chain');
+    if (!result) { toast('Verification failed', 'error'); return; }
+    const valueEl = document.getElementById('auditVerifyValue');
+    if (valueEl) {
+        valueEl.textContent = result.isValid ? '✓ Verified' : '✗ MISMATCH';
+        valueEl.style.color = result.isValid ? 'var(--success)' : 'var(--danger)';
+    }
+    const subEl = document.getElementById('auditVerifySub');
+    if (subEl) subEl.textContent = `${result.verifiedRecords}/${result.totalRecords} records verified`;
+    if (result.isValid) toast(`Chain verified: ${result.verifiedRecords}/${result.totalRecords} records`, 'success');
+    else toast(`MISMATCH: ${result.mismatchedRecords} record(s) failed verification`, 'error');
+}
+
+async function openAuditExportVerify() {
+    if (document.getElementById('verifyManifestHash')) return; // avoid stacking duplicate modals
+    const modal = document.createElement('div');
+    modal.className = 'modal-overlay';
+    modal.innerHTML = `
+        <div class="modal" style="max-width:660px">
+            <h3 style="margin-bottom:4px">Verify Exported Audit Extract</h3>
+            <p class="text-muted" style="font-size:13px;margin-bottom:16px">
+                Paste the manifest hash and signature from an exported audit JSON (or open the file directly).
+                The server re-derives the HMAC signature from the manifest hash and confirms the extract was
+                produced by this server and not tampered with.
+            </p>
+            <div style="margin-bottom:16px;display:flex;gap:8px;flex-wrap:wrap">
+                <button class="btn btn-sm btn-outline" onclick="document.getElementById('auditExportFileInput').click()">📂 Open exported .json</button>
+                ${state.lastAuditExport ? `<button class="btn btn-sm btn-outline" onclick="fillAuditExportFromLast()">♻ Use last export</button>` : ''}
+                <input type="file" id="auditExportFileInput" accept=".json,application/json" style="display:none" />
+            </div>
+            <div class="form-group">
+                <label>Manifest Hash</label>
+                <input type="text" id="verifyManifestHash" placeholder="Paste the manifestHash value..." style="font-family:monospace;font-size:12px" onkeydown="if(event.key==='Enter')verifyAuditExport()" />
+            </div>
+            <div class="form-group">
+                <label>Signature</label>
+                <input type="text" id="verifySignature" placeholder="Paste the signature value..." style="font-family:monospace;font-size:12px" onkeydown="if(event.key==='Enter')verifyAuditExport()" />
+            </div>
+            <div id="auditVerifyResult" style="display:none;margin-top:12px;padding:12px;border-radius:8px;font-size:13px"></div>
+            <div class="modal-actions" style="margin-top:16px">
+                <button class="btn btn-outline" onclick="this.closest('.modal-overlay').remove()">Close</button>
+                <button class="btn btn-primary" id="verifyExportBtn" onclick="verifyAuditExport()">Verify signature</button>
+            </div>
+        </div>`;
+    document.body.appendChild(modal);
+    modal.addEventListener('click', function (e) { if (e.target === modal) modal.remove(); });
+
+    document.getElementById('auditExportFileInput').addEventListener('change', async (e) => {
+        const file = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (!file) return;
+        try {
+            const parsed = JSON.parse(await file.text());
+            if (parsed.manifestHash && parsed.signature) {
+                document.getElementById('verifyManifestHash').value = parsed.manifestHash;
+                document.getElementById('verifySignature').value = parsed.signature;
+                const recCount = parsed.recordCount !== undefined ? ` · ${parsed.recordCount} records` : '';
+                toast(`Loaded ${parsed.exportId || 'audit export'}${recCount}`, 'success');
+            } else {
+                toast('That JSON is not an audit export (missing manifestHash/signature)', 'error');
+            }
+        } catch {
+            toast('Could not read that file as JSON', 'error');
+        }
+    });
+}
+
+function fillAuditExportFromLast() {
+    const last = state.lastAuditExport;
+    if (!last) return;
+    const hashEl = document.getElementById('verifyManifestHash');
+    const sigEl = document.getElementById('verifySignature');
+    if (hashEl) hashEl.value = last.manifestHash;
+    if (sigEl) sigEl.value = last.signature;
+    toast(`Loaded last export (${last.exportId})`, 'success');
+}
+
+async function verifyAuditExport() {
+    const hash = (document.getElementById('verifyManifestHash')?.value || '').trim();
+    const sig = (document.getElementById('verifySignature')?.value || '').trim();
+    if (!hash || !sig) {
+        toast('Enter both the manifest hash and signature', 'error');
+        return;
+    }
+    const btn = document.getElementById('verifyExportBtn');
+    if (btn) { btn.disabled = true; btn.textContent = 'Verifying...'; }
+    const res = await apiPost('/audit-logs/export/verify', { manifestHash: hash, signature: sig });
+    const resultEl = document.getElementById('auditVerifyResult');
+    if (resultEl) {
+        resultEl.style.display = 'block';
+        if (res) {
+            const valid = res.isValid === true;
+            resultEl.style.background = valid ? 'rgba(34,197,94,0.12)' : 'rgba(239,68,68,0.12)';
+            resultEl.style.color = valid ? 'var(--success)' : 'var(--danger)';
+            resultEl.style.border = `1px solid ${valid ? 'var(--success)' : 'var(--danger)'}`;
+            resultEl.innerHTML = `<b>${valid ? '✓ Signature is valid' : '✗ Signature mismatch'}</b><br>${escapeHtml(res.message || '')}`;
+            if (valid) toast('Export signature verified', 'success');
+            else toast('Export signature verification failed', 'error');
+        } else {
+            resultEl.style.background = 'rgba(239,68,68,0.12)';
+            resultEl.style.color = 'var(--danger)';
+            resultEl.style.border = '1px solid var(--danger)';
+            resultEl.textContent = 'Verification request failed — check server connectivity and try again.';
+        }
+    }
+    if (btn) { btn.disabled = false; btn.textContent = 'Verify signature'; }
 }
 
 async function applyAuditFilters() {

@@ -61,7 +61,7 @@ public class AuthControllerTests : IntegrationTestBase
     {
         var request = new
         {
-            email = "nonexistent@test.com",
+            login = "nonexistent@test.com",
             password = "WrongPassword123!"
         };
 
@@ -236,7 +236,7 @@ public class AuthControllerTests : IntegrationTestBase
     {
         var request = new
         {
-            email = $"perf-login-{Guid.NewGuid():N}@test.com",
+            login = $"perf-login-{Guid.NewGuid():N}@test.com",
             password = "BenchmarkPass1!"
         };
 
@@ -298,10 +298,10 @@ public class AuthControllerTests : IntegrationTestBase
     public async Task Login_FailedAttempts_TrackedInRedis()
     {
         // This test verifies failed login tracking by sending multiple rapid requests
-        var email = $"ratelimit-{Guid.NewGuid():N}@test.com";
+        var login = $"ratelimit-{Guid.NewGuid():N}@test.com";
         var request = new
         {
-            email,
+            login,
             password = "WrongPass1!"
         };
 

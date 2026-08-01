@@ -284,21 +284,17 @@ Items marked as gaps in previous audits that are now ✅ **Implemented**:
 
 ### 🟢 LOW Priority — NICE TO HAVE
 
-2. **Settlement velocity KPI dashboard**
-   - No metric tracking time from release to actual settlement in admin dashboard.
-   - **Action:** Add tracking to `DashboardService.cs`
+2. **Settlement velocity KPI dashboard** — ✅ Implemented
+   - `AverageSettlementVelocityHours` tracked in `src/PayGuard.Admin/Application/DTOs.cs`; exposed on the admin dashboard.
 
-3. **Cost/ops monitoring for telephony**
-   - No tracking of IVR call costs per transaction.
-   - **Action:** Add telephony cost tracking in admin dashboard
+3. **Cost/ops monitoring for telephony** — ✅ Implemented
+   - `TelephonyCostLog` entity (`src/PayGuard.Escrow/Domain/TelephonyCostLog.cs`) written by `DeliveryService` per IVR call; surfaced via `DashboardService` and `GET /admin` (AdminController).
 
-4. **Edge case: rider changes mid-route**
-   - Not handled — requires seller re-declaration and code reissue.
-   - **Action:** Add rider-change flow with reissue trigger
+4. **Edge case: rider changes mid-route** — ✅ Implemented
+   - `ReissueDeliveryCommand` / `ReissueDeliveryResult` in `src/PayGuard.Escrow/Application/DTOs.cs` — seller re-declaration + delivery PIN reissue flow.
 
-5. **Dispute-paused timers edge case**
-   - Dispute raised during active delivery should pause overdue timers.
-   - **Action:** Add timer pause logic in `DeliveryOverdueCheckService`
+5. **Dispute-paused timers edge case** — ✅ Implemented
+   - `DeliveryOverdueCheckService` skips transactions with an open dispute — "dispute freezes delivery timers" (`src/PayGuard.Escrow/Infrastructure/DeliveryOverdueCheckService.cs`).
 
 ### ✅ Already Implemented (no action needed)
 

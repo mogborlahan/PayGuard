@@ -806,6 +806,13 @@ public class AuthService
         await db.StringSetAsync($"refresh:{refreshToken}", user.Id.ToString(), TimeSpan.FromDays(7));
         await db.SetAddAsync($"user_tokens:{user.Id}", refreshToken);
 
+        // Create a session for the new token. The JWT middleware (OnTokenValidated)
+        // rejects any token whose jti has no valid Redis session entry, so without
+        // this the switched-role token would 401 on its very next request.
+        // Mirrors the session setup performed on login.
+        await CreateSessionAsync(user.Id, accessToken, refreshToken,
+            null, user.Email!, newRole);
+
         _logger.LogInformation("User {UserId} switched active role to '{NewRole}'", userId, newRole);
 
         return Result.Success(new AuthResult(

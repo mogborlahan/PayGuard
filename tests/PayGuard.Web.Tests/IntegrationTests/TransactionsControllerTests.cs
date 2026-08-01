@@ -28,6 +28,14 @@ public class TransactionsControllerTests : IntegrationTestBase
     [Fact]
     public async Task Create_WithValidData_ReturnsOk()
     {
+        // Seed buyer + seller with verified KYC and Escrow IDs so escrow creation
+        // passes the KYC gate AND the account-activation (EscrowId) gate in
+        // EscrowService.CreateTransactionAsync.
+        await EnsureUserAsync(BuyerId, "buyer@payguard.test", "Buyer", "User",
+            Shared.Enums.KYCStatus.Verified, escrowId: TestBuyerEscrowId);
+        await EnsureUserAsync(SellerId, "seller@payguard.test", "Seller", "User",
+            Shared.Enums.KYCStatus.Verified, escrowId: TestSellerEscrowId);
+
         var request = new
         {
             sellerId = SellerId,

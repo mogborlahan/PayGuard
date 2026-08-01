@@ -141,22 +141,26 @@ public class AuditLoggingMiddleware
             var repository = scope.ServiceProvider.GetRequiredService<AdminRepository>();
             var immudb = scope.ServiceProvider.GetRequiredService<ImmuDbAuditService>();
 
-            // Mask PII before persisting to audit log
+            // Mask PII before persisting to audit log — applied to action and entityId
+            // as well as details, so identifiers (e.g. phone-number-keyed entity IDs)
+            // cannot leak into the trail (§1 of PAYGUARD_AUDIT_TRAIL_ARCHITECTURE).
+            var maskedAction = AuditPiiMasker.MaskPii(action);
+            var maskedEntityId = AuditPiiMasker.MaskPii(entityId);
             var maskedDetails = AuditPiiMasker.MaskPii(details);
 
             // PostgreSQL audit log (primary, durable)
             var log = new AuditLog(
                 adminId: actorId,
-                action: action,
+                action: maskedAction,
                 entityType: entityType,
-                entityId: entityId,
+                entityId: maskedEntityId,
                 details: maskedDetails,
                 actorType: "Admin");
 
             await repository.AddAuditLogAsync(log);
 
             // immudb immutable audit (secondary, tamper-proof)
-            _ = immudb.WriteAuditAsync(actorId, action, entityType, entityId, details);
+            _ = immudb.WriteAuditAsync(actorId, maskedAction, entityType, maskedEntityId, maskedDetails);
         }
         catch (Exception ex)
         {

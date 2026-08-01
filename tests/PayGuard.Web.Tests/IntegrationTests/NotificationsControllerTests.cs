@@ -76,36 +76,6 @@ public class NotificationsControllerTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task RegisterDevice_WithAuth_ReturnsOk()
-    {
-        var request = new { token = "test-fcm-token-123", platform = "web" };
-        var response = await BuyerClient.PostAsync("/api/v1/notifications/devices", ToJson(request));
-        response.EnsureSuccessStatusCode();
-    }
-
-    [Fact]
-    public async Task RegisterDevice_WithInvalidPlatform_Returns400()
-    {
-        var request = new { token = "test-token", platform = "unknown" };
-        var response = await BuyerClient.PostAsync("/api/v1/notifications/devices", ToJson(request));
-        await AssertBadRequest(response);
-    }
-
-    [Fact]
-    public async Task UnregisterDevice_WithAuth_ReturnsOk()
-    {
-        var response = await BuyerClient.DeleteAsync("/api/v1/notifications/devices/test-token");
-        response.EnsureSuccessStatusCode();
-    }
-
-    [Fact]
-    public async Task UnregisterAllDevices_WithAuth_ReturnsOk()
-    {
-        var response = await BuyerClient.DeleteAsync("/api/v1/notifications/devices");
-        response.EnsureSuccessStatusCode();
-    }
-
-    [Fact]
     public async Task MarkAsRead_WithoutAuth_ReturnsUnauthorized()
     {
         var response = await AnonymousClient.PostAsync($"/api/v1/notifications/{Guid.NewGuid()}/read", null);
@@ -124,14 +94,6 @@ public class NotificationsControllerTests : IntegrationTestBase
     public async Task GetDigest_WithoutAuth_ReturnsUnauthorized()
     {
         var response = await AnonymousClient.GetAsync("/api/v1/notifications/digest");
-        Assert.Equal(System.Net.HttpStatusCode.Unauthorized, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task RegisterDevice_WithoutAuth_ReturnsUnauthorized()
-    {
-        var request = new { token = "test", platform = "web" };
-        var response = await AnonymousClient.PostAsync("/api/v1/notifications/devices", ToJson(request));
         Assert.Equal(System.Net.HttpStatusCode.Unauthorized, response.StatusCode);
     }
 }

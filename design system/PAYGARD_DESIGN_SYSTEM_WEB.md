@@ -610,7 +610,7 @@ The app defines these icon SVGs (used in `app.js`):
 | `dashboard`    | 4-grid squares             | Dashboard nav            |
 | `transactions` | arrow-left/right swap      | Transactions nav         |
 | `wallet`       | card/wallet                | Wallet nav               |
-| `disputes`     | shield/exclamation         | Disputes nav             |
+| `disputes`     | balance-scale               | Disputes nav             |
 | `notifications`| bell                       | Notifications nav        |
 | `settings`     | gear                       | Settings nav             |
 | `logout`       | arrow-left from box        | Logout button            |

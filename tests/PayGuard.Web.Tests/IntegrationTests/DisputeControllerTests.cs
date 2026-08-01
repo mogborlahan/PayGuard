@@ -31,8 +31,13 @@ public class DisputeControllerTests : IntegrationTestBase
         var transactionId = Guid.NewGuid();
         var payload = new { reason = "Item not as described" };
 
-        var response = await BuyerClient.PostAsync(
-            $"/api/v1/dispute/{transactionId}", ToJson(payload));
+        // OpenDispute requires step-up auth — the NoOpStepUpService registered by
+        // the test factory accepts any token, so provide a dummy one.
+        var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/dispute/{transactionId}");
+        request.Headers.Add("X-Step-Up-Token", "test-step-up-token");
+        request.Content = ToJson(payload);
+
+        var response = await BuyerClient.SendAsync(request);
         response.EnsureSuccessStatusCode();
 
         var result = await ReadAsAsync<DisputeResultDto>(response);

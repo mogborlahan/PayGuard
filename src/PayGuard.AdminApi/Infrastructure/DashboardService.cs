@@ -335,8 +335,16 @@ public class DashboardService
     {
         try
         {
+            // "Active" = delivery is in the dispatch pipeline: seller submitted details
+            // (IVR split-code issued / call in progress / rider confirmed / in transit).
+            // DispatchSubmitted is the deprecated legacy PIN-flow state, kept for back-compat
+            // so older records already in transit still count.
             var activeDeliveries = await _escrowDb.DeliveryRecords
-                .CountAsync(d => d.Status == DeliveryStatus.DispatchSubmitted);
+                .CountAsync(d => d.Status == DeliveryStatus.DispatchPinIssued
+                    || d.Status == DeliveryStatus.DispatchCallInProgress
+                    || d.Status == DeliveryStatus.DispatchConfirmed
+                    || d.Status == DeliveryStatus.InTransit
+                    || d.Status == DeliveryStatus.DispatchSubmitted);
             var flaggedDeliveries = await _escrowDb.DeliveryRecords
                 .CountAsync(d => d.FlaggedForReview);
             var overdueDeliveries = await _escrowDb.DeliveryRecords

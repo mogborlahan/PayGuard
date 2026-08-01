@@ -28,8 +28,8 @@ public class AdminAuthControllerTests : IntegrationTestBase
             var regResult = await ReadAsAsync<AuthResponse>(regResponse);
             Assert.NotNull(regResult);
 
-            // Try login via admin auth endpoint
-            var loginRequest = new { email, password = "Test@123456" };
+            // Try login via admin auth endpoint (LoginRequest contract uses "login")
+            var loginRequest = new { login = email, password = "Test@123456" };
             var loginResponse = await AnonymousClient.PostAsync("/api/v1/admin/auth/login", ToJson(loginRequest));
 
             // The user was registered without admin roles, so this should fail
@@ -42,7 +42,7 @@ public class AdminAuthControllerTests : IntegrationTestBase
     {
         var request = new
         {
-            email = "nonexistent@test.com",
+            login = "nonexistent@test.com",
             password = "WrongPassword123!"
         };
 

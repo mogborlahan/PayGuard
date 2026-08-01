@@ -38,19 +38,41 @@ public class TestAuthHandler : AuthenticationHandler<TestAuthHandlerOptions>
 
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
     {
-        // Check for Authorization header with TestScheme
+        // Check for Authorization header with TestScheme or Bearer
         var authHeader = Request.Headers.Authorization.ToString();
+        string? payload = null;
 
-        if (string.IsNullOrEmpty(authHeader) || !authHeader.StartsWith(SchemeName, StringComparison.OrdinalIgnoreCase))
+        if (!string.IsNullOrEmpty(authHeader))
         {
-            // No test auth header — let other schemes handle it, or return no result
+            if (authHeader.StartsWith(SchemeName, StringComparison.OrdinalIgnoreCase))
+            {
+                // Extract the base64-encoded JSON payload from the Authorization header
+                payload = authHeader[SchemeName.Length..].Trim();
+            }
+            else if (authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+            {
+                // SignalR's negotiate/transport requests send the access token as a
+                // standard Bearer header (mirrors how JwtBearer receives it).
+                payload = authHeader["Bearer ".Length..].Trim();
+            }
+        }
+
+        if (string.IsNullOrEmpty(payload) && Request.Query.TryGetValue("access_token", out var queryToken))
+        {
+            // Fallback: SignalR also passes the token via the access_token query
+            // parameter for WebSocket/SSE transports.
+            payload = queryToken.ToString();
+        }
+
+        if (string.IsNullOrEmpty(payload))
+        {
+            // No test auth token — let other schemes handle it, or return no result
             return Task.FromResult(AuthenticateResult.NoResult());
         }
 
         try
         {
-            // Extract the base64-encoded JSON payload
-            var payload = authHeader[SchemeName.Length..].Trim();
+            // Decode the base64-encoded JSON payload
             var json = Encoding.UTF8.GetString(Convert.FromBase64String(payload));
             var data = JsonSerializer.Deserialize<TestAuthClaims>(json, JsonOptions);
 

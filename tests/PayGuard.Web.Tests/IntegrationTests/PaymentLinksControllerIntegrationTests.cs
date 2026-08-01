@@ -66,7 +66,12 @@ public class PaymentLinksControllerIntegrationTests : IntegrationTestBase
     [Fact]
     public async Task CreateLink_AsSeller_CreatesLink()
     {
-        // Arrange
+        // Arrange — seed the seller + buyer so KYC/escrow-id gating passes.
+        await EnsureUserAsync(SellerId, "seller@payguard.test", "Seller", "User",
+            Shared.Enums.KYCStatus.Verified, escrowId: TestSellerEscrowId);
+        await EnsureUserAsync(BuyerId, "buyer@payguard.test", "Buyer", "User",
+            Shared.Enums.KYCStatus.Verified, buyerEscrowId: TestBuyerEscrowId);
+
         var request = new
         {
             description = "Premium Widget",
@@ -75,7 +80,8 @@ public class PaymentLinksControllerIntegrationTests : IntegrationTestBase
             quantity = 2,
             unitPrice = 5000m,
             currency = "NGN",
-            inspectionWindowHours = 48
+            inspectionWindowHours = 48,
+            buyerPublicId = TestBuyerEscrowId
         };
 
         // Act

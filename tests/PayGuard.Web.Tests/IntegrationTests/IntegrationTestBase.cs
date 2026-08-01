@@ -1,10 +1,14 @@
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using PayGuard.Identity.Domain;
 using PayGuard.Shared.DTOs;
+using PayGuard.Shared.Enums;
 using PayGuard.Shared.Extensions;
+using PayGuard.Shared.Infrastructure;
 using PayGuard.Web.DTOs;
 
 namespace PayGuard.Web.Tests.IntegrationTests;
@@ -25,6 +29,10 @@ public abstract class IntegrationTestBase : IClassFixture<CustomWebApplicationFa
     protected static readonly Guid AdminId = Guid.Parse("A1111111-1111-1111-1111-111111111111");
     protected static readonly Guid BuyerId = Guid.Parse("B2222222-2222-2222-2222-222222222222");
     protected static readonly Guid SellerId = Guid.Parse("C3333333-3333-3333-3333-333333333333");
+
+    /// <summary>Stable escrow IDs for the seeded test users (used by payment-link tests).</summary>
+    protected static readonly string TestBuyerEscrowId = EscrowIdGenerator.Generate();
+    protected static readonly string TestSellerEscrowId = EscrowIdGenerator.Generate();
 
     protected static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -131,6 +139,38 @@ public abstract class IntegrationTestBase : IClassFixture<CustomWebApplicationFa
         var error = await ReadErrorAsync(response);
         if (expectedError is not null && error is not null)
             Assert.Contains(expectedError, error.Error);
+    }
+
+    /// <summary>
+    /// Idempotently creates an ApplicationUser with the given KYC status and escrow IDs.
+    /// Needed because KYC-gated flows (escrow creation, payment links) require the
+    /// TestAuthHandler-fabricated user to actually exist in the InMemory identity store.
+    /// </summary>
+    protected async Task EnsureUserAsync(Guid id, string email, string firstName, string lastName,
+        KYCStatus kycStatus, string? escrowId = null, string? buyerEscrowId = null)
+    {
+        using var scope = Factory.Services.CreateScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        if (await userManager.FindByIdAsync(id.ToString()) is not null) return;
+
+        var user = new ApplicationUser
+        {
+            Id = id,
+            UserName = email,
+            Email = email,
+            FirstName = firstName,
+            LastName = lastName,
+            EmailConfirmed = true,
+            KYCStatus = kycStatus,
+            EscrowId = escrowId,
+            BuyerEscrowId = buyerEscrowId,
+            CreatedAt = DateTime.UtcNow.AddDays(-60),
+            TrustScore = 70
+        };
+        var result = await userManager.CreateAsync(user, "Test@123456");
+        if (!result.Succeeded)
+            throw new InvalidOperationException(
+                $"Failed to seed test user {email}: {string.Join("; ", result.Errors.Select(e => e.Description))}");
     }
 
     public virtual void Dispose()

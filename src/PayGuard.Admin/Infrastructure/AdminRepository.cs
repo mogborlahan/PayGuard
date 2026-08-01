@@ -68,6 +68,38 @@ public class AdminRepository
         await _context.SaveChangesAsync();
     }
 
+    /// <summary>
+    /// Fetches audit logs in CreatedAt order (ties broken by Id) for hash-chain
+    /// verification and verifiable export. Optionally scoped to a date range.
+    /// </summary>
+    public async Task<IReadOnlyList<AuditLog>> GetAuditLogsForVerificationAsync(
+        DateTime? fromDate = null,
+        DateTime? toDate = null,
+        CancellationToken ct = default)
+    {
+        IQueryable<AuditLog> query = _context.AuditLogs;
+
+        if (fromDate.HasValue)
+            query = query.Where(l => l.CreatedAt >= fromDate.Value);
+
+        if (toDate.HasValue)
+            query = query.Where(l => l.CreatedAt <= toDate.Value);
+
+        return await query
+            .OrderBy(l => l.CreatedAt)
+            .ThenBy(l => l.Id)
+            .ToListAsync(ct);
+    }
+
+    /// <summary>
+    /// Counts audit logs created strictly before the given cutoff (retention window).
+    /// </summary>
+    public async Task<long> CountAuditLogsBeforeAsync(DateTime cutoff, CancellationToken ct = default)
+    {
+        return await _context.AuditLogs
+            .LongCountAsync(l => l.CreatedAt < cutoff, ct);
+    }
+
     public async Task<SystemConfiguration?> GetConfigurationByKeyAsync(string key) =>
         await _context.SystemConfigurations.FirstOrDefaultAsync(c => c.Key == key);
 

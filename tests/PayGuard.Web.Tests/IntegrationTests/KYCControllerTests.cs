@@ -92,12 +92,14 @@ public class KYCControllerTests : IntegrationTestBase
     [Fact]
     public async Task AdminReview_ApprovesDocument_ReturnsOk()
     {
-        // Arrange — admin approves a non-existent KYC document
+        // Arrange — admin reviews a non-existent KYC document via the current
+        // Web review endpoint (admin approve moved to PayGuard.AdminApi).
         var documentId = Guid.NewGuid();
         var response = await AdminClient.PostAsync(
-            $"/api/v1/admin/kyc/{documentId}/approve", null);
+            $"/api/v1/kyc/review/{documentId}",
+            ToJson(new { approved = true, notes = "Test approval" }));
 
-        // AdminController returns BadRequest when the KYC service fails
+        // KYCController returns BadRequest when the KYC service fails
         // (no document exists with this ID in the InMemory database).
         // This validates the endpoint is reachable and error-handling works.
         Assert.True(response.StatusCode == System.Net.HttpStatusCode.BadRequest
