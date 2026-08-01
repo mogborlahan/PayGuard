@@ -115,9 +115,24 @@ public abstract class IntegrationTestBase : IClassFixture<CustomWebApplicationFa
         assertions?.Invoke(body!);
     }
 
+    /// <summary>
+    /// Reads the response body once and includes it in assertion failures so an
+    /// unexpected status (e.g. a 429 from rate limiting or a 500 from a crashed
+    /// hosted service) is self-diagnosing instead of a bare status mismatch.
+    /// </summary>
+    private static async Task<string> ReadBodyForDiagnosticsAsync(HttpResponseMessage response)
+    {
+        var body = await response.Content.ReadAsStringAsync();
+        return body.Length > 300 ? body[..300] + "…" : body;
+    }
+
     protected static async Task AssertBadRequest(HttpResponseMessage response, string? expectedError = null)
     {
-        Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
+        if (response.StatusCode != System.Net.HttpStatusCode.BadRequest)
+        {
+            var body = await ReadBodyForDiagnosticsAsync(response);
+            Assert.Fail($"Expected 400 BadRequest but got {(int)response.StatusCode} {response.StatusCode}. Body: {body}");
+        }
         var error = await ReadErrorAsync(response);
         if (expectedError is not null && error is not null)
             Assert.Contains(expectedError, error.Error);
@@ -125,17 +140,29 @@ public abstract class IntegrationTestBase : IClassFixture<CustomWebApplicationFa
 
     protected static async Task AssertUnauthorized(HttpResponseMessage response)
     {
-        Assert.Equal(System.Net.HttpStatusCode.Unauthorized, response.StatusCode);
+        if (response.StatusCode != System.Net.HttpStatusCode.Unauthorized)
+        {
+            var body = await ReadBodyForDiagnosticsAsync(response);
+            Assert.Fail($"Expected 401 Unauthorized but got {(int)response.StatusCode} {response.StatusCode}. Body: {body}");
+        }
     }
 
     protected static async Task AssertForbidden(HttpResponseMessage response)
     {
-        Assert.Equal(System.Net.HttpStatusCode.Forbidden, response.StatusCode);
+        if (response.StatusCode != System.Net.HttpStatusCode.Forbidden)
+        {
+            var body = await ReadBodyForDiagnosticsAsync(response);
+            Assert.Fail($"Expected 403 Forbidden but got {(int)response.StatusCode} {response.StatusCode}. Body: {body}");
+        }
     }
 
     protected static async Task AssertNotFound(HttpResponseMessage response, string? expectedError = null)
     {
-        Assert.Equal(System.Net.HttpStatusCode.NotFound, response.StatusCode);
+        if (response.StatusCode != System.Net.HttpStatusCode.NotFound)
+        {
+            var body = await ReadBodyForDiagnosticsAsync(response);
+            Assert.Fail($"Expected 404 NotFound but got {(int)response.StatusCode} {response.StatusCode}. Body: {body}");
+        }
         var error = await ReadErrorAsync(response);
         if (expectedError is not null && error is not null)
             Assert.Contains(expectedError, error.Error);

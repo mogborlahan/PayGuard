@@ -88,16 +88,17 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
             // Replace IEventBus with a stub to avoid RabbitMQ dependency
             services.AddSingleton<IEventBus>(_ => new Mock<IEventBus>().Object);
 
-            // Remove background services that depend on RabbitMQ
-            RemoveHostedService<PayGuard.Escrow.Infrastructure.TransactionAutoCancelService>(services);
-            RemoveHostedService<PayGuard.Escrow.Infrastructure.TransactionAutoReleaseService>(services);
-            RemoveHostedService<PayGuard.Escrow.Infrastructure.TransactionEventConsumer>(services);
-            RemoveHostedService<PayGuard.Payments.Infrastructure.PendingPaymentReminderService>(services);
-            // These two also consume RabbitMQ events; if left running they crash
-            // asynchronously on the mocked connection and intermittently fail
-            // arbitrary tests in the full-solution pre-push gate.
-            RemoveHostedService<PayGuard.Web.Infrastructure.PaymentLinkEventConsumer>(services);
-            RemoveHostedService<PayGuard.Web.Infrastructure.WebSessionRevocationListener>(services);
+            // Remove ALL background hosted services. Integration tests exercise the
+            // HTTP pipeline synchronously; several hosted services consume RabbitMQ
+            // (via IConnection) or Redis and crash asynchronously on the mocks — e.g.
+            // a loose Moq IConnection returns null from CreateModel(), so consumers
+            // NRE on a background thread and intermittently fail ARBITRARY tests in
+            // the full-solution pre-push gate. The services' behavior is unit-tested
+            // directly (KycDocumentExpiryServiceTests, PaymentLinkExpiryServiceTests,
+            // TrustScoreCalculationServiceTests, DisputeAutoEscalationServiceTests,
+            // etc.), so removing them from the host is safe. The sweep is
+            // future-proof: any newly-registered hosted service is removed too.
+            RemoveAllHostedServices(services);
 
             // ── 5. Replace Paystack client with mock ──
             var paystackMock = new Mock<IPaystackClient>();
@@ -196,17 +197,17 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
     }
 
     /// <summary>
-    /// Removes a hosted service registration from the service collection.
-    /// Hosted services like TransactionAutoCancelService depend on RabbitMQ
-    /// connections that aren't available in the test environment.
+    /// Removes every IHostedService registration from the service collection.
+    /// Background services are not needed for HTTP-pipeline integration tests, and
+    /// those that depend on RabbitMQ/Redis crash asynchronously on the mocked
+    /// infrastructure, intermittently failing unrelated tests under parallel load.
     /// </summary>
-    private static void RemoveHostedService<T>(IServiceCollection services)
+    private static void RemoveAllHostedServices(IServiceCollection services)
     {
-        // AddHostedService<T>() registers as IHostedService with ImplementationType T
-        var descriptor = services.FirstOrDefault(d =>
-            d.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService) &&
-            d.ImplementationType == typeof(T));
-        if (descriptor is not null)
+        var hostedServices = services
+            .Where(d => d.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService))
+            .ToList();
+        foreach (var descriptor in hostedServices)
             services.Remove(descriptor);
     }
 
