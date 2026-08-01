@@ -35,6 +35,22 @@
 
 ---
 
+## Production Cutover Checklist
+
+Items below cannot be fixed by code alone — complete them before routing real traffic to a production deployment.
+
+1. **Force password rotation for already-seeded admins.** `MustChangePassword` enforcement is **claim-based**: the `must_change_password` claim is stamped when a token is *issued*. Any admin token minted **before** this deploy (including the seeded `admin@payguard.com`, whose DB flag is already `true`) carries **no** claim and is not blocked.
+   - **Recommended:** rotate `Jwt__Secret` as part of the cutover — this invalidates every previously-issued token (admins *and* customers), forcing fresh logins. The next admin login carries the claim and the force-change screen is enforced.
+   - **If not rotating the JWT secret:** have every admin **sign out and sign back in**; pre-deploy tokens expire within `Jwt:ExpiryMinutes` (default 60 min) and the moment an admin re-logs-in the claim is stamped.
+   - ⚠️ **Do not** use the admin UI **Revoke Tokens** action alone as the rotation mechanism: it sets `blacklist:user:{userId}` for **7 days**, which would also reject the admin's *next* login (the user-level blacklist is checked on every request by AdminApi JWT validation).
+2. **CORS:** do **not** set `Cors__AllowedOrigins__0=*` in the production `.env` — startup **fails closed** on `*` (the app refuses to boot). `appsettings.Production.json` pins `https://app.payguard.com` + `https://admin.payguard.com`; only override with explicit origins.
+3. **Admin bootstrap:** set `Admin__BootstrapPassword` in the production `.env` — startup refuses to seed the default admin with a generated (console-logged) password in Production.
+4. **Mock endpoints:** do **not** set `Mock__Enabled=true` in production. `/api/mock/*`, `/api/v1/admin/mock/*`, and `/api/delivery/mock-enter-dtmf` return **404** without it. Note: the admin "Mock Mode" UI toggle lives inside a `[MockOnly]` controller, so it is **inert in Production by design**.
+5. **OTP:** do **not** set `Otp__AllowMockValidation=true` in production — the universal `1111` code stays disabled.
+6. **Secrets:** set `Jwt__Secret` (≥ 32 chars), `Paystack__SecretKey`, `AuditExport__SigningKey`, `PaymentLink__SigningKey`, and all connection strings. Rotate any values that ever appeared in version control or logs.
+
+---
+
 ## Findings
 
 ### 1. Predictable Password Generation Using `System.Random` - [Severity: High]
