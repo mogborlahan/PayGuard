@@ -54,6 +54,14 @@ public class TransactionsControllerTests : IntegrationTestBase
     [Fact]
     public async Task Create_WithSelfAsSeller_ReturnsBadRequest()
     {
+        // Seed both parties (as the sibling Create_WithValidData test does) so the
+        // request deterministically reaches the service's BuyerId != SellerId guard
+        // instead of tripping an unseeded-user exception under parallel load.
+        await EnsureUserAsync(BuyerId, "buyer@payguard.test", "Buyer", "User",
+            Shared.Enums.KYCStatus.Verified, escrowId: TestBuyerEscrowId);
+        await EnsureUserAsync(SellerId, "seller@payguard.test", "Seller", "User",
+            Shared.Enums.KYCStatus.Verified, escrowId: TestSellerEscrowId);
+
         var request = new
         {
             sellerId = SellerId, // Same as caller — should fail
