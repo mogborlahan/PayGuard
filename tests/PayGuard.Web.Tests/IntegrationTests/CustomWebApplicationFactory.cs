@@ -93,6 +93,11 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
             RemoveHostedService<PayGuard.Escrow.Infrastructure.TransactionAutoReleaseService>(services);
             RemoveHostedService<PayGuard.Escrow.Infrastructure.TransactionEventConsumer>(services);
             RemoveHostedService<PayGuard.Payments.Infrastructure.PendingPaymentReminderService>(services);
+            // These two also consume RabbitMQ events; if left running they crash
+            // asynchronously on the mocked connection and intermittently fail
+            // arbitrary tests in the full-solution pre-push gate.
+            RemoveHostedService<PayGuard.Web.Infrastructure.PaymentLinkEventConsumer>(services);
+            RemoveHostedService<PayGuard.Web.Infrastructure.WebSessionRevocationListener>(services);
 
             // ── 5. Replace Paystack client with mock ──
             var paystackMock = new Mock<IPaystackClient>();
