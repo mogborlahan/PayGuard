@@ -359,7 +359,7 @@ public class NotificationHubTests : IClassFixture<SignalRTestFixture>
             .WithUrl("http://localhost/hubs/notification", options =>
             {
                 options.HttpMessageHandlerFactory = _ => _fixture.Server.CreateHandler();
-                options.AccessTokenProvider = () => Task.FromResult(token);
+                options.AccessTokenProvider = () => Task.FromResult<string?>(token);
             })
             .Build();
     }
