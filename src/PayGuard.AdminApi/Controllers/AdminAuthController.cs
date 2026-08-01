@@ -88,16 +88,23 @@ public class AdminAuthController : Controller
     [HttpPost("verify")]
     [ProducesResponseType(200)]
     [ProducesResponseType(typeof(ErrorResponse), 401)]
-    public IActionResult VerifyToken()
+    public async Task<IActionResult> VerifyToken()
     {
         // If the request passes [Authorize], the token is valid and has admin role
         var adminId = GetUserId();
+
+        // Prefer live DB state so a flag flipped after token issuance is surfaced
+        // immediately (falls back to the claim for tokens whose user is unknown).
+        var user = await _userManager.FindByIdAsync(adminId.ToString());
+        var mustChangePassword = user?.MustChangePassword == true
+            || User.FindFirst("must_change_password")?.Value == "1";
+
         return Ok(new
         {
             message = "Token is valid",
             adminId,
             roles = User.FindAll(System.Security.Claims.ClaimTypes.Role).Select(c => c.Value).ToList(),
-            mustChangePassword = User.FindFirst("must_change_password")?.Value == "1"
+            mustChangePassword
         });
     }
 

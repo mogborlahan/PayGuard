@@ -39,9 +39,10 @@
 
 Items below cannot be fixed by code alone — complete them before routing real traffic to a production deployment.
 
-1. **Force password rotation for already-seeded admins.** `MustChangePassword` enforcement is **claim-based**: the `must_change_password` claim is stamped when a token is *issued*. Any admin token minted **before** this deploy (including the seeded `admin@payguard.com`, whose DB flag is already `true`) carries **no** claim and is not blocked.
-   - **Recommended:** rotate `Jwt__Secret` as part of the cutover — this invalidates every previously-issued token (admins *and* customers), forcing fresh logins. The next admin login carries the claim and the force-change screen is enforced.
-   - **If not rotating the JWT secret:** have every admin **sign out and sign back in**; pre-deploy tokens expire within `Jwt:ExpiryMinutes` (default 60 min) and the moment an admin re-logs-in the claim is stamped.
+1. **Force password rotation for already-seeded admins.** Enforcement is now **live**: `MustChangePasswordFilter` reads the user's current DB flag on every request (not just the token claim), so a flag set after a token was issued blocks that token immediately. For pre-deploy tokens, run the automated revocation:
+   - **Recommended:** `bash scripts/revoke-all-sessions.sh --yes --force-rotation` — revokes every session/token in DB + Redis AND sets `MustChangePassword=true` on all Backend admins, so the next admin login is forced through the change-password flow. It also clears `blacklist:user:*`, avoiding the 7-day lockout footgun.
+   - **Alternative (no DB/Redis access):** rotate `Jwt__Secret` (`bash scripts/rotate-credentials.sh --yes`) — invalidates every previously-issued token, forcing fresh logins. The next admin login carries the claim and the force-change screen is enforced.
+   - **Manual fallback:** have every admin **sign out and sign back in**; pre-deploy tokens expire within `Jwt:ExpiryMinutes` (default 60 min) and the moment an admin re-logs-in the flag is enforced.
    - ⚠️ **Do not** use the admin UI **Revoke Tokens** action alone as the rotation mechanism: it sets `blacklist:user:{userId}` for **7 days**, which would also reject the admin's *next* login (the user-level blacklist is checked on every request by AdminApi JWT validation).
 2. **CORS:** do **not** set `Cors__AllowedOrigins__0=*` in the production `.env` — startup **fails closed** on `*` (the app refuses to boot). `appsettings.Production.json` pins `https://app.payguard.com` + `https://admin.payguard.com`; only override with explicit origins.
 3. **Admin bootstrap:** set `Admin__BootstrapPassword` in the production `.env` — startup refuses to seed the default admin with a generated (console-logged) password in Production.
