@@ -75,7 +75,11 @@ builder.Services.Configure<HostOptions>(options =>
     options.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.Ignore;
 });
 
-builder.Services.AddControllers(options => { options.Conventions.Add(new VersionPrefixConvention()); });
+builder.Services.AddControllers(options =>
+{
+    options.Conventions.Add(new VersionPrefixConvention());
+    options.Filters.Add<MustChangePasswordFilter>();
+});
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
@@ -179,15 +183,21 @@ builder.Services.AddOpenTelemetry()
         else if (builder.Environment.IsDevelopment()) tracing.AddConsoleExporter();
     });
 
-var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? ["*"];
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+var hasWildcardCors = allowedOrigins.Length == 1 && allowedOrigins[0] == "*";
+if (hasWildcardCors && builder.Environment.IsProduction())
+    throw new InvalidOperationException(
+        "Cors:AllowedOrigins must not be '*' in Production — set explicit origins in appsettings.Production.json or via Cors__AllowedOrigins__N environment variables.");
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AdminApiCors", policy =>
     {
-        if (allowedOrigins.Length == 1 && allowedOrigins[0] == "*")
+        if (hasWildcardCors)
             policy.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader();
-        else
+        else if (allowedOrigins.Length > 0)
             policy.WithOrigins(allowedOrigins).AllowAnyMethod().AllowAnyHeader().AllowCredentials();
+        else
+            Log.Warning("Cors:AllowedOrigins is not configured. Cross-origin requests are DENIED (fail-closed).");
     });
 });
 
@@ -922,6 +932,9 @@ app.UseAuthorization();
 app.UseMiddleware<AuditLoggingMiddleware>();
 app.UseMiddleware<LockdownMiddleware>();
 app.MapControllers();
+if (!app.Environment.IsDevelopment() && !app.Environment.IsStaging()
+    && string.Equals(builder.Configuration["Mock:Enabled"], "true", StringComparison.OrdinalIgnoreCase))
+    Log.Warning("Mock endpoints (/api/v1/admin/mock) are ENABLED outside Development/Staging (Mock:Enabled=true). Ensure this is intended.");
 app.MapHub<AdminHub>("/hubs/admin");
 app.MapHealthChecks("/api/health/ready");
 app.MapFallbackToFile("admin/index.html");
@@ -959,8 +972,8 @@ static async Task SeedDefaultAdminAsync(UserManager<ApplicationUser> userManager
         adminPassword = AdminController.GenerateStrongPassword();
         // The generated password is logged ONCE at startup so the operator can
         // sign in and rotate it. MustChangePassword is set as a signal to rotate;
-        // NOTE: hard enforcement at login is a pending follow-up (no admin
-        // change-password flow exists yet) — see docs/SECURITY_AUDIT.md.
+        // enforcement is handled by MustChangePasswordFilter + the admin
+        // change-password flow (POST /api/admin/auth/change-password).
         Log.Warning("Admin:BootstrapPassword not configured — generated a random bootstrap password " +
                     "for {Email}: {Password}. CHANGE THIS PASSWORD IMMEDIATELY.", adminEmail, adminPassword);
     }

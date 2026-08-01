@@ -201,15 +201,21 @@ builder.Services.AddOpenTelemetry()
         else if (builder.Environment.IsDevelopment()) tracing.AddConsoleExporter();
     });
 
-var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? ["*"];
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+var hasWildcardCors = allowedOrigins.Length == 1 && allowedOrigins[0] == "*";
+if (hasWildcardCors && builder.Environment.IsProduction())
+    throw new InvalidOperationException(
+        "Cors:AllowedOrigins must not be '*' in Production — set explicit origins in appsettings.Production.json or via Cors__AllowedOrigins__N environment variables.");
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("PayGuardCors", policy =>
     {
-        if (allowedOrigins.Length == 1 && allowedOrigins[0] == "*")
+        if (hasWildcardCors)
             policy.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader();
-        else
+        else if (allowedOrigins.Length > 0)
             policy.WithOrigins(allowedOrigins).AllowAnyMethod().AllowAnyHeader().AllowCredentials();
+        else
+            Log.Warning("Cors:AllowedOrigins is not configured. Cross-origin requests are DENIED (fail-closed).");
     });
 });
 
@@ -223,6 +229,7 @@ builder.Services.AddRateLimiter(options =>
     options.AddFixedWindowLimiter("AuthForgotPassword", opt => { opt.PermitLimit = 3; opt.Window = TimeSpan.FromMinutes(5); opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
     options.AddFixedWindowLimiter("AuthResetPassword", opt => { opt.PermitLimit = 5; opt.Window = TimeSpan.FromMinutes(5); opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
     options.AddFixedWindowLimiter("Webhook", opt => { opt.PermitLimit = 100; opt.Window = TimeSpan.FromMinutes(1); opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
+    options.AddFixedWindowLimiter("DtmfMock", opt => { opt.PermitLimit = 30; opt.Window = TimeSpan.FromMinutes(1); opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
     options.AddFixedWindowLimiter("Admin", opt => { opt.PermitLimit = 300; opt.Window = TimeSpan.FromMinutes(1); opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
     options.AddFixedWindowLimiter("PayLink", opt => { opt.PermitLimit = 20; opt.Window = TimeSpan.FromMinutes(1); opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
     options.AddFixedWindowLimiter("BuyerIdLookup", opt => { opt.PermitLimit = 30; opt.Window = TimeSpan.FromMinutes(1); opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
@@ -743,6 +750,9 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.UseMiddleware<UserAuditLoggingMiddleware>();
 app.MapControllers();
+if (!app.Environment.IsDevelopment() && !app.Environment.IsStaging()
+    && string.Equals(builder.Configuration["Mock:Enabled"], "true", StringComparison.OrdinalIgnoreCase))
+    Log.Warning("Mock endpoints (/api/mock, /api/delivery/mock-enter-dtmf) are ENABLED outside Development/Staging (Mock:Enabled=true). Ensure this is intended.");
 app.MapHub<TransactionHub>("/hubs/transaction");
 app.MapHub<NotificationHub>("/hubs/notification");
 app.MapHealthChecks("/api/health/ready");

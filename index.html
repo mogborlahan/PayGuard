@@ -2296,7 +2296,16 @@
       toast.className = 'toast ' + type;
       toast.setAttribute('role', 'alert');
       const icon = type === 'success' ? '\u2713' : '\u2715';
-      toast.innerHTML = '<span class="toast-icon" aria-hidden="true">' + icon + '</span> ' + message;
+      // Build the message with textContent — never innerHTML — so attacker-controlled
+      // strings (error messages, user fields) can never execute as markup (XSS).
+      const iconEl = document.createElement('span');
+      iconEl.className = 'toast-icon';
+      iconEl.setAttribute('aria-hidden', 'true');
+      iconEl.textContent = icon;
+      const textEl = document.createElement('span');
+      textEl.textContent = message;
+      toast.appendChild(iconEl);
+      toast.appendChild(textEl);
       container.appendChild(toast);
 
       requestAnimationFrame(function () {

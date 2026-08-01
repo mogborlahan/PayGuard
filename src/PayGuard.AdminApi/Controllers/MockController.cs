@@ -22,6 +22,7 @@ namespace PayGuard.AdminApi.Controllers;
 [Route("api/v1/admin/mock")]
 [Authorize(Policy = "AdminOnly")]
 [EnableRateLimiting("Global")]
+[MockOnly]
 public class MockController : AdminBaseController
 {
     private readonly ConfigurationService _configService;

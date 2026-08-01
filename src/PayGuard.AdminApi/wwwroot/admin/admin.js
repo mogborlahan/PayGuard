@@ -40,8 +40,9 @@ document.addEventListener('DOMContentLoaded', () => {
     if (token) {
         state.token = token;
         verifyToken().then(valid => {
-            if (valid) renderApp();
-            else { state.token = null; localStorage.removeItem('pg_admin_token'); renderLogin(); }
+            if (!valid) { state.token = null; localStorage.removeItem('pg_admin_token'); renderLogin(); return; }
+            if (valid.mustChangePassword) renderChangePassword();
+            else renderApp();
         });
     } else {
         renderLogin();
@@ -92,8 +93,61 @@ function authPost(path, body) { return apiRequest('POST', `${AUTH_API}${path}`, 
 // ── Auth ───────────────────────────────────────────────
 async function verifyToken() {
     const res = await authPost('/verify');
-    if (res) { state.user = res; return true; }
-    return false;
+    if (res) { state.user = res; return res; }
+    return null;
+}
+
+// ── Render: Force password change ───────────────────────────────
+// Shown when the signed-in admin's token carries must_change_password=true.
+// Server-side, all other admin endpoints return 403 until this is completed.
+function renderChangePassword() {
+    state.view = 'changePassword';
+    document.getElementById('app').innerHTML = `
+        <div class="login-page">
+            <div class="login-card">
+                <div class="logo"><div class="logo-icon">PG</div></div>
+                <h1>Update Password</h1>
+                <p class="subtitle">You must set a new password before continuing</p>
+                <form id="changePasswordForm">
+                    <div class="form-group">
+                        <label>Current Password</label>
+                        <input type="password" id="cpCurrent" required>
+                    </div>
+                    <div class="form-group">
+                        <label>New Password</label>
+                        <input type="password" id="cpNew" required minlength="8" autocomplete="new-password">
+                    </div>
+                    <div class="form-group">
+                        <label>Confirm New Password</label>
+                        <input type="password" id="cpConfirm" required autocomplete="new-password">
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-full">Update Password</button>
+                </form>
+                <p id="cpError" style="color:var(--danger);font-size:13px;margin-top:12px;display:none"></p>
+            </div>
+        </div>`;
+
+    document.getElementById('changePasswordForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const current = document.getElementById('cpCurrent').value;
+        const next = document.getElementById('cpNew').value;
+        const confirm = document.getElementById('cpConfirm').value;
+        const errorEl = document.getElementById('cpError');
+        errorEl.style.display = 'none';
+        if (next.length < 8) { errorEl.textContent = 'New password must be at least 8 characters'; errorEl.style.display = 'block'; return; }
+        if (next !== confirm) { errorEl.textContent = 'Passwords do not match'; errorEl.style.display = 'block'; return; }
+
+        const res = await authPost('/change-password', { currentPassword: current, newPassword: next });
+        if (res) {
+            state.token = null;
+            localStorage.removeItem('pg_admin_token');
+            renderLogin();
+            toast('Password updated — please sign in with your new password', 'success');
+        } else {
+            errorEl.textContent = 'Could not update password. Check your current password and try again.';
+            errorEl.style.display = 'block';
+        }
+    });
 }
 
 // ── Render: Login ──────────────────────────────────────
@@ -133,8 +187,13 @@ function renderLogin() {
             state.token = res.accessToken;
             localStorage.setItem('pg_admin_token', res.accessToken);
             state.user = { adminId: res.userId, roles: res.roles };
-            renderApp();
-            toast('Logged in successfully', 'success');
+            if (res.mustChangePassword) {
+                renderChangePassword();
+                toast('Please set a new password before continuing', 'warning');
+            } else {
+                renderApp();
+                toast('Logged in successfully', 'success');
+            }
         } else {
             errorEl.textContent = 'Invalid credentials or not authorized';
             errorEl.style.display = 'block';

@@ -26,11 +26,11 @@
 |---------|--------|-------|
 | **#1 Predictable password RNG** | ✅ **Fixed** | `GenerateStrongPassword` now uses `RandomNumberGenerator.GetInt32`; regression tests in `tests/PayGuard.AdminApi.Tests/GenerateStrongPasswordTests.cs`. Related mock RNG swaps done in `PaystackClient`, `MockFlowController`, `MockController`. |
 | **#2 Hardcoded OTP + universal bypass** | ✅ **Fixed** | `OtpService` generates crypto OTPs (`GetInt32(100_000, 1_000_000)`); the `"1111"` universal code is now gated behind explicit `Otp:AllowMockValidation=true` config (default off; documented in `.env.example` and `appsettings.json`). Tests in `tests/PayGuard.Identity.Tests/OtpServiceTests.cs` (7 tests). |
-| **#3 Hardcoded admin bootstrap** | ✅ **Fixed** | Seed reads `Admin:BootstrapPassword` (documented in `.env.example` + `appsettings.json`); if unset, a strong random password is generated and **logged once at startup** with a change-immediately warning; `MustChangePassword=true` set on the seeded admin. ⚠️ **Follow-up:** no admin change-password flow exists yet, so the `MustChangePassword` flag is not yet *enforced* at login — add enforcement (block admin actions until password rotated) before prod cutover. |
-| **#4 Toast XSS** | ⏳ Open (P1) | See finding below. |
-| **#5 Unauthenticated DTMF mock** | ⏳ Open (P1) | See finding below. |
-| **#6 CORS wildcard fallback** | ⏳ Open (P1) | See finding below. |
-| **#7 Mock controllers in prod** | ⏳ Open (P1) | See finding below. |
+| **#3 Hardcoded admin bootstrap** | ✅ **Fixed** | Seed reads `Admin:BootstrapPassword` (documented in `.env.example` + `appsettings.json`); if unset, a strong random password is generated and **logged once at startup** with a change-immediately warning; `MustChangePassword=true` set on the seeded admin. **Enforced:** `JwtService` stamps a `must_change_password` claim, `MustChangePasswordFilter` returns 403 for all admin actions until the password is rotated, and `POST /api/admin/auth/change-password` (admin UI force-change screen) clears the flag and revokes all sessions. |
+| **#4 Toast XSS** | ✅ **Fixed** | `showToast` in `index.html` now renders the message via `textContent` (no HTML parsing). `app.js` and `admin.js` toasts already used `textContent`. |
+| **#5 Unauthenticated DTMF mock** | ✅ **Fixed** | `POST /api/delivery/mock-enter-dtmf` no longer `[AllowAnonymous]` (requires a customer JWT), gated behind `[MockOnly]` (404 in Production unless `Mock:Enabled=true`), and strictly rate-limited via a dedicated `DtmfMock` policy. |
+| **#6 CORS wildcard fallback** | ✅ **Fixed** | Both `Program.cs` files now **fail closed**: `*` is rejected at startup in Production, unset origins deny all cross-origin requests, and explicit origins are pinned (`appsettings.Production.json` + `.env.example`). |
+| **#7 Mock controllers in prod** | ✅ **Fixed** | `MockFlowController` (`/api/mock`) and `MockController` (`/api/v1/admin/mock`) carry `[MockOnly]` — 404 in Production unless `Mock:Enabled=true`; startup warning logged when mock endpoints are mounted outside Development/Staging. |
 | **#8 Modulo bias** | ✅ **Fixed** | `EscrowIdGenerator` and delivery PIN generation now use `RandomNumberGenerator.GetInt32(0, N)` (internal rejection sampling — unbiased, cannot loop). |
 
 ---
@@ -224,5 +224,5 @@ return RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
 ## Recommended Remediation Order
 
 1. **P0 (before prod cutover):** Fix #2 (OTP) — remove universal `1111` bypass and hardcoded OTP; fix #3 (admin bootstrap password) — env-driven + forced change; fix #1 (password RNG) — `RandomNumberGenerator`.
-2. **P1:** Gate all mock/DTMF endpoints to dev/staging (#5, #7); audit `innerHTML` sinks and escape or use `textContent` (#4); pin `Cors:AllowedOrigins` and fail closed (#6).
+2. **P1 (all closed):** Mock/DTMF endpoints gated to dev/staging or explicit `Mock:Enabled=true` (#5, #7); toast sinks escape via `textContent` (#4); `Cors:AllowedOrigins` pinned and fail-closed (#6). Remaining: enforce `MustChangePassword` claim on tokens issued *before* this change (they still carry the old flag state until re-login — expected).
 3. **P2:** Remove modulo bias in generators (#8); swap mock `new Random()` usages for `RandomNumberGenerator` (paystack mock, mock phones).

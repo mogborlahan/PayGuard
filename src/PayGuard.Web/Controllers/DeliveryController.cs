@@ -7,6 +7,7 @@ using PayGuard.Shared.DTOs;
 using PayGuard.Shared.Extensions;
 using PayGuard.Web.DTOs;
 using PayGuard.Web.Middleware;
+using PayGuard.Web.Infrastructure;
 
 namespace PayGuard.Web.Controllers;
 
@@ -100,11 +101,14 @@ public class DeliveryController : BaseController
     /// <summary>
     /// Simulates DTMF entry for development/testing with the MockIvrGateway.
     /// In production, this endpoint would be replaced by a telephony provider webhook.
+    /// Requires authentication and is gated to Development/Staging (or Mock:Enabled=true
+    /// outside those environments) via [MockOnly]. Strictly rate-limited.
     /// POST /api/delivery/mock-enter-dtmf
     /// Body: { "callSid": "...", "dtmfDigits": "1234" }
     /// </summary>
     [HttpPost("mock-enter-dtmf")]
-    [AllowAnonymous]
+    [MockOnly]
+    [EnableRateLimiting("DtmfMock")]
     [ProducesResponseType(typeof(DtmfVerificationResult), 200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> MockEnterDtmf([FromBody] MockDtmfEntryRequest request)

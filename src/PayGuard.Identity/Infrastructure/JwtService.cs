@@ -51,7 +51,10 @@ public class JwtService
             new("kyc_status", ((int)user.KYCStatus).ToString()),
             new("scope", scopeString),
             new(ClaimTypes.Role, activeRole),
-            new("active_role", activeRole)
+            new("active_role", activeRole),
+            // Signals that the user's password must be rotated before admin actions
+            // are permitted (enforced by AdminApi's MustChangePasswordFilter).
+            new("must_change_password", user.MustChangePassword ? "1" : "0")
         };
 
         var expiresAt = DateTime.UtcNow.AddMinutes(expiryMinutes);

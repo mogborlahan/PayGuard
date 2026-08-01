@@ -13,6 +13,7 @@ using PayGuard.Shared.DTOs;
 using PayGuard.Shared.Enums;
 using PayGuard.Shared.Infrastructure;
 using PayGuard.Web.Hubs;
+using PayGuard.Web.Infrastructure;
 using Microsoft.AspNetCore.SignalR;
 
 namespace PayGuard.Web.Controllers;
@@ -26,6 +27,7 @@ namespace PayGuard.Web.Controllers;
 [ApiController]
 [Route("api/mock")]
 [Authorize]
+[MockOnly]
 public class MockFlowController : BaseController
 {
     private readonly EscrowDbContext _dbContext;

@@ -10,7 +10,8 @@ public record AuthResponse(
     string LastName,
     IReadOnlyList<string> Roles,
     string? Username = null,
-    string? DeviceId = null)
+    string? DeviceId = null,
+    bool MustChangePassword = false)
 {
     /// <summary>The user's active role ("Buyer" or "Seller") from the JWT active_role claim.</summary>
     public string ActiveRole { get; init; } = Roles.FirstOrDefault() ?? "Buyer";

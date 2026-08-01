@@ -17,6 +17,10 @@ version: "3.9"
 #   JWT__SECRET                  — JWT signing key (min 32 chars)
 #   PAYSTACK__SECRETKEY          — Paystack secret key
 #   MINIO__*                     — MinIO/Supabase Storage credentials
+#
+# IMPORTANT: DO NOT set Cors__AllowedOrigins__0=* in .env — Production refuses
+# to start with a wildcard origin (fail-closed). appsettings.Production.json pins
+# explicit origins; only override them with explicit Cors__AllowedOrigins__N values.
 
 services:
   payguard-api:
