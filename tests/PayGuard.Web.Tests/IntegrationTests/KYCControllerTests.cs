@@ -37,7 +37,8 @@ public class KYCControllerTests : IntegrationTestBase
         var response = await BuyerClient.PostAsync("/api/v1/kyc/documents", ToJson(request));
         // Should succeed or return validation error — either is OK
         Assert.True(response.StatusCode == System.Net.HttpStatusCode.OK
-                  || response.StatusCode == System.Net.HttpStatusCode.BadRequest);
+                  || response.StatusCode == System.Net.HttpStatusCode.BadRequest,
+            $"Unexpected status {response.StatusCode} for KYC submit: {await response.Content.ReadAsStringAsync()}");
     }
 
     [Fact]
