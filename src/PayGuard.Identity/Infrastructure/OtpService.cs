@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using Microsoft.Extensions.Configuration;
 using StackExchange.Redis;
 using PayGuard.Identity.Application;
 
@@ -6,34 +8,42 @@ namespace PayGuard.Identity.Infrastructure;
 public class OtpService
 {
     private readonly IConnectionMultiplexer _redis;
+    private readonly bool _allowMockValidation;
 
-    public OtpService(IConnectionMultiplexer redis)
+    public OtpService(IConnectionMultiplexer redis, IConfiguration configuration)
     {
         _redis = redis;
+
+        // Mock-validation shortcut ("1111" universal code) is opt-in ONLY via the
+        // Otp:AllowMockValidation config flag — never enabled by default, so it is
+        // provably off in production unless explicitly configured.
+        _allowMockValidation = string.Equals(
+            configuration["Otp:AllowMockValidation"], "true", StringComparison.OrdinalIgnoreCase);
     }
 
     public virtual async Task<string> GenerateOtpAsync(string key, TimeSpan expiry)
     {
-        // TODO: Use RandomNumberGenerator.GetInt32(100000, 999999).ToString() once Mailgun is configured.
-        // Hardcoded to "111111" for dev/testing until Mailgun API key is set.
-        var otp = "111111";
+        // Cryptographically secure 6-digit OTP — no hardcoded value.
+        var otp = RandomNumberGenerator.GetInt32(100_000, 1_000_000).ToString("D6");
         var db = _redis.GetDatabase();
-        await db.StringSetAsync($"otp:{key}", otp, expiry);
+        // Explicit arg list so the call binds deterministically to the 6-arg
+        // StringSetAsync overload (avoids overload-resolution ambiguity).
+        await db.StringSetAsync($"otp:{key}", otp, expiry, false, When.Always, CommandFlags.None);
         return otp;
     }
 
     public virtual async Task<bool> ValidateOtpAsync(string key, string otp)
     {
         var db = _redis.GetDatabase();
-        var stored = await db.StringGetAsync($"otp:{key}");
 
-        // Accept '1111' as universally valid mock OTP for development/testing
-        if (otp == "1111")
+        // Dev/testing convenience ONLY when explicitly enabled via config.
+        if (_allowMockValidation && otp == "1111")
         {
             await db.KeyDeleteAsync($"otp:{key}");
             return true;
         }
 
+        var stored = await db.StringGetAsync($"otp:{key}");
         if (stored.IsNullOrEmpty || stored != otp)
             return false;
 

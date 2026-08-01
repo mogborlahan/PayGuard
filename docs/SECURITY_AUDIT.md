@@ -16,7 +16,22 @@
 | **Low** | 4 | Mock-mode `Random` IDs, modulo bias in ID/PIN generators, mock phone RNG |
 | **Verified Secure** | 7 | SQL parameterization, webhook HMAC, JWT config, lockout, rate limiting, crypto RNG usage, path traversal |
 
-**Verdict:** The core money-moving paths are well-hardened (parameterized SQL throughout, constant-time webhook signature comparison, JWT secret length enforcement, account lockout + comprehensive rate limiting, cryptographically-secure delivery PINs and Escrow IDs). The exploitable issues are concentrated in **developer/test conveniences that must not ship to production**: a universal OTP bypass, a predictable RNG used for generated user passwords, and mock-mode endpoints. Fix the High items before production cutover.
+**Verdict:** The core money-moving paths are well-hardened (parameterized SQL throughout, constant-time webhook signature comparison, JWT secret length enforcement, account lockout + comprehensive rate limiting, cryptographically-secure delivery PINs and Escrow IDs). The exploitable issues are concentrated in **developer/test conveniences that must not ship to production**: a universal OTP bypass, a predictable RNG used for generated user passwords, and mock-mode endpoints.
+
+---
+
+## Remediation Status (August 1, 2026)
+
+| Finding | Status | Notes |
+|---------|--------|-------|
+| **#1 Predictable password RNG** | ✅ **Fixed** | `GenerateStrongPassword` now uses `RandomNumberGenerator.GetInt32`; regression tests in `tests/PayGuard.AdminApi.Tests/GenerateStrongPasswordTests.cs`. Related mock RNG swaps done in `PaystackClient`, `MockFlowController`, `MockController`. |
+| **#2 Hardcoded OTP + universal bypass** | ✅ **Fixed** | `OtpService` generates crypto OTPs (`GetInt32(100_000, 1_000_000)`); the `"1111"` universal code is now gated behind explicit `Otp:AllowMockValidation=true` config (default off; documented in `.env.example` and `appsettings.json`). Tests in `tests/PayGuard.Identity.Tests/OtpServiceTests.cs` (7 tests). |
+| **#3 Hardcoded admin bootstrap** | ✅ **Fixed** | Seed reads `Admin:BootstrapPassword` (documented in `.env.example` + `appsettings.json`); if unset, a strong random password is generated and **logged once at startup** with a change-immediately warning; `MustChangePassword=true` set on the seeded admin. ⚠️ **Follow-up:** no admin change-password flow exists yet, so the `MustChangePassword` flag is not yet *enforced* at login — add enforcement (block admin actions until password rotated) before prod cutover. |
+| **#4 Toast XSS** | ⏳ Open (P1) | See finding below. |
+| **#5 Unauthenticated DTMF mock** | ⏳ Open (P1) | See finding below. |
+| **#6 CORS wildcard fallback** | ⏳ Open (P1) | See finding below. |
+| **#7 Mock controllers in prod** | ⏳ Open (P1) | See finding below. |
+| **#8 Modulo bias** | ✅ **Fixed** | `EscrowIdGenerator` and delivery PIN generation now use `RandomNumberGenerator.GetInt32(0, N)` (internal rejection sampling — unbiased, cannot loop). |
 
 ---
 

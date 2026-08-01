@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -74,7 +75,7 @@ public class MockFlowController : BaseController
             FirstName = firstName,
             LastName = lastName,
             EmailConfirmed = true,
-            PhoneNumber = "0901234567" + new Random().Next(0, 9),
+            PhoneNumber = "0901234567" + RandomNumberGenerator.GetInt32(0, 9),
             UserType = UserType.Backend,
             CreatedAt = DateTime.UtcNow,
             KYCStatus = KYCStatus.Verified,

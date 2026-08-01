@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -172,7 +173,7 @@ public class PaystackClient : IPaystackClient
             Status: true,
             Message: "Transfer queued successfully",
             Data: new PaystackTransferData(
-                Id: new Random().Next(100000, 999999),
+                Id: RandomNumberGenerator.GetInt32(100000, 999999),
                 Reference: request.Reference,
                 RecipientCode: request.Recipient,
                 Amount: request.Amount.ToString("F0"),
@@ -423,7 +424,7 @@ public class PaystackClient : IPaystackClient
                 Status: true,
                 Message: "Transfer verified successfully",
                 Data: new PaystackTransferData(
-                    Id: new Random().Next(100000, 999999),
+                    Id: RandomNumberGenerator.GetInt32(100000, 999999),
                     Reference: transferReference,
                     RecipientCode: "MOCK-RCP-000000",
                     Amount: "0",

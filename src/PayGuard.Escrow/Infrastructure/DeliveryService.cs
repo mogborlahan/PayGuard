@@ -115,10 +115,9 @@ public class DeliveryService
     /// </summary>
     public static string GeneratePin()
     {
-        var bytes = new byte[4];
-        System.Security.Cryptography.RandomNumberGenerator.Fill(bytes);
-        var val = BitConverter.ToUInt32(bytes, 0) % 1_000_000;
-        return val.ToString("D6");
+        // GetInt32 applies rejection sampling internally, eliminating the modulo
+        // bias of the previous byte-fill + % reduction approach.
+        return System.Security.Cryptography.RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
     }
 
     // ── Dispatch Flow (IVR) ─────────────────────────────────────────

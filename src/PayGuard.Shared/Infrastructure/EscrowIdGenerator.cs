@@ -27,13 +27,12 @@ public static class EscrowIdGenerator
     public static string Generate()
     {
         var chars = new char[TotalLength];
-        var bytes = new byte[IdLength];
 
-        // Generate 8 random characters
-        RandomNumberGenerator.Fill(bytes);
+        // Generate 8 random characters — GetInt32 applies rejection sampling
+        // internally, eliminating the modulo bias of the previous byte-fill approach.
         for (int i = 0; i < IdLength; i++)
         {
-            chars[i] = Alphabet[bytes[i] % Alphabet.Length];
+            chars[i] = Alphabet[RandomNumberGenerator.GetInt32(0, Alphabet.Length)];
         }
 
         // Compute checksum from the 8 characters

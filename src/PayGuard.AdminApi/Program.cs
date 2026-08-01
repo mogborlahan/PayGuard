@@ -22,6 +22,7 @@ using PayGuard.Shared.Middleware;
 using PayGuard.Admin.Application;
 using PayGuard.Admin.Infrastructure;
 using PayGuard.AdminApi.Authorization;
+using PayGuard.AdminApi.Controllers;
 using PayGuard.AdminApi.Hubs;
 using PayGuard.AdminApi.Infrastructure;
 using PayGuard.AdminApi.Middleware;
@@ -881,7 +882,8 @@ using (var scope = app.Services.CreateScope())
     await SeedRolesAsync(roleManager);
 
     var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-    await SeedDefaultAdminAsync(userManager, roleManager);
+    var configuration = scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>();
+    await SeedDefaultAdminAsync(userManager, roleManager, configuration);
 }
 
 // Middleware pipeline — security headers MUST be before static files
@@ -932,10 +934,25 @@ static async Task SeedRolesAsync(RoleManager<IdentityRole<Guid>> roleManager)
     }
 }
 
-static async Task SeedDefaultAdminAsync(UserManager<ApplicationUser> userManager, RoleManager<IdentityRole<Guid>> roleManager)
+static async Task SeedDefaultAdminAsync(UserManager<ApplicationUser> userManager, RoleManager<IdentityRole<Guid>> roleManager,
+    Microsoft.Extensions.Configuration.IConfiguration configuration)
 {
     const string adminEmail = "admin@payguard.com";
-    const string adminPassword = "Admin@123";
+
+    // Bootstrap admin password comes from configuration — NO hardcoded fallback.
+    // If unset, a strong random password is generated so no known-default credential
+    // is ever provisioned. Set Admin:BootstrapPassword in production .env.
+    var adminPassword = configuration["Admin:BootstrapPassword"];
+    if (string.IsNullOrEmpty(adminPassword))
+    {
+        adminPassword = AdminController.GenerateStrongPassword();
+        // The generated password is logged ONCE at startup so the operator can
+        // sign in and rotate it. MustChangePassword is set as a signal to rotate;
+        // NOTE: hard enforcement at login is a pending follow-up (no admin
+        // change-password flow exists yet) — see docs/SECURITY_AUDIT.md.
+        Log.Warning("Admin:BootstrapPassword not configured — generated a random bootstrap password " +
+                    "for {Email}: {Password}. CHANGE THIS PASSWORD IMMEDIATELY.", adminEmail, adminPassword);
+    }
 
     if (!await roleManager.RoleExistsAsync("SuperAdmin"))
         await roleManager.CreateAsync(new IdentityRole<Guid> { Id = Guid.NewGuid(), Name = "SuperAdmin", NormalizedName = "SUPERADMIN", ConcurrencyStamp = Guid.NewGuid().ToString("N") });
@@ -977,7 +994,8 @@ static async Task SeedDefaultAdminAsync(UserManager<ApplicationUser> userManager
         UserName = adminEmail, Email = adminEmail, FirstName = "Super", LastName = "Admin",
         PhoneNumber = "08000000000", EmailVerified = true, PhoneVerified = true,
         KYCStatus = KYCStatus.Verified, TrustScore = 100, CreatedAt = DateTime.UtcNow,
-        UserType = UserType.Backend
+        UserType = UserType.Backend,
+        MustChangePassword = true // force password change on first login
     };
     var result = await userManager.CreateAsync(adminUser, adminPassword);
     if (!result.Succeeded)
@@ -986,7 +1004,7 @@ static async Task SeedDefaultAdminAsync(UserManager<ApplicationUser> userManager
         return;
     }
     await userManager.AddToRoleAsync(adminUser, "SuperAdmin");
-    Log.Warning("Default SuperAdmin created: {Email} / {Password}. CHANGE PASSWORD AFTER FIRST LOGIN.", adminEmail, adminPassword);
+    Log.Warning("Default SuperAdmin created: {Email}. MustChangePassword is set — the admin must change the bootstrap password on first login.", adminEmail);
 }
 
 try

@@ -72,7 +72,9 @@ public class AuthServiceTests
         _userManager = MockUserManager();
         _signInManager = MockSignInManager();
         _jwtService = new Mock<JwtService>(Mock.Of<Microsoft.Extensions.Configuration.IConfiguration>());
-        _otpService = new Mock<OtpService>(Mock.Of<IConnectionMultiplexer>());
+        _otpService = new Mock<OtpService>(
+            Mock.Of<IConnectionMultiplexer>(),
+            Mock.Of<Microsoft.Extensions.Configuration.IConfiguration>());
         _emailService = new Mock<IEmailService>();
         _smsService = new Mock<ISmsService>();
         _voiceOtpService = new Mock<IVoiceOtpService>();

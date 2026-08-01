@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -679,7 +680,7 @@ public class AdminController : AdminBaseController
     /// <summary>
     /// Generates a cryptographically strong random password (16 chars, mixed case + digits + special).
     /// </summary>
-    private static string GenerateStrongPassword()
+    internal static string GenerateStrongPassword()
     {
         const string upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
         const string lower = "abcdefghijkmnopqrstuvwxyz";
@@ -687,23 +688,22 @@ public class AdminController : AdminBaseController
         const string special = "!@#$%&*()_+-=[]{}|;:,.<>?";
         const string all = upper + lower + digits + special;
 
-        var random = new Random();
         var chars = new char[16];
 
-        // Ensure at least one of each category
-        chars[0] = upper[random.Next(upper.Length)];
-        chars[1] = lower[random.Next(lower.Length)];
-        chars[2] = digits[random.Next(digits.Length)];
-        chars[3] = special[random.Next(special.Length)];
+        // Ensure at least one of each category (cryptographically secure RNG)
+        chars[0] = upper[RandomNumberGenerator.GetInt32(upper.Length)];
+        chars[1] = lower[RandomNumberGenerator.GetInt32(lower.Length)];
+        chars[2] = digits[RandomNumberGenerator.GetInt32(digits.Length)];
+        chars[3] = special[RandomNumberGenerator.GetInt32(special.Length)];
 
         // Fill the rest randomly
         for (int i = 4; i < 16; i++)
-            chars[i] = all[random.Next(all.Length)];
+            chars[i] = all[RandomNumberGenerator.GetInt32(all.Length)];
 
-        // Shuffle
+        // Shuffle (cryptographically secure)
         for (int i = chars.Length - 1; i > 0; i--)
         {
-            int j = random.Next(i + 1);
+            int j = RandomNumberGenerator.GetInt32(i + 1);
             (chars[i], chars[j]) = (chars[j], chars[i]);
         }
 
