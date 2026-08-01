@@ -53,19 +53,22 @@ public class TransactionsControllerTests
 
     // ── Helpers ──────────────────────────────────────────────────────────
 
-    private TransactionsController CreateController()
+    private TransactionsController CreateController(string? role = null)
     {
         var controller = new TransactionsController(
             _escrowService.Object,
             _hubContext.Object,
             CreateUserManagerMock().Object);
 
-        // Set the user principal with an admin user ID claim
-        var identity = new System.Security.Claims.ClaimsIdentity(new[]
+        // Set the user principal with an admin user ID claim (and optional role claim)
+        var claims = new System.Collections.Generic.List<System.Security.Claims.Claim>
         {
-            new System.Security.Claims.Claim(
-                System.Security.Claims.ClaimTypes.NameIdentifier, _adminId.ToString())
-        }, "test");
+            new(System.Security.Claims.ClaimTypes.NameIdentifier, _adminId.ToString())
+        };
+        if (role is not null)
+            claims.Add(new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, role));
+
+        var identity = new System.Security.Claims.ClaimsIdentity(claims, "test");
 
         controller.ControllerContext = new ControllerContext
         {
@@ -76,6 +79,40 @@ public class TransactionsControllerTests
         };
 
         return controller;
+    }
+
+    // ── Create Tests (seller-only gate) ─────────────────────────────────
+
+    [Fact]
+    public async Task Create_WhenUserIsNotSeller_ReturnsForbid()
+    {
+        var controller = CreateController(); // no role claim → not a seller
+
+        var result = await controller.Create(new CreateTransactionRequest(
+            _sellerId, 1000m, "NGN", "Test item", 7));
+
+        Assert.IsType<ForbidResult>(result);
+    }
+
+    [Fact]
+    public async Task Create_WhenUserIsSeller_ReturnsOk()
+    {
+        var txResult = new TransactionResult(
+            _transactionId, "PG-250701-ABCD", "Created",
+            1000m, "NGN", "Test transaction",
+            DateTime.UtcNow, null, null, null);
+
+        _escrowService
+            .Setup(e => e.CreateTransactionAsync(It.IsAny<CreateTransactionCommand>()))
+            .ReturnsAsync(Result.Success(txResult));
+
+        var controller = CreateController(role: "Seller");
+
+        var result = await controller.Create(new CreateTransactionRequest(
+            _sellerId, 1000m, "NGN", "Test item", 7));
+
+        var okResult = Assert.IsType<OkObjectResult>(result);
+        Assert.Same(txResult, okResult.Value);
     }
 
     /// <summary>

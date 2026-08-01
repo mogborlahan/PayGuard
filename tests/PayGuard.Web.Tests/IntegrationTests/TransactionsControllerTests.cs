@@ -36,33 +36,52 @@ public class TransactionsControllerTests : IntegrationTestBase
         await EnsureUserAsync(SellerId, "seller@payguard.test", "Seller", "User",
             Shared.Enums.KYCStatus.Verified, escrowId: TestSellerEscrowId);
 
+        // Escrow creation is seller-only: the seller (caller) becomes BuyerId in the
+        // transaction record, and the request specifies the counterparty seller.
         var request = new
         {
-            sellerId = SellerId,
+            sellerId = BuyerId,
             amount = 50000m,
             currency = "NGN",
             description = "Integration test transaction",
             timelineDays = 7
         };
 
-        var response = await BuyerClient.PostAsync("/api/v1/escrow", ToJson(request));
+        var response = await SellerClient.PostAsync("/api/v1/escrow", ToJson(request));
         response.EnsureSuccessStatusCode();
     }
 
     [Fact]
-    public async Task Create_WithBuyerAsSeller_ReturnsBadRequest()
+    public async Task Create_WithSelfAsSeller_ReturnsBadRequest()
     {
         var request = new
         {
-            sellerId = BuyerId, // Same as buyer — should fail
+            sellerId = SellerId, // Same as caller — should fail
             amount = 50000m,
             currency = "NGN",
             description = "Invalid transaction",
             timelineDays = 7
         };
 
-        var response = await BuyerClient.PostAsync("/api/v1/escrow", ToJson(request));
+        var response = await SellerClient.PostAsync("/api/v1/escrow", ToJson(request));
         await AssertBadRequest(response, "Buyer and seller must be different");
+    }
+
+    [Fact]
+    public async Task Create_WithBuyerView_ReturnsForbidden()
+    {
+        var request = new
+        {
+            sellerId = SellerId,
+            amount = 50000m,
+            currency = "NGN",
+            description = "Buyer cannot create escrows",
+            timelineDays = 7
+        };
+
+        // Buyers accept payment links — escrow creation is restricted to sellers.
+        var response = await BuyerClient.PostAsync("/api/v1/escrow", ToJson(request));
+        await AssertForbidden(response);
     }
 
     [Fact]
