@@ -285,7 +285,7 @@ Items marked as gaps in previous audits that are now ✅ **Implemented**:
 ### 🟢 LOW Priority — NICE TO HAVE
 
 2. **Settlement velocity KPI dashboard** — ✅ Implemented
-   - `AverageSettlementVelocityHours` tracked in `src/PayGuard.Admin/Application/DTOs.cs`; exposed on the admin dashboard.
+   - `AverageSettlementVelocityHours` computed in `DashboardService` (field declared in `src/PayGuard.Admin/Application/DTOs.cs`).
 
 3. **Cost/ops monitoring for telephony** — ✅ Implemented
    - `TelephonyCostLog` entity (`src/PayGuard.Escrow/Domain/TelephonyCostLog.cs`) written by `DeliveryService` per IVR call; surfaced via `DashboardService` and `GET /admin` (AdminController).
