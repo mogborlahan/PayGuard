@@ -40,15 +40,12 @@ public class TransactionsController : BaseController
     }
 
     [HttpPost]
+    [RequireRole("Seller")] // Escrow creation is restricted to sellers — buyers accept payment links instead.
     [ProducesResponseType(typeof(TransactionResult), 200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> Create([FromBody] CreateTransactionRequest request)
     {
-        // Escrow creation is restricted to sellers — buyers accept payment links instead.
-        if (!User.IsInRole("Seller"))
-            return Forbid();
-
         var userId = GetUserId();
         var command = new CreateTransactionCommand(
             userId, request.SellerId, request.Amount,

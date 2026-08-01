@@ -1,40 +1,23 @@
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Mvc;
-using PayGuard.Shared.DTOs;
+using System.Reflection;
 using PayGuard.Web.Controllers;
+using PayGuard.Web.Middleware;
 
 namespace PayGuard.Web.Tests;
 
 /// <summary>
-/// Verifies the seller-only gate on payment-link creation (the seller's
-/// escrow-creation path). The gate short-circuits before any service is
-/// touched, so the heavy service dependencies are intentionally left null.
+/// Verifies the seller-only gate wiring on payment-link creation (the seller's
+/// escrow-creation path). The gate itself is enforced by RequireRoleAttribute
+/// at the pipeline level (see RequireRoleAttributeTests); this test asserts the
+/// CreateLink endpoint actually carries the seller-only attribute.
 /// </summary>
 public class PaymentLinksControllerGateTests
 {
     [Fact]
-    public async Task CreateLink_WhenUserIsNotSeller_ReturnsForbid()
+    public void CreateLink_HasRequireRoleSellerAttribute()
     {
-        var controller = new PaymentLinksController(null!, null!, null!, null!, null!);
-        var identity = new System.Security.Claims.ClaimsIdentity(new[]
-        {
-            new System.Security.Claims.Claim(
-                System.Security.Claims.ClaimTypes.NameIdentifier, Guid.NewGuid().ToString())
-        }, "test");
-        controller.ControllerContext = new ControllerContext
-        {
-            HttpContext = new DefaultHttpContext
-            {
-                User = new System.Security.Claims.ClaimsPrincipal(identity)
-            }
-        };
-
-        var result = await controller.CreateLink(new CreatePaymentLinkRequest(
-            "Wireless headphones",
-            "Detailed description for the wireless headphones item",
-            "Electronics",
-            1, 12000m, "NGN", null, 48, null, 0));
-
-        Assert.IsType<ForbidResult>(result);
+        var method = typeof(PaymentLinksController).GetMethod(nameof(PaymentLinksController.CreateLink))!;
+        var attribute = method.GetCustomAttribute<RequireRoleAttribute>();
+        Assert.NotNull(attribute);
+        Assert.Equal("Seller", attribute!.RequiredRole);
     }
 }

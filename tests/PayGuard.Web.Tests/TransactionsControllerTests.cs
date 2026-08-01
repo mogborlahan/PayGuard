@@ -1,3 +1,4 @@
+using System.Reflection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -53,22 +54,19 @@ public class TransactionsControllerTests
 
     // ── Helpers ──────────────────────────────────────────────────────────
 
-    private TransactionsController CreateController(string? role = null)
+    private TransactionsController CreateController()
     {
         var controller = new TransactionsController(
             _escrowService.Object,
             _hubContext.Object,
             CreateUserManagerMock().Object);
 
-        // Set the user principal with an admin user ID claim (and optional role claim)
-        var claims = new System.Collections.Generic.List<System.Security.Claims.Claim>
+        // Set the user principal with an admin user ID claim
+        var identity = new System.Security.Claims.ClaimsIdentity(new[]
         {
-            new(System.Security.Claims.ClaimTypes.NameIdentifier, _adminId.ToString())
-        };
-        if (role is not null)
-            claims.Add(new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, role));
-
-        var identity = new System.Security.Claims.ClaimsIdentity(claims, "test");
+            new System.Security.Claims.Claim(
+                System.Security.Claims.ClaimTypes.NameIdentifier, _adminId.ToString())
+        }, "test");
 
         controller.ControllerContext = new ControllerContext
         {
@@ -81,21 +79,22 @@ public class TransactionsControllerTests
         return controller;
     }
 
-    // ── Create Tests (seller-only gate) ─────────────────────────────────
+    // ── Create Tests (seller-only gate via [RequireRole]) ────────────────
+    // The gate itself is enforced by the RequireRoleAttribute action filter
+    // (see RequireRoleAttributeTests) at the pipeline level — the direct method
+    // invocation here verifies the endpoint carries the seller-only attribute.
 
     [Fact]
-    public async Task Create_WhenUserIsNotSeller_ReturnsForbid()
+    public void Create_HasRequireRoleSellerAttribute()
     {
-        var controller = CreateController(); // no role claim → not a seller
-
-        var result = await controller.Create(new CreateTransactionRequest(
-            _sellerId, 1000m, "NGN", "Test item", 7));
-
-        Assert.IsType<ForbidResult>(result);
+        var method = typeof(TransactionsController).GetMethod(nameof(TransactionsController.Create))!;
+        var attribute = method.GetCustomAttribute<PayGuard.Web.Middleware.RequireRoleAttribute>();
+        Assert.NotNull(attribute);
+        Assert.Equal("Seller", attribute!.RequiredRole);
     }
 
     [Fact]
-    public async Task Create_WhenUserIsSeller_ReturnsOk()
+    public async Task Create_WhenServiceSucceeds_ReturnsOk()
     {
         var txResult = new TransactionResult(
             _transactionId, "PG-250701-ABCD", "Created",
@@ -106,7 +105,7 @@ public class TransactionsControllerTests
             .Setup(e => e.CreateTransactionAsync(It.IsAny<CreateTransactionCommand>()))
             .ReturnsAsync(Result.Success(txResult));
 
-        var controller = CreateController(role: "Seller");
+        var controller = CreateController();
 
         var result = await controller.Create(new CreateTransactionRequest(
             _sellerId, 1000m, "NGN", "Test item", 7));

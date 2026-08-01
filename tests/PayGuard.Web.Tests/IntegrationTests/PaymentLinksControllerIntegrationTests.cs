@@ -49,18 +49,27 @@ public class PaymentLinksControllerIntegrationTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task CreateLink_AsBuyer_Succeeds()
+    public async Task CreateLink_AsBuyerView_ReturnsForbidden()
     {
-        // Arrange — any authenticated user can now create payment links (role switching)
-        var request = new { description = "Test Item", quantity = 1, unitPrice = 5000m, currency = "NGN" };
+        // Arrange — payment links are the seller's escrow-creation path. A buyer
+        // (role=Buyer) must be rejected with 403 before any KYC/link work runs.
+        var request = new
+        {
+            description = "Premium Widget",
+            detailedDescription = "Brand new premium widget with 1-year warranty and all accessories",
+            category = "Electronics",
+            quantity = 1,
+            unitPrice = 5000m,
+            currency = "NGN",
+            inspectionWindowHours = 48,
+            buyerPublicId = TestBuyerEscrowId
+        };
 
         // Act
         var response = await BuyerClient.PostAsync("/api/v1/payment-links", ToJson(request));
 
-        // Assert — any authenticated user can create links
-        Assert.True(response.StatusCode == System.Net.HttpStatusCode.OK
-                  || response.StatusCode == System.Net.HttpStatusCode.BadRequest,
-            $"Expected 200 or 400, got {(int)response.StatusCode}");
+        // Assert
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
     [Fact]

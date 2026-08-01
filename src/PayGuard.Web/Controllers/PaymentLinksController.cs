@@ -125,15 +125,12 @@ public class PaymentLinksController : BaseController
     /// <summary>Creates a new payment link (seller action). Requires seller active role.</summary>
     [HttpPost]
     [Authorize]
+    [RequireRole("Seller")] // Payment links are the seller's escrow-creation path — buyers redeem links, they do not create them.
     [ProducesResponseType(typeof(PaymentLinkResult), 200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> CreateLink([FromBody] CreatePaymentLinkRequest request)
     {
-        // Payment links are the seller's escrow-creation path — buyers redeem links, they do not create them.
-        if (!User.IsInRole("Seller"))
-            return Forbid();
-
         var userId = GetUserId();
 
         // Verify seller has completed KYC and has an EscrowID — unverified sellers cannot create payment links
