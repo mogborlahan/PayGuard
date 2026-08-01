@@ -377,7 +377,7 @@ function renderSidebar() {
             { id: 'kyc', icon: 'kyc', label: 'KYC Verification' },
             { id: 'disputes', icon: 'disputes', label: 'Disputes' },
         ]},
-        { label: 'Testing', items: [
+        { label: 'Testing', items: isBuyer ? [] : [
             { id: 'mock-flow', icon: 'eye', label: 'Mock Flow' },
         ]},
         { label: 'Alerts', items: [

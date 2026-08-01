@@ -14,6 +14,7 @@ using PayGuard.Shared.Enums;
 using PayGuard.Shared.Infrastructure;
 using PayGuard.Web.Hubs;
 using PayGuard.Web.Infrastructure;
+using PayGuard.Web.Middleware;
 using Microsoft.AspNetCore.SignalR;
 
 namespace PayGuard.Web.Controllers;
@@ -163,8 +164,10 @@ public class MockFlowController : BaseController
     /// Creates a mock escrow transaction between the current user and a mock counterparty.
     /// </summary>
     [HttpPost("create")]
+    [RequireRole("Seller")] // Mock escrow creation mirrors the seller-only rule — buyers accept payment links instead.
     [ProducesResponseType(200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> CreateMockTransaction([FromBody] MockCreateRequest request)
     {
         var userId = GetUserId();
@@ -578,8 +581,10 @@ public class MockFlowController : BaseController
     /// Runs the complete mock end-to-end flow in one request — all raw SQL.
     /// </summary>
     [HttpPost("run-all")]
+    [RequireRole("Seller")] // Its first step creates an escrow transaction — same seller-only rule as /create.
     [ProducesResponseType(200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> RunAll([FromBody] MockRunAllRequest request)
     {
         var userId = GetUserId();
