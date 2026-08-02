@@ -11,6 +11,7 @@
 - **Non-custodial copy corrections (v2)** — removed misleading "held by PayGuard" / "Funds in Escrow" language across mobile + web: EscrowCreationScreen L184+L335 ("held securely with our licensed banking partners"), DashboardScreen hero ("Active Escrow Value"), TransactionDetail badge ("Escrow Protected"), web dashboard.js card ("Active Escrow Value").
 - **Primary next-action CTA on dashboard rows** (mobile `8667db3`) — each active transaction row shows a role+status-aware CTA pill (Fund Escrow / Confirm Delivery / Start Delivery / Release Payment / View Dispute) that navigates to the detail screen and auto-opens the matching action form once (one-shot guard). Design-review follow-up #1 ✅ DONE.
 - **Slim progress bar on dashboard active rows** (mobile `d1e6b6b`) — 2px bottom-anchored lifecycle progress bar per active transaction row, driven by a new shared `STATUS_PROGRESS`/`progressFor` in `utils/transaction.ts` (single source of truth consumed by both the dashboard rows and the detail-screen Progress card, so the surfaces can never drift). `accessibilityRole="progressbar"` + value/label. Design-review follow-up #3 ✅ DONE.
+- **Detail-screen trust badge → "Active Escrow Value"** (mobile `adf9776`) — TransactionDetailScreen escrow badge renamed from "Escrow Protected" to "Active Escrow Value", making it consistent with the dashboard hero metric label. Docs synced (MOBILE_UI_IMPLEMENTATION.md snippet, design-review copy-corrections table).
 - **Mobile `StatusBadge` semantic overhaul** — status colors fixed per review: `Funded`/`InProgress` → **blue** (in progress, was gold), `Cancelled`/`Rejected`/`Dismissed` → **neutral gray** (archived, was red), humanized labels ("Awaiting Funding").
 - **`docs/missing.md` stale rows fixed** — settlement velocity (rendered, admin.js L706–710), IVR recording retention (`IvrRecordingCleanupService` configurable), telephony cost monitoring (admin.js L715) all marked ✅ DONE.
 - **`docs/KOBO_MONEY_MIGRATION_DECISION.md`** — money-column kobo migration decision doc with options, trade-offs, recommendation (Option A), and the ask.
@@ -31,6 +32,7 @@
 - mobile `6bc392a` — StatusBadge semantic colors + humanized labels
 - mobile (v2) — non-custodial copy corrections (EscrowCreationScreen L184+L335, DashboardScreen hero, TransactionDetail badge)
 - mobile `d1e6b6b` — slim lifecycle progress bar on dashboard rows + shared `STATUS_PROGRESS`/`progressFor` in `utils/transaction.ts`
+- mobile `adf9776` — detail-screen trust badge → "Active Escrow Value"
 - parent `9c91a9a` — design-review response doc, kobo decision doc, cutover validator, missing.md fixes, SESSION_LOG
 - parent `99e5730` — record parent SHA in session log refs
 - parent (v2) — design-review response v2 (corrected premise), index.html + web dashboard.js non-custodial copy + metric alignment, MOBILE_UI_IMPLEMENTATION sync, submodule bump

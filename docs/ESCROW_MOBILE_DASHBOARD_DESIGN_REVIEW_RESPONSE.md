@@ -105,7 +105,7 @@ The app previously stated PayGuard holds funds. Corrected to partner-held langua
 | Mobile `EscrowCreationScreen.tsx` (L184) | "Create a secure escrow. Funds are held by PayGuard and only released when both parties confirm." | "Create a secure escrow. Funds are held securely with our licensed banking partners and only released when both parties confirm." |
 | Mobile `EscrowCreationScreen.tsx` (L335) | "PayGuard holds funds in escrow until both parties confirm satisfaction. A 1% platform fee is deducted from the seller's payout." | "Funds are held securely in escrow with our licensed banking partners until both parties confirm satisfaction. A 1% platform fee is deducted from the seller's payout." |
 | Mobile `DashboardScreen.tsx` (L222) | `Funds in Escrow` (hero label) | `Active Escrow Value` |
-| Mobile `TransactionDetailScreen.tsx` (L474) | `Funds in Escrow` (trust badge) | `Escrow Protected` (matches LoginScreen's existing trust-badge language) |
+| Mobile `TransactionDetailScreen.tsx` (L474) | `Funds in Escrow` (trust badge) | `Active Escrow Value` (consistent with the hero metric label) |
 | Web `wwwroot/app/dashboard.js` (L57) | `Funds in Escrow` (stat card label) | `Active Escrow Value` |
 
 Metric semantics are transaction-centric and consistent: the mobile hero already summed only funded statuses; the **web** `dashboard.js` metric was realigned this session to the same funded-only filter (`Funded/InProgress/Delivered/Disputed`) so the "Active Escrow Value" label means the same thing on both surfaces.
