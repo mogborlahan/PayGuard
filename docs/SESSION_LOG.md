@@ -26,7 +26,7 @@
 
 ### Commit refs
 - mobile `6bc392a` — StatusBadge semantic colors + humanized labels
-- parent (this session) — design-review response doc, kobo decision doc, cutover validator, missing.md fixes, SESSION_LOG (this file)
+- parent `9c91a9a` — design-review response doc, kobo decision doc, cutover validator, missing.md fixes, SESSION_LOG (this file)
 
 ---
 
