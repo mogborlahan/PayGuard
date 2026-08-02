@@ -282,6 +282,23 @@ function statusBadge(s, label) {
     return `<span class="badge badge-${c}"><span class="badge-dot ${c}"></span>${esc(displayText)}</span>`;
 }
 
+//  Lifecycle progress % per transaction status — mirrors the mobile app's
+//  STATUS_PROGRESS map (src/PayGuard.Mobile/src/utils/transaction.ts) so both
+//  surfaces always agree. Unknown statuses fall back to a small floor (5).
+const STATUS_PROGRESS = {
+    'Pending': 10,
+    'AwaitingFunding': 20,
+    'Funded': 30,
+    'InProgress': 50,
+    'Delivered': 70,
+    'Released': 100,
+    'Completed': 100,
+    'Cancelled': 100,
+};
+function progressFor(status) {
+    return STATUS_PROGRESS[status] || 5;
+}
+
 // Maps internal delivery/transaction statuses to user-friendly labels
 const friendlyStatusLabels = {
     'DispatchPinIssued': 'Dispatched',
@@ -528,7 +545,7 @@ async function forgotPassword() {
 //  Export all functions globally 
 Object.assign(window, {
     $, esc, trunc, shortId, formatDate, formatDateTime, formatMoney, formatPercent, toast, renderLoading,
-    api, apiGet, apiPost, apiPut, apiDel, statusBadge, iconSvg, icons,
+    api, apiGet, apiPost, apiPut, apiDel, statusBadge, progressFor, iconSvg, icons,
     state, API,
     logout, verifyAndLoad, switchView, refreshView, switchRole,
     renderSidebar,

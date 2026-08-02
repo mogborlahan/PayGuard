@@ -106,11 +106,14 @@ async function loadDashboard() {
             var dp=parseDescription(t.description);
             var itemText = esc(dp.shortText||shortId(t.id));
             var sellerName = esc(t.sellerName || t.sellerUsername || shortId(t.sellerId));
+            var p = progressFor(t.status);
             return '<tr class="dash-txn-row" onclick="showTransactionDetail(\''+t.id+'\')">'+
             '<td class="dash-txn-item"><span class="dash-txn-name">'+itemText+'</span></td>'+
             '<td style="font-size:13px;color:var(--text)">'+sellerName+'</td>'+
             '<td style="font-size:12px;color:var(--text-muted)">'+formatDate(t.createdAt)+'</td>'+
-            '<td>'+statusBadge(t.status)+'</td>'+
+            '<td>'+statusBadge(t.status)+
+                '<div class="dash-txn-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+p+'">'+
+                    '<div class="dash-txn-progress-fill'+(p>=100?' dash-txn-progress-fill-full':'')+'" style="width:'+p+'%"></div></div></td>'+
             '<td class="dash-txn-amount">'+formatMoney(t.amount)+'</td></tr>';
         }).join('')+
         (activeTxns.length>5?'<tr class="dash-txn-row"><td colspan="5" style="text-align:center;color:var(--accent);cursor:pointer" onclick="event.stopPropagation();switchView(\'transactions\')">View all '+activeTxns.length+' active transactions</td></tr>':'')+
