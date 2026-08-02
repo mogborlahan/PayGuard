@@ -320,6 +320,7 @@ Runtime-switchable multi-provider pattern via `IAdapterSelector<T>`:
 - **Unit tests:** Service-layer logic, state machines, scoring engine
 - **Integration tests:** Controller endpoints via `CustomWebApplicationFactory`
 - **E2E smoke tests:** k6 scripts (`scripts/e2e-smoke-test.js`, `scripts/e2e-mobile-flow-test.js`)
+- **E2E payment-link flow test:** Node script (`scripts/e2e-payment-link-flow-test.js`) — verifies, declines, redeems, and funds a payment link end-to-end against a live backend
 - **Coverage:** XPlat Code Coverage → ReportGenerator HTML reports
 
 ---

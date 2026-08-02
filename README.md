@@ -198,6 +198,8 @@ PayGuard/
 ├── scripts/
 │   ├── seed-data.sql                  # Demo/seed data
 │   ├── e2e-smoke-test.js              # K6 end-to-end smoke tests
+│   ├── e2e-mobile-flow-test.js        # K6 mobile-flow smoke tests
+│   ├── e2e-payment-link-flow-test.js    # Node E2E: verify → cancel → redeem → fund
 │   └── load-test.js                   # K6 load/performance tests
 │
 ├── PayGuard.slnx                      # Monolithic solution (everything)
@@ -581,7 +583,8 @@ reportgenerator -reports:"**/coverage.cobertura.xml" -targetdir:coveragereport -
 - **Integration Tests** — Controller endpoints via `CustomWebApplicationFactory` (in-memory database)
 - **Property-Based Tests** — F# state machine (FsCheck random sequences)
 - **Load Tests** — k6 scripts (`scripts/load-test.js`) with configurable virtual users
-- **E2E Smoke Tests** — Full happy path via k6 (`scripts/e2e-smoke-test.js`)
+- **E2E Smoke Tests** — Full happy path via k6 (`scripts/e2e-smoke-test.js`, `scripts/e2e-mobile-flow-test.js`)
+- **E2E Payment-Link Flow Test** — Node script (`scripts/e2e-payment-link-flow-test.js`) covering the full payment-link journey: buyer verify → decline → seller sees Cancelled → buyer redeem → pay → Funded for both parties
 
 ---
 

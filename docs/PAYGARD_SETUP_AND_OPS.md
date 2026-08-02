@@ -368,7 +368,30 @@ k6 run scripts/e2e-mobile-flow-test.js
 k6 run scripts/load-test.js
 ```
 
-### 6.6 Expected Test Results
+### 6.6 E2E Payment-Link Flow Test
+
+```bash
+# Ensure the User API (port 5001) + Postgres are running and the seeded
+# mock users from scripts/seed-data-mock-comprehensive.sql are present, then:
+node scripts/e2e-payment-link-flow-test.js
+
+# Optional: point at a different base URL
+BASE_URL=http://localhost:5001 node scripts/e2e-payment-link-flow-test.js
+```
+
+Exercises the exact API sequence the mobile app drives for the payment-link flow end-to-end:
+
+1. Login as seeded KYC-verified users (alice/bob/charlie, password `Test@123`)
+2. Seller switches to the Seller role and creates **two** payment links locked to different buyers
+3. Buyer verifies link A (item info + seller profile enrichment)
+4. Buyer declines link A → seller's link list shows **Cancelled**
+5. Buyer redeems link B → escrow created (**AwaitingFunding**)
+6. Buyer pays via `/payments/initialize` + `/payments/verify` (mock adapter auto-succeeds)
+7. Both buyer and seller see the transaction as **Funded** (+ timeline events)
+
+Exit code `0` if all checks pass, `1` otherwise. Re-running for the same buyer/seller pair requires the deterministic token slots to be freed — the script cleans prior `E2E Item %` links from the `payments.payment_links` table on startup (non-fatal if the Postgres container isn't reachable).
+
+### 6.7 Expected Test Results
 
 | Test Suite | Expected |
 |------------|----------|
