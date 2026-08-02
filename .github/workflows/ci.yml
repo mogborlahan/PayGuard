@@ -173,6 +173,131 @@ jobs:
           ConnectionStrings__Redis: localhost:6379,abortConnect=False
 
   # ──────────────────────────────────────────────────
+  # PAYMENT-LINK FLOW E2E — live backend + seeded DB
+  # Boots a real PayGuard.Web against Postgres/Redis/RabbitMQ,
+  # seeds KYC-verified mock users, and runs the full buyer↔seller
+  # payment-link flow (scripts/e2e-payment-link-flow-test.js):
+  # verify link → decline (seller sees Cancelled) → redeem →
+  # pay (mock adapter auto-succeeds) → Funded for both parties.
+  # Runs on every PR and push to main/develop.
+  # ──────────────────────────────────────────────────
+  payment-link-e2e:
+    runs-on: ubuntu-latest
+    needs: [user-build-test]
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: payguard
+          POSTGRES_PASSWORD: payguard_ci
+          POSTGRES_DB: payguard
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready -U payguard
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      rabbitmq:
+        image: rabbitmq:3-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: payguard
+          RABBITMQ_DEFAULT_PASS: payguard_ci
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build PayGuard.Web (Release)
+        run: dotnet build src/PayGuard.Web/PayGuard.Web.csproj --configuration Release
+
+      # The app bootstraps the DB schema on startup (Program.cs). Payment mock mode is
+      # forced via a test secret key — the adapters run mock (auto-succeed) when the key
+      # is empty or contains "test", mirroring the local docker-compose Development run.
+      - name: Start PayGuard.Web (background)
+        env:
+          ASPNETCORE_ENVIRONMENT: Development
+          ASPNETCORE_URLS: http://localhost:5001
+          CONNECTIONSTRINGS__DEFAULT: Host=localhost;Port=5432;Database=payguard;Username=payguard;Password=payguard_ci;Pooling=true
+          CONNECTIONSTRINGS__REDIS: localhost:6379,abortConnect=False
+          CONNECTIONSTRINGS__RABBITMQ: amqp://payguard:payguard_ci@localhost:5672
+          Paystack__SecretKey: sk_test_ci_dummy
+          PaymentLink__SigningKey: ci_test_payment_link_signing_key_32_chars
+          AuditExport__SigningKey: ci_test_audit_export_signing_key_32_chars
+        run: |
+          nohup dotnet run --project src/PayGuard.Web/PayGuard.Web.csproj --no-build --configuration Release > /tmp/payguard-web.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -sf http://localhost:5001/api/health/ready >/dev/null 2>&1; then
+              echo "PayGuard.Web healthy after ${i}s"
+              break
+            fi
+            sleep 2
+          done
+          curl -sf http://localhost:5001/api/health/ready >/dev/null 2>&1 || {
+            echo "::error::PayGuard.Web failed to start"
+            tail -100 /tmp/payguard-web.log
+            exit 1
+          }
+
+      # Seed must run AFTER the app bootstraps the schema (first startup) and BEFORE the E2E.
+      # Wait for the payments.payment_links table to exist so we never race the
+      # synchronous schema bootstrap in Program.cs.
+      - name: Seed mock data (KYC-verified users + device bindings)
+        run: |
+          for i in $(seq 1 30); do
+            if docker run --rm --network host -e PGPASSWORD=payguard_ci \
+              postgres:16-alpine psql -h 127.0.0.1 -U payguard -d payguard -t -A \
+              -c 'SELECT 1 FROM payments.payment_links LIMIT 1;' >/dev/null 2>&1; then
+              echo "Schema ready after ${i}s"
+              break
+            fi
+            sleep 2
+          done
+          docker run --rm --network host -e PGPASSWORD=payguard_ci \
+            -v "$GITHUB_WORKSPACE/scripts:/scripts:ro" \
+            postgres:16-alpine psql -h 127.0.0.1 -U payguard -d payguard \
+            -v ON_ERROR_STOP=1 -f /scripts/seed-data-mock-comprehensive.sql
+
+      - name: Run payment-link flow E2E
+        env:
+          BASE_URL: http://localhost:5001
+        run: |
+          node scripts/e2e-payment-link-flow-test.js || {
+            echo "::error::Payment-link E2E failed — dumping web log"
+            tail -100 /tmp/payguard-web.log
+            exit 1
+          }
+
+  # ──────────────────────────────────────────────────
   # QA VALIDATION GATE — Manual verification checklist
   # ──────────────────────────────────────────────────
   qa-validation-gate:
@@ -195,8 +320,9 @@ jobs:
           echo "  2. Verify React Native app builds (run-android / run-ios)"
           echo "  3. Run E2E smoke test:  k6 run scripts/e2e-smoke-test.js"
           echo "  4. Run mobile flow test: k6 run scripts/e2e-mobile-flow-test.js"
-          echo "  5. Verify SignalR real-time updates"
-          echo "  6. Verify Admin API endpoints via Swagger"
+          echo "  5. Payment-link flow E2E (automated in CI: payment-link-e2e job)"
+          echo "  6. Verify SignalR real-time updates"
+          echo "  7. Verify Admin API endpoints via Swagger"
           echo ""
           echo "Reference docs:"
           echo "  - docs/PAYGARD_SETUP_AND_OPS.md"
@@ -208,7 +334,7 @@ jobs:
   # ──────────────────────────────────────────────────
   deploy-production:
     runs-on: ubuntu-latest
-    needs: [qa-validation-gate]
+    needs: [qa-validation-gate, payment-link-e2e]
     if: github.ref == 'refs/heads/main'
     environment:
       name: production
