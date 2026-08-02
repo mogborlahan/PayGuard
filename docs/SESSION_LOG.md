@@ -13,6 +13,7 @@
 - **Slim progress bar on dashboard active rows** (mobile `d1e6b6b`) — 2px bottom-anchored lifecycle progress bar per active transaction row, driven by a new shared `STATUS_PROGRESS`/`progressFor` in `utils/transaction.ts` (single source of truth consumed by both the dashboard rows and the detail-screen Progress card, so the surfaces can never drift). `accessibilityRole="progressbar"` + value/label. Design-review follow-up #3 ✅ DONE.
 - **Detail-screen trust badge → "Active Escrow Value"** (mobile `adf9776`) — TransactionDetailScreen escrow badge renamed from "Escrow Protected" to "Active Escrow Value", making it consistent with the dashboard hero metric label. Docs synced (MOBILE_UI_IMPLEMENTATION.md snippet, design-review copy-corrections table).
 - **Config-driven platform fees wired (parent, follow-up #6 ✅)** — `PaymentLinkService` now reads `BUYER_FEE_BPS` / `SELLER_FEE_BPS` from the config registry (`AdapterConfigurationProvider`, 100bps = 1% fallback) and **snapshots the rates onto the `PaymentLink` entity at link creation** (`BuyerFeeBps`/`SellerFeeBps` columns, EF migration `AddPaymentLinkFeeBps`). All fee computations (TotalPrice/BuyerFee/SellerFee/SellerPayout/TotalFee) derive from the snapshot, so later registry changes never retroactively alter existing links. Fee-preview endpoint now uses live registry rates via `GetFeePreviewAsync`. 5 new unit tests (fallback, configured rates, snapshot persistence, live preview).
+- **Hero microcopy "Held securely with our licensed banking partners"** (mobile `14492b3`) — under the Active Escrow Value hero amount, the deferred design-review microcopy reinforcing the non-custodial model (consistent with EscrowCreationScreen wording). heroAmount margin 2px + microcopy Spacing.lg preserves the divider rhythm.
 - **Mobile `StatusBadge` semantic overhaul** — status colors fixed per review: `Funded`/`InProgress` → **blue** (in progress, was gold), `Cancelled`/`Rejected`/`Dismissed` → **neutral gray** (archived, was red), humanized labels ("Awaiting Funding").
 - **`docs/missing.md` stale rows fixed** — settlement velocity (rendered, admin.js L706–710), IVR recording retention (`IvrRecordingCleanupService` configurable), telephony cost monitoring (admin.js L715) all marked ✅ DONE.
 - **`docs/KOBO_MONEY_MIGRATION_DECISION.md`** — money-column kobo migration decision doc with options, trade-offs, recommendation (Option A), and the ask.
@@ -22,8 +23,9 @@
 1. ~~Primary next-action CTA on dashboard rows~~ ✅ **DONE** (mobile `8667db3`).
 2. ~~Rename "Funds in Escrow" → "Active Escrow Value"~~ ✅ **DONE v2** (premise confirmed non-custodial).
 3. ~~Slim progress bar on dashboard active rows~~ ✅ **DONE** (mobile `d1e6b6b`, shared `STATUS_PROGRESS` in `utils/transaction.ts`).
-4. **StatusBadge icon-dot pairing** — accessibility/scan speed.
-5. **Touch-target audit ≥48dp** (`appealBtn` etc.).
+4. ~~"Held with licensed partners" microcopy under the hero~~ ✅ **DONE** (mobile `14492b3`).
+5. **StatusBadge icon-dot pairing** — accessibility/scan speed.
+6. **Touch-target audit ≥48dp** (`appealBtn` etc.).
 6. ~~Wire `BUYER_FEE_BPS`/`SELLER_FEE_BPS` into the money path~~ ✅ **DONE** (snapshotted on `PaymentLink` at creation, 100bps fallback). Remaining: check the **escrow release/settlement path** (`EscrowService`/`ISettlementService`) still uses its own hardcoded fee — should consume the same config-driven rates so quoted `SellerPayout` matches actual payout.
 7. **Kobo migration** — awaiting product decision (see `KOBO_MONEY_MIGRATION_DECISION.md`).
 8. **Telephony credentials** — set `AfricaTalking__ApiKey` / `Twilio__AuthToken` in prod `.env`.
@@ -34,6 +36,7 @@
 - mobile (v2) — non-custodial copy corrections (EscrowCreationScreen L184+L335, DashboardScreen hero, TransactionDetail badge)
 - mobile `d1e6b6b` — slim lifecycle progress bar on dashboard rows + shared `STATUS_PROGRESS`/`progressFor` in `utils/transaction.ts`
 - mobile `adf9776` — detail-screen trust badge → "Active Escrow Value"
+- mobile `14492b3` — "Held securely with our licensed banking partners" microcopy under the hero metric
 - parent `9c91a9a` — design-review response doc, kobo decision doc, cutover validator, missing.md fixes, SESSION_LOG
 - parent `99e5730` — record parent SHA in session log refs
 - parent (v2) — design-review response v2 (corrected premise), index.html + web dashboard.js non-custodial copy + metric alignment, MOBILE_UI_IMPLEMENTATION sync, submodule bump
