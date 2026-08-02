@@ -219,6 +219,50 @@ public class EscrowServiceTests
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [Fact]
+    public async Task FundTransactionAsync_WhenFirstSaveThrowsConcurrency_RetriesAndSucceeds()
+    {
+        // First load returns an AwaitingFunding txn; the retry re-fetch returns a fresh
+        // instance (simulating the row having been written underneath us), which the
+        // idempotent retry then funds and saves.
+        var txn = CreateSampleTransaction();
+        var retriedTxn = CreateSampleTransaction();
+
+        var loadCalls = 0;
+        _repository.Setup(r => r.GetByIdAsync(txn.Id))
+            .Returns(() =>
+            {
+                loadCalls++;
+                return Task.FromResult<Transaction?>(loadCalls == 1 ? txn : retriedTxn);
+            });
+
+        var updateCalls = 0;
+        _repository.Setup(r => r.UpdateAsync(It.IsAny<Transaction>()))
+            .Returns(() =>
+            {
+                updateCalls++;
+                return updateCalls == 1
+                    ? Task.FromException(new DbUpdateConcurrencyException())
+                    : Task.CompletedTask;
+            });
+
+        var command = new FundTransactionCommand(txn.Id, txn.BuyerId);
+        var result = await _escrowService.FundTransactionAsync(command);
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Equal(TransactionStatus.Funded, retriedTxn.Status);
+
+        // First save threw; the retry re-fetched and re-saved.
+        _repository.Verify(r => r.GetByIdAsync(txn.Id), Times.Exactly(2));
+        _repository.Verify(r => r.UpdateAsync(It.IsAny<Transaction>()), Times.Exactly(2));
+
+        // The flow completes normally after the retry: one ledger entry + one funded event.
+        _repository.Verify(r => r.AddLedgerEntryAsync(It.IsAny<LedgerEntry>()), Times.Once);
+        _eventBus.Verify(e => e.PublishAsync(
+            It.Is<TransactionEventMessage>(m => m.EventType == "funded"),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     // ── Start Delivery ─────────────────────────────────────────────────────
 
     [Fact]
