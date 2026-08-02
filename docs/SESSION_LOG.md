@@ -10,6 +10,7 @@
 - **`docs/ESCROW_MOBILE_DASHBOARD_DESIGN_REVIEW_RESPONSE.md` (v2)** — full expert assessment of the external dashboard design review. **Premise corrected by product owner:** PayGuard never holds funds — licensed BaaS/bank/fintech partners (Paystack, Flutterwave, VFD, Anchor) hold them in escrow-type ledgers, never in PayGuard's corporate account. The review's non-custodial premise is therefore CORRECT; v1's rejection of it was wrong and is retracted. Adopted: "Active Escrow Value" metric naming + partner-held copy language.
 - **Non-custodial copy corrections (v2)** — removed misleading "held by PayGuard" / "Funds in Escrow" language across mobile + web: EscrowCreationScreen L184+L335 ("held securely with our licensed banking partners"), DashboardScreen hero ("Active Escrow Value"), TransactionDetail badge ("Escrow Protected"), web dashboard.js card ("Active Escrow Value").
 - **Primary next-action CTA on dashboard rows** (mobile `8667db3`) — each active transaction row shows a role+status-aware CTA pill (Fund Escrow / Confirm Delivery / Start Delivery / Release Payment / View Dispute) that navigates to the detail screen and auto-opens the matching action form once (one-shot guard). Design-review follow-up #1 ✅ DONE.
+- **Slim progress bar on dashboard active rows** (mobile `d1e6b6b`) — 2px bottom-anchored lifecycle progress bar per active transaction row, driven by a new shared `STATUS_PROGRESS`/`progressFor` in `utils/transaction.ts` (single source of truth consumed by both the dashboard rows and the detail-screen Progress card, so the surfaces can never drift). `accessibilityRole="progressbar"` + value/label. Design-review follow-up #3 ✅ DONE.
 - **Mobile `StatusBadge` semantic overhaul** — status colors fixed per review: `Funded`/`InProgress` → **blue** (in progress, was gold), `Cancelled`/`Rejected`/`Dismissed` → **neutral gray** (archived, was red), humanized labels ("Awaiting Funding").
 - **`docs/missing.md` stale rows fixed** — settlement velocity (rendered, admin.js L706–710), IVR recording retention (`IvrRecordingCleanupService` configurable), telephony cost monitoring (admin.js L715) all marked ✅ DONE.
 - **`docs/KOBO_MONEY_MIGRATION_DECISION.md`** — money-column kobo migration decision doc with options, trade-offs, recommendation (Option A), and the ask.
@@ -18,7 +19,7 @@
 ### Follow-ups (open)
 1. ~~Primary next-action CTA on dashboard rows~~ ✅ **DONE** (mobile `8667db3`).
 2. ~~Rename "Funds in Escrow" → "Active Escrow Value"~~ ✅ **DONE v2** (premise confirmed non-custodial).
-3. **Slim progress bar on dashboard active rows** — reuses existing progress map.
+3. ~~Slim progress bar on dashboard active rows~~ ✅ **DONE** (mobile `d1e6b6b`, shared `STATUS_PROGRESS` in `utils/transaction.ts`).
 4. **StatusBadge icon-dot pairing** — accessibility/scan speed.
 5. **Touch-target audit ≥48dp** (`appealBtn` etc.).
 6. **Config auto-reload / wire `BUYER_FEE_BPS`/`SELLER_FEE_BPS` into the money path** — fees still hardcoded 1% (`PaymentLinkService.cs` L250–252).
@@ -29,6 +30,7 @@
 ### Commit refs
 - mobile `6bc392a` — StatusBadge semantic colors + humanized labels
 - mobile (v2) — non-custodial copy corrections (EscrowCreationScreen L184+L335, DashboardScreen hero, TransactionDetail badge)
+- mobile `d1e6b6b` — slim lifecycle progress bar on dashboard rows + shared `STATUS_PROGRESS`/`progressFor` in `utils/transaction.ts`
 - parent `9c91a9a` — design-review response doc, kobo decision doc, cutover validator, missing.md fixes, SESSION_LOG
 - parent `99e5730` — record parent SHA in session log refs
 - parent (v2) — design-review response v2 (corrected premise), index.html + web dashboard.js non-custodial copy + metric alignment, MOBILE_UI_IMPLEMENTATION sync, submodule bump
