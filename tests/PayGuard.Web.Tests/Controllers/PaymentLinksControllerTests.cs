@@ -40,10 +40,15 @@ public class PaymentLinksControllerTests
         var linkConfig = new Mock<IConfiguration>();
         linkConfig.Setup(c => c["PaymentLink:SigningKey"]).Returns("test-signing-key-for-unit-tests");
 
+        // Config registry provider returning null values → GetIntAsync falls back
+        // to the 100 bps (1%) default inside PaymentLinkService.
+        var feeConfigProvider = new AdapterConfigurationProvider(_ => Task.FromResult<string?>(null));
+
         _paymentLinkService = new Mock<PaymentLinkService>(
             Mock.Of<PayGuard.Payments.Application.IPaymentLinkRepository>(),
             Mock.Of<PayGuard.Shared.Abstractions.IEventBus>(),
             linkConfig.Object,
+            feeConfigProvider,
             Mock.Of<ILogger<PaymentLinkService>>());
 
         var escrowCtx = new EscrowDbContext(new DbContextOptionsBuilder<EscrowDbContext>().Options);

@@ -88,6 +88,11 @@ namespace PayGuard.Payments.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<int>("BuyerFeeBps")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(100);
+
                     b.Property<Guid?>("BuyerUserId")
                         .HasColumnType("uuid");
 
@@ -134,6 +139,11 @@ namespace PayGuard.Payments.Migrations
 
                     b.Property<int>("Quantity")
                         .HasColumnType("integer");
+
+                    b.Property<int>("SellerFeeBps")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(100);
 
                     b.Property<Guid>("SellerUserId")
                         .HasColumnType("uuid");

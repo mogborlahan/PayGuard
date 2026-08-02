@@ -24,12 +24,27 @@ public class PaymentLink : BaseEntity
     public Guid? TransactionId { get; private set; }
     public DateTime? PaidAt { get; private set; }
 
-    // ── Delivery Fee (exempt from 1% platform fee) ────────────────
+    // ── Delivery Fee (exempt from platform fee) ────────────────────
     /// <summary>
     /// Optional shipping/delivery fee charged to the buyer.
-    /// This amount is NOT subject to the 1% platform fee — the seller keeps 100%.
+    /// This amount is NOT subject to the platform fee — the seller keeps 100%.
     /// </summary>
     public decimal DeliveryFee { get; private set; }
+
+    // ── Fee rates (snapshotted at link creation from the config registry) ──
+    /// <summary>
+    /// Buyer platform fee in basis points (bps), snapshotted from the
+    /// BUYER_FEE_BPS config registry key at link creation. Defaults to 100 (= 1%).
+    /// The snapshot guarantees the fee quoted to the buyer at creation is the
+    /// fee charged even if the registry rate changes later.
+    /// </summary>
+    public int BuyerFeeBps { get; private set; }
+
+    /// <summary>
+    /// Seller platform fee in basis points (bps), snapshotted from the
+    /// SELLER_FEE_BPS config registry key at link creation. Defaults to 100 (= 1%).
+    /// </summary>
+    public int SellerFeeBps { get; private set; }
 
     // ── Buyer Lock (§2) ─────────────────────────────────────────────
     /// <summary>
@@ -64,7 +79,9 @@ public class PaymentLink : BaseEntity
         IReadOnlyList<string>? imageUrls = null,
         Guid? lockedBuyerId = null,
         string? preGeneratedToken = null,
-        decimal deliveryFee = 0)
+        decimal deliveryFee = 0,
+        int buyerFeeBps = 100,
+        int sellerFeeBps = 100)
     {
         SellerUserId = sellerUserId;
         Description = description;
@@ -73,10 +90,12 @@ public class PaymentLink : BaseEntity
         Quantity = quantity;
         UnitPrice = unitPrice;
         DeliveryFee = Math.Max(deliveryFee, 0);
+        BuyerFeeBps = Math.Clamp(buyerFeeBps, 0, 10000); // 0% – 100%
+        SellerFeeBps = Math.Clamp(sellerFeeBps, 0, 10000);
         InspectionWindowHours = Math.Clamp(inspectionWindowHours, 1, 720); // 1h – 30 days
         Currency = currency.ToUpperInvariant();
         var escrowAmount = unitPrice * quantity;
-        TotalPrice = escrowAmount * 1.01m + DeliveryFee; // 1% buyer fee + delivery fee (not charged 1%)
+        TotalPrice = escrowAmount * (1m + BuyerFeeBps / 10000m) + DeliveryFee; // buyer fee + delivery fee (not charged fee)
         Status = PaymentLinkStatus.Active;
         // If a pre-generated HMAC token is provided (embedding buyer+seller IDs), use it;
         // otherwise fall back to a random token.
@@ -87,17 +106,17 @@ public class PaymentLink : BaseEntity
         LockedBuyerId = lockedBuyerId; // Lock buyer at creation (§2.1 step 4)
     }
 
-    /// <summary>The actual escrow amount (excludes the 1% buyer fee).</summary>
+    /// <summary>The actual escrow amount (excludes the buyer fee).</summary>
     public decimal EscrowAmount => UnitPrice * Quantity;
 
-    /// <summary>The 1% buyer fee added to the displayed total.</summary>
-    public decimal BuyerFee => EscrowAmount * 0.01m;
+    /// <summary>The buyer fee added to the displayed total, from the snapshotted rate.</summary>
+    public decimal BuyerFee => EscrowAmount * (BuyerFeeBps / 10000m);
 
-    /// <summary>The seller's payout after 1% seller fee deduction at release, including full delivery fee.</summary>
-    public decimal SellerPayout => (EscrowAmount * 0.99m) + DeliveryFee;
+    /// <summary>The seller's payout after seller fee deduction at release, including full delivery fee.</summary>
+    public decimal SellerPayout => (EscrowAmount * (1m - SellerFeeBps / 10000m)) + DeliveryFee;
 
-    /// <summary>The 1% seller fee deducted at release (only on escrow amount, not delivery fee).</summary>
-    public decimal SellerFee => EscrowAmount * 0.01m;
+    /// <summary>The seller fee deducted at release (only on escrow amount, not delivery fee), from the snapshotted rate.</summary>
+    public decimal SellerFee => EscrowAmount * (SellerFeeBps / 10000m);
 
     /// <summary>Total platform revenue from this payment link (buyer fee + seller fee).</summary>
     public decimal TotalFee => BuyerFee + SellerFee;

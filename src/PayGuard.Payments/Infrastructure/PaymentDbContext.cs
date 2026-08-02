@@ -81,8 +81,12 @@ public class PaymentDbContext : DbContext
             entity.HasIndex(p => p.SellerUserId);
             entity.HasIndex(p => p.Status);
 
-            // Delivery Fee (exempt from 1% platform fee)
+            // Delivery Fee (exempt from platform fee)
             entity.Property(p => p.DeliveryFee).HasPrecision(18, 2).HasDefaultValue(0);
+
+            // Fee rates in basis points, snapshotted from the config registry at creation
+            entity.Property(p => p.BuyerFeeBps).HasDefaultValue(100);
+            entity.Property(p => p.SellerFeeBps).HasDefaultValue(100);
 
             // Buyer Lock (§2): LockedBuyerId
             entity.Property(p => p.LockedBuyerId);

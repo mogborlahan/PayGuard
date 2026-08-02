@@ -32,7 +32,8 @@ public class PaymentLinkExpiryServiceTests : IDisposable
         _repo = new PaymentLinkRepository(_ctx);
         var configuration = new Mock<IConfiguration>();
         configuration.Setup(c => c["PaymentLink:SigningKey"]).Returns("test-signing-key-for-unit-tests");
-        _service = new PaymentLinkService(_repo, Mock.Of<IEventBus>(), configuration.Object, Mock.Of<ILogger<PaymentLinkService>>());
+        var configProvider = new AdapterConfigurationProvider(_ => Task.FromResult<string?>(null));
+        _service = new PaymentLinkService(_repo, Mock.Of<IEventBus>(), configuration.Object, configProvider, Mock.Of<ILogger<PaymentLinkService>>());
 
         _scopeFactory = new Mock<IServiceScopeFactory>();
         _scope = new Mock<IServiceScope>();

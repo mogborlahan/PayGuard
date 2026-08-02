@@ -15,7 +15,9 @@ public class PaymentLinkServiceTests
     private readonly Mock<IPaymentLinkRepository> _repository;
     private readonly Mock<IEventBus> _eventBus;
     private readonly Mock<ILogger<PaymentLinkService>> _logger;
-    private readonly PaymentLinkService _service;
+    // Not readonly: several tests rebuild the service with a different
+    // AdapterConfigurationProvider to exercise config-driven fee rates.
+    private PaymentLinkService _service;
 
     private static readonly Guid SellerUserId = Guid.NewGuid();
     private static readonly Guid BuyerUserId = Guid.NewGuid();
@@ -31,7 +33,26 @@ public class PaymentLinkServiceTests
         _logger = new Mock<ILogger<PaymentLinkService>>();
         var configuration = new Mock<IConfiguration>();
         configuration.Setup(c => c["PaymentLink:SigningKey"]).Returns("test-signing-key-for-unit-tests");
-        _service = new PaymentLinkService(_repository.Object, _eventBus.Object, configuration.Object, _logger.Object);
+        _service = new PaymentLinkService(_repository.Object, _eventBus.Object, configuration.Object, MakeConfigProvider(), _logger.Object);
+    }
+
+    /// <summary>
+    /// Config provider whose registry lookups return the given bps values;
+    /// keys outside the fee keys return null (so GetIntAsync falls back to 100).
+    /// </summary>
+    private static AdapterConfigurationProvider MakeConfigProvider(int? buyerBps = null, int? sellerBps = null)
+    {
+        return new AdapterConfigurationProvider(key => Task.FromResult<string?>(
+            key == "BUYER_FEE_BPS" ? buyerBps?.ToString()
+            : key == "SELLER_FEE_BPS" ? sellerBps?.ToString()
+            : null));
+    }
+
+    private static IConfiguration MakeConfiguration()
+    {
+        var configuration = new Mock<IConfiguration>();
+        configuration.Setup(c => c["PaymentLink:SigningKey"]).Returns("test-signing-key-for-unit-tests");
+        return configuration.Object;
     }
 
     // ── Helpers ────────────────────────────────────────────────────────────
@@ -756,6 +777,115 @@ public class PaymentLinkServiceTests
             $"Timestamp {msg.Timestamp:O} should be >= {before:O}");
         Assert.True(msg.Timestamp <= DateTime.UtcNow,
             $"Timestamp {msg.Timestamp:O} should be <= now");
+    }
+
+    // ── Config-driven fee rates (BUYER_FEE_BPS / SELLER_FEE_BPS) ──────────
+
+    [Fact]
+    public async Task CreateLink_WhenNoFeeConfig_SnapshotsDefault100Bps()
+    {
+        // Arrange — config registry returns nothing → 100 bps (1%) fallback
+        _service = new PaymentLinkService(_repository.Object, _eventBus.Object,
+            MakeConfiguration(), MakeConfigProvider(), _logger.Object);
+        var cmd = new CreatePaymentLinkCommand(SellerUserId, Description, "Detailed desc", "Electronics", Quantity, UnitPrice, Currency, null, 48)
+        {
+            LockedBuyerId = BuyerUserId
+        };
+
+        // Act
+        var result = await _service.CreateLinkAsync(cmd);
+
+        // Assert — 1% buyer fee, 1% seller fee
+        Assert.True(result.IsSuccess);
+        Assert.Equal(10000m, result.Value!.EscrowAmount);
+        Assert.Equal(100m, result.Value.BuyerFee);
+        Assert.Equal(100m, result.Value.SellerFee);
+        Assert.Equal(200m, result.Value.TotalFee);
+    }
+
+    [Fact]
+    public async Task CreateLink_WhenFeeConfigSet_SnapshotsConfiguredRates()
+    {
+        // Arrange — BUYER_FEE_BPS=200 (2%), SELLER_FEE_BPS=300 (3%)
+        _service = new PaymentLinkService(_repository.Object, _eventBus.Object,
+            MakeConfiguration(), MakeConfigProvider(200, 300), _logger.Object);
+        var cmd = new CreatePaymentLinkCommand(SellerUserId, Description, "Detailed desc", "Electronics", Quantity, UnitPrice, Currency, null, 48)
+        {
+            LockedBuyerId = BuyerUserId
+        };
+
+        // Act
+        var result = await _service.CreateLinkAsync(cmd);
+
+        // Assert — escrow 10000, buyer fee 2% = 200, seller fee 3% = 300, total 10200
+        Assert.True(result.IsSuccess);
+        var link = result.Value!;
+        Assert.Equal(10000m, link.EscrowAmount);
+        Assert.Equal(200m, link.BuyerFee);
+        Assert.Equal(10200m, link.TotalPrice);
+        Assert.Equal(300m, link.SellerFee);
+        Assert.Equal(9700m, link.SellerPayout);
+        Assert.Equal(500m, link.TotalFee);
+    }
+
+    [Fact]
+    public async Task CreateLink_WhenFeeConfigSet_SnapshotIsPersistedOnEntity()
+    {
+        // Arrange
+        PaymentLink? captured = null;
+        _repository.Setup(r => r.AddAsync(It.IsAny<PaymentLink>()))
+            .Callback<PaymentLink>(l => captured = l)
+            .Returns(Task.CompletedTask);
+        _service = new PaymentLinkService(_repository.Object, _eventBus.Object,
+            MakeConfiguration(), MakeConfigProvider(250, 500), _logger.Object);
+        var cmd = new CreatePaymentLinkCommand(SellerUserId, Description, "Detailed desc", "Electronics", Quantity, UnitPrice, Currency, null, 48)
+        {
+            LockedBuyerId = BuyerUserId
+        };
+
+        // Act
+        await _service.CreateLinkAsync(cmd);
+
+        // Assert — the entity carries the snapshotted bps so later registry
+        // changes cannot retroactively change the fee on an existing link.
+        Assert.NotNull(captured);
+        Assert.Equal(250, captured!.BuyerFeeBps);
+        Assert.Equal(500, captured.SellerFeeBps);
+    }
+
+    [Fact]
+    public async Task GetFeePreviewAsync_UsesLiveConfigRates()
+    {
+        // Arrange
+        _service = new PaymentLinkService(_repository.Object, _eventBus.Object,
+            MakeConfiguration(), MakeConfigProvider(200, 150), _logger.Object);
+
+        // Act
+        var result = await _service.GetFeePreviewAsync(5000m, 2, "NGN");
+
+        // Assert — escrow 10000, buyer 2% = 200, seller 1.5% = 150
+        Assert.Equal(10000m, result.EscrowAmount);
+        Assert.Equal(200m, result.BuyerFee);
+        Assert.Equal(10200m, result.TotalPrice);
+        Assert.Equal(150m, result.SellerFee);
+        Assert.Equal(9850m, result.SellerPayout);
+        Assert.Equal(350m, result.TotalFee);
+    }
+
+    [Fact]
+    public async Task GetFeePreviewAsync_WhenNoConfig_FallsBackToOnePercent()
+    {
+        // Arrange — no fee config → 1% fallback
+        _service = new PaymentLinkService(_repository.Object, _eventBus.Object,
+            MakeConfiguration(), MakeConfigProvider(), _logger.Object);
+
+        // Act
+        var result = await _service.GetFeePreviewAsync(5000m, 2, "NGN");
+
+        // Assert
+        Assert.Equal(100m, result.BuyerFee);
+        Assert.Equal(100m, result.SellerFee);
+        Assert.Equal(200m, result.TotalFee);
     }
 
     // ── FeePreview ────────────────────────────────────────────────────────

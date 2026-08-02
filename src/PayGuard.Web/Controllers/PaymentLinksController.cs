@@ -55,7 +55,7 @@ public class PaymentLinksController : BaseController
     [HttpGet("fee-preview")]
     [Authorize]
     [ProducesResponseType(typeof(FeePreviewResult), 200)]
-    public IActionResult GetFeePreview(
+    public async Task<IActionResult> GetFeePreview(
         [FromQuery] decimal unitPrice,
         [FromQuery] int quantity = 1,
         [FromQuery] string currency = "NGN",
@@ -66,7 +66,10 @@ public class PaymentLinksController : BaseController
         if (quantity <= 0)
             return BadRequest(new ErrorResponse("Quantity must be greater than zero", 400));
 
-        var preview = PaymentLinkService.GetFeePreview(unitPrice, quantity, currency.ToUpperInvariant(), deliveryFee);
+        // Use the live config-registry fee rates (1% fallback) so the preview
+        // matches what will be snapshotted when the link is actually created.
+        var preview = await _paymentLinkService.GetFeePreviewAsync(
+            unitPrice, quantity, currency.ToUpperInvariant(), deliveryFee);
         return Ok(preview);
     }
 

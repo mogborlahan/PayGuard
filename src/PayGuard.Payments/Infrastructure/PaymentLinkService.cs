@@ -14,13 +14,20 @@ public class PaymentLinkService
     private readonly IEventBus _eventBus;
     private readonly string _signingKey;
     private readonly ILogger<PaymentLinkService> _logger;
+    private readonly AdapterConfigurationProvider _configProvider;
 
     private static readonly TimeSpan DefaultExpiry = TimeSpan.FromDays(7);
+
+    // Config registry keys for platform fees (basis points). 100 bps = 1%.
+    private const string BuyerFeeBpsKey = "BUYER_FEE_BPS";
+    private const string SellerFeeBpsKey = "SELLER_FEE_BPS";
+    private const int DefaultFeeBps = 100; // 1% fallback
 
     public PaymentLinkService(
         IPaymentLinkRepository repository,
         IEventBus eventBus,
         Microsoft.Extensions.Configuration.IConfiguration configuration,
+        AdapterConfigurationProvider configProvider,
         ILogger<PaymentLinkService> logger)
     {
         _repository = repository;
@@ -28,7 +35,19 @@ public class PaymentLinkService
         _signingKey = configuration["PaymentLink:SigningKey"]
             ?? configuration["Jwt:Secret"]
             ?? "payguard-link-default-dev-key-change-in-production";
+        _configProvider = configProvider;
         _logger = logger;
+    }
+
+    /// <summary>
+    /// Reads the current platform fee rates (bps) from the config registry,
+    /// falling back to 100 bps (1%) when unset or invalid.
+    /// </summary>
+    private async Task<(int buyerBps, int sellerBps)> GetFeeRatesAsync()
+    {
+        var buyerBps = await _configProvider.GetIntAsync(BuyerFeeBpsKey, DefaultFeeBps);
+        var sellerBps = await _configProvider.GetIntAsync(SellerFeeBpsKey, DefaultFeeBps);
+        return (Math.Clamp(buyerBps, 0, 10000), Math.Clamp(sellerBps, 0, 10000));
     }
 
     public virtual async Task<Result<PaymentLinkResult>> CreateLinkAsync(CreatePaymentLinkCommand command)
@@ -59,6 +78,11 @@ public class PaymentLinkService
             command.SellerUserId,
             _signingKey);
 
+        // Snapshot the current fee rates from the config registry at link
+        // creation so the fee quoted to the buyer is the fee actually charged,
+        // even if the registry rate changes later.
+        var (buyerBps, sellerBps) = await GetFeeRatesAsync();
+
         var link = new PaymentLink(
             command.SellerUserId,
             command.Description,
@@ -72,7 +96,9 @@ public class PaymentLinkService
             command.ImageUrls,
             lockedBuyerId: command.LockedBuyerId,
             preGeneratedToken: hmacToken,
-            deliveryFee: command.DeliveryFee);
+            deliveryFee: command.DeliveryFee,
+            buyerFeeBps: buyerBps,
+            sellerFeeBps: sellerBps);
 
         await _repository.AddAsync(link);
 
@@ -241,21 +267,38 @@ public class PaymentLinkService
 
     /// <summary>
     /// Returns a fee preview — seller's payout calculation without creating a link.
-    /// Delivery fee (if provided) is exempt from the 1% platform charge.
+    /// Delivery fee (if provided) is exempt from the platform charge.
+    /// Uses the supplied bps rates (default 100 bps = 1%); callers wanting the
+    /// live registry rates should use <see cref="GetFeePreviewAsync"/>.
     /// </summary>
-    public static FeePreviewResult GetFeePreview(decimal unitPrice, int quantity, string currency, decimal deliveryFee = 0)
+    public static FeePreviewResult GetFeePreview(
+        decimal unitPrice, int quantity, string currency, decimal deliveryFee = 0,
+        int buyerFeeBps = DefaultFeeBps, int sellerFeeBps = DefaultFeeBps)
     {
         deliveryFee = Math.Max(deliveryFee, 0);
+        buyerFeeBps = Math.Clamp(buyerFeeBps, 0, 10000);
+        sellerFeeBps = Math.Clamp(sellerFeeBps, 0, 10000);
         var escrowAmount = unitPrice * quantity;
-        var buyerFee = escrowAmount * 0.01m;
-        var totalPrice = escrowAmount + buyerFee + deliveryFee; // delivery fee not charged 1%
-        var sellerFee = escrowAmount * 0.01m;
+        var buyerFee = escrowAmount * (buyerFeeBps / 10000m);
+        var totalPrice = escrowAmount + buyerFee + deliveryFee; // delivery fee not charged platform fee
+        var sellerFee = escrowAmount * (sellerFeeBps / 10000m);
         var sellerPayout = (escrowAmount - sellerFee) + deliveryFee; // seller keeps all delivery fee
         var totalFee = buyerFee + sellerFee;
 
         return new FeePreviewResult(escrowAmount, buyerFee, totalPrice, sellerFee, sellerPayout, totalFee, currency,
             DeliveryFee: deliveryFee,
             SellerPayoutAfterDelivery: sellerPayout);
+    }
+
+    /// <summary>
+    /// Fee preview using the live BUYER_FEE_BPS / SELLER_FEE_BPS rates from the
+    /// config registry (1% fallback).
+    /// </summary>
+    public async Task<FeePreviewResult> GetFeePreviewAsync(
+        decimal unitPrice, int quantity, string currency, decimal deliveryFee = 0)
+    {
+        var (buyerBps, sellerBps) = await GetFeeRatesAsync();
+        return GetFeePreview(unitPrice, quantity, currency, deliveryFee, buyerBps, sellerBps);
     }
 
     /// <summary>
