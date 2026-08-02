@@ -552,11 +552,10 @@ public class EscrowService
                 if (fraudResult is not null)
                     transaction.SetFraudOnLastEvent(fraudResult.Score, fraudResult.Level, fraudResult.RecommendedAction);
 
-                // Retry save once on concurrency failure: Npgsql uses xmin as a concurrency
-                // token by default. The distributed lock (WithLock) already provides the
-                // concurrency guarantee, but a brief window between loading the entity and
-                // saving it can trigger a spurious DbUpdateConcurrencyException. The retry
-                // simply re-fetches the latest entity state and re-applies the mutation.
+                // The distributed lock (WithLock) serializes funding, so a concurrency
+                // conflict here is unexpected. Defensive retry: re-fetch the latest state
+                // and re-apply the mutation. Idempotent — if a concurrent writer already
+                // funded it, we treat that as success instead of adding a duplicate event.
                 try
                 {
                     await _repository.UpdateAsync(transaction);
@@ -569,8 +568,12 @@ public class EscrowService
                     transaction = await _repository.GetByIdAsync(command.TransactionId);
                     if (transaction is null)
                         return Result.Failure<TransactionResult>("Transaction not found");
-                    transaction.MarkFunded();
-                    await _repository.UpdateAsync(transaction);
+
+                    if (transaction.Status != TransactionStatus.Funded)
+                    {
+                        transaction.MarkFunded();
+                        await _repository.UpdateAsync(transaction);
+                    }
                 }
 
                 // Record funding in append-only ledger (§3)

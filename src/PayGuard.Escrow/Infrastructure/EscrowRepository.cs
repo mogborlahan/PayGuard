@@ -87,15 +87,49 @@ public class EscrowRepository
     {
         ArgumentNullException.ThrowIfNull(transaction);
 
-        // Only call Update() for detached entities. If the entity is already tracked
-        // by the context (loaded via GetByIdAsync, GetByStatusAsync, etc.), calling
-        // Update() on it will recursively set ALL reachable navigation entities
-        // (e.g., child TransactionEvents) to Modified — which can override an
-        // Added state and cause DbUpdateConcurrencyException when SaveChangesAsync
-        // tries to UPDATE a record that doesn't exist yet.
         var entry = _context.Entry(transaction);
         if (entry.State == EntityState.Detached)
-            _context.Transactions.Update(transaction);
+        {
+            // Detached root: attach the graph, then mark only the root Modified.
+            // Do NOT call DbSet.Update() here — it recursively marks ALL reachable
+            // navigation entities (e.g., child TransactionEvents) as Modified.
+            _context.Transactions.Attach(transaction);
+            _context.Entry(transaction).State = EntityState.Modified;
+        }
+
+        // Reconcile child event states against the database — DB existence is the source
+        // of truth, NOT the EF state. BaseEntity pre-assigns Id = Guid.NewGuid() on every
+        // entity, so when a new TransactionEvent is added to the aggregate, EF Core sees a
+        // non-default key and assumes the row already exists, tracking it as Modified —
+        // emitting UPDATE instead of INSERT for a row that isn't in the database yet
+        // ("expected to affect 1 row(s), but actually affected 0") -> DbUpdateConcurrencyException.
+        // Events that exist in the DB keep their tracked state (Unchanged, or genuinely
+        // Modified e.g. fraud scoring); events that don't exist are forced to Added.
+        //
+        // The existence query is intentionally REQUIRED: a discovered-as-Modified new event
+        // and a genuinely-Modified existing event are indistinguishable from EF state alone,
+        // so the DB is the only reliable arbiter. Do not "optimize" this away.
+        //
+        // Known limitation (pre-existing, not introduced here): in the detached-root path,
+        // Attach() marks existing events Unchanged, so modifications made to an existing
+        // event on a detached aggregate are not preserved. Events are append-only audit
+        // records, so this is acceptable.
+        if (transaction.Events.Count > 0)
+        {
+            var existingEventIds = (await _context.TransactionEvents
+                .Where(e => e.TransactionId == transaction.Id)
+                .Select(e => e.Id)
+                .ToListAsync())
+                .ToHashSet();
+
+            foreach (var evt in transaction.Events)
+            {
+                if (existingEventIds.Contains(evt.Id))
+                    continue; // exists in the DB — leave its tracked state as-is
+
+                _context.Entry(evt).State = EntityState.Added; // genuinely new -> INSERT
+            }
+        }
 
         await _context.SaveChangesAsync();
     }
