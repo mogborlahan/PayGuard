@@ -22,8 +22,11 @@ async function loadDashboard() {
 
         const txns = Array.isArray(transactions) ? transactions : [];
         const activeTxns = txns.filter(t => !['Released','Cancelled','Refunded','Closed'].includes(t.status));
+    // Active Escrow Value = funds actually held in escrow with licensed partners
+    // (funded/in-progress/delivered/disputed only) — never pre-funding statuses,
+    // mirroring the mobile dashboard's hero metric.
     const fundsInEscrow = txns
-        .filter(t => ['AwaitingFunding','Funded','InProgress','Delivered','Disputed','BuyerAccepted','AwaitingBuyerAccept'].includes(t.status))
+        .filter(t => ['Funded','InProgress','Delivered','Disputed'].includes(t.status))
         .reduce((s,t)=>s+Number(t.amount||0), 0);
     const kycStatus = state.user?.kycStatus || 'Incomplete';
     const trustScore = state.user?.trustScore || 0;
@@ -52,9 +55,9 @@ async function loadDashboard() {
             '<div class="dash-card-header"><div class="stat-icon '+tierColor+'">'+icons.kyc+'</div><div class="stat-label">Trust Score</div></div>'+
             '<div class="stat-value '+(tierColor==='teal'?'green':tierColor)+'"><span class="badge badge-'+tierColor+'">'+esc(tierLabel)+'</span></div>'+
             '<div class="stat-sub">'+trendDir+'</div></div>'+
-        // Funds in Escrow Card
+        // Active Escrow Value Card
         '<div class="stat-card dash-redesigned-card">'+
-            '<div class="dash-card-header"><div class="stat-icon purple">'+icons.lock+'</div><div class="stat-label">Funds in Escrow</div></div>'+
+            '<div class="dash-card-header"><div class="stat-icon purple">'+icons.lock+'</div><div class="stat-label">Active Escrow Value</div></div>'+
             '<div class="stat-value purple">'+formatMoney(fundsInEscrow)+'</div>'+
             '<div class="stat-sub">'+activeTxns.length+' active escrow(s)</div></div>'+
         // Total Transactions Card (clickable routes to Transactions)

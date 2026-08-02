@@ -7,7 +7,8 @@
 ## Session 2026-08-02 — Design-review response + follow-ups
 
 ### Completed this session
-- **`docs/ESCROW_MOBILE_DASHBOARD_DESIGN_REVIEW_RESPONSE.md`** — full expert assessment of the external dashboard design review: what to adopt (semantic colors, humanized labels, progress indicators), what to reject (non-custodial repositioning, Inter font), and the codebase-mapped checklist.
+- **`docs/ESCROW_MOBILE_DASHBOARD_DESIGN_REVIEW_RESPONSE.md` (v2)** — full expert assessment of the external dashboard design review. **Premise corrected by product owner:** PayGuard never holds funds — licensed BaaS/bank/fintech partners (Paystack, Flutterwave, VFD, Anchor) hold them in escrow-type ledgers, never in PayGuard's corporate account. The review's non-custodial premise is therefore CORRECT; v1's rejection of it was wrong and is retracted. Adopted: "Active Escrow Value" metric naming + partner-held copy language.
+- **Non-custodial copy corrections (v2)** — removed misleading "held by PayGuard" / "Funds in Escrow" language across mobile + web: EscrowCreationScreen L184+L335 ("held securely with our licensed banking partners"), DashboardScreen hero ("Active Escrow Value"), TransactionDetail badge ("Escrow Protected"), web dashboard.js card ("Active Escrow Value").
 - **Mobile `StatusBadge` semantic overhaul** — status colors fixed per review: `Funded`/`InProgress` → **blue** (in progress, was gold), `Cancelled`/`Rejected`/`Dismissed` → **neutral gray** (archived, was red), humanized labels ("Awaiting Funding").
 - **`docs/missing.md` stale rows fixed** — settlement velocity (rendered, admin.js L706–710), IVR recording retention (`IvrRecordingCleanupService` configurable), telephony cost monitoring (admin.js L715) all marked ✅ DONE.
 - **`docs/KOBO_MONEY_MIGRATION_DECISION.md`** — money-column kobo migration decision doc with options, trade-offs, recommendation (Option A), and the ask.
@@ -15,7 +16,7 @@
 
 ### Follow-ups (open)
 1. **Primary next-action CTA on dashboard rows** (Fund Escrow / Accept Delivery / Release Payment) — top UX win, needs action-per-status mapping.
-2. **Rename "Funds in Escrow" → "Active Escrow Value"** — copy/legal sign-off (label is accurate as-is).
+2. ~~Rename "Funds in Escrow" → "Active Escrow Value"~~ ✅ **DONE v2** (premise confirmed non-custodial).
 3. **Slim progress bar on dashboard active rows** — reuses existing progress map.
 4. **StatusBadge icon-dot pairing** — accessibility/scan speed.
 5. **Touch-target audit ≥48dp** (`appealBtn` etc.).
@@ -26,7 +27,10 @@
 
 ### Commit refs
 - mobile `6bc392a` — StatusBadge semantic colors + humanized labels
-- parent `9c91a9a` — design-review response doc, kobo decision doc, cutover validator, missing.md fixes, SESSION_LOG (this file)
+- mobile (v2) — non-custodial copy corrections (EscrowCreationScreen L184+L335, DashboardScreen hero, TransactionDetail badge)
+- parent `9c91a9a` — design-review response doc, kobo decision doc, cutover validator, missing.md fixes, SESSION_LOG
+- parent `99e5730` — record parent SHA in session log refs
+- parent (v2) — design-review response v2 (corrected premise), index.html + web dashboard.js non-custodial copy + metric alignment, MOBILE_UI_IMPLEMENTATION sync, submodule bump
 
 ---
 

@@ -7495,7 +7495,7 @@ export default function EscrowCreationScreen({navigation}: any) {
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled">
         <Text style={styles.pageDesc}>
-          Create a secure escrow. Funds are held by PayGuard and only released when both parties confirm.
+          Create a secure escrow. Funds are held securely with our licensed banking partners and only released when both parties confirm.
         </Text>
 
         {/* Step 1: Seller Lookup */}
@@ -7632,7 +7632,7 @@ export default function EscrowCreationScreen({navigation}: any) {
         <View style={styles.infoBox}>
           <Text style={styles.infoIcon}>🔒</Text>
           <Text style={styles.infoText}>
-            PayGuard holds funds in escrow until both parties confirm satisfaction. A 1% platform fee is deducted from the seller's payout.
+            Funds are held securely in escrow with our licensed banking partners until both parties confirm satisfaction. A 1% platform fee is deducted from the seller's payout.
           </Text>
         </View>
       </ScrollView>
@@ -7966,7 +7966,7 @@ export default function TransactionDetailScreen({route, navigation}: any) {
           </View>
         ))}
         <View style={styles.trustSection}>
-          <Text style={styles.trustBadge}> Funds in Escrow</Text>
+          <Text style={styles.trustBadge}> Escrow Protected</Text>
           <Text style={styles.trustBadge}> Immutable Ledger</Text>
         </View>
       </View>
