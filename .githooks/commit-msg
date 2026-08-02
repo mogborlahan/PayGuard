@@ -27,6 +27,43 @@ fi
 pattern="^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-zA-Z0-9._/-]+\))?!?: .+$"
 
 if echo "$subject" | grep -qE "$pattern"; then
+    # ── Whitespace-only guard for fix/feat commits ───────────────────────
+    # A fix/feat commit must carry a functional change. If the ENTIRE staged
+    # diff is whitespace-only (trailing spaces, blank-line churn, EOL noise),
+    # block the commit — pure churn under fix/feat pollutes history.
+    # Pre-commit runs before the message exists, so the type is only known
+    # here (commit-msg stage). Bypass: SKIP_WHITESPACE_GUARD=1 git commit
+    # (rebase/cherry-pick also replay through this hook; bypass there with
+    # SKIP_WHITESPACE_GUARD=1 git rebase ... or -c core.hooksPath=/dev/null)
+    if [ "$SKIP_WHITESPACE_GUARD" != "1" ]; then
+        commit_type=$(echo "$subject" | sed -nE 's/^([a-z]+).*/\1/p')
+        if [ "$commit_type" = "fix" ] || [ "$commit_type" = "feat" ]; then
+            repo_root=$(git rev-parse --show-toplevel 2>/dev/null)
+            if [ -n "$repo_root" ] && [ -x "$repo_root/scripts/check-whitespace-only.sh" ]; then
+                "$repo_root/scripts/check-whitespace-only.sh"
+                guard_rc=$?
+                if [ "$guard_rc" -eq 0 ]; then
+                    echo ""
+                    echo "============================================"
+                    echo " WHITESPACE-ONLY CHANGES BLOCKED"
+                    echo "============================================"
+                    echo ""
+                    echo "The staged changes are whitespace-only (no functional diff),"
+                    echo "but this commit is typed '$commit_type'."
+                    echo ""
+                    echo "Options:"
+                    echo "  1. Unstage the whitespace churn:      git reset"
+                    echo "  2. Include a real change in this commit"
+                    echo "  3. Use 'style:' or 'chore:' instead of '$commit_type'"
+                    echo "     for intentional whitespace-only work"
+                    echo "  4. Bypass (not recommended):          SKIP_WHITESPACE_GUARD=1 git commit"
+                    echo ""
+                    echo "============================================"
+                    exit 1
+                fi
+            fi
+        fi
+    fi
     exit 0
 fi
 
