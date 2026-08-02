@@ -9,13 +9,14 @@
 ### Completed this session
 - **`docs/ESCROW_MOBILE_DASHBOARD_DESIGN_REVIEW_RESPONSE.md` (v2)** — full expert assessment of the external dashboard design review. **Premise corrected by product owner:** PayGuard never holds funds — licensed BaaS/bank/fintech partners (Paystack, Flutterwave, VFD, Anchor) hold them in escrow-type ledgers, never in PayGuard's corporate account. The review's non-custodial premise is therefore CORRECT; v1's rejection of it was wrong and is retracted. Adopted: "Active Escrow Value" metric naming + partner-held copy language.
 - **Non-custodial copy corrections (v2)** — removed misleading "held by PayGuard" / "Funds in Escrow" language across mobile + web: EscrowCreationScreen L184+L335 ("held securely with our licensed banking partners"), DashboardScreen hero ("Active Escrow Value"), TransactionDetail badge ("Escrow Protected"), web dashboard.js card ("Active Escrow Value").
+- **Primary next-action CTA on dashboard rows** (mobile `8667db3`) — each active transaction row shows a role+status-aware CTA pill (Fund Escrow / Confirm Delivery / Start Delivery / Release Payment / View Dispute) that navigates to the detail screen and auto-opens the matching action form once (one-shot guard). Design-review follow-up #1 ✅ DONE.
 - **Mobile `StatusBadge` semantic overhaul** — status colors fixed per review: `Funded`/`InProgress` → **blue** (in progress, was gold), `Cancelled`/`Rejected`/`Dismissed` → **neutral gray** (archived, was red), humanized labels ("Awaiting Funding").
 - **`docs/missing.md` stale rows fixed** — settlement velocity (rendered, admin.js L706–710), IVR recording retention (`IvrRecordingCleanupService` configurable), telephony cost monitoring (admin.js L715) all marked ✅ DONE.
 - **`docs/KOBO_MONEY_MIGRATION_DECISION.md`** — money-column kobo migration decision doc with options, trade-offs, recommendation (Option A), and the ask.
 - **`scripts/validate-production-readiness.sh`** — fail-closed cutover validator covering all SECURITY_AUDIT prerequisites (CORS `*`, mock on, OTP mock, JWT ≥ 32, bootstrap default, missing secrets, env guard).
 
 ### Follow-ups (open)
-1. **Primary next-action CTA on dashboard rows** (Fund Escrow / Accept Delivery / Release Payment) — top UX win, needs action-per-status mapping.
+1. ~~Primary next-action CTA on dashboard rows~~ ✅ **DONE** (mobile `8667db3`).
 2. ~~Rename "Funds in Escrow" → "Active Escrow Value"~~ ✅ **DONE v2** (premise confirmed non-custodial).
 3. **Slim progress bar on dashboard active rows** — reuses existing progress map.
 4. **StatusBadge icon-dot pairing** — accessibility/scan speed.
