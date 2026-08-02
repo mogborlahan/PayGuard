@@ -46,7 +46,7 @@
 | Gap | Severity | Details |
 |---|---|---|
 | No smart contract support | Low (Architectural) | Spec discusses on-chain evaluation; PayGuard uses centralized server-side logic only. Acceptable for current architecture |
-| Settlement velocity KPI not tracked | Low | No dashboard metric measuring time from release to actual settlement |
+| ~~Settlement velocity KPI not tracked~~ | ✅ DONE | `DashboardService.AverageSettlementVelocityHours` computed + rendered in admin dashboard (admin.js L706–710, "Avg Lifecycle" card) |
 | No formal SLA for admin review turnaround | Low | No SLA tracking on dispute/approval resolution times |
 
 ---
@@ -86,10 +86,10 @@
 | Gap | Severity | Details |
 |---|---|---|
 | **No real telephony credentials configured** | **Medium** | AfricaTalkingVoiceGateway and TwilioVoiceGateway default to mock mode. Set `AfricaTalking__ApiKey` or `Twilio__AuthToken` in .env for production |
-| IVR recording retention policy not configurable | Low | MinIO storage is wired but no cleanup job for old recordings beyond transaction lifecycle |
+| ~~IVR recording retention policy not configurable~~ | ✅ DONE | `IvrRecordingCleanupService` — configurable retention (`IvrRecording:RetentionDays`, default 90d) + interval (`CleanupIntervalHours`, default 24h) |
 | Edge case: rider changes mid-route | Low | Not handled — requires seller re-declaration and code reissue |
 | Drop-call auto-retry | Low | Schema supports dropped tracking via `ivr_call_log` but auto-retry after drop needs explicit testing |
-| Cost/ops monitoring dashboard | Low | No telephony cost tracking per transaction in admin UI |
+| ~~Cost/ops monitoring dashboard~~ | ✅ DONE | `TelephonyCostLog` + `GET /admin/dashboard` total/monthly telephony cost + per-provider breakdown (`GetTelephonyCosts`) rendered in admin.js (L715) |
 
 ---
 
