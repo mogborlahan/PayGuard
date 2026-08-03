@@ -98,6 +98,29 @@ public class TransactionAutoReleaseService : BackgroundService
                 {
                     transaction.MarkPayoutInitiated(settlementResult.Value!.TransferReference);
                     await repository.UpdateAsync(transaction);
+
+                    // Record the append-only ledger trail: net release to seller + platform fee.
+                    // FeeKobo is the total platform fee (buyer fee + seller fee for payment-link
+                    // transactions); the delivery fee is exempt and flows to the seller in the net.
+                    // Clamp mirrors SettlementService so a pathological fee rate can never turn
+                    // the Release entry into a credit.
+                    var totalFeeKobo = settlementResult.Value!.FeeKobo ?? 0;
+                    var netKobo = Math.Max(amountKobo - totalFeeKobo, 0);
+
+                    await repository.AddLedgerEntryWithBalanceAsync(
+                        transaction.Id, LedgerEntryType.Release, -netKobo,
+                        transaction.SellerId, settlementResult.Value!.TransferReference,
+                        "Funds auto-released to seller");
+
+                    if (totalFeeKobo > 0)
+                    {
+                        await repository.AddLedgerEntryWithBalanceAsync(
+                            transaction.Id, LedgerEntryType.Fee, -totalFeeKobo,
+                            transaction.SellerId, settlementResult.Value!.TransferReference,
+                            settlementResult.Value!.BuyerFeeBps is > 0
+                                ? $"Platform fee (buyer {settlementResult.Value.BuyerFeeBps} bps + seller {settlementResult.Value.SellerFeeBps} bps)"
+                                : $"Platform fee ({settlementResult.Value.SellerFeeBps} bps)");
+                    }
                 }
                 else
                 {

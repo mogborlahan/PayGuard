@@ -26,9 +26,15 @@ public interface ISettlementService
     /// The fee rate is resolved from the linked payment link's snapshotted
     /// <c>SellerFeeBps</c> first; when the transaction has no payment link it falls back
     /// to the live <c>SELLER_FEE_BPS</c> config registry key (100 bps = 1% default).
-    /// The returned <see cref="SettlementResult"/> carries the deducted fee
-    /// (<see cref="SettlementResult.FeeKobo"/> / <see cref="SettlementResult.SellerFeeBps"/>)
-    /// so the caller can record the platform <c>Fee</c> ledger entry.
+    /// When a payment link is linked, the fee is charged on the <b>escrow amount only</b>
+    /// (the delivery fee is exempt and passes through 100% to the seller), and the
+    /// snapshotted buyer fee is collected alongside — so the actual payout equals
+    /// <c>SellerPayout</c> and the platform collects buyer fee + seller fee.
+    /// The returned <see cref="SettlementResult"/> carries the deducted fees
+    /// (<see cref="SettlementResult.FeeKobo"/> = total platform fee,
+    /// <see cref="SettlementResult.BuyerFeeKobo"/> / <see cref="SettlementResult.SellerFeeBps"/>
+    /// / <see cref="SettlementResult.BuyerFeeBps"/>) so the caller can record the
+    /// platform <c>Fee</c> ledger entry.
     /// </summary>
     Task<Result<SettlementResult>> InitiateSellerPayoutAsync(
         Guid sellerId,
@@ -54,4 +60,6 @@ public record SettlementResult(
     string? BankName,
     string? AccountNumber,
     long? FeeKobo = null,
-    int? SellerFeeBps = null);
+    int? SellerFeeBps = null,
+    long? BuyerFeeKobo = null,
+    int? BuyerFeeBps = null);

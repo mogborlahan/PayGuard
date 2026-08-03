@@ -237,6 +237,30 @@ public class EscrowRepository
         await _context.SaveChangesAsync();
     }
 
+    /// <summary>
+    /// Computes the running balance for a transaction and appends a new ledger entry.
+    /// Used by background services (e.g. auto-release) that record ledger entries
+    /// outside the EscrowService flow. The balance is the sum of all existing
+    /// entries for the transaction plus this entry's amount.
+    /// </summary>
+    public virtual async Task AddLedgerEntryWithBalanceAsync(
+        Guid transactionId,
+        LedgerEntryType entryType,
+        long amountKobo,
+        Guid actorId,
+        string? externalReference = null,
+        string? reason = null)
+    {
+        var existingEntries = await GetLedgerEntriesAsync(transactionId);
+        var balanceKobo = existingEntries.Sum(e => e.AmountKobo) + amountKobo;
+
+        var entry = new LedgerEntry(
+            transactionId, entryType, amountKobo, balanceKobo,
+            actorId, externalReference, reason);
+
+        await AddLedgerEntryAsync(entry);
+    }
+
     // ── Buyer Lock & Public ID Hardening (§7) ────────────────────────
 
     /// <summary>

@@ -42,6 +42,34 @@ public class EscrowRepositoryEventPersistenceTests
     }
 
     [Fact]
+    public async Task AddLedgerEntryWithBalance_ComputesRunningBalance()
+    {
+        await using var ctx = NewContext();
+        var repo = new EscrowRepository(ctx);
+
+        var txn = new Transaction(Guid.NewGuid(), Guid.NewGuid(), 1000m, "NGN", "ledger-balance", 7);
+        await repo.AddAsync(txn);
+
+        // Funding +1000 → balance 1000
+        await repo.AddLedgerEntryWithBalanceAsync(
+            txn.Id, LedgerEntryType.Funding, 100000, txn.BuyerId, null, "Buyer funded escrow");
+
+        // Release −net → balance 1000 − net
+        await repo.AddLedgerEntryWithBalanceAsync(
+            txn.Id, LedgerEntryType.Release, -90000, txn.SellerId, "TFR-X", "Funds released to seller");
+
+        // Fee −fee → balance 1000 − net − fee
+        await repo.AddLedgerEntryWithBalanceAsync(
+            txn.Id, LedgerEntryType.Fee, -10000, Guid.Empty, "TFR-X", "Platform fee");
+
+        var entries = await repo.GetLedgerEntriesAsync(txn.Id);
+        Assert.Equal(3, entries.Count);
+        Assert.Equal(100000, entries[0].BalanceKobo);
+        Assert.Equal(10000, entries[1].BalanceKobo);
+        Assert.Equal(0, entries[2].BalanceKobo);
+    }
+
+    [Fact]
     public async Task Cancel_AddsNewEventRow_NotUpdate()
     {
         await using var ctx = NewContext();

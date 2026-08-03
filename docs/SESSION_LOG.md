@@ -46,7 +46,29 @@
 
 ---
 
-## Template (use for future sessions)
+## Session 2026-08-03 — Delivery-fee settlement + auto-release fee ledger
+
+### Completed this session
+- **Delivery-fee settlement at release (follow-up #6 remaining ✅ DONE)** — root cause: redeem created the escrow at `EscrowAmount` and payment init validated `amount == transaction.Amount`, so the delivery fee + buyer fee quoted in `TotalPrice`/`SellerPayout` were never collected and could never be settled to the seller. Fixes:
+  - `PaymentLinksController.RedeemLink` now creates the escrow at **`Amount = linkData.TotalPrice`** (escrow + buyer fee + delivery fee) and the redeem response exposes `amount`/`escrowAmount`/`buyerFee`/`deliveryFee`/`total` so the mobile pays the full quoted total.
+  - `SettlementService.InitiateSellerPayoutAsync` resolves `(SellerFeeBps, BuyerFeeBps, FeeBaseKobo)` from the linked `PaymentLink` — fee base is the **escrow portion only** (delivery fee exempt, passes through 100%), buyer fee + seller fee both collected → seller net == quoted `SellerPayout`. No-link transactions fall back to full-gross `SELLER_FEE_BPS` (100bps, clamped 0–10000) as before. Net clamped ≥ 0 (defensive).
+  - `SettlementResult` gained `BuyerFeeKobo`/`BuyerFeeBps`; `EscrowService` release + admin-release fee reasons now show buyer+seller bps via `FormatPlatformFeeReason`.
+- **Auto-release Fee + Release ledger entries (follow-up #2 ✅ DONE)** — `TransactionAutoReleaseService` previously recorded **no** ledger entries. Now records `Release −netKobo` + `Fee −totalFeeKobo` (with `BuyerFeeBps`-aware reason) after successful payout, via new `EscrowRepository.AddLedgerEntryWithBalanceAsync` (running-balance computation for background-service ledger writes). Funding +TotalPrice / release −net / fee −(buyer+seller) sums to 0.
+- **Tests** — `SettlementServiceTests` updated for escrow-only fee base + buyer-fee collection; new `InitiateSellerPayout_WithDeliveryFee_ExemptsDeliveryAndMatchesQuotedPayout` (net == quoted SellerPayout incl. delivery); `EscrowRepositoryEventPersistenceTests.AddLedgerEntryWithBalance_ComputesRunningBalance`. Escrow 59/59, Payments 56/56, Web 276/277 (1 pre-existing skip).
+- **E2E verified green** — rebuilt `payguard-web` (docker compose up -d --build) and ran `node scripts/e2e-payment-link-flow-test.js`: **26 passed, 0 failed** (verify → decline → redeem → pay → Funded for both parties).
+- **Ops note** — E2E first run surfaced pre-existing schema drift: `payments.payment_links` was missing `BuyerFeeBps`/`SellerFeeBps` (migration `20260802215653_AddPaymentLinkFeeBps` was never applied to the live Postgres; container rebuild does not run migrations). Added the two columns via `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` on `payguard-postgres`. **Follow-up: run EF migrations on the DB** so drift can't recur.
+
+### Follow-ups (open)
+1. **Run EF migrations against the live Postgres** (`AddPaymentLinkFeeBps` etc.) so schema drift doesn't recur on container rebuilds; consider `Database.Migrate()` at startup or a CI migration job.
+2. **Kobo migration** — awaiting product decision (see `KOBO_MONEY_MIGRATION_DECISION.md`).
+3. **Telephony credentials** — set `AfricaTalking__ApiKey` / `Twilio__AuthToken` in prod `.env`.
+4. **Run `scripts/validate-production-readiness.sh`** on the real prod env before cutover.
+
+### Commit refs
+- parent: this commit — delivery-fee settlement + auto-release fee ledger
+
+---
+
 
 ### Session YYYY-MM-DD — <short title>
 ### Completed this session

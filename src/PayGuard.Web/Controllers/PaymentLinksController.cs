@@ -253,11 +253,13 @@ public class PaymentLinksController : BaseController
         if (buyerId == linkData.SellerUserId)
             return BadRequest(new ErrorResponse("You cannot redeem your own payment link", 400));
 
-        // Create an escrow transaction for the linked amount (excluding buyer fee)
+        // Create an escrow transaction for the FULL amount the buyer pays (escrow + buyer fee + delivery fee).
+        // The delivery fee is collected into escrow at funding so it can be settled to the seller at release,
+        // making the actual payout match the SellerPayout quoted at link creation.
         var createCmd = new CreateTransactionCommand(
             BuyerId: buyerId,
             SellerId: linkData.SellerUserId,
-            Amount: linkData.EscrowAmount,
+            Amount: linkData.TotalPrice,
             Currency: linkData.Currency,
             Description: $"[{linkData.Category}] {linkData.Description} — {linkData.DetailedDescription}",
             TimelineDays: linkData.InspectionWindowHours > 0
@@ -277,7 +279,7 @@ public class PaymentLinksController : BaseController
 
         _logger.LogInformation(
             "Payment link {Token} redeemed: Transaction={TxnId}, Buyer={BuyerId}, Seller={SellerId}, Amount={Amount}",
-            token, txn.Id, buyerId, linkData.SellerUserId, linkData.EscrowAmount);
+            token, txn.Id, buyerId, linkData.SellerUserId, linkData.TotalPrice);
 
         var isFormPost = Request.HasFormContentType;
         if (isFormPost)
@@ -289,8 +291,10 @@ public class PaymentLinksController : BaseController
         {
             transactionId = txn.Id,
             reference = txn.Reference,
-            amount = linkData.EscrowAmount,
+            amount = linkData.TotalPrice,
+            escrowAmount = linkData.EscrowAmount,
             buyerFee = linkData.BuyerFee,
+            deliveryFee = linkData.DeliveryFee,
             total = linkData.TotalPrice,
             currency = linkData.Currency,
             sellerId = linkData.SellerUserId,

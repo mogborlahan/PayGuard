@@ -58,11 +58,15 @@ public class SettlementService : ISettlementService
     }
 
     /// <summary>
-    /// Seller payout on escrow release with the config-driven seller platform fee deducted.
-    /// Resolves the fee rate from the linked payment link's snapshotted SellerFeeBps
-    /// (so the actual payout matches the SellerPayout quoted at link creation), falling
-    /// back to the live SELLER_FEE_BPS config registry rate (100 bps default) for
-    /// transactions without a payment link.
+    /// Seller payout on escrow release with the config-driven platform fees deducted.
+    /// Resolves the fee rates from the linked payment link's snapshotted
+    /// SellerFeeBps/BuyerFeeBps (so the actual payout matches the SellerPayout quoted
+    /// at link creation), falling back to the live SELLER_FEE_BPS config registry rate
+    /// (100 bps default) for transactions without a payment link.
+    /// When a payment link is linked, the fee is charged on the escrow amount ONLY —
+    /// the delivery fee is exempt and passes through 100% to the seller — and the
+    /// snapshotted buyer fee is collected alongside, so the platform's total fee
+    /// = buyer fee + seller fee and the seller net equals the quoted SellerPayout.
     /// </summary>
     public async Task<Result<SettlementResult>> InitiateSellerPayoutAsync(
         Guid sellerId,
@@ -71,13 +75,20 @@ public class SettlementService : ISettlementService
         string currency,
         string transactionReference)
     {
-        var sellerFeeBps = await ResolveSellerFeeBpsAsync(transactionId);
-        var feeKobo = (long)(grossAmountKobo * (sellerFeeBps / 10000m));
-        var netKobo = grossAmountKobo - feeKobo;
+        var (sellerFeeBps, buyerFeeBps, feeBaseKobo) = await ResolveFeeAsync(transactionId, grossAmountKobo);
+
+        // Fees are charged on the escrow portion only (delivery fee is exempt).
+        var sellerFeeKobo = (long)(feeBaseKobo * (sellerFeeBps / 10000m));
+        var buyerFeeKobo = (long)(feeBaseKobo * (buyerFeeBps / 10000m));
+        var totalFeeKobo = sellerFeeKobo + buyerFeeKobo;
+
+        // Defense-in-depth: never pay out a negative net (e.g. split payout edge case
+        // where the remaining primary share is smaller than the escrow fee base).
+        var netKobo = Math.Max(grossAmountKobo - totalFeeKobo, 0);
 
         _logger.LogInformation(
-            "Seller payout for txn {TxnRef}: gross {Gross} kobo, fee {FeeBps} bps = {Fee} kobo, net {Net} kobo",
-            transactionReference, grossAmountKobo, sellerFeeBps, feeKobo, netKobo);
+            "Seller payout for txn {TxnRef}: gross {Gross} kobo, seller fee {SellerBps} bps = {SellerFee} kobo, buyer fee {BuyerBps} bps = {BuyerFee} kobo, total fee {TotalFee} kobo, net {Net} kobo",
+            transactionReference, grossAmountKobo, sellerFeeBps, sellerFeeKobo, buyerFeeBps, buyerFeeKobo, totalFeeKobo, netKobo);
 
         var result = await _transferService.InitiatePayoutAsync(
             sellerId, netKobo, currency, transactionReference);
@@ -97,22 +108,27 @@ public class SettlementService : ISettlementService
             transfer.Currency,
             transfer.BankName,
             transfer.AccountNumber,
-            FeeKobo: feeKobo,
-            SellerFeeBps: sellerFeeBps));
+            FeeKobo: totalFeeKobo,
+            SellerFeeBps: sellerFeeBps,
+            BuyerFeeKobo: buyerFeeKobo,
+            BuyerFeeBps: buyerFeeBps));
     }
 
     /// <summary>
-    /// Resolves the seller platform fee rate (bps) for a transaction:
-    /// prefers the rate snapshotted on the linked payment link at creation, falling
-    /// back to the live SELLER_FEE_BPS config registry key (100 bps default).
+    /// Resolves the platform fee rates (bps) and the fee base (kobo) for a transaction:
+    /// prefers the rates snapshotted on the linked payment link at creation, falling
+    /// back to the live SELLER_FEE_BPS config registry key (100 bps default) charged
+    /// on the full gross. When a link is linked, the fee base is the escrow amount
+    /// only — the delivery fee is exempt and passes through 100% to the seller.
     /// </summary>
-    private async Task<int> ResolveSellerFeeBpsAsync(Guid transactionId)
+    private async Task<(int SellerFeeBps, int BuyerFeeBps, long FeeBaseKobo)> ResolveFeeAsync(
+        Guid transactionId, decimal grossAmountKobo)
     {
         try
         {
             var link = await _paymentLinkRepository.GetByTransactionIdAsync(transactionId);
             if (link is not null)
-                return link.SellerFeeBps;
+                return (link.SellerFeeBps, link.BuyerFeeBps, (long)(link.EscrowAmount * 100m));
         }
         catch (Exception ex)
         {
@@ -122,7 +138,8 @@ public class SettlementService : ISettlementService
 
         // Clamp to 0–10000 bps (fail-closed, mirroring PaymentLinkService.GetFeeRatesAsync)
         // so an out-of-range registry value can never produce a negative payout.
-        return Math.Clamp(await _configProvider.GetIntAsync(SellerFeeBpsKey, DefaultSellerFeeBps), 0, 10000);
+        var sellerBps = Math.Clamp(await _configProvider.GetIntAsync(SellerFeeBpsKey, DefaultSellerFeeBps), 0, 10000);
+        return (sellerBps, 0, (long)grossAmountKobo);
     }
 
     public async Task<Result<SettlementResult>> VerifyTransferAsync(string transferReference)

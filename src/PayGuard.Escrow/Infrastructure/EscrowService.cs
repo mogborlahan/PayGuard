@@ -810,7 +810,7 @@ public class EscrowService
                         await CreateLedgerEntryAsync(transaction, LedgerEntryType.Fee,
                             -feeKobo, transaction.SellerId,
                             settlementResult.Value!.TransferReference,
-                            $"Platform fee ({settlementResult.Value!.SellerFeeBps} bps)");
+                            FormatPlatformFeeReason(settlementResult.Value));
                     }
                 }
                 else
@@ -1032,7 +1032,7 @@ public class EscrowService
                         await CreateLedgerEntryAsync(transaction, LedgerEntryType.Fee,
                             -feeKobo, Guid.Empty,
                             settlementResult.Value!.TransferReference,
-                            $"Platform fee ({settlementResult.Value!.SellerFeeBps} bps)");
+                            FormatPlatformFeeReason(settlementResult.Value));
                     }
                 }
                 else
@@ -1359,6 +1359,16 @@ public class EscrowService
     /// migrating to integer kobo — this helper ensures new ledger code uses
     /// bigint kobo regardless of the eventual migration decision.
     /// </summary>
+    /// <summary>
+    /// Formats the platform fee ledger reason, including the buyer-fee component
+    /// when the settlement collected one (payment-link transactions charge buyer fee
+    /// + seller fee on the escrow portion; the delivery fee is exempt and passes through).
+    /// </summary>
+    private static string FormatPlatformFeeReason(SettlementResult settlementResult) =>
+        settlementResult.BuyerFeeBps is > 0
+            ? $"Platform fee (buyer {settlementResult.BuyerFeeBps} bps + seller {settlementResult.SellerFeeBps} bps)"
+            : $"Platform fee ({settlementResult.SellerFeeBps} bps)";
+
     private static long ToKobo(decimal amount)
     {
         try { return (long)(amount * 100); }

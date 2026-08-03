@@ -71,24 +71,55 @@ public class SettlementServiceTests
     // ── InitiateSellerPayoutAsync ────────────────────────────────────────
 
     [Fact]
-    public async Task InitiateSellerPayout_UsesSnapshottedLinkFee_AndDeductsIt()
+    public async Task InitiateSellerPayout_UsesSnapshottedLinkFees_AndDeductsBoth()
     {
-        // Arrange — linked payment link snapshotted a 200 bps (2%) seller fee
+        // Arrange — linked payment link snapshotted a 200 bps (2%) seller fee and
+        // 100 bps (1%) buyer fee; escrow = 1000 (100000 kobo). Delivery fee is 0 here.
         _linkRepository.Setup(r => r.GetByTransactionIdAsync(TransactionId))
             .ReturnsAsync(MakeLinkedLink(sellerFeeBps: 200));
 
-        // Act — gross 100000 kobo (₦1000 escrow); expected fee = 2000 kobo, net = 98000
+        // Act — gross 100000 kobo (escrow only). Fee base = escrow portion only:
+        // seller fee = 2000 kobo, buyer fee = 1000 kobo, total platform fee = 3000, net = 97000
         var result = await _settlementService.InitiateSellerPayoutAsync(
             SellerId, TransactionId, 100000m, "NGN", "PG-REF-001");
 
         // Assert
         Assert.True(result.IsSuccess, result.Error);
-        Assert.Equal(2000, result.Value!.FeeKobo);
+        Assert.Equal(3000, result.Value!.FeeKobo);      // total platform fee (buyer + seller)
+        Assert.Equal(1000, result.Value.BuyerFeeKobo);
         Assert.Equal(200, result.Value.SellerFeeBps);
+        Assert.Equal(100, result.Value.BuyerFeeBps);
 
-        // The transfer must be initiated with the NET amount (gross − fee)
+        // The transfer must be initiated with the NET amount (gross − total fee)
         _transferService.Verify(t => t.InitiatePayoutAsync(
-            SellerId, 98000m, "NGN", "PG-REF-001"), Times.Once);
+            SellerId, 97000m, "NGN", "PG-REF-001"), Times.Once);
+    }
+
+    [Fact]
+    public async Task InitiateSellerPayout_WithDeliveryFee_ExemptsDeliveryAndMatchesQuotedPayout()
+    {
+        // Arrange — link: escrow = 25000 (2500000 kobo), deliveryFee = 2000 (200000 kobo),
+        // seller 100 bps, buyer 100 bps. TotalPrice = 25000*1.01 + 2000 = 27250 (2725000 kobo).
+        // Quoted SellerPayout = 25000*0.99 + 2000 = 26750 (2675000 kobo).
+        var link = new PaymentLink(
+            SellerId, "Premium Widget", "Brand new premium widget with warranty", "Electronics",
+            1, 25000m, "NGN", DateTime.UtcNow.AddDays(7), 48,
+            deliveryFee: 2000m, buyerFeeBps: 100, sellerFeeBps: 100);
+        _linkRepository.Setup(r => r.GetByTransactionIdAsync(TransactionId))
+            .ReturnsAsync(link);
+
+        // Act — gross = full TotalPrice in kobo (escrow + buyer fee + delivery fee)
+        var result = await _settlementService.InitiateSellerPayoutAsync(
+            SellerId, TransactionId, 2725000m, "NGN", "PG-REF-005");
+
+        // Assert — fees on escrow portion ONLY (delivery exempt): 25000 kobo each.
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Equal(50000, result.Value!.FeeKobo);      // 25000 seller + 25000 buyer
+        Assert.Equal(25000, result.Value.BuyerFeeKobo);
+
+        // Net = 2725000 − 50000 = 2675000 kobo = exactly the quoted SellerPayout (delivery passes through).
+        _transferService.Verify(t => t.InitiatePayoutAsync(
+            SellerId, 2675000m, "NGN", "PG-REF-005"), Times.Once);
     }
 
     [Fact]
@@ -112,6 +143,8 @@ public class SettlementServiceTests
         Assert.True(result.IsSuccess, result.Error);
         Assert.Equal(3000, result.Value!.FeeKobo);
         Assert.Equal(300, result.Value.SellerFeeBps);
+        Assert.Equal(0, result.Value.BuyerFeeBps); // no buyer fee on non-link transactions
+        Assert.Equal(0, result.Value.BuyerFeeKobo);
         _transferService.Verify(t => t.InitiatePayoutAsync(
             SellerId, 97000m, "NGN", "PG-REF-002"), Times.Once);
     }
