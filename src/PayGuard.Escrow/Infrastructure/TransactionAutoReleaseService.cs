@@ -88,10 +88,11 @@ public class TransactionAutoReleaseService : BackgroundService
                 transaction.MarkReleased(settlementRef);
                 await repository.UpdateAsync(transaction);
 
-                // Initiate real payout via settlement service (§4)
+                // Initiate real payout via settlement service (§4) — applies the
+                // config-driven seller fee so payout matches the quoted SellerPayout.
                 var amountKobo = (long)(transaction.Amount * 100);
-                var settlementResult = await settlementService.InitiatePayoutAsync(
-                    transaction.SellerId, amountKobo, transaction.Currency, transaction.Reference);
+                var settlementResult = await settlementService.InitiateSellerPayoutAsync(
+                    transaction.SellerId, transaction.Id, amountKobo, transaction.Currency, transaction.Reference);
 
                 if (settlementResult.IsSuccess)
                 {

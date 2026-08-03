@@ -20,6 +20,24 @@ public interface ISettlementService
         string transactionReference);
 
     /// <summary>
+    /// Initiates the seller's payout on escrow release, applying the config-driven
+    /// seller platform fee so the actual payout matches the <c>SellerPayout</c> quoted
+    /// on the linked payment link at creation.
+    /// The fee rate is resolved from the linked payment link's snapshotted
+    /// <c>SellerFeeBps</c> first; when the transaction has no payment link it falls back
+    /// to the live <c>SELLER_FEE_BPS</c> config registry key (100 bps = 1% default).
+    /// The returned <see cref="SettlementResult"/> carries the deducted fee
+    /// (<see cref="SettlementResult.FeeKobo"/> / <see cref="SettlementResult.SellerFeeBps"/>)
+    /// so the caller can record the platform <c>Fee</c> ledger entry.
+    /// </summary>
+    Task<Result<SettlementResult>> InitiateSellerPayoutAsync(
+        Guid sellerId,
+        Guid transactionId,
+        decimal grossAmountKobo,
+        string currency,
+        string transactionReference);
+
+    /// <summary>
     /// Verifies the status of a previously initiated transfer.
     /// </summary>
     Task<Result<SettlementResult>> VerifyTransferAsync(string transferReference);
@@ -34,4 +52,6 @@ public record SettlementResult(
     string Amount,
     string Currency,
     string? BankName,
-    string? AccountNumber);
+    string? AccountNumber,
+    long? FeeKobo = null,
+    int? SellerFeeBps = null);

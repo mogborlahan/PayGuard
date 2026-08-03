@@ -28,7 +28,7 @@
 4. ~~"Held with licensed partners" microcopy under the hero~~ ✅ **DONE** (mobile `14492b3`).
 5. ~~StatusBadge icon-dot pairing~~ ✅ **DONE** (mobile `802e8d2`).
 6. ~~Touch-target audit ≥48dp~~ ✅ **DONE** (mobile `c303064`).
-6. ~~Wire `BUYER_FEE_BPS`/`SELLER_FEE_BPS` into the money path~~ ✅ **DONE** (snapshotted on `PaymentLink` at creation, 100bps fallback). Remaining: check the **escrow release/settlement path** (`EscrowService`/`ISettlementService`) still uses its own hardcoded fee — should consume the same config-driven rates so quoted `SellerPayout` matches actual payout.
+6. ~~Wire `BUYER_FEE_BPS`/`SELLER_FEE_BPS` into the money path~~ ✅ **DONE** (snapshotted on `PaymentLink` at creation, 100bps fallback) **+ settlement path** ✅ **DONE** — the escrow release/settlement path (`EscrowService`/`ISettlementService`) now consumes the same config-driven rates: `SettlementService.InitiateSellerPayoutAsync` resolves the seller fee from the linked `PaymentLink.SellerFeeBps` snapshot (fallback: live `SELLER_FEE_BPS` registry rate, clamped 0–10000, 100bps default), deducts it at payout, and `ReleaseFundsAsync`/`AdminReleaseFundsAsync`/`TransactionAutoReleaseService` record the net `Release` ledger entry plus a separate `LedgerEntryType.Fee` entry so actual payout matches quoted `SellerPayout`.
 7. **Kobo migration** — awaiting product decision (see `KOBO_MONEY_MIGRATION_DECISION.md`).
 8. **Telephony credentials** — set `AfricaTalking__ApiKey` / `Twilio__AuthToken` in prod `.env`.
 9. **Run `scripts/validate-production-readiness.sh`** on the real prod env before cutover.

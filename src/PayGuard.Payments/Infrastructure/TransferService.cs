@@ -125,7 +125,7 @@ public class TransferService
     /// Initiates a payout transfer to the user's active payout account via the active provider.
     /// Returns the transfer reference and status.
     /// </summary>
-    public async Task<Result<TransferResult>> InitiatePayoutAsync(
+    public virtual async Task<Result<TransferResult>> InitiatePayoutAsync(
         Guid userId,
         decimal amountKobo,
         string currency,
@@ -183,7 +183,7 @@ public class TransferService
     /// <summary>
     /// Verifies the status of a transfer by its provider reference.
     /// </summary>
-    public async Task<Result<TransferResult>> VerifyTransferAsync(string transferReference)
+    public virtual async Task<Result<TransferResult>> VerifyTransferAsync(string transferReference)
     {
         var provider = _providerRegistry.GetActiveProvider();
         var result = await provider.VerifyTransferAsync(transferReference);

@@ -89,6 +89,13 @@ public class EscrowServiceTests
                 It.IsAny<Guid>(), It.IsAny<decimal>(), It.IsAny<string>(), It.IsAny<string>()))
             .ReturnsAsync(Result.Success(new SettlementResult("TFR-REF-001", "pending", "50000", "NGN", null, null)));
 
+        // Default seller payout: succeeds with no fee deducted (FeeKobo = 0) so
+        // release-path tests that don't exercise fee logic keep their prior behavior.
+        _settlementService.Setup(x => x.InitiateSellerPayoutAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<decimal>(), It.IsAny<string>(), It.IsAny<string>()))
+            .ReturnsAsync(Result.Success(new SettlementResult(
+                "TFR-REF-001", "pending", "50000", "NGN", null, null, FeeKobo: 0, SellerFeeBps: 100)));
+
         // Default ledger entries: empty list (no existing entries)
         _repository.Setup(x => x.GetLedgerEntriesAsync(It.IsAny<Guid>()))
             .ReturnsAsync(new List<LedgerEntry>());
@@ -354,6 +361,61 @@ public class EscrowServiceTests
         _eventBus.Verify(e => e.PublishAsync(
             It.Is<TransactionEventMessage>(m => m.EventType == "released"),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ReleaseFundsAsync_WhenSellerFeeApplied_RecordsNetReleaseAndFeeLedgerEntry()
+    {
+        var txn = CreateSampleTransaction(TransactionStatus.Delivered); // Amount = 1000
+        _repository.Setup(r => r.GetByIdAsync(txn.Id)).ReturnsAsync(txn);
+        _repository.Setup(r => r.UpdateAsync(It.IsAny<Transaction>())).Returns(Task.CompletedTask);
+
+        // Settlement applies a 200 bps (2%) seller fee: gross 100000 kobo → fee 2000, net 98000
+        _settlementService.Setup(x => x.InitiateSellerPayoutAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<decimal>(), It.IsAny<string>(), It.IsAny<string>()))
+            .ReturnsAsync(Result.Success(new SettlementResult(
+                "TFR-FEE-001", "pending", "98000", "NGN", null, null, FeeKobo: 2000, SellerFeeBps: 200)));
+
+        var command = new ReleaseFundsCommand(txn.Id, txn.SellerId, "SETTLE-001");
+        var result = await _escrowService.ReleaseFundsAsync(command);
+
+        Assert.True(result.IsSuccess, result.Error);
+
+        // The fee-aware settlement was invoked with the transaction id + gross amount
+        _settlementService.Verify(x => x.InitiateSellerPayoutAsync(
+            txn.SellerId, txn.Id, 100000m, txn.Currency, txn.Reference), Times.Once);
+
+        // Release ledger entry reflects the NET amount (100000 - 2000)
+        _repository.Verify(r => r.AddLedgerEntryAsync(
+            It.Is<LedgerEntry>(e => e.EntryType == LedgerEntryType.Release && e.AmountKobo == -98000)), Times.Once);
+
+        // A separate Fee ledger entry records the platform fee
+        _repository.Verify(r => r.AddLedgerEntryAsync(
+            It.Is<LedgerEntry>(e => e.EntryType == LedgerEntryType.Fee && e.AmountKobo == -2000)), Times.Once);
+    }
+
+    [Fact]
+    public async Task ReleaseFundsAsync_WhenNoSellerFee_NoFeeLedgerEntry()
+    {
+        var txn = CreateSampleTransaction(TransactionStatus.Delivered);
+        _repository.Setup(r => r.GetByIdAsync(txn.Id)).ReturnsAsync(txn);
+        _repository.Setup(r => r.UpdateAsync(It.IsAny<Transaction>())).Returns(Task.CompletedTask);
+
+        // No fee (FeeKobo = 0) → full gross released, no Fee entry
+        _settlementService.Setup(x => x.InitiateSellerPayoutAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<decimal>(), It.IsAny<string>(), It.IsAny<string>()))
+            .ReturnsAsync(Result.Success(new SettlementResult(
+                "TFR-NOFEE", "pending", "100000", "NGN", null, null, FeeKobo: 0, SellerFeeBps: 0)));
+
+        var command = new ReleaseFundsCommand(txn.Id, txn.SellerId, "SETTLE-001");
+        var result = await _escrowService.ReleaseFundsAsync(command);
+
+        Assert.True(result.IsSuccess, result.Error);
+
+        _repository.Verify(r => r.AddLedgerEntryAsync(
+            It.Is<LedgerEntry>(e => e.EntryType == LedgerEntryType.Release && e.AmountKobo == -100000)), Times.Once);
+        _repository.Verify(r => r.AddLedgerEntryAsync(
+            It.Is<LedgerEntry>(e => e.EntryType == LedgerEntryType.Fee)), Times.Never);
     }
 
     // ── Cancel Transaction ─────────────────────────────────────────────────

@@ -787,19 +787,31 @@ public class EscrowService
 
             if (primaryKobo > 0)
             {
-                var settlementResult = await _settlementService.InitiatePayoutAsync(
-                    transaction.SellerId, primaryKobo, transaction.Currency, transaction.Reference);
+                // Seller payout applies the config-driven seller fee (snapshotted on the
+                // linked payment link, SELLER_FEE_BPS registry fallback) so the actual
+                // payout matches the SellerPayout quoted at link creation.
+                var settlementResult = await _settlementService.InitiateSellerPayoutAsync(
+                    transaction.SellerId, transaction.Id, primaryKobo, transaction.Currency, transaction.Reference);
 
                 if (settlementResult.IsSuccess)
                 {
                     transaction.MarkPayoutInitiated(settlementResult.Value!.TransferReference);
                     await _repository.UpdateAsync(transaction);
 
-                    var releaseKobo = ToKobo(remainingAmount);
+                    var feeKobo = settlementResult.Value!.FeeKobo ?? 0;
+                    var netKobo = ToKobo(remainingAmount) - feeKobo;
                     await CreateLedgerEntryAsync(transaction, LedgerEntryType.Release,
-                        -releaseKobo, transaction.SellerId,
+                        -netKobo, transaction.SellerId,
                         settlementResult.Value!.TransferReference,
                         splits.Count > 0 ? "Funds released to seller (after splits)" : "Funds released to seller");
+
+                    if (feeKobo > 0)
+                    {
+                        await CreateLedgerEntryAsync(transaction, LedgerEntryType.Fee,
+                            -feeKobo, transaction.SellerId,
+                            settlementResult.Value!.TransferReference,
+                            $"Platform fee ({settlementResult.Value!.SellerFeeBps} bps)");
+                    }
                 }
                 else
                 {
@@ -994,26 +1006,41 @@ public class EscrowService
             }
 
             var remainingAmount = transaction.Amount - splits.Sum(s => s.Amount);
+            var primaryKobo = (long)(remainingAmount * 100);
 
-            var settlementResult = await _settlementService.InitiatePayoutAsync(
-                transaction.SellerId, (long)(remainingAmount * 100), transaction.Currency, transaction.Reference);
-
-            if (settlementResult.IsSuccess)
+            if (primaryKobo > 0)
             {
-                transaction.MarkPayoutInitiated(settlementResult.Value!.TransferReference);
-                await _repository.UpdateAsync(transaction);
+                // Admin release also applies the config-driven seller fee so the actual
+                // payout matches the SellerPayout quoted at link creation.
+                var settlementResult = await _settlementService.InitiateSellerPayoutAsync(
+                    transaction.SellerId, transaction.Id, primaryKobo, transaction.Currency, transaction.Reference);
 
-                var releaseKobo = ToKobo(remainingAmount);
-                await CreateLedgerEntryAsync(transaction, LedgerEntryType.Release,
-                    -releaseKobo, Guid.Empty,
-                    settlementResult.Value!.TransferReference,
-                    splits.Count > 0 ? "Admin funds released to seller (after splits)" : "Funds released by admin");
-            }
-            else
-            {
-                _logger.LogWarning(
-                    "Settlement initiation failed for admin-released transaction {TxnRef}: {Reason}",
-                    transaction.Reference, settlementResult.Error);
+                if (settlementResult.IsSuccess)
+                {
+                    transaction.MarkPayoutInitiated(settlementResult.Value!.TransferReference);
+                    await _repository.UpdateAsync(transaction);
+
+                    var feeKobo = settlementResult.Value!.FeeKobo ?? 0;
+                    var netKobo = ToKobo(remainingAmount) - feeKobo;
+                    await CreateLedgerEntryAsync(transaction, LedgerEntryType.Release,
+                        -netKobo, Guid.Empty,
+                        settlementResult.Value!.TransferReference,
+                        splits.Count > 0 ? "Admin funds released to seller (after splits)" : "Funds released by admin");
+
+                    if (feeKobo > 0)
+                    {
+                        await CreateLedgerEntryAsync(transaction, LedgerEntryType.Fee,
+                            -feeKobo, Guid.Empty,
+                            settlementResult.Value!.TransferReference,
+                            $"Platform fee ({settlementResult.Value!.SellerFeeBps} bps)");
+                    }
+                }
+                else
+                {
+                    _logger.LogWarning(
+                        "Settlement initiation failed for admin-released transaction {TxnRef}: {Reason}",
+                        transaction.Reference, settlementResult.Error);
+                }
             }
 
             await NotifyAsync(transaction.SellerId, "transaction.released",
