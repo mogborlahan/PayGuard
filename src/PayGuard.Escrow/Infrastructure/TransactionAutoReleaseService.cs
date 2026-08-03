@@ -117,9 +117,7 @@ public class TransactionAutoReleaseService : BackgroundService
                         await repository.AddLedgerEntryWithBalanceAsync(
                             transaction.Id, LedgerEntryType.Fee, -totalFeeKobo,
                             transaction.SellerId, settlementResult.Value!.TransferReference,
-                            settlementResult.Value!.BuyerFeeBps is > 0
-                                ? $"Platform fee (buyer {settlementResult.Value.BuyerFeeBps} bps + seller {settlementResult.Value.SellerFeeBps} bps)"
-                                : $"Platform fee ({settlementResult.Value.SellerFeeBps} bps)");
+                            PlatformFeeReasonFormatter.Format(settlementResult.Value!));
                     }
                 }
                 else

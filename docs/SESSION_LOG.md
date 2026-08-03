@@ -4,6 +4,23 @@
 
 ---
 
+## Session 2026-08-03 — Shared platform-fee reason formatter (refactor)
+
+### Completed this session
+- **`PlatformFeeReasonFormatter` (new, `src/PayGuard.Escrow/Infrastructure/`)** — internal static helper that formats the platform-fee ledger reason (buyer-bps-aware wording). Single source of truth for the fee-reason string, eliminating the drift risk between the two release paths.
+- **`TransactionAutoReleaseService`** — inline fee-reason ternary replaced with `PlatformFeeReasonFormatter.Format(settlementResult.Value!)`.
+- **`EscrowService`** — both release paths (`ReleaseFundsAsync`, `AdminReleaseFundsAsync`) now call the shared formatter; the private `FormatPlatformFeeReason` method was removed (the orphaned "Shortcut to convert decimal amount to kobo" doc comment was restored onto `ToKobo`, where it belongs).
+- **Validation:** Escrow build with `TreatWarningsAsErrors` 0 warnings/0 errors · Escrow tests 59/59 · repo-wide grep confirms zero remaining `FormatPlatformFeeReason` references · code review clean (identical string output, correct visibility, no regressions).
+
+### Follow-ups (open)
+- Carry-forward from the migration session: partial-migration table gaps (`buyer_reassignments`, `link_access_attempts`, `approval_requests`, `system_configuration_history`), `AddVirtualAccounts` migration integrity, orphaned `20260630230103_InitialCreate` history row.
+- Optional: a small unit test on `PlatformFeeReasonFormatter.Format` to lock in the ledger wording.
+
+### Commit refs
+- `5e9cfc6` (startup EF migration auto-apply) + this session's commit (below).
+
+---
+
 ## Session 2026-08-03 — Startup EF migration auto-apply (schema-drift fix)
 
 ### Completed this session
