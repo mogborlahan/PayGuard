@@ -20,7 +20,9 @@ public static class DependencyInjection
     {
         services.AddDbContext<EscrowDbContext>(options =>
             options.UseNpgsql(configuration.GetConnectionString("Default"),
-                o => o.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)));
+                    o => o.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery))
+                .ConfigureWarnings(w => w.Ignore(
+                    Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning)));
 
         services.AddScoped<EscrowRepository>();
         services.AddScoped<EscrowService>();

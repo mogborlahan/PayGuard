@@ -20,7 +20,9 @@ public static class DependencyInjection
     {
         services.AddDbContext<PaymentDbContext>(options =>
             options.UseNpgsql(configuration.GetConnectionString("Default"),
-                o => o.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)));
+                    o => o.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery))
+                .ConfigureWarnings(w => w.Ignore(
+                    Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning)));
 
         var paystackSecretKey = configuration["Paystack:SecretKey"];
         if (string.IsNullOrEmpty(paystackSecretKey))

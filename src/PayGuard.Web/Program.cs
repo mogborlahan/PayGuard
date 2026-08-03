@@ -317,6 +317,21 @@ builder.Services.AddSingleton<IAdapterSelector<IIvrGateway>>(sp =>
 
 var app = builder.Build();
 
+// ── EF Core migrations: baseline pre-existing schema + auto-apply pending migrations ──
+// Runs before the manual bootstrap so a fresh database is fully created by migrations
+// (the bootstrap's IF NOT EXISTS statements then become safe no-ops), while a long-lived
+// database gets its out-of-band-applied migrations baselined instead of crashing.
+try
+{
+    var migrationLogger = app.Services.GetRequiredService<ILoggerFactory>()
+        .CreateLogger("PayGuard.Migrations");
+    await DatabaseMigrationService.ReconcileAndMigrateAsync(app.Services, migrationLogger);
+}
+catch (Exception ex)
+{
+    Log.Warning(ex, "Startup EF migration reconciliation failed (non-fatal)");
+}
+
 using (var scope = app.Services.CreateScope())
 {
     var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
