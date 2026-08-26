@@ -1,7 +1,7 @@
-# Outstanding Audit Findings — Not Yet Implemented
+# Outstanding Audit Findings and Remediation Ledger
 
-> Last updated: August 1, 2026.
-> **39 total findings → 20 implemented → 19 remaining.**
+> Last updated: August 7, 2026.
+> **Historical count:** 39 findings were tracked; the current summary below records 0 core items remaining. This is a remediation ledger, not a claim that the entire product is production-ready. See `PROJECT_HEALTH_AUDIT.md` for build, test, mobile, infrastructure, and live-connectivity findings.
 
 > ⚠️ **Docs freshness note:** This file previously listed break-glass, error events,
 > settlement velocity, telephony cost tracking, the system-config two-person rule,

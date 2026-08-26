@@ -58,9 +58,9 @@ public class DeliveryController : BaseController
     }
 
     /// <summary>
-    /// Seller triggers an outbound IVR call to the rider for dispatch confirmation.
-    /// The rider must enter the seller's 4-digit PIN on their phone keypad.
-    /// Returns the call SID and seller PIN for reference.
+    /// Seller triggers the outbound handoff call to the rider/bus for dispatch confirmation.
+    /// The call announces the seller's first 6 split digits; the seller enters them in the app
+    /// to confirm the dispatch. Returns the call SID and seller code for reference.
     /// </summary>
     [HttpPost("{transactionId:guid}/trigger-dispatch-call")]
     [ProducesResponseType(typeof(DispatchIvrResult), 200)]
@@ -79,8 +79,50 @@ public class DeliveryController : BaseController
     // ── Delivery IVR Flow ──────────────────────────────────────────
 
     /// <summary>
+    /// Buyer acknowledges the rider has arrived ("Rider arrived"). The delivery service
+    /// places an outbound call to the rider announcing the buyer's 6-digit delivery code,
+    /// which the rider then reads to the buyer in person so they can confirm the handoff in-app.
+    /// POST /api/v1/delivery/{transactionId}/rider-is-here
+    /// </summary>
+    [HttpPost("{transactionId:guid}/rider-is-here")]
+    [ProducesResponseType(typeof(DeliveryIvrInitResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> RiderIsHere(Guid transactionId)
+    {
+        var userId = GetUserId();
+        var command = new RiderIsHereCommand(transactionId, userId);
+        var result = await _deliveryService.RiderIsHereAsync(command);
+        if (result.IsFailure)
+            return BadRequest(new ErrorResponse(result.Error!, 400));
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>
+    /// Buyer asks the system to re-call the rider and re-announce the delivery code
+    /// (the rider missed the first call / the buyer didn't hear the code). The delivery
+    /// stays in RiderArrived — this is a soft re-call, NOT a reissue.
+    /// POST /api/v1/delivery/{transactionId}/re-announce-rider-code
+    /// </summary>
+    [HttpPost("{transactionId:guid}/re-announce-rider-code")]
+    [ProducesResponseType(typeof(DeliveryIvrInitResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> ReAnnounceRiderCode(Guid transactionId)
+    {
+        var userId = GetUserId();
+        var command = new ReAnnounceRiderCodeCommand(transactionId, userId);
+        var result = await _deliveryService.ReAnnounceRiderCodeAsync(command);
+        if (result.IsFailure)
+            return BadRequest(new ErrorResponse(result.Error!, 400));
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>
     /// Buyer initiates the delivery IVR verification (simulates rider calling in).
     /// In production, this would be triggered by an inbound webhook from the telco provider.
+    /// Kept for backward compatibility — the primary buyer flow is now "Rider is Here"
+    /// (POST /rider-is-here) which calls the rider outbound with the announced delivery code.
     /// </summary>
     [HttpPost("{transactionId:guid}/initiate-delivery-call")]
     [ProducesResponseType(typeof(DeliveryIvrInitResult), 200)]
@@ -135,6 +177,50 @@ public class DeliveryController : BaseController
         var userId = GetUserId();
         var command = new ReissueDeliveryCommand(transactionId, userId);
         var result = await _deliveryService.ReissueDeliveryAsync(command);
+        if (result.IsFailure)
+            return BadRequest(new ErrorResponse(result.Error!, 400));
+
+        return Ok(result.Value);
+    }
+
+    // ── Two-Step Flow: Confirm Dispatch / Verify Delivery Code ──────
+
+    /// <summary>
+    /// Seller completes the dispatch after the dispatch code was verified (two-step flow).
+    /// Step 1 verified the code (delivery → DispatchConfirmed); this endpoint moves the
+    /// delivery to InTransit and notifies the buyer. Only visible to the seller once the
+    /// delivery is in DispatchConfirmed.
+    /// POST /api/v1/delivery/{transactionId}/confirm-dispatch
+    /// </summary>
+    [HttpPost("{transactionId:guid}/confirm-dispatch")]
+    [ProducesResponseType(typeof(DeliveryRecordDetailResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> ConfirmDispatch(Guid transactionId)
+    {
+        var userId = GetUserId();
+        var command = new ConfirmDispatchCommand(transactionId, userId);
+        var result = await _deliveryService.ConfirmDispatchAsync(command);
+        if (result.IsFailure)
+            return BadRequest(new ErrorResponse(result.Error!, 400));
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>
+    /// Buyer verifies the rider-announced delivery code WITHOUT completing the delivery
+    /// (two-step flow). A correct code moves the delivery to DeliveryConfirmed and reveals
+    /// the "Package Received" button; the escrow is only released when the buyer then taps
+    /// confirm-delivery. Accepts both the rider-announced code and the legacy PIN.
+    /// POST /api/v1/delivery/{transactionId}/verify-delivery-code
+    /// </summary>
+    [HttpPost("{transactionId:guid}/verify-delivery-code")]
+    [ProducesResponseType(typeof(DtmfVerificationResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> VerifyDeliveryCode(Guid transactionId, [FromBody] VerifyDeliveryCodeRequest request)
+    {
+        var userId = GetUserId();
+        var command = new VerifyDeliveryCodeCommand(transactionId, userId, request.Code);
+        var result = await _deliveryService.VerifyDeliveryCodeAsync(command);
         if (result.IsFailure)
             return BadRequest(new ErrorResponse(result.Error!, 400));
 

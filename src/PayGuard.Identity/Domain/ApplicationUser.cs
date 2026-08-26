@@ -29,6 +29,10 @@ public class ApplicationUser : IdentityUser<Guid>
     public bool PhoneVerified { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? LastLoginAt { get; set; }
+
+    // Versioned acceptance captured before NIN verification begins.
+    public string? AcceptedContractVersion { get; set; }
+    public DateTime? ContractAcceptedAtUtc { get; set; }
     public UserType UserType { get; set; } = UserType.App;
 
     // ── Escrow IDs ─────────────────────────────────────────────────
@@ -91,9 +95,15 @@ public class ApplicationUser : IdentityUser<Guid>
     public bool BvnVerifiedOptimized { get; set; }
 
     /// <summary>
-    /// The NIN number entered during registration (stored for verification).
+    /// The NIN number entered during registration (stored encrypted at rest via PiiEncryptionService).
     /// </summary>
     public string? NinNumber { get; set; }
+
+    /// <summary>
+    /// SHA-256 hash of the plaintext NIN, used for duplicate-check lookups
+    /// (since the encrypted NinNumber uses random IVs and cannot be compared directly).
+    /// </summary>
+    public string? NinHash { get; set; }
 
     /// <summary>
     /// When true, the user must change their password on next sign-in.
@@ -105,12 +115,37 @@ public class ApplicationUser : IdentityUser<Guid>
     /// <summary>Verified bank name for payouts.</summary>
     public string? BankName { get; set; }
 
-    /// <summary>Verified bank account number for payouts.</summary>
+    /// <summary>Verified bank account number for payouts (stored encrypted at rest via PiiEncryptionService).</summary>
     public string? BankAccountNumber { get; set; }
+
+    /// <summary>SHA-256 hash of the plaintext bank account number for lookups.</summary>
+    public string? BankAccountNumberHash { get; set; }
 
     /// <summary>Verified bank account name (as returned by the bank).</summary>
     public string? BankAccountName { get; set; }
 
     /// <summary>Bank verification reference from the BaaS provider.</summary>
     public string? BankVerificationRef { get; set; }
+
+    // ── KYC Completion (single source of truth) ─────────────────────
+    /// <summary>
+    /// True when the core identity components are complete: BVN verified AND a payout
+    /// bank account is supplied. This is THE definition of KYC completion used by the
+    /// write path (<c>TryCompleteKycFromComponents</c>), the user-facing self-heal
+    /// (<c>/auth/profile</c>, <c>/kyc/verification-status</c>), and the admin user view
+    /// (<c>AdminController.MapUser</c>). NIN + face match boost trust scores but never
+    /// block completion. Consolidating it here prevents the three call sites from
+    /// silently drifting if the definition ever changes.
+    /// </summary>
+    public bool HasCompleteKycComponents =>
+        BvnVerified && !string.IsNullOrWhiteSpace(BankAccountNumber);
+
+    /// <summary>
+    /// The EFFECTIVE KYC status derived from components: a user whose components are
+    /// complete is Verified regardless of the stored status (which can lag on accounts
+    /// completed before component-based completion). Never demotes — an admin-set
+    /// Rejected stays Rejected until a component change or admin override.
+    /// </summary>
+    public KYCStatus EffectiveKycStatus =>
+        HasCompleteKycComponents ? KYCStatus.Verified : KYCStatus;
 }

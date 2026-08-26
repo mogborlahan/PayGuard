@@ -14,11 +14,22 @@ public interface IIvrGateway
     /// When answered, plays the disclosure message and captures DTMF input.
     /// Returns a call reference (SID) for tracking the call lifecycle.
     /// </summary>
+    /// <param name="toPhoneNumber">E.164/national destination number to call.</param>
+    /// <param name="fromDisplayNumber">Caller ID displayed to the callee.</param>
+    /// <param name="dtmfTimeoutSeconds">Seconds the provider waits for DTMF input.</param>
+    /// <param name="callbackUrl">Provider webhook URL for call status/DTMF/recordings.</param>
+    /// <param name="announcedPin">
+    /// Optional 6-digit code read back aloud during the call (announce-only flow): the
+    /// recipient hears the code and the seller/buyer enters it in the app — it is never
+    /// typed into the phone keypad. Pass the dispatch half for the seller handoff call
+    /// and the delivery half for the rider-arrival call. May be null for plain calls.
+    /// </param>
     Task<IvrOutboundCallResult> PlaceOutboundCallAsync(
         string toPhoneNumber,
         string fromDisplayNumber,
         int dtmfTimeoutSeconds,
-        string callbackUrl);
+        string callbackUrl,
+        string? announcedPin = null);
 
     /// <summary>
     /// Verifies DTMF digits entered during a call against the expected PIN.
@@ -66,7 +77,8 @@ public class MockIvrGateway : IIvrGateway
         string toPhoneNumber,
         string fromDisplayNumber,
         int dtmfTimeoutSeconds,
-        string callbackUrl)
+        string callbackUrl,
+        string? announcedPin = null)
     {
         var callSid = $"MOCK_CALL_{Guid.NewGuid():N}";
 
@@ -86,8 +98,8 @@ public class MockIvrGateway : IIvrGateway
         }
 
         _logger.LogInformation(
-            "[MOCK IVR] Outbound call placed to {Phone}: CallSid={CallSid}, timeout={Timeout}s, callback={Callback}",
-            toPhoneNumber, callSid, dtmfTimeoutSeconds, callbackUrl);
+            "[MOCK IVR] Outbound call placed to {Phone}: CallSid={CallSid}, timeout={Timeout}s, callback={Callback}, announced={Pin}",
+            toPhoneNumber, callSid, dtmfTimeoutSeconds, callbackUrl, announcedPin ?? "<none>");
 
         return Task.FromResult(new IvrOutboundCallResult(callSid, CallAccepted: true));
     }

@@ -1,4 +1,8 @@
 using System.Diagnostics;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.DependencyInjection;
+using PayGuard.Identity.Domain;
+using PayGuard.Shared.Enums;
 
 namespace PayGuard.AdminApi.Tests.IntegrationTests;
 
@@ -64,6 +68,84 @@ public class AdminControllerTests : IntegrationTestBase
 
         Assert.True(sw.ElapsedMilliseconds < 10000,
             $"GetUsers took {sw.ElapsedMilliseconds}ms, expected < 10000ms");
+    }
+
+    /// <summary>
+    /// Regression test for the admin KYC self-heal: a user whose components are
+    /// complete (BVN verified + payout bank account set) but whose stored KYCStatus
+    /// lags at Pending must be shown as <c>Verified</c> in the admin user detail view
+    /// — mirrors /auth/profile and /kyc/verification-status so ops never sees a stale
+    /// "Incomplete" for an actually-verified user.
+    /// </summary>
+    [Fact]
+    public async Task GetUser_WithCompleteComponents_ButStaleStatus_ReportsVerified()
+    {
+        var userId = Guid.NewGuid();
+        var email = $"admin-selfheal-{Guid.NewGuid():N}@test.com";
+
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = new ApplicationUser
+            {
+                Id = userId,
+                UserName = email,
+                Email = email,
+                FirstName = "SelfHeal",
+                LastName = "Admin",
+                EmailConfirmed = true,
+                KYCStatus = KYCStatus.Pending, // stale stored status
+                BvnVerified = true,
+                BankAccountNumber = "0123456789",
+                BankName = "GTBank",
+                CreatedAt = DateTime.UtcNow
+            };
+            await userManager.CreateAsync(user, "Test@1234567");
+        }
+
+        var response = await AdminClient.GetAsync($"/api/v1/admin/users/{userId}");
+        response.EnsureSuccessStatusCode();
+
+        var userDto = await ReadAsAsync<AdminUserDto>(response);
+        Assert.NotNull(userDto);
+        Assert.Equal("Verified", userDto!.KYCStatus);
+    }
+
+    /// <summary>
+    /// A partially-verified user (BVN done but no payout bank account) must NOT be
+    /// promoted — the admin self-heal only upgrades when the components genuinely
+    /// complete, exactly like the write path's AreComponentsComplete.
+    /// </summary>
+    [Fact]
+    public async Task GetUser_WithIncompleteComponents_KeepsStoredStatus()
+    {
+        var userId = Guid.NewGuid();
+        var email = $"admin-noselfheal-{Guid.NewGuid():N}@test.com";
+
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = new ApplicationUser
+            {
+                Id = userId,
+                UserName = email,
+                Email = email,
+                FirstName = "SelfHeal",
+                LastName = "Admin",
+                EmailConfirmed = true,
+                KYCStatus = KYCStatus.Pending,
+                BvnVerified = true, // BVN only — no bank account
+                CreatedAt = DateTime.UtcNow
+            };
+            await userManager.CreateAsync(user, "Test@1234567");
+        }
+
+        var response = await AdminClient.GetAsync($"/api/v1/admin/users/{userId}");
+        response.EnsureSuccessStatusCode();
+
+        var userDto = await ReadAsAsync<AdminUserDto>(response);
+        Assert.NotNull(userDto);
+        Assert.Equal("Pending", userDto!.KYCStatus);
     }
 
     // ── Transactions ───────────────────────────────────────────────

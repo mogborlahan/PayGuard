@@ -13,3 +13,21 @@ public record RegisterResponse(
     string? FirstName = null,
     string? LastName = null,
     string? PhotoUrl = null);
+
+/// <summary>
+/// One row of the user's own session list (GET /api/auth/sessions). "My Sessions"
+/// gives users visibility into which devices/IPs are attached to their account —
+/// the same data ops sees in the admin Sessions view, scoped to the caller.
+/// IsCurrent marks the session backing the token used for this request.
+/// </summary>
+public record UserSessionInfo(
+    Guid Id,
+    string? DeviceLabel,
+    string? IpAddress,
+    string? ActiveRole,
+    string Status,
+    DateTime CreatedAt,
+    DateTime LastActivityAt,
+    DateTime? IdleExpiresAt,
+    DateTime? AbsoluteExpiresAt,
+    bool IsCurrent = false);

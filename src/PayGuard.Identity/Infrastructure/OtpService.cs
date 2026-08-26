@@ -37,7 +37,9 @@ public class OtpService
         var db = _redis.GetDatabase();
 
         // Dev/testing convenience ONLY when explicitly enabled via config.
-        if (_allowMockValidation && otp == "1111")
+        // Accept both 4-digit ("1111") and 6-digit ("111111") mock codes so the
+        // DTO's 6-digit validation doesn't block the shortcut in dev.
+        if (_allowMockValidation && (otp == "1111" || otp == "111111"))
         {
             await db.KeyDeleteAsync($"otp:{key}");
             return true;

@@ -4,7 +4,7 @@
 
 PayGuard enables individuals and businesses to buy and sell online with confidence. Funds are held in escrow and only released when both parties confirm satisfaction — *"Pay First Without Risk."*
 
-> **Current Status: 100% Complete** — 112/112 backend stories | 38/38 mobile frontend stories (React Native) | **Admin SPA with full settings panel** | **600+ automated tests**
+> **Current Status (August 7, 2026):** Backend Release build and full .NET test matrix are locally verified (1,004 passed, 1 skipped, 0 failed). Mobile TypeScript passes, but mobile Jest has 5 failures and ESLint has 23 errors/132 warnings; live infrastructure and external connectivity were not verified. See [`docs/PROJECT_HEALTH_AUDIT.md`](docs/PROJECT_HEALTH_AUDIT.md).
 
 ---
 
@@ -533,14 +533,18 @@ src/PayGuard.Mobile/
 2. Start User API: `dotnet run --project src/PayGuard.Web`
 3. Start mobile app: `npx react-native start` + `npx react-native run-android`
 
-The app connects to `http://10.0.2.2:5001` on Android emulator (or `http://localhost:5001` on iOS).
+The mobile app connects to the backend through a persistent Microsoft Dev Tunnel (`https://zrm0cckl-5105.uks1.devtunnels.ms`, forwarding to the API on port 5105) — the same HTTPS URL is used on Android emulators, iOS devices, and physical devices.
 
 ### Testing
 
 ```bash
 cd src/PayGuard.Mobile
-npx jest --passWithNoTests
+npm run typecheck
+npm test -- --runInBand
+npm run lint
 ```
+
+Latest audit result: TypeScript passes; Jest has 93 passed, 5 failed, and 2 skipped tests; ESLint has 23 errors and 132 warnings. See [`docs/PROJECT_HEALTH_AUDIT.md`](docs/PROJECT_HEALTH_AUDIT.md).
 
 The test suite covers: AuthContext (admin blocking, login/register flows, session restore), ToastContext (toast display/dismiss/timing), SignalRService (hub connections, events, reconnect), and App-level integration tests.
 
@@ -559,7 +563,7 @@ The test suite covers: AuthContext (admin blocking, login/register flows, sessio
 | PayGuard.Dispute.Tests | **47** | Dispute lifecycle + auto-escalation (6) |
 | PayGuard.Payments.Tests | **89** | Payment links (CRUD, expiry, analytics, fee preview, contract fields), virtual accounts, webhooks, receipts |
 | PayGuard.Web.Tests | **248** | Controller integration tests (40), repository tests (42), SignalR hubs, trust score, webhook, auth attributes |
-| **Total** | **539+** | Across 8 test projects |
+| **Total** | **1,004 backend tests passed + 1 skipped** | Across 9 backend test projects in latest full Release run; mobile is tracked separately |
 
 ### Running Tests
 

@@ -1,6 +1,7 @@
 # PayGuard Implementation Audit — Spec vs. Codebase
 
 > **Generated:** July 25, 2026
+> **Validation update:** August 7, 2026 — see [`PROJECT_HEALTH_AUDIT.md`](PROJECT_HEALTH_AUDIT.md) for current build, test, mobile, infrastructure, and live-connectivity evidence.
 > **Source files:** `docs/System Specs/` (6 spec files)
 > **Codebase:** Full PayGuard solution (C# .NET 10, F# 10, React Native mobile, admin web app)
 > **Purpose:** Compare every spec requirement against what actually exists in the codebase, with degree of implementation and gaps.
@@ -60,7 +61,7 @@
 
 | Requirement | Status | Details |
 |---|---|---|
-| PIN Split Service (8-digit code, split 4+4) | ✅ **Implemented** | `PinSplitService.cs` — generates 8-digit code, splits into `SellerPin` (first 4) and `BuyerPin` (last 4), stores `FullCodeHash` (SHA256) |
+| PIN Split Service (12-digit code, split 6+6) | ✅ **Implemented** | `PinSplitService.cs` — generates a 12-digit code, splits into `SellerPin` (first 6) and `BuyerPin` (last 6), stores `FullCodeHash` (SHA256) |
 | delivery_record data model with IVR columns | ✅ **Implemented** | Table `escrow.delivery_records` with: `FullCodeHash`, `SellerPin`, `BuyerPin`, `DispatchAttemptCount`, `DeliveryAttemptCount`, `DispatchCallSid`, `DeliveryCallSid`, `DispatchCallRecordingUrl`, `DeliveryCallRecordingUrl`, `DispatchConfirmedAt`, `LockedReason`, `ReissuedFromId`, `ReissueCount`. Statuses include `DeliveryOverdue`, `DeliveryDisputed` |
 | ivr_call_log (append-only) | ✅ **Implemented** | Table `escrow.ivr_call_logs` — `Id`, `DeliveryRecordId`, `Leg` (Dispatch/Delivery), `Direction` (Outbound/Inbound), `FromNumber`, `ToNumber`, `DtmfEnteredHash`, `Result` (Match/Mismatch/NoAnswer/Dropped/Timeout), `CallDurationMs`, `ProviderCallSid`, `RecordingUrl`, `Notes`, `CreatedAt` |
 | ivr_rate_limit_counter | ✅ **Implemented** | Table `escrow.ivr_rate_limit_counters` — `WindowStart`, `WindowType` (PerMinute/PerHour), `CallCount`, `MismatchCount` |
@@ -220,7 +221,7 @@
 | Mobile app screens | ✅ **Exists** | React Native screens in `src/PayGuard.Mobile/src/screens/`. Documented in SYSTEM_AS_BUILT.md |
 | Admin app | ✅ **Exists** | Single-page HTML/JS app in `src/PayGuard.AdminApi/wwwroot/admin/` |
 | Background jobs | ✅ **Exists** | SYSTEM_AS_BUILT.md §8 — 12+ background jobs with schedule and description |
-| Testing strategy | ✅ **Exists** | 578+ tests across 10+ test projects. E2E smoke tests via k6. SYSTEM_AS_BUILT.md §12 |
+| Testing strategy | ✅ **Exists, with current failures documented** | 1,004 backend tests passed and 1 skipped in the latest full run; mobile has 5 Jest failures and 23 ESLint errors. E2E smoke tests were not live-verified. See `PROJECT_HEALTH_AUDIT.md` and `SYSTEM_AS_BUILT.md` §12 |
 | Security practices | ✅ **Exists** | SYSTEM_AS_BUILT.md §11 — 11 security practices documented |
 | Known gaps & TODOs | ✅ **Exists** | SYSTEM_AS_BUILT.md §14 — comprehensive gap list with file references |
 

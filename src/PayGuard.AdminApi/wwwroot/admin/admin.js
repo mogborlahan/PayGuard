@@ -5,9 +5,12 @@ let state = {
     page: 1,
     pageSize: 20,
     search: '',
+    statusFilter: '',
     data: null,
     totalCount: 0,
     user: null,
+    errorEventItems: [],
+    errorEventDetail: null,
 };
 
 // Auto-refresh intervals (cleared on view switch)
@@ -36,11 +39,11 @@ document.addEventListener('DOMContentLoaded', () => {
     document.body.appendChild(toastContainer);
 
     // Check for stored session
-    const token = localStorage.getItem('pg_admin_token');
+    const token = sessionStorage.getItem('pg_admin_token');
     if (token) {
         state.token = token;
         verifyToken().then(valid => {
-            if (!valid) { state.token = null; localStorage.removeItem('pg_admin_token'); renderLogin(); return; }
+            if (!valid) { state.token = null; sessionStorage.removeItem('pg_admin_token'); renderLogin(); return; }
             if (valid.mustChangePassword) renderChangePassword();
             else renderApp();
         });
@@ -140,7 +143,7 @@ function renderChangePassword() {
         const res = await authPost('/change-password', { currentPassword: current, newPassword: next });
         if (res) {
             state.token = null;
-            localStorage.removeItem('pg_admin_token');
+            sessionStorage.removeItem('pg_admin_token');
             renderLogin();
             toast('Password updated — please sign in with your new password', 'success');
         } else {
@@ -185,7 +188,7 @@ function renderLogin() {
         const res = await authPost('/login', { login: email, password });
         if (res) {
             state.token = res.accessToken;
-            localStorage.setItem('pg_admin_token', res.accessToken);
+            sessionStorage.setItem('pg_admin_token', res.accessToken);
             state.user = { adminId: res.userId, roles: res.roles };
             if (res.mustChangePassword) {
                 renderChangePassword();
@@ -229,6 +232,7 @@ function renderSidebar() {
 
     const userNav = [
         { id: 'appusers', label: 'App Users', icon: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>' },
+        { id: 'sessions', label: 'Sessions', icon: '<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01"/>' },
     ];
 
     const settingsNav = [
@@ -299,12 +303,14 @@ function switchView(view) {
     state.view = view;
     state.page = 1;
     state.search = '';
+    state.statusFilter = '';
     // Clear any auto-refresh timers when switching views
     clearAutoRefresh();
     renderSidebar();
     switch (view) {
         case 'dashboard': loadDashboard(); break;
         case 'appusers': loadAppUsers(); break;
+        case 'sessions': loadSessions(); break;
         case 'transactions': loadTransactions(); break;
         case 'kyc': loadKyc(); break;
         case 'disputes': loadDisputes(); break;
@@ -324,7 +330,7 @@ function switchView(view) {
 
 async function handleLogout() {
     state.token = null;
-    localStorage.removeItem('pg_admin_token');
+    sessionStorage.removeItem('pg_admin_token');
     renderLogin();
     toast('Logged out', 'info');
 }
@@ -353,10 +359,23 @@ function doSearch() {
     refreshView();
 }
 
+function applyStatusFilter() {
+    state.statusFilter = document.getElementById('statusFilterInput')?.value || '';
+    state.page = 1;
+    refreshView();
+}
+
+function setStatusFilter(status) {
+    state.statusFilter = status;
+    state.page = 1;
+    refreshView();  // view-agnostic: works for both transactions and sessions
+}
+
 function refreshView() {
     switch (state.view) {
         case 'dashboard': loadDashboard(); break;
         case 'appusers': loadAppUsers(); break;
+        case 'sessions': loadSessions(); break;
         case 'transactions': loadTransactions(); break;
         case 'kyc': loadKyc(); break;
         case 'disputes': loadDisputes(); break;
@@ -425,7 +444,9 @@ async function loadAdapters() {
                 <td><span class="badge badge-${p.enabled ? 'green' : 'gray'}">${p.enabled ? 'Yes' : 'No'}</span></td>
                 <td>
                     <span id="priority-${seg}-${escapeHtml(p.name)}">${p.priority}</span>
-                    <button class="btn btn-xs btn-outline" style="margin-left:4px;padding:2px 6px;font-size:11px" onclick="editAdapterPriority('${seg}', '${escapeHtml(p.name)}')">✏️</button>
+                    <button class="btn btn-xs btn-outline" style="margin-left:4px;padding:2px 6px;font-size:11px" title="Edit priority" aria-label="Edit priority" onclick="editAdapterPriority('${seg}', '${escapeHtml(p.name)}')">
+                        <svg viewBox="0 0 24 24" style="width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg>
+                    </button>
                 </td>
                 <td><span class="badge badge-${p.healthy ? 'green' : 'red'}">${p.healthy ? 'Healthy' : 'Unhealthy'}</span></td>
                 <td>
@@ -473,7 +494,8 @@ async function loadAdapters() {
         </div>
         ${renderProviderGroup('Payment', status.payment)}
         ${renderProviderGroup('Identity (KYC)', status.identity)}
-        ${renderProviderGroup('IVR (Telephony)', status.ivr)}`;
+        ${renderProviderGroup('IVR (Telephony)', status.ivr)}
+        ${renderProviderGroup('Email', status.email)}`;
 }
 
 async function toggleAdapter(type, providerName, enable) {
@@ -691,7 +713,12 @@ async function loadDashboard() {
             <div class="stat-card dash-redesigned-card">
                 <div class="dash-card-header">${statIcon('<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>', 'green')}<span class="stat-label">Escrow Volume</span></div>
                 <div class="stat-value green">₦${Number(metrics.totalEscrowVolume).toLocaleString()}</div>
-                <div class="stat-sub">Total value in escrow</div>
+                <div class="stat-sub">Funded & held in escrow</div>
+            </div>
+            <div class="stat-card dash-redesigned-card">
+                <div class="dash-card-header">${statIcon('<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>', 'yellow')}<span class="stat-label">Pending Escrow</span></div>
+                <div class="stat-value yellow">₦${Number(metrics.pendingEscrowVolume || 0).toLocaleString()}</div>
+                <div class="stat-sub">Created, awaiting funding</div>
             </div>
             <div class="stat-card dash-redesigned-card">
                 <div class="dash-card-header">${statIcon('<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>', 'purple')}<span class="stat-label">Platform Fees (2%)</span></div>
@@ -708,6 +735,17 @@ async function loadDashboard() {
                 <div class="dash-card-header">${statIcon('<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>', metrics.averageSettlementVelocityHours < 24 ? 'green' : metrics.averageSettlementVelocityHours < 72 ? 'yellow' : 'red')}<span class="stat-label">Avg Lifecycle</span></div>
                 <div class="stat-value ${metrics.averageSettlementVelocityHours < 24 ? 'green' : metrics.averageSettlementVelocityHours < 72 ? 'yellow' : 'red'}">${Number(metrics.averageSettlementVelocityHours).toFixed(1)}h</div>
                 <div class="stat-sub">Creation to settlement</div>
+            </div>` : ''}
+            <div class="stat-card dash-redesigned-card">
+                <div class="dash-card-header" style="cursor:pointer" onclick="switchView('sessions');setStatusFilter('Active')">${statIcon('<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>', 'blue')}<span class="stat-label">Active Sessions</span></div>
+                <div class="stat-value blue" style="cursor:pointer" onclick="switchView('sessions');setStatusFilter('Active')">${metrics.activeSessions ?? 0}</div>
+                <div class="stat-sub" style="cursor:pointer" onclick="switchView('sessions');setStatusFilter('Active')">Live sessions passing the session check</div>
+            </div>
+            ${metrics.pendingPayouts !== undefined && metrics.pendingPayouts > 0 ? `
+            <div class="stat-card dash-redesigned-card">
+                <div class="dash-card-header" style="cursor:pointer" onclick="switchView('transactions');setStatusFilter('PayoutInitiated')">${statIcon('<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>', 'yellow')}<span class="stat-label">Pending Payouts</span></div>
+                <div class="stat-value yellow" style="cursor:pointer" onclick="switchView('transactions');setStatusFilter('PayoutInitiated')">${metrics.pendingPayouts}</div>
+                <div class="stat-sub" style="cursor:pointer" onclick="switchView('transactions');setStatusFilter('PayoutInitiated')">₦${Number(metrics.pendingPayoutVolume || 0).toLocaleString()} in flight</div>
             </div>` : ''}
             ${metrics.totalTelephonyCalls !== undefined && metrics.totalTelephonyCalls > 0 ? `
             <div class="stat-card dash-redesigned-card">
@@ -776,7 +814,7 @@ async function loadDashboard() {
                 <div class="stat-sub">Review and approve Maker-Checker requests</div>
             </div>` : ''}
             <div class="stat-card" style="cursor:pointer" onclick="switchView('kyb')">
-                <div class="stat-icon" style="font-size:20px">📈</div>
+                <div class="stat-icon" style="font-size:20px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg></div>
                 <div class="stat-label">KYB Threshold Sellers</div>
                 <div class="stat-sub">Sellers exceeding ₦20M monthly volume without KYB</div>
             </div>
@@ -863,20 +901,27 @@ async function loadAppUsers() {
             <td>${escapeHtml(u.phoneNumber || '-')}</td>
             <td><span class="badge badge-${u.kycStatus === 'Verified' ? 'green' : u.kycStatus === 'Pending' ? 'yellow' : 'gray'}">${u.kycStatus}</span></td>
             <td>${u.trustScore}</td>
-            <td>${u.roles.map(r => `<span class="badge badge-blue">${r}</span>`).join(' ')}</td>
             <td>${u.isDisabled ? '<span class="badge badge-red">Disabled</span>' : '<span class="badge badge-green">Active</span>'}</td>
             <td>
-                <button class="btn btn-sm btn-outline" onclick="showUserDetail('${u.id}')">View</button>
-                ${u.isDisabled
-                    ? `<button class="btn btn-sm btn-primary" onclick="enableUser('${u.id}')">Enable</button>`
-                    : `<button class="btn btn-sm btn-danger" onclick="disableUser('${u.id}')">Disable</button>`}
+                <div class="user-actions">
+                    <button class="action-btn" title="View user details" aria-label="View user details" onclick="showUserDetail('${u.id}')">
+                        <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg><span>View</span>
+                    </button>
+                    ${u.isDisabled
+                        ? `<button class="action-btn action-btn-ok" title="Enable user" aria-label="Enable user" onclick="enableUser('${u.id}')">
+                            <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg><span>Enable</span>
+                        </button>`
+                        : `<button class="action-btn action-btn-danger" title="Disable user" aria-label="Disable user" onclick="disableUser('${u.id}')">
+                            <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg><span>Disable</span>
+                        </button>`}
+                </div>
             </td>
         </tr>`).join('');
 
     const tableHtml = `
         <div class="table-container">
             <table>
-                <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>KYC</th><th>Trust</th><th>Roles</th><th>Status</th><th>Actions</th></tr></thead>
+                <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>KYC</th><th>Trust</th><th>Status</th><th>Actions</th></tr></thead>
                 <tbody>${rows}</tbody>
             </table>
         </div>
@@ -941,19 +986,142 @@ async function enableUser(id) {
     if (state.view === 'teams') { loadTeams(); } else { loadAppUsers(); }
 }
 
+// ── User Sessions ────────────────────────────────────
+// Ops view over identity.user_sessions: which role each session was minted for
+// (ActiveRole — the role token refresh preserves, so a revoked/demoted session is
+// visible here), device/IP context, and lifecycle state. Force-revoking a session
+// logs that device out on its next request (JWT middleware session check).
+function sessionStatusColor(s) {
+    if (s === 'Active') return 'green';
+    if (s === 'Revoked') return 'red';
+    return 'gray'; // ExpiredIdle / ExpiredAbsolute
+}
+
+function sessionStatusLabel(s) {
+    if (s === 'ExpiredIdle') return 'Expired (idle)';
+    if (s === 'ExpiredAbsolute') return 'Expired (absolute)';
+    return s;
+}
+
+async function loadSessions() {
+    const main = document.getElementById('mainContent');
+    const searchParam = state.search ? `&search=${encodeURIComponent(state.search)}` : '';
+    const statusParam = state.statusFilter ? `&status=${encodeURIComponent(state.statusFilter)}` : '';
+    const statusOptions = [
+        { value: '', label: 'All statuses' },
+        { value: 'Active', label: 'Active' },
+        { value: 'Revoked', label: 'Revoked' },
+        { value: 'ExpiredIdle', label: 'Expired (idle)' },
+        { value: 'ExpiredAbsolute', label: 'Expired (absolute)' },
+    ].map(o => `<option value="${o.value}"${o.value === state.statusFilter ? ' selected' : ''}>${o.label}</option>`).join('');
+
+    main.innerHTML = `
+        <div class="section-header"><h2>User Sessions</h2>
+            <p class="section-subtitle">Active role + device per session. Revoking a session logs that device out on its next request. A <span class="badge badge-yellow">legacy jti</span> badge means the session predates the jti fix — it will force a re-login on its next request.</p>
+        </div>
+        <div class="search-bar">
+            <input type="text" id="searchInput" placeholder="Search by email, name, device..." value="${escapeHtml(state.search)}" onkeydown="if(event.key==='Enter')doSearch()">
+            <button class="btn btn-primary btn-sm" onclick="doSearch()">Search</button>
+            <select id="statusFilterInput" onchange="applyStatusFilter()">${statusOptions}</select>
+        </div>
+        <div class="loading"><div class="spinner"></div></div>`;
+
+    const res = await apiGet(`/sessions?page=${state.page}&pageSize=${state.pageSize}${statusParam}${searchParam}`);
+    if (!res) { main.innerHTML = '<p>Failed to load sessions</p>'; return; }
+
+    state.totalCount = res.totalCount || 0;
+    const items = res.items || [];
+    const rows = items.map(s => `
+        <tr>
+            <td>${escapeHtml(s.name)}<br><span class="text-muted" style="font-size:12px">${escapeHtml(s.email)}</span></td>
+            <td><span class="badge badge-${s.activeRole === 'Seller' ? 'yellow' : 'blue'}">${escapeHtml(s.activeRole || 'Buyer')}</span></td>
+            <td><span class="badge badge-${sessionStatusColor(s.status)}">${escapeHtml(sessionStatusLabel(s.status))}</span>${s.currentJtiLegacy ? ` <span class="badge badge-yellow" title="Stored jti predates the jti fix or could not be parsed — this session will force a re-login on its next request">legacy jti</span>` : ''}</td>
+            <td>${escapeHtml(s.deviceLabel || '-')}</td>
+            <td>${escapeHtml(s.ipAddress || '-')}</td>
+            <td>${s.createdAt ? new Date(s.createdAt).toLocaleString() : '-'}</td>
+            <td>${s.lastActivityAt ? new Date(s.lastActivityAt).toLocaleString() : '-'}</td>
+            <td>${s.absoluteExpiresAt ? new Date(s.absoluteExpiresAt).toLocaleString() : '-'}</td>
+            <td>
+                ${s.status === 'Active'
+                    ? `<button class="btn btn-sm btn-danger" onclick="revokeUserSession('${s.id}', '${escapeHtml(s.email)}')">Revoke</button>`
+                    : `<span class="text-muted" style="font-size:11px">${s.revokedBy ? 'by ' + escapeHtml(s.revokedBy) : '-'}</span>`}
+            </td>
+        </tr>`).join('');
+
+    main.innerHTML = `
+        <div class="section-header"><h2>User Sessions</h2>
+            <p class="section-subtitle">Active role + device per session. Revoking a session logs that device out on its next request. A <span class="badge badge-yellow">legacy jti</span> badge means the session predates the jti fix — it will force a re-login on its next request.</p>
+        </div>
+        <div class="search-bar">
+            <input type="text" id="searchInput" placeholder="Search by email, name, device..." value="${escapeHtml(state.search)}" onkeydown="if(event.key==='Enter')doSearch()">
+            <button class="btn btn-primary btn-sm" onclick="doSearch()">Search</button>
+            <select id="statusFilterInput" onchange="applyStatusFilter()">${statusOptions}</select>
+        </div>
+        <div class="table-container">
+            <table>
+                <thead><tr><th>User</th><th>Active Role</th><th>Status</th><th>Device</th><th>IP</th><th>Created</th><th>Last Activity</th><th>Expires</th><th>Actions</th></tr></thead>
+                <tbody>${rows.length > 0 ? rows : '<tr><td colspan="9" class="text-center text-muted">No sessions found</td></tr>'}</tbody>
+            </table>
+        </div>
+        ${renderPagination()}`;
+}
+
+async function revokeUserSession(id, email) {
+    if (!confirm(`Revoke this session for ${email}? The user will be logged out on their next request.`)) return;
+    const reason = prompt('Reason for revocation (optional):', '') || 'Revoked by admin';
+    const res = await apiPost(`/sessions/${id}/revoke`, { reason });
+    if (res) { toast('Session revoked', 'success'); loadSessions(); }
+}
+
 // ── Transactions ──────────────────────────────────────
+// Admins track payout states operationally (PayoutInitiated = in flight,
+// PayoutSettled = landed, PayoutFailed = needs follow-up), so the admin list shows
+// the RAW status — unlike user-facing surfaces which show the headline
+// (Refunded/Released) via displayStatus.
+function adminStatusColor(s) {
+    if (s === 'Dispatched' || s === 'Released' || s === 'PayoutSettled' || s === 'Delivered' || s === 'InTransit' || s === 'DispatchConfirmed') return 'green';
+    if (s === 'Pending' || s === 'PayoutInitiated' || s === 'InProgress' || s === 'DispatchSubmitted' || s === 'DispatchPinIssued' || s === 'RiderArrived' || s === 'DispatchCallInProgress' || s === 'DeliveryCallInProgress') return 'yellow';
+    if (s === 'Cancelled' || s === 'Refunded' || s === 'PayoutFailed' || s === 'DispatchLocked' || s === 'DeliveryLocked' || s === 'DeliveryOverdue' || s === 'DeliveryDisputed') return 'red';
+    return 'blue';
+}
+
+// Status options for the filter dropdown. Payout states are surfaced raw here
+// (admins track them operationally: PayoutInitiated = in flight, PayoutSettled = landed,
+// PayoutFailed = needs follow-up) — consistent with the list badge labels.
+const TRANSACTION_STATUS_OPTIONS = [
+    { value: '', label: 'All statuses' },
+    { value: 'Created', label: 'Created' },
+    { value: 'AwaitingFunding', label: 'Awaiting Funding' },
+    { value: 'Funded', label: 'Funded' },
+    { value: 'InProgress', label: 'In Progress' },
+    { value: 'Delivered', label: 'Delivered' },
+    { value: 'Disputed', label: 'Disputed' },
+    { value: 'UnderReview', label: 'Under Review' },
+    { value: 'Released', label: 'Released' },
+    { value: 'Refunded', label: 'Refunded' },
+    { value: 'Cancelled', label: 'Cancelled' },
+    { value: 'PayoutInitiated', label: 'Payout Initiated (in flight)' },
+    { value: 'PayoutSettled', label: 'Payout Settled (landed)' },
+    { value: 'PayoutFailed', label: 'Payout Failed (follow-up)' },
+];
+
 async function loadTransactions() {
     const main = document.getElementById('mainContent');
     const searchParam = state.search ? `&search=${encodeURIComponent(state.search)}` : '';
+    const statusParam = state.statusFilter ? `&status=${encodeURIComponent(state.statusFilter)}` : '';
+    const statusOptions = TRANSACTION_STATUS_OPTIONS.map(o =>
+        `<option value="${o.value}"${o.value === state.statusFilter ? ' selected' : ''}>${o.label}</option>`
+    ).join('');
     var headerHtml = `
         <div class="section-header"><h2>Transactions</h2></div>
         <div class="search-bar">
             <input type="text" id="searchInput" placeholder="Search by reference..." value="${escapeHtml(state.search)}" onkeydown="if(event.key==='Enter')doSearch()">
             <button class="btn btn-primary btn-sm" onclick="doSearch()">Search</button>
+            <select id="statusFilterInput" onchange="applyStatusFilter()">${statusOptions}</select>
         </div>`;
     main.innerHTML = headerHtml + '<div class="loading"><div class="spinner"></div></div>';
 
-    const res = await apiGet(`/transactions?page=${state.page}&pageSize=${state.pageSize}${searchParam}`);
+    const res = await apiGet(`/transactions?page=${state.page}&pageSize=${state.pageSize}${statusParam}${searchParam}`);
     if (!res) { main.innerHTML = headerHtml + '<p>Failed to load transactions</p>'; return; }
 
     state.totalCount = res.totalCount || 0;
@@ -964,7 +1132,7 @@ async function loadTransactions() {
             <td>${escapeHtml(t.buyerName || '')}</td>
             <td>${escapeHtml(t.sellerName || '')}</td>
             <td>₦${Number(t.amount).toLocaleString()}</td>
-            <td><span class="badge badge-${t.displayStatus === 'Dispatched' ? 'green' : t.status === 'Released' ? 'green' : t.status === 'Pending' ? 'yellow' : t.status === 'Cancelled' ? 'red' : 'blue'}">${t.displayStatus || t.status}</span></td>
+            <td><span class="badge badge-${adminStatusColor(t.status)}">${escapeHtml(t.status)}</span></td>
             <td>${t.createdAt ? new Date(t.createdAt).toLocaleDateString() : '-'}</td>
             <td>
                 <button class="btn btn-sm btn-outline" onclick="showTransaction('${t.id}')">View</button>
@@ -982,12 +1150,44 @@ async function loadTransactions() {
 }
 
 async function showTransaction(id) {
-    const tx = await apiGet(`/transactions/${id}`);
+    const [tx, delivery] = await Promise.all([
+        apiGet(`/transactions/${id}`),
+        apiGet(`/transactions/${id}/delivery`).catch(() => null),
+    ]);
     if (!tx) return;
     const modal = document.createElement('div');
     modal.className = 'modal-overlay';
     var buyerDisplay = tx.buyerName || tx.buyerEmail || tx.buyerPhone || 'Unknown';
     var sellerDisplay = tx.sellerName || tx.sellerEmail || tx.sellerPhone || 'Unknown';
+
+    // Full delivery-record view for ops: dispatch type, pickup station, courier
+    // tracking, still-waiting pings, IVR call refs, flag state — resolves dispatch
+    // complaints without guessing from the status badge.
+    var deliveryHtml = '';
+    if (delivery && delivery.status && delivery.status !== 'AwaitingDispatch') {
+        deliveryHtml = `<div class="section-header" style="margin-top:8px"><h4>Delivery Record</h4></div>
+            <div class="table-container" style="max-height:260px;overflow-y:auto">
+                <table>
+                    <thead><tr><th>Field</th><th>Value</th></tr></thead>
+                    <tbody>
+                        <tr><td class="dt-label">Status</td><td><span class="badge badge-${adminStatusColor(delivery.status)}">${escapeHtml(delivery.status)}</span></td></tr>
+                        <tr><td class="dt-label">Dispatch Type</td><td>${escapeHtml(delivery.dispatchType || '-')}</td></tr>
+                        <tr><td class="dt-label">Rider / Bus</td><td>${escapeHtml(delivery.riderOrBusName || '-')}${delivery.riderOrBusPhone ? ` (${escapeHtml(delivery.riderOrBusPhone)})` : ''}</td></tr>
+                        ${delivery.pickupStationName ? `<tr><td class="dt-label">Pickup Station</td><td>${escapeHtml(delivery.pickupStationName)}${delivery.pickupStationAddress ? ` — ${escapeHtml(delivery.pickupStationAddress)}` : ''}</td></tr>` : ''}
+                        ${delivery.formalCourierName ? `<tr><td class="dt-label">Courier</td><td>${escapeHtml(delivery.formalCourierName)}${delivery.formalCourierTrackingCode ? ` · ${escapeHtml(delivery.formalCourierTrackingCode)}` : ''}</td></tr>` : ''}
+                        ${delivery.handoffPhotoUrl ? `<tr><td class="dt-label">Handoff Photo</td><td><a href="${escapeHtml(delivery.handoffPhotoUrl)}" target="_blank" rel="noopener">View</a></td></tr>` : ''}
+                        <tr><td class="dt-label">Dispatched</td><td>${delivery.dispatchedAt ? new Date(delivery.dispatchedAt).toLocaleString() : '-'}</td></tr>
+                        <tr><td class="dt-label">Confirmed</td><td>${delivery.confirmedAt ? new Date(delivery.confirmedAt).toLocaleString() : '-'}</td></tr>
+                        <tr><td class="dt-label">Still-Waiting Pings</td><td>${delivery.stillWaitingPingCount || 0}${delivery.lastStillWaitingPing ? ` (last: ${new Date(delivery.lastStillWaitingPing).toLocaleString()})` : ''}</td></tr>
+                        ${delivery.pinAttemptCount > 0 || delivery.deliveryAttemptCount > 0 ? `<tr><td class="dt-label">Failed Code Attempts</td><td>${delivery.pinAttemptCount || 0} legacy / ${delivery.deliveryAttemptCount || 0} IVR</td></tr>` : ''}
+                        ${delivery.flaggedForReview ? `<tr><td class="dt-label">Flagged</td><td class="payout-failed">⚠ ${escapeHtml(delivery.flaggedReviewReason || 'Flagged for manual review')}</td></tr>` : ''}
+                        ${delivery.lockedReason ? `<tr><td class="dt-label">Locked</td><td>${escapeHtml(delivery.lockedReason)}</td></tr>` : ''}
+                        <tr><td class="dt-label">Reissues</td><td>${delivery.reissueCount || 0}${delivery.hasReissueAvailable ? ' (reissue available)' : ''}</td></tr>
+                    </tbody>
+                </table>
+            </div>`;
+    }
+
     var eventsHtml = (tx.events && tx.events.length > 0)
         ? tx.events.map(function(e) {
             return '<tr><td>' + new Date(e.createdAt).toLocaleString() + '</td><td>' + e.fromStatus + ' → ' + e.toStatus + '</td><td>' + (e.reason || '-') + '</td></tr>';
@@ -999,7 +1199,7 @@ async function showTransaction(id) {
             <h3>Transaction ${escapeHtml(tx.reference)}</h3>
             <div class="stats-grid" style="margin-bottom:16px">
                 <div class="stat-card"><div class="stat-label">Amount</div>₦${Number(tx.amount).toLocaleString()}</div>
-                <div class="stat-card"><div class="stat-label">Status</div><span class="badge badge-${displayStatus === 'Dispatched' ? 'green' : tx.status === 'Released' ? 'green' : tx.status === 'Pending' ? 'yellow' : tx.status === 'Cancelled' ? 'red' : 'blue'}">${escapeHtml(displayStatus)}</span></div>
+                <div class="stat-card"><div class="stat-label">Status</div><span class="badge badge-${adminStatusColor(displayStatus)}">${escapeHtml(displayStatus)}</span><div class="stat-sub">${tx.status !== displayStatus ? 'Raw: ' + escapeHtml(tx.status) : 'Transaction status'}</div></div>
                 <div class="stat-card"><div class="stat-label">Buyer</div>${escapeHtml(buyerDisplay)}</div>
                 <div class="stat-card"><div class="stat-label">Seller</div>${escapeHtml(sellerDisplay)}</div>
                 <div class="stat-card"><div class="stat-label">Currency</div>${escapeHtml(tx.currency || 'NGN')}</div>
@@ -1008,7 +1208,23 @@ async function showTransaction(id) {
                 <div class="stat-card"><div class="stat-label">Funded</div>${tx.fundedAt ? new Date(tx.fundedAt).toLocaleString() : '-'}</div>
                 <div class="stat-card"><div class="stat-label">Delivered</div>${tx.deliveredAt ? new Date(tx.deliveredAt).toLocaleString() : '-'}</div>
                 <div class="stat-card"><div class="stat-label">Released</div>${tx.releasedAt ? new Date(tx.releasedAt).toLocaleString() : '-'}</div>
+                ${tx.deliveryStatus && tx.deliveryStatus !== 'AwaitingDispatch' ? `<div class="stat-card"><div class="stat-label">Delivery</div><span class="badge badge-${adminStatusColor(tx.deliveryStatus)}">${escapeHtml(tx.deliveryStatus)}</span>${tx.riderName ? `<div class="stat-sub">${escapeHtml(tx.riderName)}${tx.riderPhone ? ' · ' + escapeHtml(tx.riderPhone) : ''}</div>` : ''}</div>` : ''}
             </div>
+            ${(tx.payoutTransferRef || tx.status === 'PayoutInitiated' || tx.status === 'PayoutSettled' || tx.status === 'PayoutFailed' || tx.status === 'Refunded') ? `
+            <div class="payout-disclosure" style="margin-bottom:16px">
+                <div class="payout-disclosure-title">
+                    ${tx.status === 'PayoutFailed' ? '⚠' : tx.status === 'PayoutSettled' ? '✓' : '⟳'} Payout / Refund
+                    <span class="badge badge-${adminStatusColor(tx.status)}">${escapeHtml(tx.status)}</span>
+                </div>
+                <div class="payout-disclosure-body">
+                    ${tx.payoutTransferRef ? `<div class="payout-row"><span class="stat-label">Transfer Ref</span><code>${escapeHtml(tx.payoutTransferRef)}</code></div>` : ''}
+                    ${tx.status === 'PayoutFailed' && tx.payoutFailedReason ? `<div class="payout-row payout-failed"><span class="stat-label">Failure Reason</span>${escapeHtml(tx.payoutFailedReason)}</div>` : ''}
+                    ${tx.payoutSettledAt ? `<div class="payout-row"><span class="stat-label">Settled</span>${new Date(tx.payoutSettledAt).toLocaleString()}</div>` : ''}
+                    ${tx.refundedAt ? `<div class="payout-row"><span class="stat-label">Refunded</span>${new Date(tx.refundedAt).toLocaleString()}</div>` : ''}
+                    ${!tx.payoutTransferRef && !tx.payoutSettledAt && !tx.payoutFailedReason && tx.status === 'Refunded' ? `<div class="payout-row"><span class="stat-label">Note</span>Refunded to the buyer — no payout transfer reference recorded.</div>` : ''}
+                </div>
+            </div>` : ''}
+            ${deliveryHtml}
             <div class="section-header" style="margin-top:8px"><h4>Event Timeline</h4></div>
             <div class="table-container" style="max-height:200px;overflow-y:auto">
                 <table>
@@ -1019,7 +1235,7 @@ async function showTransaction(id) {
             <div class="modal-actions" style="margin-top:12px">
                 <button class="btn btn-outline" onclick="this.closest('.modal-overlay').remove()">Close</button>
                 <button class="btn btn-sm btn-primary" onclick="this.closest('.modal-overlay').remove();manageSplits('${id}')">Manage Splits</button>
-                ${tx.status === 'Pending' ? `<button class="btn btn-danger" onclick="cancelTransaction('${id}')">Cancel</button>` : ''}
+                ${(tx.canCancel !== undefined ? tx.canCancel : ['Created', 'AwaitingFunding', 'Funded'].includes(tx.status)) ? `<button class="btn btn-danger" onclick="cancelTransaction('${id}')">Cancel</button>` : ''}
             </div>
         </div>`;
     document.body.appendChild(modal);
@@ -1333,7 +1549,11 @@ async function loadAuditTools() {
     const verifyHtml = verify
         ? `<div class="stat-card" id="auditVerifyCard" style="padding:14px;min-width:200px">
             <div class="stat-label">Hash-Chain Integrity</div>
-            <div class="stat-value" id="auditVerifyValue" style="font-size:18px;color:${verify.isValid ? 'var(--success)' : 'var(--danger)'}">${verify.isValid ? '✓ Verified' : '✗ MISMATCH'}</div>
+            <div class="stat-value" id="auditVerifyValue" style="font-size:18px;color:${verify.isValid ? 'var(--success)' : 'var(--danger)'};display:flex;align-items:center;gap:6px">
+                ${verify.isValid
+                    ? '<svg viewBox="0 0 24 24" style="width:16px;height:16px;fill:none;stroke:var(--success);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0"><circle cx="12" cy="12" r="10"/><polyline points="8.5 12.5 11 15 16 9"/></svg> Verified'
+                    : '<svg viewBox="0 0 24 24" style="width:16px;height:16px;fill:none;stroke:var(--danger);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg> MISMATCH'}
+            </div>
             <div class="stat-sub" id="auditVerifySub">${verify.verifiedRecords}/${verify.totalRecords} records verified</div>
            </div>`
         : '';
@@ -1342,9 +1562,15 @@ async function loadAuditTools() {
         <div class="stats-grid" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr));margin-bottom:16px">
             ${retentionHtml}${verifyHtml}
             <div class="stat-card" style="padding:14px;min-width:200px;display:flex;flex-direction:column;justify-content:center;gap:8px">
-                <button class="btn btn-primary btn-sm" onclick="exportAuditLogs()" style="justify-content:center">⬇ Export signed extract</button>
-                <button class="btn btn-outline btn-sm" onclick="openAuditExportVerify()" style="justify-content:center">🔎 Verify exported extract</button>
-                <button class="btn btn-outline btn-sm" onclick="reVerifyAuditChain()" style="justify-content:center">⟳ Re-verify chain</button>
+                <button class="btn btn-primary btn-sm" onclick="exportAuditLogs()" style="justify-content:center">
+                    <svg viewBox="0 0 24 24" style="width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;margin-right:6px"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>Export signed extract
+                </button>
+                <button class="btn btn-outline btn-sm" onclick="openAuditExportVerify()" style="justify-content:center">
+                    <svg viewBox="0 0 24 24" style="width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;margin-right:6px"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>Verify exported extract
+                </button>
+                <button class="btn btn-outline btn-sm" onclick="reVerifyAuditChain()" style="justify-content:center">
+                    <svg viewBox="0 0 24 24" style="width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;margin-right:6px"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>Re-verify chain
+                </button>
             </div>
         </div>`;
 }
@@ -1377,8 +1603,10 @@ async function reVerifyAuditChain() {
     if (!result) { toast('Verification failed', 'error'); return; }
     const valueEl = document.getElementById('auditVerifyValue');
     if (valueEl) {
-        valueEl.textContent = result.isValid ? '✓ Verified' : '✗ MISMATCH';
         valueEl.style.color = result.isValid ? 'var(--success)' : 'var(--danger)';
+        valueEl.innerHTML = result.isValid
+            ? '<svg viewBox="0 0 24 24" style="width:16px;height:16px;fill:none;stroke:var(--success);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0"><circle cx="12" cy="12" r="10"/><polyline points="8.5 12.5 11 15 16 9"/></svg> Verified'
+            : '<svg viewBox="0 0 24 24" style="width:16px;height:16px;fill:none;stroke:var(--danger);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg> MISMATCH';
     }
     const subEl = document.getElementById('auditVerifySub');
     if (subEl) subEl.textContent = `${result.verifiedRecords}/${result.totalRecords} records verified`;
@@ -1399,8 +1627,12 @@ async function openAuditExportVerify() {
                 produced by this server and not tampered with.
             </p>
             <div style="margin-bottom:16px;display:flex;gap:8px;flex-wrap:wrap">
-                <button class="btn btn-sm btn-outline" onclick="document.getElementById('auditExportFileInput').click()">📂 Open exported .json</button>
-                ${state.lastAuditExport ? `<button class="btn btn-sm btn-outline" onclick="fillAuditExportFromLast()">♻ Use last export</button>` : ''}
+                <button class="btn btn-sm btn-outline" onclick="document.getElementById('auditExportFileInput').click()">
+                    <svg viewBox="0 0 24 24" style="width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;margin-right:6px;vertical-align:middle"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>Open exported .json
+                </button>
+                ${state.lastAuditExport ? `<button class="btn btn-sm btn-outline" onclick="fillAuditExportFromLast()">
+                    <svg viewBox="0 0 24 24" style="width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;margin-right:6px;vertical-align:middle"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>Use last export
+                </button>` : ''}
                 <input type="file" id="auditExportFileInput" accept=".json,application/json" style="display:none" />
             </div>
             <div class="form-group">
@@ -2043,7 +2275,7 @@ async function loadApprovals() {
         main.innerHTML = `
             <div class="section-header"><h2>Pending Approvals</h2></div>
             <div class="card restricted-state">
-                <div style="font-size:40px;margin-bottom:12px">🔒</div>
+                <div style="font-size:40px;margin-bottom:12px"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg></div>
                 <h3 style="margin-bottom:8px">Access Restricted</h3>
                 <p class="text-muted" style="margin-bottom:16px;max-width:400px;margin-left:auto;margin-right:auto">
                     Your current role does not have the <strong>MakerChecker.Approve</strong> permission.
@@ -2493,7 +2725,10 @@ async function runMockEscrow() {
 
 async function runMockStep(step) {
     var labels = { fund: 'Funding', dispatch: 'Dispatching', deliver: 'Confirming Delivery' };
-    var endpoints = { fund: 'fund-escrow', dispatch: 'dispatch-rider', deliver: 'confirm-delivery' };
+    // The deliver step walks the REAL production rider-arrival flow through the mock
+    // IVR gateway (dispatch call → seller DTMF → InTransit → rider-is-here → buyer
+    // code entry) instead of jumping straight to the legacy direct-confirm path.
+    var endpoints = { fund: 'fund-escrow', dispatch: 'dispatch-rider', deliver: 'rider-confirm-delivery' };
     var progressEl = document.getElementById('mockProgress');
     if (progressEl) progressEl.innerHTML = '<p style="font-size:13px;text-align:center">' + (labels[step] || step) + '...</p>';
     var res = await apiPost('/mock/' + (endpoints[step] || step));
@@ -2812,6 +3047,7 @@ async function loadErrorEvents() {
 
     const items = (eventsRes && eventsRes.items) || [];
     state.totalCount = (eventsRes && eventsRes.totalCount) || 0;
+    state.errorEventItems = items;
     const trends = trendsRes;
 
     function sevBadge(s) {
@@ -2835,6 +3071,11 @@ async function loadErrorEvents() {
             (e.isResolved
                 ? '<span class="badge badge-green">Resolved</span>'
                 : '<button class="btn btn-sm btn-outline" onclick="resolveErrorEvent(\'' + e.id + '\')">Acknowledge</button>') +
+            '</td>' +
+            '<td>' +
+            '<button class="btn btn-sm btn-outline action-btn" title="View event details" aria-label="View event details" onclick="showErrorEventDetail(\'' + e.id + '\')">' +
+            '<svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg><span>View</span>' +
+            '</button>' +
             '</td>' +
             '</tr>';
     }).join('');
@@ -2898,8 +3139,8 @@ async function loadErrorEvents() {
         </div>
         <div class="table-container">
             <table>
-                <thead><tr><th>Severity</th><th>Source</th><th>Category</th><th>Message</th><th>Correlation ID</th><th>Time</th><th>Status</th></tr></thead>
-                <tbody>${rows.length > 0 ? rows : '<tr><td colspan="7" class="text-center text-muted">No error events found</td></tr>'}</tbody>
+                <thead><tr><th>Severity</th><th>Source</th><th>Category</th><th>Message</th><th>Correlation ID</th><th>Time</th><th>Status</th><th></th></tr></thead>
+                <tbody>${rows.length > 0 ? rows : '<tr><td colspan="8" class="text-center text-muted">No error events found</td></tr>'}</tbody>
             </table>
         </div>
         ${renderPagination()}`;
@@ -2948,4 +3189,109 @@ async function resolveErrorEvent(id) {
         toast('Error event acknowledged', 'success');
         loadErrorEvents();
     }
+}
+
+// ── Error event detail modal ────────────────────────────────────
+async function showErrorEventDetail(id) {
+    if (document.getElementById('errorEventDetailModal')) return; // avoid stacking duplicate modals
+
+    // Render immediately from the row data, then enrich with the full detail
+    // (including the stack trace) fetched from the detail endpoint.
+    var event = (state.errorEventItems || []).find(function(e) { return e.id === id; });
+    if (!event) {
+        toast('Event not found — refresh the list and try again', 'error');
+        return;
+    }
+
+    function fieldRow(label, value, mono) {
+        if (value === undefined || value === null || value === '') return '';
+        return '<div style="display:flex;gap:12px;padding:8px 0;border-bottom:1px solid var(--border);font-size:12px">' +
+            '<div style="flex:0 0 130px;color:var(--text-muted);font-weight:600">' + label + '</div>' +
+            '<div style="flex:1;word-break:break-word;' + (mono ? 'font-family:monospace;font-size:11px;' : '') + '">' +
+            escapeHtml(String(value)) + '</div></div>';
+    }
+
+    function renderDetail(e) {
+        return fieldRow('Event ID', e.id, true) +
+            fieldRow('Severity', e.severity) +
+            fieldRow('Source', e.source) +
+            fieldRow('Category', e.category) +
+            fieldRow('Message', e.message) +
+            fieldRow('Exception Type', e.exceptionType, true) +
+            fieldRow('HTTP Status', e.httpStatusCode) +
+            fieldRow('Correlation ID', e.correlationId, true) +
+            fieldRow('User ID', e.userId, true) +
+            fieldRow('Occurred At', e.createdAt ? new Date(e.createdAt).toLocaleString() : null) +
+            fieldRow('Status', e.isResolved ? 'Resolved' : 'Unresolved / Acknowledged') +
+            fieldRow('Resolved At', e.resolvedAt ? new Date(e.resolvedAt).toLocaleString() : null) +
+            fieldRow('Resolved By', e.resolvedBy) +
+            (e.stackTrace ? '<div style="padding:8px 0;border-bottom:1px solid var(--border)">' +
+                '<div style="color:var(--text-muted);font-weight:600;margin-bottom:6px">Stack Trace</div>' +
+                '<pre style="font-family:monospace;font-size:11px;white-space:pre-wrap;word-break:break-word;background:var(--bg);padding:10px;border-radius:6px;border:1px solid var(--border);margin:0">' +
+                escapeHtml(e.stackTrace) + '</pre></div>' : '');
+    }
+
+    var modal = document.createElement('div');
+    modal.className = 'modal-overlay';
+    modal.id = 'errorEventDetailModal';
+    modal.innerHTML = `
+        <div class="modal" style="max-width:680px">
+            <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:4px">
+                <h3 style="margin-bottom:4px">Error Event Details</h3>
+                <span class="badge badge-${event.severity === 'Critical' || event.severity === 'Error' ? 'red' : event.severity === 'Warning' ? 'yellow' : 'gray'}">${escapeHtml(event.severity)}</span>
+            </div>
+            <p class="text-muted" style="font-size:13px;margin-bottom:16px">${escapeHtml(event.source)} — ${escapeHtml(event.category)}</p>
+            <div id="errorEventDetailBody" style="max-height:60vh;overflow-y:auto;border:1px solid var(--border);border-radius:8px;padding:0 14px;background:var(--bg-card)">${renderDetail(event)}</div>
+            <div class="modal-actions" style="margin-top:16px">
+                <button class="btn btn-outline" onclick="copyErrorEventDetail('${event.id}')">
+                    <svg viewBox="0 0 24 24" style="width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle;margin-right:4px"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>Copy
+                </button>
+                <button class="btn btn-primary" onclick="this.closest('.modal-overlay').remove()">Close</button>
+            </div>
+        </div>`;
+    document.body.appendChild(modal);
+    modal.addEventListener('click', function (e) { if (e.target === modal) modal.remove(); });
+
+    // Enrich with the full detail (stack trace) — best-effort, non-blocking.
+    apiGet('/error-events/' + id).then(function(detail) {
+        if (!detail) return;
+        // Stash the enriched detail so the Copy button includes the stack trace.
+        state.errorEventDetail = detail;
+        var body = document.getElementById('errorEventDetailBody');
+        if (body) body.innerHTML = renderDetail(detail);
+    }).catch(function() {});
+}
+
+function copyErrorEventDetail(id) {
+    // Prefer the enriched detail (includes the stack trace); fall back to the row data.
+    var event = (state.errorEventDetail && state.errorEventDetail.id === id) ? state.errorEventDetail
+        : (state.errorEventItems || []).find(function(e) { return e.id === id; });
+    if (!event) return;
+    var lines = [
+        'Error Event: ' + event.id,
+        'Severity: ' + event.severity,
+        'Source: ' + event.source,
+        'Category: ' + event.category,
+        'Message: ' + event.message,
+        'Exception Type: ' + (event.exceptionType || '-'),
+        'Correlation ID: ' + (event.correlationId || '-'),
+        'HTTP Status: ' + (event.httpStatusCode || '-'),
+        'User ID: ' + (event.userId || '-'),
+        'Occurred At: ' + (event.createdAt ? new Date(event.createdAt).toLocaleString() : '-'),
+        'Status: ' + (event.isResolved ? 'Resolved' : 'Unresolved'),
+        'Resolved At: ' + (event.resolvedAt ? new Date(event.resolvedAt).toLocaleString() : '-'),
+        'Resolved By: ' + (event.resolvedBy || '-')
+    ];
+    if (event.stackTrace) lines.push('Stack Trace:\n' + event.stackTrace);
+    navigator.clipboard.writeText(lines.join('\n')).then(function() {
+        toast('Error event copied to clipboard', 'success');
+    }).catch(function() {
+        // Clipboard API unavailable (non-secure context) — fall back to execCommand.
+        var ta = document.createElement('textarea');
+        ta.value = lines.join('\n');
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); toast('Error event copied to clipboard', 'success'); } catch (e) { toast('Copy failed', 'error'); }
+        ta.remove();
+    });
 }

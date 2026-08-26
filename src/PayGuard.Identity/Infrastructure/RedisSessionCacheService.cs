@@ -51,7 +51,8 @@ public class RedisSessionCacheService
         string status,
         string? jti,
         DateTime? absoluteExpiresAt,
-        DateTime? idleExpiresAt)
+        DateTime? idleExpiresAt,
+        bool currentJtiLegacy = false)
     {
         var db = _redis.GetDatabase();
         var key = $"{SessionKeyPrefix}{sessionId:N}";
@@ -61,7 +62,8 @@ public class RedisSessionCacheService
             UserId = userId,
             Status = status,
             Jti = jti,
-            AbsoluteExpiresAt = absoluteExpiresAt
+            AbsoluteExpiresAt = absoluteExpiresAt,
+            CurrentJtiLegacy = currentJtiLegacy
         };
 
         // TTL = min of idle remaining, absolute remaining, or a sensible default
@@ -132,7 +134,8 @@ public class RedisSessionCacheService
                 UserId = session.UserId,
                 Status = session.Status,
                 Jti = session.CurrentJti,
-                AbsoluteExpiresAt = session.AbsoluteExpiresAt
+                AbsoluteExpiresAt = session.AbsoluteExpiresAt,
+                CurrentJtiLegacy = session.CurrentJtiLegacy
             };
 
             // Repopulate both indexes
@@ -188,7 +191,8 @@ public class RedisSessionCacheService
                 UserId = session.UserId,
                 Status = session.Status,
                 Jti = session.CurrentJti,
-                AbsoluteExpiresAt = session.AbsoluteExpiresAt
+                AbsoluteExpiresAt = session.AbsoluteExpiresAt,
+                CurrentJtiLegacy = session.CurrentJtiLegacy
             };
 
             var ttl = ComputeTtl(session.AbsoluteExpiresAt, session.IdleExpiresAt);
@@ -300,6 +304,15 @@ public class SessionCacheEntry
     public string Status { get; set; } = "Active";
     public string? Jti { get; set; }
     public DateTime? AbsoluteExpiresAt { get; set; }
+
+    /// <summary>
+    /// Mirrors UserSession.CurrentJtiLegacy — true when the stored jti may not
+    /// match a live token (pre-jti-fix session or unparseable jti). Carried in the
+    /// cache so the per-request middleware can self-heal: when the session check
+    /// passes with the token's real jti, the flag was a false positive and is
+    /// cleared in the DB (see PayGuard.Web Program.cs OnTokenValidated).
+    /// </summary>
+    public bool CurrentJtiLegacy { get; set; }
 
     /// <summary>
     /// Returns true if the session is Active AND has not exceeded its absolute lifetime.

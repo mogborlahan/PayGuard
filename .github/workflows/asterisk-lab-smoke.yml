@@ -1,0 +1,54 @@
+name: Asterisk Lab Smoke
+
+# Smoke-tests the self-hosted Asterisk IVR lab: config loads, core sounds are installed,
+# the shared spool works (a .call written by a peer container is dialed), audio resolves,
+# and the WebRTC/ARI endpoints are available. Uses only the asterisk image (never the full
+# .NET web build), so it runs in ~2 minutes.
+
+on:
+  push:
+    paths:
+      - 'asterisk-config/**'
+      - 'docker-compose.yml'
+      - 'scripts/verify-asterisk-lab.sh'
+      - 'src/PayGuard.Escrow/Services/AsteriskIvrGateway.cs'
+      - 'src/PayGuard.Escrow/Services/AsteriskWebRtcGateway.cs'
+      - 'src/PayGuard.Escrow/Services/AsteriskAriMonitor.cs'
+      - 'src/PayGuard.Escrow/Services/AsteriskAriEventParser.cs'
+      - 'src/PayGuard.Escrow/Infrastructure/DeliveryService.cs'
+      - '.github/workflows/asterisk-lab-smoke.yml'
+      - '.github/asterisk-smoke.compose.yml'
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Start Asterisk + spool writer
+        run: |
+          docker compose -f docker-compose.yml -f .github/asterisk-smoke.compose.yml \
+            up -d --build asterisk spool-writer
+
+      - name: Wait for Asterisk health
+        run: |
+          for i in $(seq 1 36); do
+            status=$(docker inspect -f '{{.State.Health.Status}}' payguard-asterisk 2>/dev/null || echo starting)
+            echo "health: $status (attempt $i)"
+            if [ "$status" = "healthy" ]; then exit 0; fi
+            sleep 5
+          done
+          docker logs payguard-asterisk 2>&1 | tail -60
+          exit 1
+
+      - name: Run lab verification
+        env:
+          SPOOL_WRITER_CONTAINER: payguard-spool-writer
+        run: bash scripts/verify-asterisk-lab.sh
+
+      - name: Upload Asterisk logs on failure
+        if: failure()
+        run: docker logs payguard-asterisk 2>&1 | tail -120

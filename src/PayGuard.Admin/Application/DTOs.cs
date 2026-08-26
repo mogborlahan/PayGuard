@@ -70,7 +70,37 @@ public record DashboardMetricsResult(
     decimal TotalTelephonyCost = 0,
     decimal MonthlyTelephonyCost = 0,
     int TotalTelephonyCalls = 0,
-    decimal AverageCostPerCall = 0);
+    decimal AverageCostPerCall = 0,
+    long PendingPayouts = 0,
+    decimal PendingPayoutVolume = 0,
+    decimal PendingEscrowVolume = 0,
+    // Live sessions with Status = Active. Counts ALL user types (admin sessions
+    // included) — an ops/security metric, not a user-count metric.
+    long ActiveSessions = 0);
+
+/// <summary>
+/// A single row in the admin Sessions view — the user's session with the active
+/// role it was minted for (the same ActiveRole that token refresh preserves),
+/// device/IP context, and lifecycle timestamps.
+/// </summary>
+public record UserSessionAdminResult(
+    Guid Id,
+    Guid UserId,
+    string Email,
+    string Name,
+    string? ActiveRole,
+    string Status,
+    string? DeviceLabel,
+    string? IpAddress,
+    DateTime CreatedAt,
+    DateTime LastActivityAt,
+    DateTime? IdleExpiresAt,
+    DateTime? AbsoluteExpiresAt,
+    DateTime? RevokedAt,
+    string? RevokedBy,
+    string? RevocationReason,
+    int RefreshTokenVersion,
+    bool CurrentJtiLegacy = false);
 
 public record DashboardTrendPoint(
     DateTime Date,

@@ -66,16 +66,45 @@ namespace PayGuard.Escrow.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("BuyerPin")
+                        .HasMaxLength(6)
+                        .HasColumnType("character varying(6)");
+
                     b.Property<DateTime?>("ConfirmedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int>("DeliveryAttemptCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("DeliveryCallRecordingUrl")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("DeliveryCallSid")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<string>("DeliveryPin")
                         .IsRequired()
                         .HasMaxLength(6)
                         .HasColumnType("character varying(6)");
+
+                    b.Property<int>("DispatchAttemptCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("DispatchCallRecordingUrl")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("DispatchCallSid")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime?>("DispatchConfirmedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("DispatchType")
                         .HasColumnType("integer");
@@ -98,6 +127,10 @@ namespace PayGuard.Escrow.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<string>("FullCodeHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<DateTime?>("HandoffPhotoTakenAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -111,6 +144,10 @@ namespace PayGuard.Escrow.Migrations
                     b.Property<DateTime?>("InformalAcknowledgedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("LockedReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<string>("PickupStationAddress")
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
@@ -122,6 +159,12 @@ namespace PayGuard.Escrow.Migrations
                     b.Property<int>("PinAttemptCount")
                         .HasColumnType("integer");
 
+                    b.Property<int>("ReissueCount")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("ReissuedFromId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("RiderOrBusName")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -131,6 +174,10 @@ namespace PayGuard.Escrow.Migrations
                         .IsRequired()
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
+
+                    b.Property<string>("SellerPin")
+                        .HasMaxLength(6)
+                        .HasColumnType("character varying(6)");
 
                     b.Property<int>("Status")
                         .HasColumnType("integer");
@@ -151,12 +198,114 @@ namespace PayGuard.Escrow.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("DeliveryCallSid");
+
+                    b.HasIndex("DispatchCallSid");
+
                     b.HasIndex("RiderOrBusPhone");
 
                     b.HasIndex("TransactionId")
                         .IsUnique();
 
                     b.ToTable("delivery_records", "escrow");
+                });
+
+            modelBuilder.Entity("PayGuard.Escrow.Domain.IvrCallLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("CallDurationMs")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DeliveryRecordId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Direction")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("DisclosurePlayed")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("DtmfEnteredHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("FromNumber")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<int>("Leg")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("ProviderCallSid")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("RecordingUrl")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<int>("Result")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ToNumber")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.HasIndex("DeliveryRecordId");
+
+                    b.HasIndex("ProviderCallSid");
+
+                    b.ToTable("ivr_call_logs", "escrow");
+                });
+
+            modelBuilder.Entity("PayGuard.Escrow.Domain.IvrRateLimitCounter", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("CallCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("MismatchCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("WindowStart")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("WindowType")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WindowStart", "WindowType");
+
+                    b.ToTable("ivr_rate_limit_counters", "escrow");
                 });
 
             modelBuilder.Entity("PayGuard.Escrow.Domain.LedgerEntry", b =>
@@ -365,6 +514,167 @@ namespace PayGuard.Escrow.Migrations
                     b.ToTable("rider_reputation", "escrow");
                 });
 
+            modelBuilder.Entity("PayGuard.Escrow.Domain.RuleDefinition", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("FromStatusCode")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsOverride")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<int>("ToStatusCode")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("TransitionName")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UpdatedBy")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FromStatusCode", "TransitionName")
+                        .HasFilter("\"IsEnabled\" = true");
+
+                    b.ToTable("rule_definitions", "escrow");
+                });
+
+            modelBuilder.Entity("PayGuard.Escrow.Domain.SplitInstruction", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid>("BeneficiaryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Label")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<decimal>("Percentage")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
+
+                    b.Property<DateTime?>("ProcessedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<Guid>("TransactionId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Status");
+
+                    b.HasIndex("TransactionId");
+
+                    b.ToTable("split_instructions", "escrow");
+                });
+
+            modelBuilder.Entity("PayGuard.Escrow.Domain.TelephonyCostLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal?>("ActualCost")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<int>("CallDurationMs")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("CallSid")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)");
+
+                    b.Property<Guid>("DeliveryRecordId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("EstimatedCost")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<int>("Leg")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<decimal>("RatePerMinute")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CallSid");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.HasIndex("DeliveryRecordId");
+
+                    b.HasIndex("Provider");
+
+                    b.ToTable("telephony_cost_logs", "escrow");
+                });
+
             modelBuilder.Entity("PayGuard.Escrow.Domain.Transaction", b =>
                 {
                     b.Property<Guid>("Id")
@@ -501,6 +811,17 @@ namespace PayGuard.Escrow.Migrations
                     b.HasIndex("TransactionId");
 
                     b.ToTable("transaction_events", "escrow");
+                });
+
+            modelBuilder.Entity("PayGuard.Escrow.Domain.SplitInstruction", b =>
+                {
+                    b.HasOne("PayGuard.Escrow.Domain.Transaction", "Transaction")
+                        .WithMany()
+                        .HasForeignKey("TransactionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Transaction");
                 });
 
             modelBuilder.Entity("PayGuard.Escrow.Domain.TransactionEvent", b =>

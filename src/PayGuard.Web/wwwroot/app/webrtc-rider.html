@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PayGuard — WebRTC Rider (IVR Lab)</title>
+<style>
+  :root { color-scheme: dark; }
+  body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:#0e1420; color:#e6ecf5; margin:0; padding:24px; }
+  .card { max-width:640px; margin:0 auto; background:#161e2e; border:1px solid #263449; border-radius:14px; padding:24px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  p.sub { color:#8fa3bf; font-size:13px; margin:0 0 20px; line-height:1.6; }
+  label { display:block; font-size:12px; text-transform:uppercase; letter-spacing:.4px; color:#8fa3bf; margin:14px 0 6px; }
+  input[type=text], input[type=password] { width:100%; box-sizing:border-box; background:#0e1420; border:1px solid #2c3e58; color:#e6ecf5; border-radius:8px; padding:10px 12px; font-size:14px; }
+  button { background:#2f81f7; color:#fff; border:0; border-radius:8px; padding:10px 16px; font-size:14px; font-weight:600; cursor:pointer; margin-right:8px; margin-top:6px; }
+  button.secondary { background:#263449; }
+  button:disabled { opacity:.4; cursor:not-allowed; }
+  .status { margin-top:16px; padding:10px 12px; border-radius:8px; background:#0e1420; border:1px solid #2c3e58; font-size:13px; }
+  .status.ok { border-color:#2e7d32; color:#a5d6a7; }
+  .status.err { border-color:#c62828; color:#ef9a9a; }
+  .log { margin-top:14px; background:#0b1019; border:1px solid #1f2b3f; border-radius:8px; padding:10px; font-family:ui-monospace, Consolas, monospace; font-size:12px; max-height:200px; overflow:auto; white-space:pre-wrap; color:#9fc6ff; }
+  .auto { display:flex; align-items:center; gap:8px; margin-top:14px; font-size:13px; color:#c3d2e6; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>PayGuard — WebRTC Rider (dev)</h1>
+  <p class="sub">In-browser rider handset for the self-hosted Asterisk lab. No softphone install —
+  register here over WebSocket, then when PayGuard places the announce-only verification call, answer
+  and read the announced code to the seller/buyer. Works when the IVR provider is set to
+  <b>asterisk</b> (endpoint <code>webrtc-rider</code>) or <b>webrtc</b>.</p>
+
+  <label>SIP WS server</label>
+  <input type="text" id="ws" value="ws://localhost:5061/ws">
+  <label>Username</label>
+  <input type="text" id="user" value="webrtc-rider">
+  <label>Password</label>
+  <input type="password" id="pass" value="testpassword">
+  <label>Display name</label>
+  <input type="text" id="display" value="PayGuard Rider">
+
+  <button id="register">Register</button>
+  <button id="unregister" class="secondary" disabled>Unregister</button>
+  <button id="answer" class="secondary" disabled>Answer</button>
+  <button id="hangup" class="secondary" disabled>Hang up</button>
+
+  <div class="auto"><input type="checkbox" id="autoanswer" checked><label for="autoanswer" style="margin:0;text-transform:none;letter-spacing:0">Auto-answer incoming calls</label></div>
+
+  <div class="status" id="status">Idle.</div>
+  <div class="log" id="log"></div>
+</div>
+
+<script src="https://unpkg.com/sip.js@0.21.2/dist/sip.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var $ = function (id) { return document.getElementById(id); };
+  var logEl = $('log'), statusEl = $('status');
+  var ua = null, session = null;
+
+  function log(msg) { logEl.textContent += '[' + new Date().toISOString().slice(11, 19) + '] ' + msg + '\n'; }
+  function status(msg, kind) { statusEl.textContent = msg; statusEl.className = 'status' + (kind ? ' ' + kind : ''); }
+
+  function buildUa() {
+    var ws = $('ws').value.trim();
+    var user = $('user').value.trim();
+    var pass = $('pass').value;
+    var display = $('display').value.trim() || user;
+    return new SIP.UA({
+      uri: user + '@' + ws.replace(/^wss?:\/\//, '').replace(/\/ws.*$/, ''),
+      wsServers: [ws],
+      authorizationUser: user,
+      password: pass,
+      displayName: display,
+      register: true,
+      sessionDescriptionHandlerFactoryOptions: { constraints: { audio: true, video: false } },
+      log: { level: 'error' }
+    });
+  }
+
+  $('register').onclick = function () {
+    if (ua) { log('Already registered.'); return; }
+    try {
+      ua = buildUa();
+    } catch (e) { status('Invalid configuration: ' + e.message, 'err'); return; }
+
+    ua.on('registered', function () { status('Registered with Asterisk.', 'ok'); log('SIP registered.'); setButtons(true); });
+    ua.on('unregistered', function () { status('Unregistered.', 'ok'); log('SIP unregistered.'); setButtons(false); });
+    ua.on('registrationFailed', function (cause) { status('Registration failed: ' + (cause && cause.cause), 'err'); log('Registration failed: ' + JSON.stringify(cause)); });
+    ua.on('disconnected', function () { status('Disconnected from WS.', 'err'); log('WS disconnected.'); });
+
+    ua.on('invite', function (incoming) {
+      session = incoming;
+      status('Incoming verification call from PayGuard...', 'ok');
+      log('Incoming call: ' + incoming.remoteIdentity.uri.toString());
+      if ($('autoanswer').checked) { answer(); }
+    });
+
+    ua.start();
+    status('Connecting to ' + $('ws').value + ' ...');
+  };
+
+  $('unregister').onclick = function () { if (ua) { ua.stop(); ua = null; setButtons(false); } };
+  window.answer = function () {
+    if (!session) return;
+    session.accept();
+    status('Call connected — listen for the announced code, then relay it.', 'ok');
+    log('Call accepted.');
+    $('hangup').disabled = false;
+  };
+  window.hangup = function () {
+    if (session) { session.bye(); session = null; status('Call ended.', 'ok'); log('Call ended.'); $('hangup').disabled = true; }
+  };
+  $('answer').onclick = answer;
+  $('hangup').onclick = hangup;
+
+  function setButtons(registered) {
+    $('register').disabled = registered;
+    $('unregister').disabled = !registered;
+    $('answer').disabled = !registered;
+  }
+})();
+</script>
+</body>
+</html>

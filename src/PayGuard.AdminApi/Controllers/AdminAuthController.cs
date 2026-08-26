@@ -128,8 +128,8 @@ public class AdminAuthController : Controller
         if (string.IsNullOrWhiteSpace(request.CurrentPassword))
             return BadRequest(new ErrorResponse("Current password is required.", 400));
 
-        if (string.IsNullOrWhiteSpace(request.NewPassword) || request.NewPassword.Length < 8)
-            return BadRequest(new ErrorResponse("New password must be at least 8 characters.", 400));
+        if (string.IsNullOrWhiteSpace(request.NewPassword) || request.NewPassword.Length < 12)
+            return BadRequest(new ErrorResponse("New password must be at least 12 characters with uppercase, lowercase, digit, and special character.", 400));
 
         if (request.NewPassword == request.CurrentPassword)
             return BadRequest(new ErrorResponse("New password must be different from the current password.", 400));

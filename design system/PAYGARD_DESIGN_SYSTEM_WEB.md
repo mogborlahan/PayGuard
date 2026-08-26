@@ -316,10 +316,21 @@ Hover: `--border-light`, `--bg-card-hover`
 Status → Badge mapping:
 - Pending/AwaitingFunding → yellow
 - Funded/InProgress → blue (buyer) / green (seller)
+- Delivery sub-states → DispatchPinIssued/DispatchCallInProgress/RiderArrived/DeliveryCallInProgress → yellow; InTransit/DispatchConfirmed → green
 - Delivered → purple
 - Released/Completed → green
 - Cancelled/Rejected → red
+- Delivery lock/overdue → red (DispatchLocked/DeliveryLocked/DeliveryOverdue)
 - Dispatched → blue
+
+#### Delivery IVR code flow (6+6 split)
+
+Every physical-delivery escrow mints a single random **12-digit code** split 6+6 — each party only ever sees their own half:
+
+- **Seller handoff (dispatch leg):** after the delivery form is completed, the app places an outbound call to the dispatch (rider/bus) announcing the **first 6 digits**. The seller enters that code in the app → verified → the **Dispatch** action completes dispatch and the item moves to InTransit.
+- **Buyer arrival (delivery leg):** when the dispatch arrives, the buyer taps **Rider Arrived**, placing an outbound call that announces the **last 6 digits**. The buyer enters that code in the app → verified → **Package Received** completes delivery and releases funds.
+
+The UI only reveals the half for the active leg (`sellerPin` at DispatchPinIssued, `buyerPin` at RiderArrived); the full code is stored solely as a SHA-256 hash (`FullCodeHash`). With the Mock IVR gateway both halves are the fixed code `111111` so the whole flow is exercisable end-to-end in dev.
 
 ### 5.7 Forms
 

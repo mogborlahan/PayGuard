@@ -4,12 +4,14 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moq;
 using PayGuard.Identity.Domain;
 using PayGuard.Escrow.Application;
 using PayGuard.Escrow.Infrastructure;
+using PayGuard.Payments.Infrastructure;
 using PayGuard.Notifications.Infrastructure;
 using PayGuard.Shared.Abstractions;
 using PayGuard.Shared.DTOs;
@@ -56,10 +58,24 @@ public class TransactionsControllerTests
 
     private TransactionsController CreateController()
     {
+        // The controller cancels the linked payment link when a transaction is cancelled.
+        // A mock service is fine — the cancellation hook is best-effort bookkeeping.
+        var linkConfig = new Mock<IConfiguration>();
+        linkConfig.Setup(c => c["PaymentLink:SigningKey"]).Returns("test-signing-key-for-unit-tests");
+        var feeConfigProvider = new AdapterConfigurationProvider(_ => Task.FromResult<string?>(null));
+        var paymentLinkService = new Mock<PaymentLinkService>(
+            Mock.Of<PayGuard.Payments.Application.IPaymentLinkRepository>(),
+            Mock.Of<PayGuard.Shared.Abstractions.IEventBus>(),
+            linkConfig.Object,
+            feeConfigProvider,
+            Mock.Of<ILogger<PaymentLinkService>>());
+
         var controller = new TransactionsController(
             _escrowService.Object,
             _hubContext.Object,
-            CreateUserManagerMock().Object);
+            CreateUserManagerMock().Object,
+            paymentLinkService.Object,
+            Mock.Of<ILogger<TransactionsController>>());
 
         // Set the user principal with an admin user ID claim
         var identity = new System.Security.Claims.ClaimsIdentity(new[]

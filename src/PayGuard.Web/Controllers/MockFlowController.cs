@@ -12,6 +12,7 @@ using PayGuard.Identity.Domain;
 using PayGuard.Shared.DTOs;
 using PayGuard.Shared.Enums;
 using PayGuard.Shared.Infrastructure;
+using PayGuard.Shared.MockData;
 using PayGuard.Web.Hubs;
 using PayGuard.Web.Infrastructure;
 using PayGuard.Web.Middleware;
@@ -36,14 +37,13 @@ public class MockFlowController : BaseController
     private readonly DisputeService _disputeService;
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly IHubContext<TransactionHub> _hubContext;
-    private readonly ILogger<MockFlowController> _logger;
-
-    private const string MockPassword = "Test@123";
-    // Realistic mock identity names (per product decision): NIN/BVN profiles use
-    // real-looking names instead of "Mock User". Mock users mirror those profiles.
-    private static readonly (string Email, string First, string Last, string Role)[] MockUsers = [
-        ("mock.seller@payguard.test", "Emeka", "Nwosu", "Seller"),
-        ("mock.buyer@payguard.test", "Chioma", "Adeyemi", "Buyer"),
+    private readonly ILogger<MockFlowController> _logger;    private const string MockPassword = "Test@123!Abc"; // Must meet 12-char Identity password policy
+    // Mock counterparty users drawn from the shared MockProfiles so names match
+    // NIN/BVN/account verification end-to-end. ProfileIndex maps to MockProfiles.Profiles[].
+    private static readonly (string Email, string First, string Last, string Role, int ProfileIndex)[] MockUsers =
+    [
+        (MockProfiles.Profiles[2].Email, MockProfiles.Profiles[2].FirstName, MockProfiles.Profiles[2].LastName, "Seller", 2),  // Emeka Okonkwo
+        (MockProfiles.Profiles[1].Email, MockProfiles.Profiles[1].FirstName, MockProfiles.Profiles[1].LastName, "Buyer", 1),   // Chiamaka Eze
     ];
 
     public MockFlowController(
@@ -70,21 +70,23 @@ public class MockFlowController : BaseController
         var user = await _userManager.FindByEmailAsync(email);
         if (user is not null) return user;
 
+        // Look up the matching shared profile by index for consistent phone, bank details
+        var match = MockUsers.FirstOrDefault(u => u.Email == email, MockUsers[0]);
+        var profile = MockProfiles.Profiles[match.ProfileIndex];
+
         user = new ApplicationUser
         {
             Id = Guid.NewGuid(),
-            UserName = email,
+            UserName = profile.Username,
             Email = email,
             FirstName = firstName,
             LastName = lastName,
             EmailConfirmed = true,
-            PhoneNumber = "0901234567" + RandomNumberGenerator.GetInt32(0, 9),
+            PhoneNumber = profile.Phone,
             UserType = UserType.Backend,
             CreatedAt = DateTime.UtcNow,
             KYCStatus = KYCStatus.Verified,
             TrustScore = 70,
-            // Verification-complete mock user: mint Escrow IDs + verified flags so
-            // profile/verification-status responses expose the IDs (gated on completeness).
             EscrowId = EscrowIdGenerator.Generate(),
             BuyerEscrowId = EscrowIdGenerator.Generate(),
             NinVerified = true,
@@ -92,9 +94,9 @@ public class MockFlowController : BaseController
             FaceMatched = true,
             EmailVerified = true,
             PhoneVerified = true,
-            BankName = "GTBank",
-            BankAccountNumber = "0123456789",
-            BankAccountName = $"{firstName} {lastName}"
+            BankName = profile.BankName,
+            BankAccountNumber = profile.BankAccount,
+            BankAccountName = profile.FullName()
         };
 
         var createResult = await _userManager.CreateAsync(user, MockPassword);
@@ -140,7 +142,7 @@ public class MockFlowController : BaseController
     public async Task<IActionResult> GetCounterparties()
     {
         var counterparties = new List<object>();
-        foreach (var (email, first, last, role) in MockUsers)
+        foreach (var (email, first, last, role, _) in MockUsers)
         {
             var user = await _userManager.FindByEmailAsync(email);
             if (user is null)
@@ -176,8 +178,11 @@ public class MockFlowController : BaseController
             ? $"[{request.Category ?? "Mock"}] {request.Description}"
             : "[Mock] iPhone 14 Pro Max 256GB — Brand new sealed";
 
-        var mockSeller = await EnsureMockUserAsync("mock.seller@payguard.test", "Mock", "Seller", "Seller");
-        var mockBuyer = await EnsureMockUserAsync("mock.buyer@payguard.test", "Mock", "Buyer", "Buyer");
+        // Use shared MockProfiles for consistent names across NIN/BVN/account
+        var sellerProfile = MockUsers.First(u => u.Role == "Seller");
+        var buyerProfile = MockUsers.First(u => u.Role == "Buyer");
+        var mockSeller = await EnsureMockUserAsync(sellerProfile.Email, sellerProfile.First, sellerProfile.Last, "Seller");
+        var mockBuyer = await EnsureMockUserAsync(buyerProfile.Email, buyerProfile.First, buyerProfile.Last, "Buyer");
 
         var (buyerId, sellerId) = request.AsBuyer
             ? (userId, mockSeller.Id)

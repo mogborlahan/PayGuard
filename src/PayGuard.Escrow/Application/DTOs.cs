@@ -61,7 +61,43 @@ public record TransactionResult(
     /// </summary>
     public string DisplayStatus { get; init; } = string.Empty;
 
+    // ── Capability flags (computed server-side) ────────────────────────────
+    // Clients consume these instead of hardcoding status lists, so business rules
+    // live in one place (the escrow service / F# state machine). Role checks
+    // (am I the buyer/seller?) remain a client/auth concern.
+
+    /// <summary>True when no further user action is possible (money-state is final).</summary>
+    public bool IsTerminal { get; init; }
+
+    /// <summary>True when the status permits cancellation (Created/AwaitingFunding/Funded).</summary>
+    public bool CanCancel { get; init; }
+
+    /// <summary>
+    /// True when the status permits opening a dispute — ONLY after a successful delivery
+    /// (Delivered). Never shown before the item was dispatched (Funded) or while it is
+    /// still in transit (InProgress).
+    /// </summary>
+    public bool CanDispute { get; init; }
+
+    /// <summary>True when the buyer can fund the escrow (AwaitingFunding).</summary>
+    public bool CanFund { get; init; }
+
+    /// <summary>True when the seller can release funds (Delivered).</summary>
+    public bool CanRelease { get; init; }
+
+    /// <summary>True when the seller can dispatch the item (Funded).</summary>
+    public bool CanDispatch { get; init; }
+
+    /// <summary>
+    /// True when the buyer can confirm delivery right now (delivery is in a
+    /// confirmable window — DispatchSubmitted, DispatchPinIssued, or RiderArrived).
+    /// Mirrors DeliveryRecord.CanConfirmDeliveryNow so list views can show a
+    /// Confirm quick action without fetching the delivery record.
+    /// </summary>
+    public bool CanConfirmDelivery { get; init; }
+
     // Delivery info — populated when a delivery record exists
+    public string? DeliveryStatus { get; init; }
     public string? RiderName { get; init; }
     public string? RiderPhone { get; init; }
 };
@@ -99,6 +135,40 @@ public record TransactionDetailResult(
     /// with a delivery that has been submitted). Falls back to raw Status otherwise.
     /// </summary>
     public string DisplayStatus { get; init; } = string.Empty;
+
+    /// <summary>
+    /// Payout transfer reference (e.g. Paystack transfer ref) — populated for refunded
+    /// and released transactions. Shown on the buyer's detail screen so they can track
+    /// a refund back to their bank account.
+    /// </summary>
+    public string? PayoutTransferRef { get; init; }
+
+    /// <summary>Set once the refund/release payout is confirmed settled by the provider.</summary>
+    public DateTime? PayoutSettledAt { get; init; }
+
+    /// <summary>Populated when the refund/release payout was rejected by the provider.</summary>
+    public string? PayoutFailedReason { get; init; }
+
+    // ── Capability flags (computed server-side) ────────────────────────────
+    // Same contract as TransactionResult — clients never hardcode status lists.
+    public bool IsTerminal { get; init; }
+    public bool CanCancel { get; init; }
+
+    /// <summary>
+    /// True only after a successful delivery (Delivered) — see <see cref="TransactionResult.CanDispute"/>.
+    /// </summary>
+    public bool CanDispute { get; init; }
+    public bool CanFund { get; init; }
+    public bool CanRelease { get; init; }
+    public bool CanDispatch { get; init; }
+
+    /// <summary>True when the buyer can confirm delivery right now (mirrors CanConfirmDeliveryNow).</summary>
+    public bool CanConfirmDelivery { get; init; }
+
+    // Delivery info — populated when a delivery record exists (used by admin ops)
+    public string? DeliveryStatus { get; init; }
+    public string? RiderName { get; init; }
+    public string? RiderPhone { get; init; }
 };
 
 public record EventResult(
@@ -228,7 +298,8 @@ public record RiderReputationResult(
 // ── IVR-Based Delivery Commands ─────────────────────────────────────
 
 /// <summary>
-/// Seller triggers an outbound IVR call to the rider for dispatch confirmation.
+/// Seller triggers the outbound handoff call to the rider/bus for dispatch confirmation.
+/// The call announces the seller's first 6 split digits; the seller enters them in the app.
 /// </summary>
 public record TriggerDispatchCallCommand(
     Guid TransactionId,
@@ -242,12 +313,50 @@ public record TriggerDeliveryCallCommand(
     Guid BuyerId);
 
 /// <summary>
+/// Buyer acknowledges the rider has arrived ("Rider arrived") — the delivery service places
+/// an outbound call to the rider announcing the buyer's 6-digit delivery code, which the rider then
+/// reads to the buyer in person.
+/// </summary>
+public record RiderIsHereCommand(
+    Guid TransactionId,
+    Guid BuyerId);
+
+/// <summary>
+/// Buyer asks the system to re-place the outbound rider-arrival call ("re-announce the code")
+/// when the rider missed the first call / the buyer didn't hear the code. Keeps the delivery
+/// in RiderArrived (no state change) — it only re-announces the SAME buyer code.
+/// </summary>
+public record ReAnnounceRiderCodeCommand(
+    Guid TransactionId,
+    Guid BuyerId);
+
+/// <summary>
 /// Verifies DTMF digits entered during an IVR call (for both dispatch and delivery legs).
 /// </summary>
 public record VerifyIvrDtmfCommand(
     string CallSid,
     string DtmfDigits,
     bool IsDispatchLeg);
+
+/// <summary>
+/// Seller confirms the dispatch AFTER the dispatch code was verified (two-step flow):
+/// step 1 verifies the code (delivery → DispatchConfirmed), step 2 (this command) completes
+/// the dispatch by moving the delivery to InTransit. The confirmation button only appears
+/// after a successful code verification.
+/// </summary>
+public record ConfirmDispatchCommand(
+    Guid TransactionId,
+    Guid SellerId);
+
+/// <summary>
+/// Buyer verifies the rider-announced delivery code WITHOUT completing the delivery
+/// (two-step flow): a successful verification moves the delivery to DeliveryConfirmed,
+/// after which the app reveals the "Package Received" button that completes the handoff.
+/// </summary>
+public record VerifyDeliveryCodeCommand(
+    Guid TransactionId,
+    Guid BuyerId,
+    string Code);
 
 /// <summary>
 /// Reissues a locked delivery record with a new PIN code.
@@ -259,7 +368,7 @@ public record ReissueDeliveryCommand(
 // ── IVR DTOs ───────────────────────────────────────────────────────-
 
 /// <summary>
-/// Result of dispatching the IVR call to the rider.
+/// Result of dispatching the handoff call to the rider.
 /// </summary>
 public record DispatchIvrResult(
     string CallSid,

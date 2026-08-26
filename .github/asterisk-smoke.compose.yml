@@ -1,0 +1,16 @@
+# CI override for the Asterisk lab smoke test (.github/workflows/asterisk-lab-smoke.yml).
+#
+# Adds a lightweight alpine sidecar that plays the role payguard-web plays in dev:
+# writing .call files into the shared asterisk_spool volume. This lets the smoke run
+# without building the full .NET web image.
+services:
+  spool-writer:
+    image: alpine:3
+    container_name: payguard-spool-writer
+    command: ["tail", "-f", "/dev/null"]
+    volumes:
+      - asterisk_spool:/var/spool/asterisk
+    depends_on:
+      asterisk:
+        condition: service_started
+    restart: "no"

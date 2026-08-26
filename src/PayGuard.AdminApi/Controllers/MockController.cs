@@ -284,6 +284,137 @@ public class MockController : AdminBaseController
     }
 
     /// <summary>
+    /// Confirm delivery by walking the REAL production flow through the mock IVR gateway:
+    ///   1. trigger-dispatch-call (outbound mock call to rider)
+    ///   2. verify the seller's 6-digit dispatch code via DTMF → delivery moves to InTransit
+    ///   3. rider-is-here (outbound call to rider announcing the buyer's delivery code) → RiderArrived
+    ///   4. confirm-delivery with the buyer's 6-digit code (what the rider reads to the buyer)
+    /// This keeps admin E2E testing in sync with the production rider-arrival flow instead of
+    /// jumping straight to the legacy direct-confirm path.
+    /// </summary>
+    [HttpPost("rider-confirm-delivery")]
+    [Authorize(Policy = Permissions.SystemConfigEdit)]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> RiderConfirmDelivery([FromBody] MockConfirmRequest request)
+    {
+        var adminId = GetUserId();
+
+        if (!request.TransactionId.HasValue || request.TransactionId == Guid.Empty)
+            return BadRequest(new ErrorResponse("Transaction ID is required", 400));
+
+        var txnId = request.TransactionId.Value;
+
+        var txnResult = await _escrowService.GetTransactionAsync(txnId);
+        if (txnResult.IsFailure || txnResult.Value is null)
+            return BadRequest(new ErrorResponse($"Transaction not found: {txnId}", 400));
+
+        var buyerId = txnResult.Value.BuyerId;
+        var steps = new List<object>();
+
+        var (flowError, confirmSteps) = await RunRiderConfirmFlowAsync(txnId, txnResult.Value.SellerId, buyerId);
+        if (flowError is not null)
+            return BadRequest(new ErrorResponse(flowError, 400));
+
+        steps.AddRange(confirmSteps);
+
+        _logger.LogInformation("[MOCK] Rider-flow delivery confirmed for Txn {Txn} by admin {AdminId}", txnId, adminId);
+        await LogAsync(adminId, "MockRiderConfirmDelivery", "Delivery", txnId.ToString(),
+            "Mock delivery confirmed through the rider-arrival flow (rider-is-here → code entry)");
+
+        return Ok(new
+        {
+            success = true,
+            message = $"Delivery confirmed through the rider-arrival flow for transaction {txnId}.",
+            transactionId = txnId,
+            status = "delivered",
+            confirmedAt = DateTime.UtcNow,
+            steps
+        });
+    }
+
+    /// <summary>
+    /// Walks a delivery through the REAL production confirm flow via the mock IVR gateway:
+    /// dispatch call → seller DTMF → InTransit → rider-is-here (buyer code announced) →
+    /// confirm with the buyer's 6-digit code. Returns an error string (or null on success)
+    /// and the step descriptions for the response.
+    /// </summary>
+    private async Task<(string? Error, List<object> Steps)> RunRiderConfirmFlowAsync(Guid txnId, Guid sellerId, Guid buyerId)
+    {
+        var steps = new List<object>();
+
+        var delivery = await _deliveryService.GetDeliveryByTransactionAsync(txnId);
+        if (delivery is null)
+            return ("No delivery record found — run mock dispatch first.", steps);
+
+        // ── Step 1: dispatch IVR leg (if not already in transit) ─────
+        if (delivery.Status == "DispatchPinIssued")
+        {
+            var callResult = await _deliveryService.TriggerDispatchCallAsync(new TriggerDispatchCallCommand(txnId, sellerId));
+            if (callResult.IsFailure)
+                return ($"Dispatch call failed: {callResult.Error}", steps);
+
+            steps.Add(new { step = 1, action = "Dispatch call placed", callSid = callResult.Value!.CallSid });
+
+            var dtmf = await _deliveryService.VerifyDtmfAsync(new VerifyIvrDtmfCommand(
+                callResult.Value!.CallSid, callResult.Value.SellerPin, IsDispatchLeg: true));
+            if (dtmf.IsFailure || !(dtmf.Value?.IsMatch ?? false))
+                return ($"Dispatch DTMF verification failed: {dtmf.Value?.Message ?? dtmf.Error}", steps);
+
+            // Two-step flow: the code is verified first (DispatchConfirmed); the seller then
+            // taps "Dispatch" (confirm-dispatch) which moves the item to InTransit.
+            var confirmDispatch = await _deliveryService.ConfirmDispatchAsync(new ConfirmDispatchCommand(txnId, sellerId));
+            if (confirmDispatch.IsFailure)
+                return ($"Dispatch confirmation failed: {confirmDispatch.Error}", steps);
+
+            steps.Add(new { step = 2, action = "Dispatch code verified + Dispatch confirmed — item in transit" });
+            delivery = await _deliveryService.GetDeliveryByTransactionAsync(txnId);
+        }
+        // Mid-two-step resume: the code was already verified (DispatchConfirmed) but the
+        // seller's "Dispatch" tap never happened — complete it here so the admin flow can
+        // still walk the delivery leg instead of erroring on the InTransit guard below.
+        else if (delivery.Status == "DispatchConfirmed")
+        {
+            var confirmDispatch = await _deliveryService.ConfirmDispatchAsync(new ConfirmDispatchCommand(txnId, sellerId));
+            if (confirmDispatch.IsFailure)
+                return ($"Dispatch confirmation failed: {confirmDispatch.Error}", steps);
+
+            steps.Add(new { step = 1, action = "Dispatch resumed — item in transit" });
+            delivery = await _deliveryService.GetDeliveryByTransactionAsync(txnId);
+        }
+
+        if (delivery!.Status != "InTransit")
+            return ($"Cannot run rider-confirm: delivery is in {delivery.Status} status.", steps);
+
+        // ── Step 3: rider-is-here (outbound call announcing buyer code) ──
+        var riderHere = await _deliveryService.RiderIsHereAsync(new RiderIsHereCommand(txnId, buyerId));
+        if (riderHere.IsFailure)
+            return ($"Rider-arrival step failed: {riderHere.Error}", steps);
+
+        steps.Add(new { step = 3, action = "Rider arrived — buyer code announced via outbound call", callSid = riderHere.Value!.CallSid });
+
+        // ── Step 4: verify the buyer's announced code (two-step) ──────
+        var afterArrival = await _deliveryService.GetDeliveryByTransactionAsync(txnId);
+        if (string.IsNullOrEmpty(afterArrival!.BuyerPin))
+            return ("Buyer delivery code missing after rider arrival.", steps);
+
+        var verify = await _deliveryService.VerifyDeliveryCodeAsync(new VerifyDeliveryCodeCommand(
+            TransactionId: txnId, BuyerId: buyerId, Code: afterArrival.BuyerPin));
+        if (verify.IsFailure || !(verify.Value?.IsMatch ?? false))
+            return ($"Delivery code verification failed: {verify.Value?.Message ?? verify.Error}", steps);
+
+        // ── Step 5: buyer taps "Package Received" to complete the handoff ──
+        var confirm = await _deliveryService.ConfirmDeliveryByPinAsync(new ConfirmDeliveryByPinCommand(
+            TransactionId: txnId, BuyerId: buyerId, Pin: afterArrival.BuyerPin));
+        if (confirm.IsFailure)
+            return ($"Delivery confirmation failed: {confirm.Error}", steps);
+
+        steps.Add(new { step = 4, action = "Buyer delivery code verified" });
+        steps.Add(new { step = 5, action = "Package Received — delivery completed" });
+        return (null, steps);
+    }
+
+    /// <summary>
     /// Run a complete end-to-end mock escrow flow in one click:
     /// 1. Creates an escrow transaction between mock buyer (Alice) and seller (Bob)
     /// 2. Funds the transaction
@@ -370,14 +501,13 @@ public class MockController : AdminBaseController
 
         steps.Add(new { step = 4, action = "Rider dispatched", rider = riderName });
 
-        // ── Step 5: Confirm delivery & release funds ─────────────────
-        var confirmResult = await _escrowService.ConfirmDeliveryAsync(new ConfirmDeliveryCommand(
-            TransactionId: transaction.Id,
-            BuyerId: buyer.Id));
+        // ── Step 5: Confirm delivery through the production rider-arrival flow ──
+        // (dispatch call → seller DTMF → InTransit → rider-is-here → buyer code entry)
+        var (confirmFlowError, riderSteps) = await RunRiderConfirmFlowAsync(transaction.Id, seller.Id, buyer.Id);
+        if (confirmFlowError is not null)
+            return BadRequest(new ErrorResponse($"Delivery confirmation failed: {confirmFlowError}", 400));
 
-        if (confirmResult.IsFailure)
-            return BadRequest(new ErrorResponse($"Delivery confirmation failed: {confirmResult.Error}", 400));
-
+        steps.AddRange(riderSteps);
         steps.Add(new { step = 5, action = "Delivery confirmed, funds released", confirmedAt = DateTime.UtcNow });
 
         // ── Log the complete flow ────────────────────────────────────

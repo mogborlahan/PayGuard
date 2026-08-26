@@ -253,6 +253,12 @@ public class PaymentLinksController : BaseController
         if (buyerId == linkData.SellerUserId)
             return BadRequest(new ErrorResponse("You cannot redeem your own payment link", 400));
 
+        // If the linked transaction was cancelled (e.g. auto-cancelled while unfunded),
+        // the link is dead — disable it and refuse redemption.
+        if (await IsLinkedTransactionCancelled(linkData, token))
+            return BadRequest(new ErrorResponse(
+                "This payment link is no longer available — the associated escrow transaction was cancelled", 400));
+
         // Create an escrow transaction for the FULL amount the buyer pays (escrow + buyer fee + delivery fee).
         // The delivery fee is collected into escrow at funding so it can be settled to the seller at release,
         // making the actual payout match the SellerPayout quoted at link creation.
@@ -405,6 +411,16 @@ public class PaymentLinksController : BaseController
                     : "This payment link has been cancelled", 410));
         }
 
+        // A redeemed link whose escrow transaction was cancelled must be disabled too.
+        // Covers auto-cancel (unfunded past its timeline) and admin-override cancels,
+        // which do not run through the buyer-facing cancel endpoint.
+        if (await IsLinkedTransactionCancelled(linkData, token))
+        {
+            await RecordAccessAttempt(token, linkData.TransactionId, userId, LinkAccessResult.Cancelled, ipAddress, userAgent);
+            return View("PaymentLinkError", new ErrorResponse(
+                "This payment link is no longer available — the associated escrow transaction was cancelled", 410));
+        }
+
         if (linkData.Status == "Used" && linkData.PaidAt.HasValue)
         {
             // Used + Paid = already funded
@@ -552,6 +568,34 @@ public class PaymentLinksController : BaseController
             SellerPhone = seller.PhoneNumber,
             SellerTrustScore = seller.TrustScore
         };
+    }
+
+    /// <summary>
+    /// Returns true when the link's linked escrow transaction has been cancelled,
+    /// marking the link Cancelled so no redeem/pay path can proceed and the seller's
+    /// list reflects the disabled state. Covers auto-cancel and admin-override cancels.
+    /// Best-effort: a failure to read the transaction never blocks the link.
+    /// </summary>
+    private async Task<bool> IsLinkedTransactionCancelled(PaymentLinkResult linkData, string token)
+    {
+        if (linkData.TransactionId is not { } txnId)
+            return false;
+
+        try
+        {
+            var txn = await _escrowRepository.GetByIdAsync(txnId);
+            if (txn is { Status: Shared.Enums.TransactionStatus.Cancelled })
+            {
+                await _paymentLinkService.CancelLinkByTransactionAsync(txnId);
+                return true;
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to check linked transaction status for payment link {Token}", token);
+        }
+
+        return false;
     }
 
     /// <summary>

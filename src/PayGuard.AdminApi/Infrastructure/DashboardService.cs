@@ -5,6 +5,7 @@ using PayGuard.Admin.Application;
 using PayGuard.Dispute.Infrastructure;
 using PayGuard.Escrow.Infrastructure;
 using PayGuard.Identity.Domain;
+using PayGuard.Identity.Infrastructure;
 using PayGuard.KYC.Domain;
 using PayGuard.KYC.Infrastructure;
 using PayGuard.Payments.Domain;
@@ -19,6 +20,7 @@ public class DashboardService
     private readonly DisputeDbContext _disputeDb;
     private readonly KYCDbContext _kycDb;
     private readonly PaymentDbContext _paymentDb;
+    private readonly IdentityDbContext _identityDb;
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly ILogger<DashboardService> _logger;
 
@@ -27,6 +29,7 @@ public class DashboardService
         DisputeDbContext disputeDb,
         KYCDbContext kycDb,
         PaymentDbContext paymentDb,
+        IdentityDbContext identityDb,
         UserManager<ApplicationUser> userManager,
         ILogger<DashboardService> logger)
     {
@@ -34,6 +37,7 @@ public class DashboardService
         _disputeDb = disputeDb;
         _kycDb = kycDb;
         _paymentDb = paymentDb;
+        _identityDb = identityDb;
         _userManager = userManager;
         _logger = logger;
     }
@@ -57,6 +61,14 @@ public class DashboardService
         }
 
         // Exclude admin (Backend) users from all user-facing counts
+        // Active sessions — a live count of sessions that would pass the per-request
+        // session check (Status = Active). Deliberately counts ALL user types
+        // (admin-portal sessions included): it is an ops/security metric, so a rogue
+        // admin session should be just as visible as a user's. Click-through goes to
+        // the Sessions view, which lists every session regardless of type.
+        var activeSessions = await SafeQuery(
+            () => _identityDb.UserSessions.LongCountAsync(s => s.Status == "Active"), 0L);
+
         var totalUsers = await SafeQuery(() => _userManager.Users
             .LongCountAsync(u => u.UserType != UserType.Backend), 0L);
         var activeUsers = await SafeQuery(() => _userManager.Users
@@ -67,7 +79,27 @@ public class DashboardService
         var totalTransactions = await SafeQuery(() => transactions.LongCountAsync(), 0L);
         var completedTransactions = await SafeQuery(
             () => transactions.LongCountAsync(t => t.Status == TransactionStatus.Released), 0L);
-        var totalEscrowVolume = await SafeQuery(() => transactions.SumAsync(t => t.Amount), 0m);
+        // Escrow Volume = funds actually held in escrow (funded or later) — never
+        // pre-funding statuses. Mirrors the user-facing "Active Escrow Value" metric.
+        // A transaction's money is in escrow from Funded until the money leaves escrow
+        // (release/dispute-resolution), so Funded/InProgress/Delivered/Disputed count.
+        // NOTE: UnderReview money is genuinely still held but is deliberately excluded
+        // from both held and pending — it is a transitional post-dispute state awaiting
+        // admin resolution (resolves to either Released or Refunded).
+        var fundedStatuses = new[]
+        {
+            TransactionStatus.Funded, TransactionStatus.InProgress,
+            TransactionStatus.Delivered, TransactionStatus.Disputed,
+        };
+        var totalEscrowVolume = await SafeQuery(
+            () => transactions.Where(t => fundedStatuses.Contains(t.Status)).SumAsync(t => t.Amount), 0m);
+
+        // Pending Escrow = the value of created-but-unfunded escrows (created + awaiting funding).
+        var pendingEscrowVolume = await SafeQuery(
+            () => transactions.Where(t =>
+                t.Status == TransactionStatus.Created || t.Status == TransactionStatus.AwaitingFunding)
+                .SumAsync(t => t.Amount), 0m);
+
         var completedEscrowVolume = await SafeQuery(
             () => transactions.Where(t => t.Status == TransactionStatus.Released).SumAsync(t => t.Amount), 0m);
 
@@ -116,6 +148,14 @@ public class DashboardService
 
         var platformRevenue = await SafeQuery(
             () => payments.Where(p => p.Status == PaymentStatus.Success).SumAsync(p => p.Amount * 0.02m), 0m);
+
+        // Pending payouts: transfers initiated but not yet settled (PayoutInitiated).
+        // These represent funds in flight that ops may need to chase, so we surface
+        // both the count and the total volume awaiting settlement.
+        var pendingPayouts = await SafeQuery(
+            () => transactions.LongCountAsync(t => t.Status == TransactionStatus.PayoutInitiated), 0L);
+        var pendingPayoutVolume = await SafeQuery(
+            () => transactions.Where(t => t.Status == TransactionStatus.PayoutInitiated).SumAsync(t => t.Amount), 0m);
 
         // Settlement velocity: average hours from release to settlement (CreatedAt → PayoutSettled)
         // Queries data first in-memory then computes average (avoid EF anonymous type issues)
@@ -185,7 +225,11 @@ public class DashboardService
             TotalTelephonyCost: totalTelephonyCost,
             MonthlyTelephonyCost: monthlyTelephonyCost,
             TotalTelephonyCalls: totalTelephonyCalls,
-            AverageCostPerCall: averageCostPerCall);
+            AverageCostPerCall: averageCostPerCall,
+            PendingPayouts: pendingPayouts,
+            PendingPayoutVolume: pendingPayoutVolume,
+            PendingEscrowVolume: pendingEscrowVolume,
+            ActiveSessions: activeSessions);
     }
 
     public async Task<IReadOnlyList<DashboardTrendResult>> GetTrendsAsync(int days = 30)

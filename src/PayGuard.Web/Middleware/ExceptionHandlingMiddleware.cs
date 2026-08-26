@@ -104,11 +104,17 @@ public class ExceptionHandlingMiddleware
         // Look up error details from the central catalog
         var entry = ErrorCatalog.GetEntryForException(exception.GetType().Name);
 
-        // For ArgumentException, use the exception's message instead of the generic catalog message
-        // since it contains specific validation details
-        var message = exception is ArgumentException && !string.IsNullOrEmpty(exception.Message)
-            ? exception.Message
-            : entry.Message;
+        // In Production, never leak exception messages (may contain DB schema, connection details).
+        // In Development/Staging, include the real message for debugging.
+        var isProd = string.Equals(
+            context.RequestServices.GetRequiredService<IHostEnvironment>().EnvironmentName,
+            "Production", StringComparison.OrdinalIgnoreCase);
+
+        var message = isProd
+            ? entry.Message  // Generic catalog message — safe for production
+            : exception is ArgumentException && !string.IsNullOrEmpty(exception.Message)
+                ? exception.Message  // Include real message in dev/staging for debugging
+                : entry.Message;
 
         context.Response.StatusCode = (int)statusCode;
 

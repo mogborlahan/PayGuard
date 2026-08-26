@@ -146,8 +146,9 @@ public class EscrowDbContext : DbContext
 
             // IVR fields
             entity.Property(e => e.FullCodeHash).HasMaxLength(64);
-            entity.Property(e => e.SellerPin).HasMaxLength(4);
-            entity.Property(e => e.BuyerPin).HasMaxLength(4);
+            // IVR split codes: 12-digit code split 6+6 (seller handoff leg / buyer delivery leg).
+            entity.Property(e => e.SellerPin).HasMaxLength(6);
+            entity.Property(e => e.BuyerPin).HasMaxLength(6);
             entity.Property(e => e.DispatchCallSid).HasMaxLength(100);
             entity.Property(e => e.DeliveryCallSid).HasMaxLength(100);
             entity.Property(e => e.DispatchCallRecordingUrl).HasMaxLength(1000);

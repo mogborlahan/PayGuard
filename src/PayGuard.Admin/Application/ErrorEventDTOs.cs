@@ -21,6 +21,26 @@ public record ErrorEventResult(
     Guid? ResolvedBy);
 
 /// <summary>
+/// Full detail for a single error event, including the stack trace (list view omits it
+/// to keep the table payload small). Returned by GET /api/v1/admin/error-events/{id}.
+/// </summary>
+public record ErrorEventDetailResult(
+    Guid Id,
+    string Source,
+    string Category,
+    string Severity,
+    string Message,
+    string? ExceptionType,
+    string? StackTrace,
+    string? CorrelationId,
+    Guid? UserId,
+    int? HttpStatusCode,
+    bool IsResolved,
+    DateTime CreatedAt,
+    DateTime? ResolvedAt,
+    Guid? ResolvedBy);
+
+/// <summary>
 /// Trend data point for the error events dashboard chart.
 /// </summary>
 public record ErrorTrendPoint(

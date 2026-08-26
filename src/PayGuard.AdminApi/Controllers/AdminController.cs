@@ -386,6 +386,51 @@ public class AdminController : AdminBaseController
         return Ok(new { message = $"Device binding cleared for user {id}" });
     }
 
+    // ── User Sessions (active role, device, force-revoke) ────────────────
+    // Ops visibility into identity.user_sessions: which role each session was
+    // minted for (ActiveRole — the role token refresh preserves), device/IP, and
+    // lifecycle state. Force-revoke is the surgical counterpart to revoke-tokens
+    // (which kills every session for the user).
+
+    [HttpGet("sessions")]
+    [Authorize(Policy = Permissions.UsersView)]
+    [ProducesResponseType(200)]
+    public async Task<IActionResult> GetUserSessions(
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        [FromQuery] string? status = null,
+        [FromQuery] string? search = null)
+    {
+        var service = HttpContext.RequestServices.GetRequiredService<UserSessionAdminService>();
+        var (items, totalCount) = await service.GetSessionsAsync(page, pageSize, status, search);
+        return Ok(new { items, totalCount });
+    }
+
+    [HttpPost("sessions/{id:guid}/revoke")]
+    [Authorize(Policy = Permissions.UsersRevokeTokens)]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
+    public async Task<IActionResult> RevokeUserSession(Guid id, [FromBody] RevokeUserSessionRequest? request)
+    {
+        var adminId = GetUserId();
+        var service = HttpContext.RequestServices.GetRequiredService<UserSessionAdminService>();
+
+        var result = await service.RevokeSessionAsync(id, adminId, request?.Reason);
+        if (result.IsFailure)
+        {
+            var notFound = result.Error?.StartsWith("Session not found", StringComparison.OrdinalIgnoreCase) ?? false;
+            return notFound
+                ? NotFound(new ErrorResponse(result.Error!, 404))
+                : BadRequest(new ErrorResponse(result.Error!, 400));
+        }
+
+        await LogAsync(adminId, "RevokeUserSession", "UserSession", id.ToString(),
+            request?.Reason ?? "Revoked by admin");
+
+        return Ok(new { message = "Session revoked — the user will be logged out on their next request." });
+    }
+
     [HttpDelete("users/{id:guid}")]
     [Authorize(Policy = Permissions.UsersSuspend)]
     [ProducesResponseType(200)]
@@ -778,6 +823,26 @@ public class AdminController : AdminBaseController
 
         var enriched = await EnrichWithUserNames(new[] { result.Value! });
         return Ok(enriched[0]);
+    }
+
+    /// <summary>
+    /// Returns the full physical-delivery record for a transaction (dispatch type, pickup
+    /// station, courier tracking, still-waiting pings, IVR call references, flagged-for-review
+    /// state) so ops can resolve dispatch complaints without guessing from the status badge.
+    /// GET /api/v1/admin/transactions/{id}/delivery
+    /// </summary>
+    [HttpGet("transactions/{id:guid}/delivery")]
+    [Authorize(Policy = Permissions.TransactionsView)]
+    [ProducesResponseType(typeof(DeliveryRecordDetailResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
+    public async Task<IActionResult> GetTransactionDelivery(Guid id)
+    {
+        var deliveryService = HttpContext.RequestServices.GetRequiredService<DeliveryService>();
+        var result = await deliveryService.GetDeliveryByTransactionAsync(id);
+        if (result is null)
+            return NotFound(new ErrorResponse("No delivery record found for this transaction", 404));
+
+        return Ok(result);
     }
 
     [HttpPost("transactions/{id:guid}/cancel")]
@@ -1508,6 +1573,19 @@ public class AdminController : AdminBaseController
         return Ok(new { items = result.Value ?? [], totalCount = (result.Value ?? []).Count });
     }
 
+    [HttpGet("error-events/{id:guid}")]
+    [Authorize(Policy = Permissions.DashboardView)]
+    [ProducesResponseType(typeof(ErrorEventDetailResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
+    public async Task<IActionResult> GetErrorEventDetail(Guid id)
+    {
+        var service = HttpContext.RequestServices.GetRequiredService<ErrorEventsService>();
+        var result = await service.GetErrorEventDetailAsync(id);
+        if (result.IsFailure)
+            return NotFound(new ErrorResponse(result.Error!, 404));
+        return Ok(result.Value);
+    }
+
     [HttpGet("error-events/trends")]
     [Authorize(Policy = Permissions.DashboardView)]
     [ProducesResponseType(typeof(ErrorTrendsResult), 200)]
@@ -1605,7 +1683,11 @@ public class AdminController : AdminBaseController
         user.PhoneNumber,
         user.FirstName,
         user.LastName,
-        user.KYCStatus.ToString(),
+        // Effective status (BVN + payout bank account ⇒ Verified) — single source of
+        // truth on ApplicationUser.EffectiveKycStatus, shared with /auth/profile and
+        // /kyc/verification-status so ops never sees a stale "Incomplete" for an
+        // actually-verified user. Never demotes an admin-set status.
+        user.EffectiveKycStatus.ToString(),
         user.TrustScore,
         user.EmailVerified,
         user.PhoneVerified,

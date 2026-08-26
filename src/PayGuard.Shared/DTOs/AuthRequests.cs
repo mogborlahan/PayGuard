@@ -7,7 +7,9 @@ public record RegisterRequest(
     string Nin,
     string? DeviceId = null,
     [Required(ErrorMessage = "You must consent to NIN verification to create an account")]
-    bool ConsentToNinVerification = false);
+    bool ConsentToNinVerification = false,
+    [Required(ErrorMessage = "You must accept the Acceptance and Usage Contract")]
+    string? ContractVersion = null);
 
 public record SetEmailRequest(
     [Required] string RegistrationToken,

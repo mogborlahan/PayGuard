@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using PayGuard.Shared.Abstractions;
 using PayGuard.Shared.Enums;
 
@@ -197,10 +198,29 @@ public class Transaction : BaseEntity
         _events.Add(new TransactionEvent(Id, from, to, actorId, reason, fraudScore, fraudLevel, fraudAction));
     }
 
+    /// <summary>
+    /// Generates a unique transaction reference, e.g. PG-250805-0930-A7K3QZ.
+    /// The Reference column has a UNIQUE index and a 20-char limit.
+    ///
+    /// Entropy: minute-level timestamp + 6 random base36 chars ≈ 2.2 billion
+    /// combinations per minute (the previous 4-digit suffix was only 9,000 per
+    /// second, which could collide when two transactions were created in the
+    /// same second — a real unique-index violation risk under load).
+    /// </summary>
     private static string GenerateReference()
     {
-        var timestamp = DateTime.UtcNow.ToString("yyMMddHHmmss");
-        var random = Random.Shared.Next(1000, 9999);
-        return $"PG-{timestamp}-{random}";
+        var timestamp = DateTime.UtcNow.ToString("yyMMddHHmm");
+        Span<char> random = stackalloc char[6];
+        for (int i = 0; i < random.Length; i++)
+        {
+            random[i] = ReferenceAlphabet[RandomNumberGenerator.GetInt32(ReferenceAlphabet.Length)];
+        }
+        return $"PG-{timestamp}-{new string(random)}";
     }
+
+    /// <summary>
+    /// Base36 alphabet (0-9, A-Z) — no visual-ambiguity characters excluded
+    /// since references are machine-consumed; keeps the suffix compact.
+    /// </summary>
+    private const string ReferenceAlphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 }

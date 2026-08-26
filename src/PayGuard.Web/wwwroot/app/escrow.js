@@ -78,7 +78,9 @@ async function loadPaymentLinks() {
             '<td>'+(l.viewCount||0)+'</td>'+
             '<td>'+formatDate(l.createdAt)+'</td>'+
             '<td><div class="btn-group">'+
-                '<button class="btn btn-sm btn-primary" onclick="showLinkGeneratedModal(\''+esc(l.shareUrl||l.token)+'\')">'+iconSvg('eye')+' Link</button>'+
+                (l.status === 'Cancelled'
+                    ? '<button class="btn btn-sm btn-outline" disabled title="This payment link is cancelled" style="opacity:0.45;cursor:not-allowed">'+iconSvg('eye')+' View</button>'
+                    : '<button class="btn btn-sm btn-primary" onclick="showLinkGeneratedModal(\''+esc(l.shareUrl||l.token)+'\')">'+iconSvg('eye')+' Link</button>')+
                 '<button class="btn btn-sm btn-outline" onclick="cancelPaymentLink(\''+l.id+'\')">Cancel</button></div></td></tr>'
         ).join('')+'</tbody></table></div>');
 }

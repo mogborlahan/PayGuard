@@ -159,6 +159,10 @@ namespace PayGuard.Identity.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("AcceptedContractVersion")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<int>("AccessFailedCount")
                         .HasColumnType("integer");
 
@@ -174,6 +178,14 @@ namespace PayGuard.Identity.Migrations
                     b.Property<string>("BankVerificationRef")
                         .HasColumnType("text");
 
+                    b.Property<string>("BuyerEscrowId")
+                        .HasMaxLength(9)
+                        .HasColumnType("character varying(9)");
+
+                    b.Property<decimal>("BuyerTrustScore")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
+
                     b.Property<string>("BvnVerificationRef")
                         .HasColumnType("text");
 
@@ -186,6 +198,9 @@ namespace PayGuard.Identity.Migrations
                     b.Property<string>("ConcurrencyStamp")
                         .IsConcurrencyToken()
                         .HasColumnType("text");
+
+                    b.Property<DateTime?>("ContractAcceptedAtUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -221,6 +236,9 @@ namespace PayGuard.Identity.Migrations
                     b.Property<int>("KYCStatus")
                         .HasColumnType("integer");
 
+                    b.Property<bool>("KybVerified")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTime?>("LastLoginAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -234,6 +252,9 @@ namespace PayGuard.Identity.Migrations
 
                     b.Property<DateTimeOffset?>("LockoutEnd")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("MustChangePassword")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("NinNumber")
                         .HasColumnType("text");
@@ -291,6 +312,10 @@ namespace PayGuard.Identity.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("BuyerEscrowId")
+                        .IsUnique()
+                        .HasFilter("\"BuyerEscrowId\" IS NOT NULL");
+
                     b.HasIndex("EscrowId")
                         .IsUnique()
                         .HasFilter("\"EscrowId\" IS NOT NULL");
@@ -305,6 +330,450 @@ namespace PayGuard.Identity.Migrations
                     b.HasIndex("UserType");
 
                     b.ToTable("AspNetUsers", "identity");
+                });
+
+            modelBuilder.Entity("PayGuard.Identity.Domain.ConsentAcceptance", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("AcceptedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ContractVersion")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("IpAddress")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("UserAgent")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AcceptedAtUtc");
+
+                    b.HasIndex("ContractVersion");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("consent_acceptances", "identity");
+                });
+
+            modelBuilder.Entity("PayGuard.Identity.Domain.RefreshTokenUsageLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("IpAddress")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("Jti")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("Result")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("SessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TokenFamilyId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime>("UsedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SessionId");
+
+                    b.HasIndex("TokenFamilyId");
+
+                    b.HasIndex("UsedAt");
+
+                    b.ToTable("refresh_token_usage_log", "identity");
+                });
+
+            modelBuilder.Entity("PayGuard.Identity.Domain.ScoreAppeal", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AdminNotes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RelatedEventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ResolvedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ResolvedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("UserStatement")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RelatedEventId");
+
+                    b.HasIndex("Status");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("score_appeals", "scoring");
+                });
+
+            modelBuilder.Entity("PayGuard.Identity.Domain.ScoringConfigVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ApprovedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("DefaultNewUserScore")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("DisputeCurveK")
+                        .HasColumnType("numeric");
+
+                    b.Property<int>("DisputeMaxPenalty")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("EffectiveFrom")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("EffectiveTo")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("ExperienceDampeningDecayRate")
+                        .HasColumnType("numeric");
+
+                    b.Property<decimal>("ExperienceDampeningFloor")
+                        .HasColumnType("numeric");
+
+                    b.Property<int>("ExperienceDevelopingMax")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ExperienceExperiencedMax")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ExperienceNewMax")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("HysteresisBand")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("KycBoostValue")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("MaxTierDropPerSingleEvent")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("RollingWindowDays")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("RollingWindowTransactionCount")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("SeverityConfirmedFraud")
+                        .HasColumnType("numeric");
+
+                    b.Property<decimal>("SeverityItemNotAsDescribed")
+                        .HasColumnType("numeric");
+
+                    b.Property<decimal>("SeverityMinorQualityComplaint")
+                        .HasColumnType("numeric");
+
+                    b.Property<decimal>("SeverityNonDeliveryConfirmed")
+                        .HasColumnType("numeric");
+
+                    b.Property<int>("TierFairMax")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("TierGoodMax")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("TierPoorMax")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("TierStrongMax")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("VersionLabel")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<decimal>("VolumeModifierMax")
+                        .HasColumnType("numeric");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EffectiveFrom");
+
+                    b.HasIndex("VersionLabel")
+                        .IsUnique();
+
+                    b.ToTable("scoring_config_versions", "scoring");
+                });
+
+            modelBuilder.Entity("PayGuard.Identity.Domain.SessionEventLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("Metadata")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.HasIndex("SessionId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("session_event_logs", "identity");
+                });
+
+            modelBuilder.Entity("PayGuard.Identity.Domain.TrustScoreEventLedger", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AdminActorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("AppliedScoreDelta")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("numeric(8,2)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("DisputeSeverity")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("EventType")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("RawScoreDelta")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("numeric(8,2)");
+
+                    b.Property<string>("ReasonText")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid?>("RelatedDisputeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("RelatedTransactionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("RunningDisplayedTierAfter")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("RunningStandingScoreAfter")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("ScoringConfigVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.HasIndex("EventType");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("trust_score_event_ledger", "scoring");
+                });
+
+            modelBuilder.Entity("PayGuard.Identity.Domain.TrustScoreSnapshot", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("AccountAgeDays")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("DisplayedStandingTier")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ExperienceLevel")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("LastComputedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ScoringConfigVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("StandingScore")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("StandingTier")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("TotalCompletedTransactions")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Trend")
+                        .HasColumnType("integer");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("trust_score_snapshots", "scoring");
+                });
+
+            modelBuilder.Entity("PayGuard.Identity.Domain.UserSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("AbsoluteExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ActiveRole")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CurrentJti")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<bool>("CurrentJtiLegacy")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("DeviceFingerprintHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("DeviceLabel")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime?>("IdleExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("IpAddress")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<DateTime>("LastActivityAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RefreshTokenFamilyId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("RefreshTokenHash")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<int>("RefreshTokenVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("RevocationReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RevokedBy")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("UserAgent")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DeviceFingerprintHash")
+                        .HasDatabaseName("IX_user_sessions_device_fingerprint")
+                        .HasFilter("\"DeviceFingerprintHash\" IS NOT NULL");
+
+                    b.HasIndex("Status");
+
+                    b.HasIndex("UserId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_user_sessions_user_id_active")
+                        .HasFilter("\"Status\" = 'Active'");
+
+                    b.ToTable("user_sessions", "identity");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
@@ -356,6 +825,69 @@ namespace PayGuard.Identity.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("PayGuard.Identity.Domain.ConsentAcceptance", b =>
+                {
+                    b.HasOne("PayGuard.Identity.Domain.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("PayGuard.Identity.Domain.ScoreAppeal", b =>
+                {
+                    b.HasOne("PayGuard.Identity.Domain.TrustScoreEventLedger", "RelatedEvent")
+                        .WithMany()
+                        .HasForeignKey("RelatedEventId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("PayGuard.Identity.Domain.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("RelatedEvent");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("PayGuard.Identity.Domain.TrustScoreEventLedger", b =>
+                {
+                    b.HasOne("PayGuard.Identity.Domain.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("PayGuard.Identity.Domain.TrustScoreSnapshot", b =>
+                {
+                    b.HasOne("PayGuard.Identity.Domain.ApplicationUser", "User")
+                        .WithOne()
+                        .HasForeignKey("PayGuard.Identity.Domain.TrustScoreSnapshot", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("PayGuard.Identity.Domain.UserSession", b =>
+                {
+                    b.HasOne("PayGuard.Identity.Domain.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
                 });
 #pragma warning restore 612, 618
         }

@@ -122,11 +122,13 @@ public sealed class SessionExpiryService : BackgroundService
         {
             await db.SaveChangesAsync(ct);
 
-            // Clear Redis cache for expired sessions
+            // Clear Redis cache for expired sessions — pass each session's CurrentJti
+            // so the jti:{jti} reverse index is removed too (otherwise every request
+            // with the expired token would hit the DB fallback before being rejected).
             var sessionCache = scope.ServiceProvider.GetRequiredService<RedisSessionCacheService>();
             foreach (var session in idleExpired.Concat(absoluteExpired))
             {
-                await sessionCache.RemoveSessionAsync(session.Id, session.UserId);
+                await sessionCache.RemoveSessionAsync(session.Id, session.UserId, session.CurrentJti);
             }
 
             _logger.LogInformation(

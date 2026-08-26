@@ -40,24 +40,35 @@ public class TwilioVoiceGateway : IIvrGateway
         string toPhoneNumber,
         string fromDisplayNumber,
         int dtmfTimeoutSeconds,
-        string callbackUrl)
+        string callbackUrl,
+        string? announcedPin = null)
     {
         if (_useMockMode)
         {
-            _logger.LogInformation("[TWILIO MOCK] Voice call to {Phone}: timeout={Timeout}s, callback={Callback}",
-                toPhoneNumber, dtmfTimeoutSeconds, callbackUrl);
+            _logger.LogInformation("[TWILIO MOCK] Voice call to {Phone}: timeout={Timeout}s, callback={Callback}, announced={Pin}",
+                toPhoneNumber, dtmfTimeoutSeconds, callbackUrl, announcedPin ?? "<none>");
             return new IvrOutboundCallResult($"TWILIO-MOCK-{Guid.NewGuid():N}", true);
         }
 
         try
         {
+            // Announce-only flow: when a code is supplied, read it back digit-by-digit so the
+            // rider hears it and the seller/buyer enters it in the app. Digits are spaced so
+            // Twilio's TTS reads each digit individually (never "one hundred eleven...").
+            // Note: the pin rides in the TwiML request body, so it appears in Twilio API
+            // request logs — inherent to announce-only (the code is audible anyway).
+            var announcement = string.IsNullOrEmpty(announcedPin)
+                ? string.Empty
+                : $"Your verification code is: {string.Join(' ', announcedPin.ToCharArray())}. " +
+                  $"I repeat, your code is: {string.Join(' ', announcedPin.ToCharArray())}. ";
+
             var twimlResponse = $@"<?xml version=""1.0"" encoding=""UTF-8""?>
 <Response>
-    <Gather input=""dtmf"" timeout=""{dtmfTimeoutSeconds}"" numDigits=""4"" 
+    <Gather input=""dtmf"" timeout=""{dtmfTimeoutSeconds}"" numDigits=""6"" 
             action=""{callbackUrl}"" method=""POST"">
         <Say voice=""alice"" language=""en-US"">
             This is PayGuard calling to verify your identity. 
-            Please enter your 4-digit PIN on the keypad now.
+            {announcement}Please enter your 6-digit code on the keypad now.
         </Say>
     </Gather>
     <Say>We did not receive any input. Goodbye.</Say>

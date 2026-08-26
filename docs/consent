@@ -1,0 +1,68 @@
+# Acceptance and Usage Contract
+
+**Version:** v1.0  
+**Effective date:** 2026-08-07  
+**Product:** PayGuard
+
+This document is the contract presented before account registration. It is intended for product and legal review and should be updated with a new version whenever its material terms change.
+
+## 1. What you are accepting
+
+By continuing, you ask PayGuard to create and maintain an account for your use of its escrow and payment-link features. You agree to provide accurate information, follow applicable law, and use the service only for genuine transactions. This contract applies alongside service-specific instructions shown in the app or web application.
+
+## 2. NIN and liveness verification
+
+To establish that you are the person opening the account, PayGuard will collect your National Identification Number (NIN) and submit it to an authorized identity-verification process. PayGuard may retrieve identity details returned by that process, including your name and reference photograph.
+
+You will also be asked to complete a liveness check. Your liveness result will be cross-referenced against the available identity photograph for face matching, with a minimum match threshold of **80%**. A result below 80%, an unclear capture, a mismatch, or suspected manipulation may stop registration or require additional review. Passing the check does not guarantee approval where other risk or compliance checks remain unresolved.
+
+## 3. How verification data is used
+
+Your NIN, liveness result, face-match result, verification references, and related account details may be used to:
+
+- verify identity;
+- prevent impersonation and fraud;
+- protect escrow transactions;
+- satisfy compliance obligations; and
+- support security investigations and account reviews.
+
+Access is limited to authorized PayGuard personnel and verification providers acting for these purposes. Records may be retained for as long as reasonably necessary for those purposes, legal obligations, disputes, and audit requirements.
+
+## 4. Your responsibilities
+
+You must use your own NIN and your own face during verification, keep your credentials and device secure, keep account information current, and promptly report suspected compromise or unauthorized activity.
+
+You must not register for another person, submit altered documents, misrepresent a transaction, move prohibited goods or funds, or attempt to bypass a verification, payment, risk, or account control.
+
+## 5. Acceptable use of PayGuard
+
+Use PayGuard only for lawful personal or business transactions that you are authorized to make. Escrow protects the transaction flow; it does not make an unlawful transaction lawful, guarantee delivery, replace inspection obligations, or remove the need to resolve disputes honestly.
+
+PayGuard may pause, limit, review, or close activity where required for safety, fraud prevention, compliance, system integrity, or a reported dispute.
+
+## 6. Communications and records
+
+You agree that PayGuard may contact you through the email address, phone number, voice channel, or in-app notifications linked to your account for verification, security alerts, transaction updates, support, and legally required notices. You are responsible for reviewing important notices and keeping your contact details reachable.
+
+PayGuard records the contract version accepted, acceptance time, and available request metadata for audit and account-security purposes.
+
+## 7. Your agreement
+
+By selecting **Agree and Continue**, you confirm that:
+
+1. you have read and understood this contract;
+2. the information and identity evidence you provide will be yours and accurate;
+3. you authorize the NIN, liveness, and face-match checks described above; and
+4. you understand that you may stop instead of creating an account.
+
+The registration service accepts only the current published contract version. A missing, unsupported, or outdated version is rejected. The web and mobile signup screens load the current version from `GET /api/v1/consent/current` before they allow registration to begin.
+
+## Implementation reference
+
+- Current contract version: `v1.0`
+- Public API: `GET /api/v1/consent/current`
+- Acceptance is captured at the first registration step, before NIN verification begins.
+- The NIN lookup alone does not count as a liveness or face-match result. The explicit KYC face/liveness flow runs the liveness check and applies the minimum 80% face-match threshold; a reference photo returned by NIN is not treated as a passed biometric check.
+- The acceptance is associated with the pending user and stored in the identity database.
+
+> This document is a product draft for review and is not a substitute for legal advice or a jurisdiction-specific privacy notice.

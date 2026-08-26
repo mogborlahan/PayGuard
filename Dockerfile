@@ -33,9 +33,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
 COPY --from=build /app .
 COPY database/prod-ca-2021.crt ./prod-ca-2021.crt
 
+RUN useradd -r -s /bin/false payguard && chown -R payguard:payguard /app
+
 EXPOSE 8080
 
 ENV ASPNETCORE_URLS=http://+:8080
 ENV ASPNETCORE_ENVIRONMENT=Production
+
+USER payguard
 
 ENTRYPOINT ["dotnet", "PayGuard.Web.dll"]

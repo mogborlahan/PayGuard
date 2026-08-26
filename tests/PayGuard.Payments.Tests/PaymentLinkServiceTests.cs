@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -185,6 +186,113 @@ public class PaymentLinkServiceTests
         Assert.Equal(60m, link.TotalFee);             // 30 + 30
     }
 
+    [Fact]
+    public async Task CreateLink_TwiceForSameBuyer_ProducesDistinctTokens()
+    {
+        // Arrange — regression for the live 500: "23505 duplicate key value
+        // violates unique constraint \"IX_payment_links_Token\"". The token
+        // used to be a deterministic HMAC over (buyerId, sellerId), so creating
+        // a SECOND link for the same buyer+seller pair collided on the unique
+        // Token index and every subsequent create returned a 500. The nonce
+        // folded into the signed payload must make each link's token unique.
+        PaymentLink? first = null;
+        PaymentLink? second = null;
+        _repository.Setup(r => r.AddAsync(It.IsAny<PaymentLink>()))
+            .Callback<PaymentLink>(l =>
+            {
+                if (first is null) first = l; else second = l;
+            })
+            .Returns(Task.CompletedTask);
+
+        var cmd = MakeCreateCommand();
+
+        // Act — create two links with the SAME seller and SAME locked buyer
+        var result1 = await _service.CreateLinkAsync(cmd);
+        var result2 = await _service.CreateLinkAsync(cmd);
+
+        // Assert — both succeed and carry distinct tokens (no unique-index clash)
+        Assert.True(result1.IsSuccess, result1.Error);
+        Assert.True(result2.IsSuccess, result2.Error);
+        Assert.NotNull(first);
+        Assert.NotNull(second);
+        Assert.Equal(first!.LockedBuyerId, second!.LockedBuyerId);
+        Assert.Equal(first.SellerUserId, second.SellerUserId);
+        Assert.NotEqual(first.Token, second.Token);
+
+        _repository.Verify(r => r.AddAsync(It.IsAny<PaymentLink>()), Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task CreateLink_WhenTokenUniqueViolation_RetriesWithFreshToken()
+    {
+        // Arrange — the first insert hits the unique Token index (duplicate key,
+        // as seen in the live 500 before the nonce fix). The service must retry
+        // with a freshly generated token instead of surfacing a DbUpdateException.
+        var attempts = 0;
+        PaymentLink? captured = null;
+        _repository.Setup(r => r.AddAsync(It.IsAny<PaymentLink>()))
+            .Callback<PaymentLink>(l =>
+            {
+                attempts++;
+                if (attempts == 1)
+                {
+                    throw new DbUpdateException(
+                        "An error occurred while saving the entity changes. See the inner exception for details.",
+                        new Npgsql.PostgresException(
+                            "23505: duplicate key value violates unique constraint \"IX_payment_links_Token\"",
+                            null, null, "23505"));
+                }
+                captured = l;
+            })
+            .Returns(Task.CompletedTask);
+
+        // Act
+        var result = await _service.CreateLinkAsync(MakeCreateCommand());
+
+        // Assert — succeeded on the retry with a distinct token
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Equal(2, attempts);
+        Assert.NotNull(captured);
+        Assert.StartsWith("/pay/", result.Value!.ShareUrl);
+    }
+
+    [Fact]
+    public async Task CreateLink_WhenTokenUniqueViolation_ExhaustsRetriesAndRethrows()
+    {
+        // Arrange — every attempt collides (simulates a pathological duplicate-key
+        // situation). After MaxTokenCollisionRetries (3) attempts the exception
+        // must propagate so the caller surfaces a 500 rather than an infinite loop.
+        var attempts = 0;
+        _repository.Setup(r => r.AddAsync(It.IsAny<PaymentLink>()))
+            .Callback<PaymentLink>(_ => attempts++)
+            .ThrowsAsync(new DbUpdateException(
+                "An error occurred while saving the entity changes. See the inner exception for details.",
+                new Npgsql.PostgresException(
+                    "23505: duplicate key value violates unique constraint \"IX_payment_links_Token\"",
+                    null, null, "23505")));
+
+        // Act & Assert
+        await Assert.ThrowsAsync<DbUpdateException>(() => _service.CreateLinkAsync(MakeCreateCommand()));
+        Assert.Equal(3, attempts);
+    }
+
+    [Fact]
+    public void GenerateHmacToken_WithExplicitNonce_IsDeterministicButDistinctFromOtherNonces()
+    {
+        // Arrange — the same nonce reproduces the same token (tamper-proof
+        // contract credential), but different nonces yield different tokens.
+        var signingKey = "test-signing-key";
+
+        // Act
+        var t1 = PaymentLink.GenerateHmacToken(BuyerUserId, SellerUserId, signingKey, "nonce-1");
+        var t1again = PaymentLink.GenerateHmacToken(BuyerUserId, SellerUserId, signingKey, "nonce-1");
+        var t2 = PaymentLink.GenerateHmacToken(BuyerUserId, SellerUserId, signingKey, "nonce-2");
+
+        // Assert
+        Assert.Equal(t1, t1again);
+        Assert.NotEqual(t1, t2);
+    }
+
     // ── GetLinkAsync ───────────────────────────────────────────────────────
 
     [Fact]
@@ -365,6 +473,69 @@ public class PaymentLinkServiceTests
         var result = await _service.CancelLinkAsync(Guid.NewGuid(), SellerUserId);
 
         // Assert
+        Assert.True(result.IsSuccess);
+        _repository.Verify(r => r.UpdateAsync(It.Is<PaymentLink>(l =>
+            l.Status == PaymentLinkStatus.Cancelled)), Times.Once);
+    }
+
+    // ── CancelLinkByTransactionAsync ───────────────────────────────────────
+
+    [Fact]
+    public async Task CancelLinkByTransaction_WhenNoLink_NoOp()
+    {
+        // A non-payment-link transaction (no matching link) must not fail the cancel.
+        _repository.Setup(r => r.GetByTransactionIdAsync(It.IsAny<Guid>()))
+            .ReturnsAsync((PaymentLink?)null);
+
+        var result = await _service.CancelLinkByTransactionAsync(Guid.NewGuid(), "buyer changed mind");
+
+        Assert.True(result.IsSuccess);
+        _repository.Verify(r => r.UpdateAsync(It.IsAny<PaymentLink>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CancelLinkByTransaction_WhenLinkStillActive_NoOp()
+    {
+        // Active links have no transaction yet — nothing to cancel.
+        var link = MakeActiveLink();
+        _repository.Setup(r => r.GetByTransactionIdAsync(It.IsAny<Guid>()))
+            .ReturnsAsync(link);
+
+        var result = await _service.CancelLinkByTransactionAsync(Guid.NewGuid(), "buyer changed mind");
+
+        Assert.True(result.IsSuccess);
+        _repository.Verify(r => r.UpdateAsync(It.IsAny<PaymentLink>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CancelLinkByTransaction_WhenLinkAlreadyPaid_NoOp()
+    {
+        // A paid link's transaction can never be cancelled (funded escrows go through
+        // refund/dispute instead) — belt-and-braces guard.
+        var link = MakeActiveLink();
+        link.MarkRedeemed(BuyerUserId, Guid.NewGuid());
+        link.MarkPaid();
+        _repository.Setup(r => r.GetByTransactionIdAsync(It.IsAny<Guid>()))
+            .ReturnsAsync(link);
+
+        var result = await _service.CancelLinkByTransactionAsync(link.TransactionId!.Value, "n/a");
+
+        Assert.True(result.IsSuccess);
+        _repository.Verify(r => r.UpdateAsync(It.IsAny<PaymentLink>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CancelLinkByTransaction_WhenRedeemedButUnpaid_CancelsLink()
+    {
+        // The core case: a redeemed-but-unpaid link must be cancelled when its
+        // transaction is cancelled, so no live payable link survives the cancel.
+        var link = MakeActiveLink();
+        link.MarkRedeemed(BuyerUserId, Guid.NewGuid());
+        _repository.Setup(r => r.GetByTransactionIdAsync(It.IsAny<Guid>()))
+            .ReturnsAsync(link);
+
+        var result = await _service.CancelLinkByTransactionAsync(link.TransactionId!.Value, "buyer changed mind");
+
         Assert.True(result.IsSuccess);
         _repository.Verify(r => r.UpdateAsync(It.Is<PaymentLink>(l =>
             l.Status == PaymentLinkStatus.Cancelled)), Times.Once);

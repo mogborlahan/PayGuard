@@ -139,20 +139,41 @@ function showBvnVerification() {
         '<div class="form-group"><label>Selfie URL (optional — enables combined liveness check)</label>'+
         '<input type="text" id="kycBvnSelfie" placeholder="https://example.com/selfie.jpg"><div class="field-error" id="FE_kycBvnSelfie"></div>'+
         '<div style="font-size:11px;color:var(--text-dim);margin-top:-8px">Providing a selfie enables face match liveness in a single API call (faster)</div></div>'+
+        '<div class="consent-box">'+
+            '<input type="checkbox" id="kycBvnConsent" onchange="toggleKycConsent(\'kycBvnConsent\',\'kycBvnSubmitBtn\')">'+
+            '<label for="kycBvnConsent">I authorize PayGuard to send my BVN to our identity partner to verify my identity and retrieve my name and bank details.</label>'+
+        '</div>'+
+        '<p id="kycBvnConsentHint" style="display:none;color:var(--text-muted);font-size:12px;margin:-8px 0 12px">Tick the box above to authorize BVN verification and continue</p>'+
         '<div class="modal-actions">'+
             '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'+
-            '<button class="btn btn-primary" onclick="submitBvnVerification()"> Verify BVN</button></div>'
+            '<button class="btn btn-primary" id="kycBvnSubmitBtn" onclick="submitBvnVerification()"> Verify BVN</button></div>'
     );
+    toggleKycConsent('kycBvnConsent', 'kycBvnSubmitBtn');
+}
+
+// Toggles a consent-gated modal button (disabled + hint) until the checkbox is ticked.
+function toggleKycConsent(checkboxId, btnId) {
+    const cb = $(checkboxId), btn = $(btnId);
+    if (!cb || !btn) return;
+    const agreed = cb.checked;
+    btn.disabled = !agreed;
+    btn.style.opacity = agreed ? '' : '0.5';
+    const hint = $(checkboxId + 'Hint');
+    if (hint) hint.style.display = agreed ? 'none' : 'block';
 }
 
 async function submitBvnVerification() {
     const bvn = $('kycBvn')?.value?.trim();
     if (!bvn || bvn.length !== 11) { toast('Enter a valid 11-digit BVN', 'warning'); return; }
+    // Defensive: the button is disabled until consent, but never trust the DOM alone.
+    if (!$('kycBvnConsent')?.checked) { toast('Tick the consent box to authorize BVN verification', 'warning'); return; }
     const selfie = $('kycBvnSelfie')?.value?.trim();
     clearFieldErrors();
     
     const endpoint = selfie ? '/kyc/verify-bvn-with-face' : '/kyc/verify-bvn';
-    const body = selfie ? { bvnNumber: bvn, selfieUrl: selfie } : { bvnNumber: bvn };
+    const body = selfie
+        ? { bvnNumber: bvn, selfieUrl: selfie, consentToBvnVerification: true }
+        : { bvnNumber: bvn, consentToBvnVerification: true };
     
     const res = await apiPost(endpoint, body);
     if (res) {
@@ -197,10 +218,16 @@ function showBankAccountForm() {
         '<input type="text" id="kycAccountNum" placeholder="0123456789" maxlength="10" pattern="[0-9]{10}"><div class="field-error" id="FE_kycAccountNum"></div></div>'+
         '<div class="form-group"><label>Account Holder Name (optional — verified via Prembly)</label>'+
         '<input type="text" id="kycAccountName" placeholder="John Doe"><div class="field-error" id="FE_kycAccountName"></div></div>'+
+        '<div class="consent-box">'+
+            '<input type="checkbox" id="kycBankConsent" onchange="toggleKycConsent(\'kycBankConsent\',\'kycBankSubmitBtn\')">'+
+            '<label for="kycBankConsent">I authorize PayGuard to verify and store my payout bank account details.</label>'+
+        '</div>'+
+        '<p id="kycBankConsentHint" style="display:none;color:var(--text-muted);font-size:12px;margin:-8px 0 12px">Tick the box above to authorize saving your bank account</p>'+
         '<div class="modal-actions">'+
             '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'+
-            '<button class="btn btn-primary" onclick="submitBankAccount()"> Save Account</button></div>'
+            '<button class="btn btn-primary" id="kycBankSubmitBtn" onclick="submitBankAccount()"> Save Account</button></div>'
     );
+    toggleKycConsent('kycBankConsent', 'kycBankSubmitBtn');
 
     // Dropdown stays closed until the field is clicked/focused.
     // showBankList() opens it; filterBanks() live-filters while typing.
@@ -271,8 +298,13 @@ async function submitBankAccount() {
     const accountName = $('kycAccountName')?.value?.trim() || null;
     if (!bank) { toast('Select your bank', 'warning'); return; }
     if (!accountNum || accountNum.length !== 10) { toast('Enter a valid 10-digit account number', 'warning'); return; }
+    // Defensive: the button is disabled until consent, but never trust the DOM alone.
+    if (!$('kycBankConsent')?.checked) { toast('Tick the consent box to authorize saving your bank account', 'warning'); return; }
     clearFieldErrors();
-    const res = await apiPost('/kyc/bank-account', { bankName: bank, accountNumber: accountNum, accountName: accountName });
+    const res = await apiPost('/kyc/bank-account', {
+        bankName: bank, accountNumber: accountNum, accountName: accountName,
+        consentToBankVerification: true,
+    });
     if (res) {
         // Update state.user with escrow IDs from the response
         if (res.escrowId) state.user.escrowId = res.escrowId;
@@ -290,5 +322,6 @@ Object.assign(window, {
     loadKyc,
     showBvnVerification, submitBvnVerification,
     showBankAccountForm, submitBankAccount,
+    toggleKycConsent,
     showBankList, filterBanks, selectBank,
 });

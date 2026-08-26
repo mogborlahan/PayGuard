@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Security — PayGuard | How We Protect Your Money & Data</title>
+  <meta name="description" content="PayGuard's security architecture: end-to-end encryption, verified identity, F# state machine enforcement, real-time fraud detection, and regulatory compliance." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 36 36%22><rect width=%2236%22 height=%2236%22 rx=%228%22 fill=%22%23635BFF%22/><text x=%2218%22 y=%2224%22 text-anchor=%22middle%22 fill=%22white%22 font-family=%22system-ui%22 font-weight=%22800%22 font-size=%2220%22>P</text></svg>" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --navy: #0A254A; --navy-light: #1A3A6A; --indigo: #635BFF; --indigo-light: #7C73FF;
+      --emerald: #10B981; --amber: #F59E0B; --red: #EF4444; --purple: #7C3AED;
+      --slate-50: #F8FAFC; --slate-100: #F1F5F9; --slate-200: #E2E8F0; --slate-300: #CBD5E1;
+      --slate-400: #94A3B8; --slate-500: #64748B; --slate-600: #475569; --slate-700: #334155;
+      --slate-800: #1E293B; --white: #FFFFFF; --off-white: #FAFBFC;
+      --font-display: 'Comfortaa', sans-serif; --font-body: 'Comfortaa', sans-serif;
+      --radius-sm: 8px; --radius-md: 14px; --radius-lg: 20px; --radius-xl: 28px; --radius-full: 9999px;
+      --shadow-card: 0 1px 3px rgba(10,37,74,0.06), 0 1px 2px rgba(10,37,74,0.04);
+      --shadow-elevated: 0 4px 6px rgba(10,37,74,0.05), 0 10px 15px rgba(10,37,74,0.08);
+      --shadow-glow: 0 0 20px rgba(99,91,255,0.15), 0 4px 12px rgba(99,91,255,0.1);
+    }
+    html { scroll-behavior: smooth; -webkit-font-smoothing: antialiased; }
+    body { font-family: var(--font-body); background: var(--off-white); color: var(--slate-800); line-height: 1.6; }
+    h1,h2,h3,h4,h5,h6 { font-family: var(--font-display); font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; color: var(--navy); }
+    a { color: var(--indigo); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .container { max-width: 1100px; margin: 0 auto; padding: 0 24px; }
+    section { padding: 80px 0; }
+
+    /* Nav */
+    nav { position: fixed; top: 0; left: 0; right: 0; z-index: 100; padding: 16px 20px; background: rgba(255,255,255,0.92); backdrop-filter: blur(20px); border-bottom: 1px solid var(--slate-100); }
+    .nav-inner { max-width: 1100px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; }
+    .nav-logo { display: flex; align-items: center; gap: 10px; text-decoration: none; }
+    .nav-logo-icon { width: 36px; height: 36px; background: linear-gradient(135deg, var(--indigo), var(--purple)); border-radius: 10px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 18px; color: white; }
+    .nav-logo-text { font-weight: 700; font-size: 20px; color: var(--navy); }
+    .nav-links { display: flex; gap: 28px; list-style: none; }
+    .nav-links a { font-size: 14px; font-weight: 500; color: var(--slate-600); }
+    .nav-links a:hover { color: var(--indigo); text-decoration: none; }
+
+    /* Hero */
+    .hero { padding-top: 120px; padding-bottom: 60px; background: linear-gradient(180deg, var(--navy) 0%, #0D2E5C 100%); color: white; text-align: center; }
+    .hero h1 { color: white; font-size: clamp(2rem, 5vw, 3.5rem); margin-bottom: 16px; }
+    .hero p { color: var(--slate-300); font-size: 1.1rem; max-width: 600px; margin: 0 auto; }
+    .eyebrow { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; color: var(--indigo-light); background: rgba(99,91,255,0.15); padding: 6px 14px; border-radius: var(--radius-full); margin-bottom: 16px; }
+
+    /* Cards */
+    .card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px; }
+    .card { background: white; border-radius: var(--radius-lg); padding: 32px; border: 1px solid var(--slate-100); transition: all 0.3s ease; }
+    .card:hover { border-color: rgba(99,91,255,0.15); box-shadow: var(--shadow-elevated); }
+    .card-icon { width: 48px; height: 48px; border-radius: var(--radius-md); display: flex; align-items: center; justify-content: center; font-size: 22px; margin-bottom: 20px; }
+    .card-icon.indigo { background: rgba(99,91,255,0.1); }
+    .card-icon.emerald { background: rgba(16,185,129,0.1); }
+    .card-icon.amber { background: rgba(245,158,11,0.1); }
+    .card-icon.red { background: rgba(239,68,68,0.1); }
+    .card-icon.purple { background: rgba(124,58,237,0.1); }
+    .card h3 { font-size: 18px; margin-bottom: 8px; }
+    .card p { font-size: 14px; color: var(--slate-500); line-height: 1.7; }
+
+    /* Stats */
+    .stats-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; background: white; border-radius: var(--radius-lg); padding: 40px; border: 1px solid var(--slate-100); margin: 40px 0; }
+    .stat { text-align: center; }
+    .stat h3 { font-size: 2rem; background: linear-gradient(135deg, var(--indigo), var(--purple)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+    .stat p { font-size: 13px; color: var(--slate-500); }
+
+    /* Table */
+    .audit-table { width: 100%; border-collapse: collapse; background: white; border-radius: var(--radius-lg); overflow: hidden; border: 1px solid var(--slate-100); }
+    .audit-table th { background: var(--navy); color: white; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; padding: 14px 20px; text-align: left; }
+    .audit-table td { padding: 14px 20px; font-size: 14px; border-bottom: 1px solid var(--slate-100); }
+    .audit-table tr:last-child td { border-bottom: none; }
+    .audit-table tr:hover td { background: var(--slate-50); }
+    .badge { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: var(--radius-full); }
+    .badge.pass { background: rgba(16,185,129,0.1); color: #059669; }
+    .badge.warn { background: rgba(245,158,11,0.1); color: #D97706; }
+    .badge.fail { background: rgba(239,68,68,0.1); color: #DC2626; }
+
+    /* Compliance */
+    .compliance-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 20px; }
+    .compliance-card { background: white; border-radius: var(--radius-md); padding: 24px; border: 1px solid var(--slate-100); text-align: center; }
+    .compliance-card .icon { font-size: 32px; margin-bottom: 12px; }
+    .compliance-card h4 { font-size: 15px; margin-bottom: 4px; }
+    .compliance-card p { font-size: 12px; color: var(--slate-400); }
+
+    /* Footer */
+    footer { background: #06182F; padding: 40px 0 20px; color: var(--slate-500); font-size: 13px; }
+    .footer-inner { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; }
+    footer a { color: var(--slate-400); }
+
+    @media (max-width: 768px) {
+      .stats-bar { grid-template-columns: repeat(2, 1fr); }
+      .nav-links { display: none; }
+      section { padding: 60px 0; }
+    }
+  </style>
+</head>
+<body>
+
+  <nav>
+    <div class="nav-inner">
+      <a href="/" class="nav-logo">
+        <div class="nav-logo-icon">P</div>
+        <span class="nav-logo-text">PayGuard</span>
+      </a>
+      <ul class="nav-links">
+        <li><a href="/#how-it-works">How It Works</a></li>
+        <li><a href="/#features">Features</a></li>
+        <li><a href="/security.html">Security</a></li>
+        <li><a href="/#kyc">KYC</a></li>
+        <li><a href="/#waitlist">Join Waitlist</a></li>
+      </ul>
+    </div>
+  </nav>
+
+  <!-- Hero -->
+  <section class="hero">
+    <div class="container">
+      <div class="eyebrow"><span style="width:5px;height:5px;border-radius:50%;background:var(--indigo-light);display:inline-block;"></span> Security Architecture</div>
+      <h1>How We Protect Your<br/>Money & Data</h1>
+      <p>PayGuard is built on a 13-layer security architecture. Every transaction, every piece of data, and every API request is hardened against fraud and unauthorized access.</p>
+    </div>
+  </section>
+
+  <!-- Audit Stats -->
+  <section style="padding-top:0;">
+    <div class="container">
+      <div class="stats-bar">
+        <div class="stat"><h3>13</h3><p>Security Audit Layers</p></div>
+        <div class="stat"><h3>0</h3><p>Critical Vulnerabilities</p></div>
+        <div class="stat"><h3>8.6/10</h3><p>Overall Security Score</p></div>
+        <div class="stat"><h3>1,004</h3><p>Automated Tests Passing</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 13-Layer Architecture -->
+  <section style="background:white;">
+    <div class="container">
+      <h2 style="text-align:center;margin-bottom:12px;">13-Layer Security Architecture</h2>
+      <p style="text-align:center;color:var(--slate-500);max-width:600px;margin:0 auto 48px;">Every layer is independently audited and tested. No single point of failure.</p>
+
+      <div class="card-grid">
+        <div class="card">
+          <div class="card-icon indigo">&#x1f310;</div>
+          <h3>1. Network & Transport</h3>
+          <p>TLS 1.3 enforced on all connections. HSTS headers prevent downgrade attacks. Certificate pinning on mobile. No plaintext traffic.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon emerald">&#x1f511;</div>
+          <h3>2. Authentication</h3>
+          <p>JWT with cryptographic signing, refresh token rotation, reuse detection, and single-session enforcement. 12-character password policy with complexity requirements.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon amber">&#x1f6e1;</div>
+          <h3>3. Authorization</h3>
+          <p>Role-based access control with 7 distinct policies. Step-up authentication for high-risk operations. Buyer-locked payment links.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon red">&#x1f6a7;</div>
+          <h3>4. Input Validation</h3>
+          <p>Global XSS sanitization on all inputs. Parameterized SQL queries throughout (no string concatenation). Regex validation on all user-facing fields.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon purple">&#x1f510;</div>
+          <h3>5. Cryptography</h3>
+          <p>Hardware-backed random number generation for all secrets. HMAC-SHA256 for webhook verification. SHA-256 for token hashing. No custom crypto.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon indigo">&#x1f4be;</div>
+          <h3>6. Data at Rest</h3>
+          <p>Database encrypted at disk level (Supabase TDE). Passwords hashed with PBKDF2 (600K iterations). Sensitive configs encrypted in admin system.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon emerald">&#x1f4e6;</div>
+          <h3>7. Data in Transit</h3>
+          <p>All external API calls use HTTPS. Database connections use SSL VerifyFull. Redis and RabbitMQ connections encrypted.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon amber">&#x1f680;</div>
+          <h3>8. API Security</h3>
+          <p>Sliding-window rate limiting on every endpoint. Request size limits. CORS fail-closed policy. Webhook signature verification.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon red">&#x1f3d7;</div>
+          <h3>9. Infrastructure</h3>
+          <p>Non-root Docker containers. Secrets in environment variables (not code). Network isolation between services. Minimal base images.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon purple">&#x1f4cb;</div>
+          <h3>10. Logging & Monitoring</h3>
+          <p>Structured logging with correlation IDs. Sensitive data scrubbed from logs. Error trend analysis. Audit trail on every mutation.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon indigo">&#x1f3af;</div>
+          <h3>11. Business Logic</h3>
+          <p>F# state machine prevents invalid transaction states at compile time. Distributed locks prevent double-spend. Fraud scoring on fund/release.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon emerald">&#x1f4f1;</div>
+          <h3>12. Mobile Security</h3>
+          <p>Tokens stored in hardware-backed secure enclave (Keychain/EncryptedSharedPreferences). Session timeout. Secure API communication.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon amber">&#x2696;</div>
+          <h3>13. Compliance & Governance</h3>
+          <p>CBN Tier 3 volume limits. NDPR consent tracking. Config change governance with maker-checker approval. Break-glass emergency access with audit trail.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Detailed Audit Results -->
+  <section>
+    <div class="container">
+      <h2 style="text-align:center;margin-bottom:12px;">Security Audit Results</h2>
+      <p style="text-align:center;color:var(--slate-500);max-width:600px;margin:0 auto 40px;">Full results from our 13-layer code-level security audit (August 2026).</p>
+
+      <table class="audit-table">
+        <thead>
+          <tr><th>Layer</th><th>Score</th><th>Critical</th><th>High</th><th>Medium</th><th>Low</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>1. Network & Transport</td><td><span class="badge pass">8/10</span></td><td>0</td><td>0</td><td>2</td><td>0</td></tr>
+          <tr><td>2. Authentication</td><td><span class="badge pass">10/10</span></td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
+          <tr><td>3. Authorization</td><td><span class="badge pass">10/10</span></td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
+          <tr><td>4. Input Validation</td><td><span class="badge pass">10/10</span></td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
+          <tr><td>5. Cryptography</td><td><span class="badge pass">9/10</span></td><td>0</td><td>0</td><td>1</td><td>0</td></tr>
+          <tr><td>6. Data at Rest</td><td><span class="badge warn">7/10</span></td><td>0</td><td>0</td><td>2</td><td>1</td></tr>
+          <tr><td>7. Data in Transit</td><td><span class="badge pass">9/10</span></td><td>0</td><td>0</td><td>1</td><td>0</td></tr>
+          <tr><td>8. API Security</td><td><span class="badge pass">9/10</span></td><td>0</td><td>0</td><td>1</td><td>0</td></tr>
+          <tr><td>9. Infrastructure</td><td><span class="badge pass">8/10</span></td><td>0</td><td>0</td><td>2</td><td>1</td></tr>
+          <tr><td>10. Logging</td><td><span class="badge pass">8/10</span></td><td>0</td><td>0</td><td>2</td><td>0</td></tr>
+          <tr><td>11. Business Logic</td><td><span class="badge pass">10/10</span></td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
+          <tr><td>12. Mobile Security</td><td><span class="badge warn">6/10</span></td><td>0</td><td>0</td><td>4</td><td>0</td></tr>
+          <tr><td>13. Compliance</td><td><span class="badge warn">7/10</span></td><td>0</td><td>0</td><td>2</td><td>1</td></tr>
+          <tr style="font-weight:700;background:var(--slate-50);"><td>Overall</td><td><span class="badge pass">8.6/10</span></td><td>0</td><td>0</td><td>17</td><td>3</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- How Your Data Is Protected -->
+  <section style="background:white;">
+    <div class="container">
+      <h2 style="text-align:center;margin-bottom:12px;">How Your Data Is Protected</h2>
+      <p style="text-align:center;color:var(--slate-500);max-width:600px;margin:0 auto 48px;">From the moment you sign up to every transaction you make.</p>
+
+      <div class="card-grid" style="grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));">
+        <div class="card">
+          <h3>&#x1f512; Passwords</h3>
+          <p>Hashed with PBKDF2 (600,000 iterations) using ASP.NET Identity v3 format. Never stored in plaintext. Minimum 12 characters with uppercase, lowercase, digit, and special character.</p>
+        </div>
+        <div class="card">
+          <h3>&#x1f4c4; KYC Documents</h3>
+          <p>NIN, BVN, and face-match data verified through Prembly and stored encrypted at rest via Supabase Storage. Bank account numbers masked on all API responses.</p>
+        </div>
+        <div class="card">
+          <h3>&#x1f4b3; Financial Data</h3>
+          <p>Transaction amounts and payment references encrypted in transit (TLS 1.3) and at rest (database TDE). Settlement references stored as opaque tokens, never raw card data.</p>
+        </div>
+        <div class="card">
+          <h3>&#x1f510; Authentication Tokens</h3>
+          <p>JWT access tokens expire in 60 minutes. Refresh tokens are single-use with rotation. All tokens stored in hardware-backed secure storage on mobile devices.</p>
+        </div>
+        <div class="card">
+          <h3>&#x1f4dd; Audit Logs</h3>
+          <p>Every system mutation is recorded in an append-only audit trail with correlation IDs. Admin configuration changes require maker-checker approval from two SuperAdmins.</p>
+        </div>
+        <div class="card">
+          <h3>&#x1f6e1; API Communication</h3>
+          <p>All API requests authenticated with JWT bearer tokens. Webhook callbacks verified via HMAC-SHA256 signature. Rate limiting prevents abuse.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Compliance -->
+  <section>
+    <div class="container">
+      <h2 style="text-align:center;margin-bottom:12px;">Regulatory Compliance</h2>
+      <p style="text-align:center;color:var(--slate-500);max-width:600px;margin:0 auto 48px;">Built to meet Nigerian financial and data protection regulations.</p>
+
+      <div class="compliance-grid">
+        <div class="compliance-card">
+          <div class="icon">&#x1f1f3;&#x1f1ec;</div>
+          <h4>NDPR Compliant</h4>
+          <p>Nigeria Data Protection Regulation — consent tracking, data minimization, right to erasure</p>
+        </div>
+        <div class="compliance-card">
+          <div class="icon">&#x1f3e6;</div>
+          <h4>CBN Tier 3</h4>
+          <p>Central Bank of Nigeria — transaction limits, KYC requirements, volume caps for unverified sellers</p>
+        </div>
+        <div class="compliance-card">
+          <div class="icon">&#x1f4ca;</div>
+          <h4>AML/KYC</h4>
+          <p>Anti-Money Laundering — NIN/BVN verification, fraud scoring, suspicious activity monitoring</p>
+        </div>
+        <div class="compliance-card">
+          <div class="icon">&#x1f510;</div>
+          <h4>PCI DSS Aligned</h4>
+          <p>Payment Card Industry — no card data stored, Paystack handles all card processing</p>
+        </div>
+        <div class="compliance-card">
+          <div class="icon">&#x2696;</div>
+          <h4>Escrow Act</h4>
+          <p>Nigerian Escrow Act — funds held in trust, automatic release, dispute resolution</p>
+        </div>
+        <div class="compliance-card">
+          <div class="icon">&#x1f4dd;</div>
+          <h4>Audit Trail</h4>
+          <p>Immutable, hash-chained audit logs — every transaction and admin action is recorded</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Security Features -->
+  <section style="background:white;">
+    <div class="container">
+      <h2 style="text-align:center;margin-bottom:12px;">Security Features</h2>
+      <p style="text-align:center;color:var(--slate-500);max-width:600px;margin:0 auto 48px;">Built-in protections that work automatically.</p>
+
+      <div class="card-grid" style="grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));">
+        <div class="card">
+          <div class="card-icon indigo">&#x1f3af;</div>
+          <h3>Fraud Detection</h3>
+          <p>Real-time risk scoring analyzes transaction patterns, velocity, and amounts. High-risk transactions are automatically flagged for admin review.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon emerald">&#x26d4;</div>
+          <h3>Kill Switch</h3>
+          <p>Emergency shutdown capability halts all new escrows and disbursements with a single admin action. Activated during security incidents.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon amber">&#x1f504;</div>
+          <h3>Break-Glass Access</h3>
+          <p>Time-limited emergency access bypasses normal controls. All activations are audited, notified to all SuperAdmins, and auto-expire.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon red">&#x1f6a8;</div>
+          <h3>Account Lockout</h3>
+          <p>5 failed login attempts trigger a 15-minute lockout. Failed attempts tracked per-user in Redis with sliding window.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon purple">&#x1f310;</div>
+          <h3>VPN Detection</h3>
+          <p>IP classification via ipapi.co detects VPN, proxy, and TOR exit nodes. Configurable response: monitor, block, or require step-up auth.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon indigo">&#x1f4ca;</div>
+          <h3>Rate Limiting</h3>
+          <p>Sliding-window rate limiters protect every endpoint: login (5/min), register (3/min), webhooks (100/min), global (200/min).</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Vulnerability Disclosure -->
+  <section>
+    <div class="container" style="max-width:700px;text-align:center;">
+      <h2 style="margin-bottom:12px;">Vulnerability Disclosure</h2>
+      <p style="color:var(--slate-500);margin-bottom:24px;">We take security seriously. If you discover a vulnerability, please report it responsibly.</p>
+      <div class="card" style="text-align:left;">
+        <h3>Report a Vulnerability</h3>
+        <p style="margin-bottom:16px;">Email <a href="mailto:security@payguard.com">security@payguard.com</a> with:</p>
+        <ul style="font-size:14px;color:var(--slate-600);padding-left:20px;line-height:2;">
+          <li>Description of the vulnerability</li>
+          <li>Steps to reproduce</li>
+          <li>Potential impact assessment</li>
+          <li>Suggested fix (if any)</li>
+        </ul>
+        <p style="margin-top:16px;font-size:13px;color:var(--slate-400);">We respond within 24 hours and aim to resolve critical issues within 72 hours.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer>
+    <div class="container">
+      <div class="footer-inner">
+        <p>&copy; 2026 PayGuard. All rights reserved.</p>
+        <div style="display:flex;gap:20px;">
+          <a href="/">Home</a>
+          <a href="/security.html">Security</a>
+          <a href="mailto:security@payguard.com">Report Vulnerability</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+</body>
+</html>

@@ -1385,15 +1385,81 @@ public class EscrowService
             FraudAction = fraudResult?.RecommendedAction
         };
 
-    private static TransactionResult Map(Transaction t, DeliveryBrief? delivery = null)
+    /// <summary>
+    /// Computes the user-facing status string.
+    /// Refunded/released transactions NEVER surface the internal payout states
+    /// (PayoutInitiated/PayoutSettled/PayoutFailed) — a funded transaction that was
+    /// cancelled and refunded must read "Refunded" even while the refund payout is
+    /// settling in the background, and a released one must read "Released". The raw
+    /// Status is kept in the DB for internal payout processing (webhooks, retries,
+    /// admin payout dashboards).
+    /// The state -> headline mapping lives in the F# state machine
+    /// (Workflows.displayStatusByCode) as the source of truth for the mapping, so
+    /// webhook-driven payout transitions can never regress the headline. Refund lineage
+    /// resolves first because refund payouts are initiated directly (the F# machine has
+    /// no InitiatePayout from Refunded); ReleasedAt/RefundedAt are the authoritative
+    /// markers for which money-state a raw payout status belongs to.
+    /// </summary>
+    private static string ComputeDisplayStatus(Transaction t, DeliveryBrief? delivery = null)
     {
-        var displayStatus = t.Status.ToString();
+        if (t.RefundedAt is not null)
+            return Workflows.displayStatusByCode((int)TransactionStatus.Refunded);
+
+        if (t.ReleasedAt is not null)
+            return Workflows.displayStatusByCode((int)TransactionStatus.Released);
+
+        // Base resolution via the F# machine — includes the payout-lineage invariant
+        // (PayoutInitiated/PayoutSettled/PayoutFailed surface as "Released").
+        var baseStatus = Workflows.displayStatusByCode((int)t.Status);
+
         if (delivery is not null
             && delivery.Status != DeliveryStatus.AwaitingDispatch
             && (t.Status == TransactionStatus.Funded || t.Status == TransactionStatus.InProgress))
         {
-            displayStatus = "Dispatched";
+            return "Dispatched";
         }
+
+        return baseStatus;
+    }
+
+    /// <summary>
+    /// True when the money-state is final and no further user action is possible.
+    /// Payout states are terminal — they follow a release/refund and are only moved
+    /// by webhooks, never by users.
+    /// </summary>
+    private static bool IsTerminal(TransactionStatus s) => s is
+        TransactionStatus.Released or TransactionStatus.Refunded or
+        TransactionStatus.Cancelled or TransactionStatus.PayoutInitiated or
+        TransactionStatus.PayoutSettled or TransactionStatus.PayoutFailed;
+
+    /// <summary>
+    /// Status-level action capabilities (role-agnostic; the F# state machine is the
+    /// source of truth for which transitions a status allows). Clients combine these
+    /// with their own buyer/seller role checks — they never hardcode status lists.
+    /// </summary>
+    /// <summary>
+    /// True when the buyer can confirm delivery right now — the delivery must be at RiderArrived
+    /// (the rider-arrival call has announced the buyer's 6-digit code). Matches
+    /// DeliveryRecord.CanConfirmDeliveryNow so list/detail DTOs can expose a Confirm quick action
+    /// without the client fetching the delivery record.
+    /// </summary>
+    private static bool CanConfirmDelivery(DeliveryBrief? delivery) => delivery is not null &&
+        delivery.Status is DeliveryStatus.RiderArrived;
+
+    private static (bool CanCancel, bool CanDispute, bool CanFund, bool CanRelease, bool CanDispatch)
+        Capabilities(TransactionStatus s) => (
+            CanCancel: s is TransactionStatus.Created or TransactionStatus.AwaitingFunding or TransactionStatus.Funded,
+            // Dispute is ONLY available after a successful delivery (Delivered). It must never
+            // show before the item was shipped (Funded) or while it is in transit (InProgress).
+            CanDispute: s == TransactionStatus.Delivered,
+            CanFund: s == TransactionStatus.AwaitingFunding,
+            CanRelease: s == TransactionStatus.Delivered,
+            CanDispatch: s == TransactionStatus.Funded);
+
+    private static TransactionResult Map(Transaction t, DeliveryBrief? delivery = null)
+    {
+        var displayStatus = ComputeDisplayStatus(t, delivery);
+        var caps = Capabilities(t.Status);
 
         return new TransactionResult(
             t.Id, t.Reference, t.Status.ToString(),
@@ -1403,6 +1469,14 @@ public class EscrowService
             BuyerId = t.BuyerId,
             SellerId = t.SellerId,
             DisplayStatus = displayStatus,
+            IsTerminal = IsTerminal(t.Status),
+            CanCancel = caps.CanCancel,
+            CanDispute = caps.CanDispute,
+            CanFund = caps.CanFund,
+            CanRelease = caps.CanRelease,
+            CanDispatch = caps.CanDispatch,
+            CanConfirmDelivery = CanConfirmDelivery(delivery),
+            DeliveryStatus = delivery?.Status.ToString(),
             RiderName = delivery?.RiderName,
             RiderPhone = delivery?.RiderPhone,
         };
@@ -1410,17 +1484,13 @@ public class EscrowService
 
     private static TransactionDetailResult MapDetail(Transaction t, DeliveryBrief? delivery = null)
     {
-        // Compute display status: if a delivery record exists and has progressed beyond AwaitingDispatch,
-        // show "Dispatched" for transactions still in Funded or InProgress state.
+        // Compute display status: refunded/released transactions always read as
+        // "Refunded"/"Released" (never the internal payout states); otherwise, if a
+        // delivery record exists and has progressed beyond AwaitingDispatch, show
+        // "Dispatched" for transactions still in Funded or InProgress state.
         // IMPORTANT: delivery.Status == AwaitingDispatch means either no delivery record exists
         // or delivery hasn't been submitted yet — never show "Dispatched" in that case.
-        var displayStatus = t.Status.ToString();
-        if (delivery is not null
-            && delivery.Status != DeliveryStatus.AwaitingDispatch
-            && (t.Status == TransactionStatus.Funded || t.Status == TransactionStatus.InProgress))
-        {
-            displayStatus = "Dispatched";
-        }
+        var displayStatus = ComputeDisplayStatus(t, delivery);
 
         var eventResults = new List<EventResult>(t.Events.Count);
         foreach (var ev in t.Events)
@@ -1430,6 +1500,8 @@ public class EscrowService
                 ev.ActorId, ev.Reason, ev.CreatedAt));
         }
 
+        var caps = Capabilities(t.Status);
+
         return new TransactionDetailResult(
             t.Id, t.Reference, t.Status.ToString(),
             t.Amount, t.Currency, t.Description, t.TimelineDays,
@@ -1438,7 +1510,21 @@ public class EscrowService
             t.CancelledAt, t.RefundedAt, t.DisputeId,
             eventResults)
         {
-            DisplayStatus = displayStatus
+            DisplayStatus = displayStatus,
+            PayoutTransferRef = t.PayoutTransferRef,
+            PayoutSettledAt = t.PayoutSettledAt,
+            PayoutFailedReason = t.PayoutFailedReason,
+            IsTerminal = IsTerminal(t.Status),
+            CanCancel = caps.CanCancel,
+            CanDispute = caps.CanDispute,
+            CanFund = caps.CanFund,
+            CanRelease = caps.CanRelease,
+            CanDispatch = caps.CanDispatch,
+            CanConfirmDelivery = CanConfirmDelivery(delivery),
+            // Delivery info for admin ops / cross-surface display
+            DeliveryStatus = delivery?.Status.ToString(),
+            RiderName = delivery?.RiderName,
+            RiderPhone = delivery?.RiderPhone
         };
     }
 }

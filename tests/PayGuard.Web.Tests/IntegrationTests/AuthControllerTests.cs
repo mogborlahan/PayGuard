@@ -1,5 +1,9 @@
 using System.Diagnostics;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.DependencyInjection;
+using PayGuard.Identity.Domain;
 using PayGuard.Shared.DTOs;
+using PayGuard.Shared.Enums;
 
 namespace PayGuard.Web.Tests.IntegrationTests;
 
@@ -14,7 +18,7 @@ public class AuthControllerTests : IntegrationTestBase
         {
             email = $"test-{Guid.NewGuid():N}@example.com",
             phone = "08012345678",
-            password = "Test@123456",
+            password = "Test@1234567",
             firstName = "Test",
             lastName = "User"
         };
@@ -33,7 +37,7 @@ public class AuthControllerTests : IntegrationTestBase
         {
             email,
             phone = "08012345678",
-            password = "Test@123456",
+            password = "Test@1234567",
             firstName = "First",
             lastName = "User"
         };
@@ -83,6 +87,64 @@ public class AuthControllerTests : IntegrationTestBase
         response.EnsureSuccessStatusCode(); // Always returns OK (email enumeration prevention)
     }
 
+    // ── Password Reset (web forgot-password → reset step) ────────────────
+    // Guards the endpoint contract the web reset step (app.js showResetPassword)
+    // and the mobile ResetPasswordScreen rely on: body is { email, resetCode, newPassword }.
+
+    [Fact]
+    public async Task ResetPassword_WithWrongCode_ReturnsBadRequest()
+    {
+        // A real user so the request passes user lookup; the mocked Redis has no
+        // stored token for the key, so the reset must fail with a 400.
+        var email = $"reset-{Guid.NewGuid():N}@example.com";
+        await EnsureUserAsync(Guid.NewGuid(), email, "Reset", "User", KYCStatus.NotSubmitted);
+
+        var request = new
+        {
+            email,
+            resetCode = "totally-wrong-code",
+            newPassword = "NewPass123!"
+        };
+
+        var response = await AnonymousClient.PostAsync("/api/v1/auth/reset-password", ToJson(request));
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
+
+        var error = await ReadErrorAsync(response);
+        Assert.NotNull(error);
+        Assert.Contains("reset code", error!.Error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ResetPassword_WithLegacyCodeKey_ReturnsBadRequest()
+    {
+        // The wire key is `resetCode`, NOT `code`. The mobile client historically
+        // sent `code` and got a silent 400 on model validation — this locks the
+        // contract so a regression to the legacy key fails loudly.
+        var request = new
+        {
+            email = "anyone@test.com",
+            code = "CfDJ8-legacy-key",
+            newPassword = "NewPass123!"
+        };
+
+        var response = await AnonymousClient.PostAsync("/api/v1/auth/reset-password", ToJson(request));
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task ResetPassword_WithShortPassword_ReturnsBadRequest()
+    {
+        var request = new
+        {
+            email = "anyone@test.com",
+            resetCode = "CfDJ8-whatever",
+            newPassword = "short"
+        };
+
+        var response = await AnonymousClient.PostAsync("/api/v1/auth/reset-password", ToJson(request));
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     // ── Change Password Tests ─────────────────────────────────────────────
 
     [Fact]
@@ -107,7 +169,7 @@ public class AuthControllerTests : IntegrationTestBase
         {
             email,
             phone = "08012345678",
-            password = "Test@123456",
+            password = "Test@1234567",
             firstName = "Change",
             lastName = "Password"
         };
@@ -128,7 +190,7 @@ public class AuthControllerTests : IntegrationTestBase
 
             var changeRequest = new
             {
-                currentPassword = "Test@123456",
+                currentPassword = "Test@1234567",
                 newPassword = "NewPass123!"
             };
 

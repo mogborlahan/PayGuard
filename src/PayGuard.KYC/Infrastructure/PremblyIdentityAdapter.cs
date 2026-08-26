@@ -3,6 +3,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 using PayGuard.Shared.Abstractions;
+using PayGuard.Shared.Consent;
+using PayGuard.Shared.MockData;
 
 namespace PayGuard.KYC.Infrastructure;
 
@@ -36,7 +38,7 @@ public class PremblyIdentityAdapter : IIdentityVendorAdapter
     private DateTime _lastHealthCheckAt;
     private static readonly TimeSpan HealthCheckCooldown = TimeSpan.FromSeconds(30);
 
-    private const double FaceMatchThreshold = 0.5;
+    private const double FaceMatchThreshold = AcceptanceUsageContract.FaceMatchMinimumPercent / 100d;
     private const string DefaultBaseUrl = "https://api.prembly.com";
 
     public string VendorName => _useMockMode ? "Prembly (Mock)" : "Prembly";
@@ -568,45 +570,20 @@ public class PremblyIdentityAdapter : IIdentityVendorAdapter
 
     // ── Bank Account Verification ───────────────────────────────────
     // Endpoint: POST /verification/bank_account/basic
-
-    // Maps bank account numbers to mock account holder names.
-    // These match the NIN/BVN test profile names so bank account verification
-    // passes the name-crossmatch check (bank name vs verified identity).
-    private static readonly Dictionary<string, string> MockBankAccounts = new()
-    {
-        ["0123456789"] = "Adebayo Okafor",
-        ["0234567890"] = "Chiamaka Eze",
-        ["0345678901"] = "Emeka Okonkwo",
-        ["0456789012"] = "Funmilayo Balogun",
-        ["0567890123"] = "Ibrahim Musa",
-        ["1012345678"] = "Adebayo Okafor",
-        ["1023456789"] = "Chiamaka Eze",
-        ["1034567890"] = "Emeka Okonkwo",
-        ["1045678901"] = "Funmilayo Balogun",
-        ["1056789012"] = "Ibrahim Musa",
-    };
+    // Uses the shared MockProfiles for consistent names across NIN/BVN/account.
 
     private BankAccountVerificationResult? TryMockBankAccountVerification(string accountNumber, string bankCode)
     {
         if (!_useMockMode) return null;
         _logger.LogInformation("[MOCK] Bank account {Acct} (bank {Code}) auto-resolved", accountNumber[..3] + "****" + accountNumber[^3..], bankCode);
 
-        if (MockBankAccounts.TryGetValue(accountNumber, out var accountName))
-        {
-            return new BankAccountVerificationResult(
-                IsVerified: true,
-                AccountNumber: accountNumber,
-                AccountName: accountName,
-                BankCode: bankCode,
-                VerificationReference: $"MOCK-BANK-{Guid.NewGuid():N}"[..20],
-                ErrorMessage: null);
-        }
+        // Look up by last digit to match the NIN/BVN profile
+        var p = MockProfiles.ProfileFor(accountNumber);
 
-        // Unknown account — still return a name so the user sees it in the error
         return new BankAccountVerificationResult(
             IsVerified: true,
             AccountNumber: accountNumber,
-            AccountName: $"Verified Customer {accountNumber[^1]}",
+            AccountName: p.FullName(),
             BankCode: bankCode,
             VerificationReference: $"MOCK-BANK-{Guid.NewGuid():N}"[..20],
             ErrorMessage: null);

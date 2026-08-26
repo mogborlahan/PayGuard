@@ -167,6 +167,25 @@ public class EscrowServiceTests
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [Fact]
+    public async Task Transaction_References_AreUniqueAndFitColumnLimit()
+    {
+        // Regression: the old reference format (PG-<seconds>-<4 digits>) had only
+        // 9,000 combinations per second against the UNIQUE index on the Reference
+        // column, so two transactions created in the same second could collide
+        // with a 23505 duplicate-key failure. The new format must be unique and
+        // stay within the 20-char column limit.
+        var seen = new HashSet<string>();
+        for (var i = 0; i < 50; i++)
+        {
+            var txn = new Transaction(
+                Guid.NewGuid(), Guid.NewGuid(), 500m, "USD", "Test", 7);
+            Assert.InRange(txn.Reference.Length, 1, 20);
+            Assert.StartsWith("PG-", txn.Reference);
+            Assert.True(seen.Add(txn.Reference), $"Duplicate reference generated: {txn.Reference}");
+        }
+    }
+
     // ── Get Transaction ────────────────────────────────────────────────────
 
     [Fact]
@@ -468,6 +487,159 @@ public class EscrowServiceTests
         _eventBus.Verify(e => e.PublishAsync(
             It.Is<TransactionEventMessage>(m => m.EventType == "cancelled"),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CancelTransactionAsync_WhenFundedAndRefundProcessed_ExposesRefundedDisplayStatus()
+    {
+        // Regression: a funded transaction cancelled by the buyer initiates a refund
+        // payout. The settlement success flips the raw Status to PayoutInitiated, but
+        // the user-facing DisplayStatus must read "Refunded" — the buyer needs to know
+        // the transaction was cancelled and their money is being returned.
+        var txn = CreateSampleTransaction(TransactionStatus.Funded);
+        _repository.Setup(r => r.GetByIdAsync(txn.Id)).ReturnsAsync(txn);
+        _repository.Setup(r => r.UpdateAsync(It.IsAny<Transaction>())).Returns(Task.CompletedTask);
+
+        _settlementService.Setup(x => x.InitiatePayoutAsync(
+                It.IsAny<Guid>(), It.IsAny<decimal>(), It.IsAny<string>(), It.IsAny<string>()))
+            .ReturnsAsync(Result.Success(new SettlementResult(
+                "TFR-REFUND", "pending", "100000", "NGN", null, null, FeeKobo: 0, SellerFeeBps: 0)));
+
+        var command = new CancelTransactionCommand(txn.Id, txn.BuyerId, "Changed mind after funding");
+        var result = await _escrowService.CancelTransactionAsync(command);
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Equal(TransactionStatus.PayoutInitiated, txn.Status);
+        Assert.Equal("Refunded", result.Value.DisplayStatus);
+    }
+
+    [Fact]
+    public async Task GetTransactionAsync_WhenRefundedWithPayoutTracking_ExposesRefundedDisplayStatus()
+    {
+        // A refunded transaction whose payout is settling (or settled/failed) must
+        // present as "Refunded", not the internal Payout* state.
+        var txn = CreateSampleTransaction(TransactionStatus.Refunded);
+        txn.MarkPayoutInitiated("TFR-REFUND-2");
+        _repository.Setup(r => r.GetByIdAsync(txn.Id)).ReturnsAsync(txn);
+
+        var result = await _escrowService.GetTransactionAsync(txn.Id);
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Equal(TransactionStatus.PayoutInitiated.ToString(), result.Value.Status);
+        Assert.Equal("Refunded", result.Value.DisplayStatus);
+        // The buyer's detail screen shows the refund transfer reference
+        Assert.Equal("TFR-REFUND-2", result.Value.PayoutTransferRef);
+        Assert.Null(result.Value.PayoutSettledAt);
+        Assert.Null(result.Value.PayoutFailedReason);
+        // Terminal money-state: no further user actions available
+        Assert.True(result.Value.IsTerminal);
+        Assert.False(result.Value.CanCancel);
+        Assert.False(result.Value.CanDispute);
+    }
+
+    [Fact]
+    public async Task GetTransactionAsync_WhenFunded_ExposesActionCapabilities()
+    {
+        // A funded transaction is actionable: the buyer can cancel (refund path) and
+        // the seller can dispatch. The dispute button must NOT show here — the seller
+        // has not shipped yet, so a dispute is not possible (and would contradict
+        // "dispute only after a successful delivery").
+        var txn = CreateSampleTransaction(TransactionStatus.Funded);
+        _repository.Setup(r => r.GetByIdAsync(txn.Id)).ReturnsAsync(txn);
+
+        var result = await _escrowService.GetTransactionAsync(txn.Id);
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.False(result.Value.IsTerminal);
+        Assert.True(result.Value.CanCancel);
+        Assert.False(result.Value.CanDispute);
+        Assert.True(result.Value.CanDispatch);
+        Assert.False(result.Value.CanFund);
+        Assert.False(result.Value.CanRelease);
+    }
+
+    [Fact]
+    public async Task GetTransactionAsync_WhenInProgress_DisputeNotAvailable()
+    {
+        // Item is in transit (dispatched but not delivered): still no dispute button.
+        var txn = CreateSampleTransaction(TransactionStatus.InProgress);
+        _repository.Setup(r => r.GetByIdAsync(txn.Id)).ReturnsAsync(txn);
+
+        var result = await _escrowService.GetTransactionAsync(txn.Id);
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.False(result.Value.CanDispute);
+        Assert.False(result.Value.CanDispatch); // dispatch already done
+    }
+
+    [Fact]
+    public async Task GetTransactionAsync_WhenDelivered_DisputeAvailable()
+    {
+        // A successful delivery (Delivered) is the ONLY state where the dispute button
+        // is available — item shipped AND buyer confirmed receipt.
+        var txn = CreateSampleTransaction(TransactionStatus.Delivered);
+        _repository.Setup(r => r.GetByIdAsync(txn.Id)).ReturnsAsync(txn);
+
+        var result = await _escrowService.GetTransactionAsync(txn.Id);
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.False(result.Value.IsTerminal);
+        Assert.True(result.Value.CanDispute);
+        Assert.True(result.Value.CanRelease);
+        Assert.False(result.Value.CanCancel);
+        Assert.False(result.Value.CanDispatch);
+    }
+
+    [Fact]
+    public async Task GetTransactionAsync_WhenDisputed_StaysActiveAndCannotReDispute()
+    {
+        // A disputed transaction is NOT terminal — it remains on the dashboard as
+        // active (awaiting admin resolution, escrow value still counted) and the
+        // parties can no longer open another dispute.
+        var txn = CreateSampleTransaction(TransactionStatus.Disputed);
+        _repository.Setup(r => r.GetByIdAsync(txn.Id)).ReturnsAsync(txn);
+
+        var result = await _escrowService.GetTransactionAsync(txn.Id);
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.False(result.Value.IsTerminal);
+        Assert.False(result.Value.CanDispute);
+        Assert.False(result.Value.CanCancel);
+    }
+
+    [Fact]
+    public async Task GetTransactionAsync_WhenRefundPayoutFailed_ExposesFailureReason()
+    {
+        // A failed refund payout must not be described as "being returned" — the
+        // banner needs the provider's failure reason so the buyer can contact support.
+        var txn = CreateSampleTransaction(TransactionStatus.Refunded);
+        txn.MarkPayoutInitiated("TFR-REFUND-FAIL");
+        txn.MarkPayoutFailed("Insufficient funds");
+        _repository.Setup(r => r.GetByIdAsync(txn.Id)).ReturnsAsync(txn);
+
+        var result = await _escrowService.GetTransactionAsync(txn.Id);
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Equal(TransactionStatus.PayoutFailed.ToString(), result.Value.Status);
+        Assert.Equal("Refunded", result.Value.DisplayStatus);
+        Assert.Equal("Insufficient funds", result.Value.PayoutFailedReason);
+        Assert.Equal("TFR-REFUND-FAIL", result.Value.PayoutTransferRef);
+    }
+
+    [Fact]
+    public async Task GetTransactionAsync_WhenReleasedWithPayoutTracking_ExposesReleasedDisplayStatus()
+    {
+        // Same principle for releases: a seller-released transaction whose payout is
+        // settling must read "Released" to both parties.
+        var txn = CreateSampleTransaction(TransactionStatus.Released);
+        txn.MarkPayoutInitiated("TFR-RELEASE");
+        _repository.Setup(r => r.GetByIdAsync(txn.Id)).ReturnsAsync(txn);
+
+        var result = await _escrowService.GetTransactionAsync(txn.Id);
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Equal(TransactionStatus.PayoutInitiated.ToString(), result.Value.Status);
+        Assert.Equal("Released", result.Value.DisplayStatus);
     }
 
     // ── Refund Transaction ─────────────────────────────────────────────────

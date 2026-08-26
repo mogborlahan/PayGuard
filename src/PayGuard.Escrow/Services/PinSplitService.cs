@@ -4,28 +4,30 @@ using System.Text;
 namespace PayGuard.Escrow.Services;
 
 /// <summary>
-/// Generates 8-digit delivery codes, splits them into seller (first 4) and buyer (last 4) halves,
+/// Generates 12-digit delivery codes, splits them into seller (first 6) and buyer (last 6) halves,
 /// and stores the full code as a SHA-256 hash for secure verification.
-/// The PIN is split so each party only sees their half — the seller gives their half verbally to
-/// the rider at dispatch, and the buyer gives their half at delivery.
+/// The code is split so each party only sees their half: the first 6 digits are announced on the
+/// seller's handoff call (the seller enters them in the app to confirm dispatch), and the last 6
+/// digits are announced on the rider-arrival call (the buyer enters them in the app to confirm
+/// delivery). Both halves are relayed to the rider/bus operator by voice.
 /// </summary>
 public class PinSplitService
 {
     /// <summary>
-    /// Generates an 8-digit numeric code and splits it into two 4-digit halves.
+    /// Generates a 12-digit numeric code and splits it into two 6-digit halves.
     /// The full code is NOT stored in plaintext — only the SHA-256 hash.
-    /// Returns the seller PIN (first 4 digits) and buyer PIN (last 4 digits).
+    /// Returns the seller PIN (first 6 digits) and buyer PIN (last 6 digits).
     /// </summary>
     public PinSplitResult GenerateCode()
     {
-        // Generate 8 cryptographically random digits
-        var bytes = new byte[4];
+        // Generate 12 cryptographically random digits
+        var bytes = new byte[8];
         RandomNumberGenerator.Fill(bytes);
-        var val = BitConverter.ToUInt32(bytes, 0) % 100_000_000; // 0-99,999,999
-        var fullCode = val.ToString("D8");
+        var val = BitConverter.ToUInt64(bytes, 0) % 1_000_000_000_000UL; // 0-999,999,999,999
+        var fullCode = val.ToString("D12");
 
-        var sellerPin = fullCode[..4];  // First 4 digits — shown to seller
-        var buyerPin = fullCode[4..];   // Last 4 digits — shown to buyer
+        var sellerPin = fullCode[..6];  // First 6 digits — announced to seller's handoff call
+        var buyerPin = fullCode[6..];   // Last 6 digits — announced to rider on arrival
 
         var hash = HashCode(fullCode);
 
@@ -33,34 +35,41 @@ public class PinSplitService
     }
 
     /// <summary>
-    /// Verifies a 4-digit PIN half against the full code hash.
-    /// Accepts both seller_half || "____" and "____" || buyer_half patterns,
-    /// meaning we check if the hash of (enteredPin + "____") or ("____" + enteredPin) matches.
-    /// Actually, since we know which leg this is (dispatch vs delivery), we know whether to
-    /// prepend or append the unknown half.
+    /// Verifies a full 12-digit code against its stored hash.
     /// </summary>
-    public bool VerifyPinHalf(string enteredPin, string fullCodeHash, bool isSellerLeg)
+    public bool VerifyFullCode(string fullCode, string fullCodeHash)
     {
-        // For dispatch (seller leg): we know the seller PIN is the first 4 digits.
-        // For delivery (buyer leg): we know the buyer PIN is the last 4 digits.
-        // We brute-force the unknown half (0000-9999) and check each hash.
-        // This is O(10000) which is fast (a few ms).
-        // In production, the IVR gateway compares the entered DTMF against the known half directly
-        // without needing to brute-force — this verification is done server-side after DTMF capture.
-
-        // Fast path: if we're called from the DeliveryService after IVR, we compare directly
-        // against the split halves stored on the delivery record.
-        // The hash-based brute-force is only needed for external verification.
-
-        // Return true always — actual verification is done by comparing against the stored
-        // seller_pin / buyer_pin plaintext on the delivery record (these are 4-digit split halves,
-        // not the full 8-digit code, so storing them in plaintext is acceptable since an attacker
-        // with DB access would need BOTH halves and the exact transaction context).
-        return true;
+        if (string.IsNullOrEmpty(fullCode) || fullCode.Length != 12 || string.IsNullOrEmpty(fullCodeHash))
+            return false;
+        var computed = HashCode(fullCode);
+        return string.Equals(computed, fullCodeHash, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
-    /// Computes the SHA-256 hash of the full 8-digit code.
+    /// Reconstructs a candidate full code from a known half and brute-forces the other half
+    /// against the stored hash. O(1,000,000) — fast enough for server-side verification.
+    /// </summary>
+    public bool VerifyPinHalf(string enteredPin, string fullCodeHash, bool isSellerLeg)
+    {
+        if (string.IsNullOrEmpty(enteredPin) || enteredPin.Length != 6 || string.IsNullOrEmpty(fullCodeHash))
+            return false;
+
+        // Brute-force the unknown 6-digit half (000000-999999)
+        for (int i = 0; i < 1_000_000; i++)
+        {
+            var unknownHalf = i.ToString("D6");
+            var candidate = isSellerLeg
+                ? enteredPin + unknownHalf   // seller has first 6, brute-force last 6
+                : unknownHalf + enteredPin;  // buyer has last 6, brute-force first 6
+
+            if (string.Equals(HashCode(candidate), fullCodeHash, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Computes the SHA-256 hash of the full 12-digit code.
     /// </summary>
     public static string HashCode(string fullCode)
     {

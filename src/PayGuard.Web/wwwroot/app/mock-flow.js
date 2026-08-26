@@ -159,7 +159,7 @@ function showMockFlowWizard() {
         '<div id="mf-step-done" class="mf-step" style="display:none">'+
             '<div class="mf-step-header mf-step-done"><span class="mf-step-num" style="background:var(--success)">✓</span> Flow Complete!</div>'+
             '<div class="mf-step-body" id="mf-step-done-body" style="text-align:center;padding:24px">'+
-                '<div style="font-size:48px;margin-bottom:16px">🎉</div>'+
+                '<div style="font-size:48px;margin-bottom:16px"><span style="color:var(--success);font-size:1.2em">&#10003;</span></div>'+
                 '<h3 style="margin-bottom:8px">Mock Flow Completed</h3>'+
                 '<p style="color:var(--text-muted);margin-bottom:16px">All steps executed successfully. You can review the transaction in the Transactions view.</p>'+
                 '<div id="mf-flow-summary" style="text-align:left;background:var(--bg);padding:12px;border-radius:var(--radius);margin-bottom:16px;font-size:12px"></div>'+
@@ -209,7 +209,7 @@ async function mfCheckCounterparty() {
                 : counterparties.find(c => c.role === 'Buyer');
             if (cp) {
                 infoEl.innerHTML = '<div class="alert alert-success">'+
-                    '✅ Counterparty ready: <strong>'+esc(cp.firstName)+' '+esc(cp.lastName)+'</strong> ('+esc(cp.role)+')</div>';
+                    '<span style="color:var(--success)">&#10003;</span> Counterparty ready: <strong>'+esc(cp.firstName)+' '+esc(cp.lastName)+'</strong> ('+esc(cp.role)+')</div>';
             } else {
                 infoEl.innerHTML = '<div class="alert alert-warning">Counterparty will be created when you proceed.</div>';
             }
@@ -277,7 +277,7 @@ async function mfCreateTransaction() {
             // Show txn ID in the step body
             var step3Body = $('mf-step-3-body');
             if (step3Body) {
-                step3Body.innerHTML = '<p style="margin-bottom:8px">✅ Transaction created: <strong>'+esc(res.reference||res.id)+'</strong></p>'+
+                step3Body.innerHTML = '<p style="margin-bottom:8px"><span style="color:var(--success)">&#10003;</span> Transaction created: <strong>'+esc(res.reference||res.id)+'</strong></p>'+
                     '<p style="color:var(--text-muted)">Amount: '+formatMoney(res.amount)+' | Status: '+statusBadge(res.status)+'</p>';
             }
         }
@@ -333,7 +333,7 @@ async function mfDoStep(stepNum, action) {
         if (result) {
             mfState.steps.push({ step: action, success: true });
             if (bodyEl) {
-                bodyEl.innerHTML = '<div class="alert alert-success">✅ Step completed successfully!</div>'+
+                bodyEl.innerHTML = '<div class="alert alert-success"><span style="color:var(--success)">&#10003;</span> Step completed successfully!</div>'+
                     '<p style="color:var(--text-muted);font-size:12px">'+(JSON.stringify(result).substring(0,200))+'</p>';
             }
 
@@ -362,7 +362,7 @@ async function mfDoStep(stepNum, action) {
         }
     } catch (e) {
         if (bodyEl) {
-            bodyEl.innerHTML = '<div class="alert alert-danger">❌ Step failed: ' + esc(e.message) + '</div>';
+            bodyEl.innerHTML = '<div class="alert alert-danger"><span style="color:var(--danger)">&#10007;</span> Step failed: ' + esc(e.message) + '</div>';
         }
         toast('Mock step failed: ' + e.message, 'error');
     } finally {
@@ -393,7 +393,7 @@ function showFlowSummary() {
     if (!summaryEl) return;
 
     var stepsHtml = mfState.steps.map(function(s, i) {
-        var icon = s.success ? '✅' : '❌';
+        var icon = s.success ? '<span style="color:var(--success)">&#10003;</span>' : '<span style="color:var(--danger)">&#10007;</span>';
         return '<div style="padding:4px 0;border-bottom:1px solid var(--border);display:flex;gap:8px">'+
             '<span>'+icon+'</span><span style="font-weight:500">'+esc(s.step)+'</span>'+
             (s.success ? '<span style="color:var(--success);margin-left:auto">Success</span>' : '<span style="color:var(--danger);margin-left:auto">Failed</span>')+
@@ -407,7 +407,7 @@ function showFlowSummary() {
         '<div style="margin-bottom:8px;color:var(--text-muted)">'+(mfState.asBuyer?'Acted as Buyer':'Acted as Seller')+'</div>'+
         stepsHtml +
         '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);font-weight:600;text-align:'+(allSuccess?'right;color:var(--success)':'right;color:var(--danger)')+'">'+
-            (allSuccess ? '✅ All ' + mfState.steps.length + ' steps completed' : '❌ Some steps failed')+
+            (allSuccess ? '<span style="color:var(--success)">&#10003;</span> All ' + mfState.steps.length + ' steps completed' : '<span style="color:var(--danger)">&#10007;</span> Some steps failed')+
         '</div>';
 }
 
@@ -442,13 +442,13 @@ async function runQuickMockFlow(includeDispute) {
         // Show summary modal
         closeModal();
         openModal(620,
-            '<h3>'+(allOk?'✅ Mock Flow Complete':'⚠️ Mock Flow Results')+'</h3>'+
+            '<h3>'+(allOk?'<span style="color:var(--success)">&#10003;</span> Mock Flow Complete':'<span style="color:var(--warning)">&#9888;</span> Mock Flow Results')+'</h3>'+
             '<p style="color:var(--text-muted);margin-bottom:16px">'+(allOk?'All steps executed successfully.':'Some steps encountered issues.')+'</p>'+
             '<div class="card" style="padding:12px;margin-bottom:16px">'+
                 (res.steps || []).map(function(s) {
                     var ok = s.success;
                     return '<div style="padding:6px 0;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:8px;font-size:13px">'+
-                        '<span style="color:'+(ok?'var(--success)':'var(--danger)')+'">'+(ok?'✅':'❌')+'</span>'+
+                        '<span style="color:'+(ok?'var(--success)':'var(--danger)')+'">'+(ok?'<span style="color:var(--success)">&#10003;</span>':'<span style="color:var(--danger)">&#10007;</span>')+'</span>'+
                         '<span style="font-weight:500">'+esc(s.step)+'</span>'+
                         (s.error ? '<span style="color:var(--danger);font-size:11px;margin-left:auto">'+esc(s.error.substring(0,60))+'</span>' : '')+
                     '</div>';
@@ -497,7 +497,7 @@ function loadMockFlow() {
             (state.showMockActions ? ' Hide Mock Actions' : ' Show Mock Actions')+
         '</button>'+
         '<span style="margin-left:12px;font-size:12px;color:var(--text-muted)">'+
-            (state.showMockActions ? '✅ Mock actions are visible on Transactions page' : '❌ Mock actions are hidden')+
+            (state.showMockActions ? '<span style="color:var(--success)">&#10003;</span> Mock actions are visible on Transactions page' : '<span style="color:var(--danger)">&#10007;</span> Mock actions are hidden')+
         '</span>'+
     '</div>'+
 

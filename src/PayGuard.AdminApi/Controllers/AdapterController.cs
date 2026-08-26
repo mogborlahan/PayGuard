@@ -35,6 +35,7 @@ public class AdapterController : AdminBaseController
     private readonly ProviderRegistry _providerRegistry;
     private readonly IAdapterSelector<IIdentityVendorAdapter>? _identitySelector;
     private readonly IAdapterSelector<IIvrGateway>? _ivrSelector;
+    private readonly IAdapterSelector<IEmailService>? _emailSelector;
     private readonly IEnumerable<IIvrGateway> _allIvrGateways;
     private readonly ConfigurationService _configService;
     private readonly ILogger<AdapterController> _logger;
@@ -43,6 +44,7 @@ public class AdapterController : AdminBaseController
         ProviderRegistry providerRegistry,
         IAdapterSelector<IIdentityVendorAdapter>? identitySelector,
         IAdapterSelector<IIvrGateway>? ivrSelector,
+        IAdapterSelector<IEmailService>? emailSelector,
         IEnumerable<IIvrGateway> allIvrGateways,
         ConfigurationService configService,
         ILogger<AdapterController> logger)
@@ -50,6 +52,7 @@ public class AdapterController : AdminBaseController
         _providerRegistry = providerRegistry;
         _identitySelector = identitySelector;
         _ivrSelector = ivrSelector;
+        _emailSelector = emailSelector;
         _allIvrGateways = allIvrGateways;
         _configService = configService;
         _logger = logger;
@@ -66,6 +69,7 @@ public class AdapterController : AdminBaseController
         var paymentProviders = _providerRegistry.GetAllProviders();
         var identityProviders = _identitySelector?.GetAllAdapterInfos() ?? [];
         var ivrProviders = _ivrSelector?.GetAllAdapterInfos() ?? [];
+        var emailProviders = _emailSelector?.GetAllAdapterInfos() ?? [];
 
         return Ok(new
         {
@@ -107,6 +111,19 @@ public class AdapterController : AdminBaseController
                 }),
                 routingMode = _ivrSelector?.CurrentRoutingMode.ToString() ?? "SingleActive",
                 activeProvider = _ivrSelector?.ActiveProviderName ?? "africastalking"
+            },
+            email = new
+            {
+                providers = emailProviders.Select(p => new
+                {
+                    name = p.Name,
+                    enabled = p.Enabled,
+                    priority = p.Priority,
+                    healthy = p.IsHealthy,
+                    status = p.StatusMessage
+                }),
+                routingMode = _emailSelector?.CurrentRoutingMode.ToString() ?? "SingleActive",
+                activeProvider = _emailSelector?.ActiveProviderName ?? "mailgun"
             }
         });
     }

@@ -63,9 +63,14 @@ document.addEventListener('DOMContentLoaded', () => {
     toastContainer = Object.assign(document.createElement('div'), { className: 'toast-container' });
     document.body.appendChild(toastContainer);
 
-    const token = localStorage.getItem('pg_test_token');
-    const refresh = localStorage.getItem('pg_test_refresh');
-    const role = localStorage.getItem('pg_test_role') || 'Buyer';
+    const token = sessionStorage.getItem('pg_test_token');
+    const refresh = sessionStorage.getItem('pg_test_refresh');
+    // The JWT is the source of truth for the active role: tokens are minted with an
+    // explicit 'active_role' claim (Buyer at login, Seller after switch-role), so the
+    // UI derives the view from the token rather than trusting localStorage — the UI can
+    // never desync from what the token actually grants. pg_test_role remains only a
+    // fallback for tokens minted before the claim existed.
+    const role = decodeJwtRole(token) || localStorage.getItem('pg_test_role') || 'Buyer';
     const deviceId = getDeviceId();
     if (token) {
         state.token = token;
@@ -82,7 +87,32 @@ document.addEventListener('DOMContentLoaded', () => {
 function $(id) { return document.getElementById(id); }
 function esc(s) { return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 function trunc(s,n=30) { return s&&s.length>n ? s.substring(0,n)+'...' : s; }
+
+// Decodes the active role from a JWT payload without a library. The server mints both
+// ClaimTypes.Role (short 'role' when outbound claim mapping is cleared, full URI
+// otherwise) and an explicit short 'active_role' claim — prefer the latter. Used on
+// page reload so the sidebar view always matches the stored token's role.
+function decodeJwtRole(token) {
+    try {
+        if (!token) return null;
+        const part = token.split('.')[1];
+        if (!part) return null;
+        const b64 = part.replace(/-/g, '+').replace(/_/g, '/');
+        const json = JSON.parse(atob(b64.padEnd(b64.length + (4 - (b64.length % 4)) % 4, '=')));
+        return json['active_role'] || json['role'] ||
+            json['http://schemas.microsoft.com/ws/2008/06/identity/claims/role'] || null;
+    } catch { return null; }
+}
 function shortId(id) { return id ? id.substring(0,8)+'...' : '-'; }
+
+// Case-insensitive GUID comparison for party identity. The same GUID can arrive
+// in different casing from the login/JWT vs the transaction DTO (and users may
+// switch roles), so a strict === would silently mark the user as a stranger and
+// flip buyer/seller-gated actions. Mirrors the mobile sameUser helper
+// (src/PayGuard.Mobile/src/utils/transaction.ts) so both surfaces never drift.
+function sameUser(a, b) {
+    return !!a && !!b && String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+}
 function formatDate(d) { return d ? new Date(d).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) : '-'; }
 function formatDateTime(d) { return d ? new Date(d).toLocaleString('en-US',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}) : '-'; }
 function formatMoney(amount,currency='NGN') {
@@ -137,6 +167,9 @@ function fieldIdForName(fieldName) {
         // Login fields
         'Email': 'loginEmail',
         'Password': 'loginPassword',
+        // Forgot-password fields
+        'ResetCode': 'fpCode',
+        'NewPassword': 'fpNew',
         // Register fields
         'FirstName': 'regFirstName',
         'LastName': 'regLastName',
@@ -215,6 +248,7 @@ function showFieldErrors(errors) {
 async function api(method, path, body, options) {
     const headers = { 'Content-Type': 'application/json' };
     if (state.token) headers['Authorization'] = `Bearer ${state.token}`;
+    if (options?.headers) Object.assign(headers, options.headers);
     const fullUrl = `${API}${path}`;
     // 20-second timeout to prevent endless loading on any page
     const controller = new AbortController();
@@ -224,6 +258,19 @@ async function api(method, path, body, options) {
         const res = await fetch(fullUrl, { method, headers, body: body ? JSON.stringify(body) : undefined, signal: controller.signal });
         clearTimeout(timeoutId);
         if (res.status === 401 && state.token) {
+            // Step-up-protected endpoints (e.g. open dispute) return 401 when a step-up
+            // header is missing/invalid — that is NOT a session expiry and must never
+            // log the user out. Surfacing the server message keeps the session intact.
+            if (options?.skipLogoutOn401) {
+                let msg = 'Step-up authentication required.';
+                try {
+                    const e = await res.json();
+                    msg = e.message || e.error || msg;
+                } catch { /* keep default */ }
+                state.lastValidationErrors = null;
+                if (!silent) toast(msg, 'error');
+                return null;
+            }
             // Only treat as 'session expired' when user already had a token (protected endpoint)
             if (!silent) toast('Session expired. Please log in again.', 'error');
             logout();
@@ -273,8 +320,9 @@ const apiDel = (p, options) => api('DELETE', p, null, options);
 function statusBadge(s, label) {
     const m = {
         'Released':'green','Verified':'green','Active':'green','Resolved':'green','Funded':'green','Delivered':'green','Dispatched':'green','InTransit':'green','Used':'green',
-        'Pending':'yellow','AwaitingFunding':'yellow','InProgress':'yellow','UnderReview':'yellow','Open':'yellow','DispatchPinIssued':'yellow','DispatchCallInProgress':'yellow','DeliveryCallInProgress':'yellow',
-        'Cancelled':'red','Refunded':'red','Rejected':'red','Dismissed':'red','Expired':'red','DispatchLocked':'red','DeliveryLocked':'red','DeliveryOverdue':'red','DeliveryDisputed':'red','Incomplete':'gray',
+        'Pending':'yellow','AwaitingFunding':'yellow','InProgress':'yellow','UnderReview':'yellow','Open':'yellow','DispatchPinIssued':'yellow','DispatchCallInProgress':'yellow','DeliveryCallInProgress':'yellow','PayoutInitiated':'yellow','RiderArrived':'yellow',
+        'Cancelled':'red','Refunded':'red','Rejected':'red','Dismissed':'red','Expired':'red','DispatchLocked':'red','DeliveryLocked':'red','DeliveryOverdue':'red','DeliveryDisputed':'red','PayoutFailed':'red','Incomplete':'gray',
+        'PayoutSettled':'green',
         'Created':'blue','AwaitingDispatch':'gray','NotSubmitted':'gray',
     };
     const c = m[s] || 'gray';
@@ -290,10 +338,12 @@ const STATUS_PROGRESS = {
     'AwaitingFunding': 20,
     'Funded': 30,
     'InProgress': 50,
+    'Dispatched': 50,
     'Delivered': 70,
     'Released': 100,
     'Completed': 100,
     'Cancelled': 100,
+    'Refunded': 100,
 };
 function progressFor(status) {
     return STATUS_PROGRESS[status] || 5;
@@ -304,16 +354,21 @@ const friendlyStatusLabels = {
     'DispatchPinIssued': 'Dispatched',
     'DispatchCallInProgress': 'Calling Rider…',
     'DispatchConfirmed': 'Dispatched',
-    'InTransit': 'In Transit',
-    'DeliveryCallInProgress': 'Verifying…',
+    'InTransit': 'In Transit',    'DeliveryCallInProgress': 'Verifying…',
+    'DeliveryConfirmed': 'Verified — awaiting receipt',
     'DeliveryLocked': 'Delivery Locked',
     'DeliveryOverdue': 'Overdue',
     'DeliveryDisputed': 'Delivery Disputed',
-};
-function friendlyStatus(s) { return friendlyStatusLabels[s] || s; }
+    'RiderArrived': 'Rider Arrived',
+  };
+  function friendlyStatus(s) { return friendlyStatusLabels[s] || s; }
 
 // Returns the effective display status for a transaction given its delivery record
 function displayTxnStatus(t, delivery) {
+    // The backend DisplayStatus is authoritative — it already accounts for delivery
+    // (Dispatched) and for refunded/released transactions whose raw status is an
+    // internal payout state (Refunded/Released). Only derive locally when absent.
+    if (t.displayStatus) return t.displayStatus;
     // If delivery has been submitted, show 'Dispatched' even if tx is Funded or InProgress
     if (delivery && delivery.status && delivery.status !== 'AwaitingDispatch') {
         if (t.status === 'Funded' || t.status === 'InProgress') return 'Dispatched';
@@ -371,9 +426,9 @@ function logout() {
     state.refreshToken = null;
     state.user = null;
     state.profile = null;
-    localStorage.removeItem('pg_test_token');
-    localStorage.removeItem('pg_test_refresh');
-    localStorage.removeItem('pg_test_role');
+    sessionStorage.removeItem('pg_test_token');
+    sessionStorage.removeItem('pg_test_refresh');
+    sessionStorage.removeItem('pg_test_role');
     renderLogin();
 }
 
@@ -472,9 +527,9 @@ async function switchRole() {
         state.token = res.accessToken;
         state.refreshToken = res.refreshToken;
         state.activeRole = newRole;
-        localStorage.setItem('pg_test_token', res.accessToken);
-        localStorage.setItem('pg_test_refresh', res.refreshToken);
-        localStorage.setItem('pg_test_role', newRole);
+        sessionStorage.setItem('pg_test_token', res.accessToken);
+        sessionStorage.setItem('pg_test_refresh', res.refreshToken);
+        sessionStorage.setItem('pg_test_role', newRole);
         var newProfile = await apiGet('/auth/profile');
         state.profile = newProfile;
         if (newProfile) {
@@ -521,6 +576,7 @@ function goPage(p) { state.page = p; refreshView(); }
 function doFilter() { state.statusFilter = ($('statusFilter')?.value||''); state.page = 1; refreshView(); }
 
 //  Forgot Password 
+let forgotPasswordEmail = '';
 function showForgotPassword() {
     closeModal();
     openModal(420,
@@ -532,13 +588,64 @@ function showForgotPassword() {
             '<button class="btn btn-primary" onclick="forgotPassword()">Send Reset Code</button></div>'
     );
 }
+let forgotInFlight = false;
 async function forgotPassword() {
+    if (forgotInFlight) return;
     const email = $('fpEmail')?.value?.trim();
     if (!email) { toast('Email is required', 'warning'); return; }
+    forgotInFlight = true;
+    const btn = document.querySelector('#modalContent .btn-primary');
+    if (btn) { btn.disabled = true; btn.textContent = 'Sending…'; }
     const res = await apiPost('/auth/forgot-password', { email });
+    forgotInFlight = false;
+    if (btn) { btn.disabled = false; btn.textContent = 'Send Reset Code'; }
     if (res) {
         toast('If that email exists, a reset code has been sent.', 'success');
+        // Move straight into the reset step (code + new password) — the old flow sent the
+        // code and then stopped, leaving the user with nowhere to enter it.
+        showResetPassword(email);
+    }
+}
+
+//  Reset Password — enter the emailed code + a new password to complete the reset.
+function showResetPassword(email) {
+    forgotPasswordEmail = email || forgotPasswordEmail;
+    closeModal();
+    openModal(440,
+        '<h3> Reset Password</h3>'+
+        '<p style="color:var(--text-muted);font-size:13px;margin-bottom:16px">Enter the reset code from the email sent to <strong>'+esc(forgotPasswordEmail)+'</strong> and choose a new password.</p>'+
+        '<div class="form-group"><label>Reset Code</label><input type="text" id="fpCode" placeholder="Paste the code from your email" autocomplete="one-time-code"><div class="field-error" id="FE_fpCode"></div></div>'+
+        '<div class="form-group"><label>New Password</label><div class="pw-wrapper"><input type="password" id="fpNew" required placeholder="Min. 12 characters, uppercase, lowercase, digit, special char" minlength="12" autocomplete="new-password"><button type="button" class="pw-toggle" onclick="togglePwReveal(\'fpNew\', this)" tabindex="-1" aria-label="Toggle password visibility">&#128065;</button></div><div class="field-error" id="FE_fpNew"></div></div>'+
+        '<div class="modal-actions">'+
+            '<button class="btn btn-outline" onclick="showForgotPassword()">Change Email</button>'+
+            '<button class="btn btn-primary" onclick="resetPassword()">Reset Password</button></div>'
+    );
+}
+let resetInFlight = false;
+async function resetPassword() {
+    const code = $('fpCode')?.value?.trim();
+    const newPassword = $('fpNew')?.value;
+    // The reset code is the full token from the email (NOT a 6-digit PIN).
+    if (!code) { toast('Paste the reset code from your email', 'warning'); return; }
+    if (!newPassword || newPassword.length < 12) { toast('Password must be at least 12 characters with uppercase, lowercase, digit, and special character', 'warning'); return; }
+    // Reset codes are single-use server-side (deleted after a successful reset),
+    // so guard against a double-click burning the code.
+    if (resetInFlight) return;
+    resetInFlight = true;
+    const btn = document.querySelector('#modalContent .btn-primary');
+    if (btn) { btn.disabled = true; btn.textContent = 'Resetting…'; }
+    const res = await apiPost('/auth/reset-password', {
+        email: forgotPasswordEmail,
+        resetCode: code,
+        newPassword: newPassword,
+    });
+    resetInFlight = false;
+    if (btn) { btn.disabled = false; btn.textContent = 'Reset Password'; }
+    if (res) {
+        toast('Password reset successfully. Please sign in.', 'success');
         closeModal();
+        forgotPasswordEmail = '';
+        showLoginForm();
     }
 }
 
@@ -550,7 +657,8 @@ Object.assign(window, {
     logout, verifyAndLoad, switchView, refreshView, switchRole,
     renderSidebar,
     openModal, closeModal, goPage, doFilter, getInitials, getDeviceId,
-    showForgotPassword, forgotPassword,
+    showForgotPassword, forgotPassword, showResetPassword, resetPassword,
     clearFieldErrors, showFieldErrors, fieldIdForName,
+    sameUser,
     friendlyStatusLabels, friendlyStatus, displayTxnStatus, parseDescription,
 });

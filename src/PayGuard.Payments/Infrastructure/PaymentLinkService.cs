@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using PayGuard.Payments.Application;
 using PayGuard.Payments.Domain;
@@ -22,6 +23,10 @@ public class PaymentLinkService
     private const string BuyerFeeBpsKey = "BUYER_FEE_BPS";
     private const string SellerFeeBpsKey = "SELLER_FEE_BPS";
     private const int DefaultFeeBps = 100; // 1% fallback
+
+    // Token collisions are astronomically unlikely (random 128-bit nonce), but
+    // a duplicate-key error on the unique Token index must not surface as a 500.
+    private const int MaxTokenCollisionRetries = 3;
 
     public PaymentLinkService(
         IPaymentLinkRepository repository,
@@ -69,45 +74,61 @@ public class PaymentLinkService
         if (expiry <= DateTime.UtcNow)
             return Result.Failure<PaymentLinkResult>("Expiry must be in the future");
 
-        // Generate an HMAC token that cryptographically embeds buyer+seller IDs.
-        // This binds the link to the specific buyer-seller pair so that even
-        // if the token is leaked, the server can verify at access time that
-        // the clicking user matches the intended buyer.
-        var hmacToken = PaymentLink.GenerateHmacToken(
-            command.LockedBuyerId.Value,
-            command.SellerUserId,
-            _signingKey);
-
         // Snapshot the current fee rates from the config registry at link
         // creation so the fee quoted to the buyer is the fee actually charged,
         // even if the registry rate changes later.
         var (buyerBps, sellerBps) = await GetFeeRatesAsync();
 
-        var link = new PaymentLink(
-            command.SellerUserId,
-            command.Description,
-            command.DetailedDescription,
-            command.Category,
-            command.Quantity,
-            command.UnitPrice,
-            command.Currency,
-            expiry,
-            command.InspectionWindowHours,
-            command.ImageUrls,
-            lockedBuyerId: command.LockedBuyerId,
-            preGeneratedToken: hmacToken,
-            deliveryFee: command.DeliveryFee,
-            buyerFeeBps: buyerBps,
-            sellerFeeBps: sellerBps);
+        // Generate an HMAC token that cryptographically embeds buyer+seller IDs
+        // plus a random nonce (unique per link). The Token column is a unique
+        // index; on the astronomically-unlikely event of a nonce collision the
+        // insert throws a duplicate-key DbUpdateException, so we regenerate the
+        // token (fresh nonce) and retry instead of surfacing a 500.
+        PaymentLink? link = null;
+        for (var attempt = 1; attempt <= MaxTokenCollisionRetries; attempt++)
+        {
+            var hmacToken = PaymentLink.GenerateHmacToken(
+                command.LockedBuyerId.Value,
+                command.SellerUserId,
+                _signingKey);
 
-        await _repository.AddAsync(link);
+            link = new PaymentLink(
+                command.SellerUserId,
+                command.Description,
+                command.DetailedDescription,
+                command.Category,
+                command.Quantity,
+                command.UnitPrice,
+                command.Currency,
+                expiry,
+                command.InspectionWindowHours,
+                command.ImageUrls,
+                lockedBuyerId: command.LockedBuyerId,
+                preGeneratedToken: hmacToken,
+                deliveryFee: command.DeliveryFee,
+                buyerFeeBps: buyerBps,
+                sellerFeeBps: sellerBps);
 
-        // Publish payment-link.created event
-        await PublishEventAsync("payment-link.created", link);
+            try
+            {
+                await _repository.AddAsync(link);
+                break;
+            }
+            catch (DbUpdateException ex) when (IsTokenUniqueViolation(ex) && attempt < MaxTokenCollisionRetries)
+            {
+                _logger.LogWarning(ex,
+                    "Payment link token collision on attempt {Attempt}/{Max}; retrying with a fresh nonce",
+                    attempt, MaxTokenCollisionRetries);
+            }
+        }
+
+        // Publish payment-link.created event. `link!` is safe: the loop only
+        // exits after a successful AddAsync (final-failure rethrows instead).
+        await PublishEventAsync("payment-link.created", link!);
 
         _logger.LogInformation(
             "Payment link created: {LinkId}, Seller={SellerId}, Buyer={BuyerId}, Amount={Amount}, Fee={Fee}",
-            link.Id, link.SellerUserId, link.LockedBuyerId, link.EscrowAmount, link.TotalFee);
+            link!.Id, link.SellerUserId, link.LockedBuyerId, link.EscrowAmount, link.TotalFee);
 
         return Result.Success(Map(link));
     }
@@ -333,6 +354,38 @@ public class PaymentLinkService
     }
 
     /// <summary>
+    /// Cancels a payment link whose linked escrow transaction was cancelled, so a
+    /// cancelled transaction can never leave a live (redeemable/payable) link behind.
+    /// Only a redeemed-but-unpaid link is cancelled — a paid link's transaction can
+    /// never be cancelled (funded escrows go through refund/dispute instead), and an
+    /// Active link has no transaction yet. No-op (success) when there is no matching
+    /// link or it is already in a terminal state.
+    /// </summary>
+    public virtual async Task<Result> CancelLinkByTransactionAsync(Guid transactionId, string? reason = null)
+    {
+        var link = await _repository.GetByTransactionIdAsync(transactionId);
+        if (link is null)
+            return Result.Success(); // Not a payment-link transaction — nothing to do
+
+        if (link.Status != PaymentLinkStatus.Used || link.PaidAt.HasValue)
+        {
+            _logger.LogDebug(
+                "Payment link {LinkId} for transaction {TxnId} has status {Status}, not cancelling",
+                link.Id, transactionId, link.Status);
+            return Result.Success();
+        }
+
+        link.Cancel();
+        await _repository.UpdateAsync(link);
+
+        _logger.LogInformation(
+            "Payment link {LinkId} cancelled because its transaction {TxnId} was cancelled ({Reason})",
+            link.Id, transactionId, string.IsNullOrWhiteSpace(reason) ? "no reason" : reason);
+
+        return Result.Success();
+    }
+
+    /// <summary>
     /// Returns ALL payment links across all sellers with pagination (admin use only).
     /// </summary>
     public virtual async Task<Result<AdminPagedResponse<PaymentLinkListItemResult>>> GetAllLinksAsync(int page, int pageSize)
@@ -378,6 +431,27 @@ public class PaymentLinkService
                 "Payment link auto-expired: {LinkId}, Seller={SellerId}",
                 link.Id, link.SellerUserId);
         }
+    }
+
+    /// <summary>
+    /// True when the DbUpdateException is a duplicate-key violation on the unique
+    /// payment-link Token index (Npgsql PostgresException 23505). Matches on both
+    /// the structured SqlState/ConstraintName and the message text for robustness
+    /// across Npgsql versions (and test doubles).
+    /// </summary>
+    private static bool IsTokenUniqueViolation(DbUpdateException ex)
+    {
+        var inner = ex.InnerException;
+        while (inner is not null)
+        {
+            if (inner is Npgsql.PostgresException pg && pg.SqlState == "23505"
+                && pg.ConstraintName?.Contains("IX_payment_links_Token", StringComparison.OrdinalIgnoreCase) == true)
+                return true;
+            if (inner.Message.Contains("IX_payment_links_Token", StringComparison.OrdinalIgnoreCase))
+                return true;
+            inner = inner.InnerException;
+        }
+        return false;
     }
 
     private async Task PublishEventAsync(string eventType, PaymentLink link)

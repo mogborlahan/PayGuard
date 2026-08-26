@@ -1,6 +1,10 @@
 using System.Collections;
+using System.IdentityModel.Tokens.Jwt;
 using System.Linq.Expressions;
+using System.Security.Claims;
+using System.Text;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.IdentityModel.Tokens;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Query;
@@ -11,7 +15,9 @@ using PayGuard.Identity.Application;
 using PayGuard.Identity.Domain;
 using PayGuard.Identity.Infrastructure;
 using PayGuard.Shared.Abstractions;
+using Microsoft.Extensions.Configuration;
 using PayGuard.Shared.Extensions;
+using PayGuard.Shared.Infrastructure;
 using StackExchange.Redis;
 
 namespace PayGuard.Identity.Tests;
@@ -113,6 +119,8 @@ public class AuthServiceTests
             _dbContext,
             sessionCacheMock.Object,
             Mock.Of<UserConnectionTracker>(),
+            Mock.Of<Microsoft.Extensions.Configuration.IConfiguration>(),
+            new PiiEncryptionService(Mock.Of<Microsoft.Extensions.Configuration.IConfiguration>()),
             _logger.Object);
     }
 
@@ -124,7 +132,7 @@ public class AuthServiceTests
         var emptyUsers = new TestAsyncEnumerable<ApplicationUser>(new List<ApplicationUser>());
         _userManager.Setup(x => x.Users).Returns(() => emptyUsers);
 
-        var command = new RegisterCommand("12345678901", ConsentToNinVerification: false);
+        var command = new RegisterCommand("12345678901", ConsentToNinVerification: false, ContractVersion: "v1.0");
         var result = await _authService.RegisterAsync(command);
 
         Assert.True(result.IsFailure);
@@ -132,21 +140,36 @@ public class AuthServiceTests
     }
 
     [Fact]
+    public async Task RegisterAsync_WithoutContractVersion_ReturnsFailure()
+    {
+        var emptyUsers = new TestAsyncEnumerable<ApplicationUser>(new List<ApplicationUser>());
+        _userManager.Setup(x => x.Users).Returns(() => emptyUsers);
+
+        var result = await _authService.RegisterAsync(
+            new RegisterCommand("12345678901", ConsentToNinVerification: true));
+
+        Assert.True(result.IsFailure);
+        Assert.Contains("Acceptance and Usage Contract", result.Error);
+    }
+
+    [Fact]
     public async Task RegisterAsync_WhenNinAlreadyExists_ReturnsFailure()
     {
         // UserManager.Users must support async queries (RegisterAsync queries Users.FirstOrDefaultAsync by NIN)
+        var ninHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("12345678901")));
         var existingUser = new ApplicationUser
         {
             UserName = "existing@test.com",
             Email = "existing@test.com",
             NinNumber = "12345678901",
+            NinHash = ninHash,
             PasswordHash = "hash" // not abandoned
         };
         var userList = new List<ApplicationUser> { existingUser };
         var queryable = new TestAsyncEnumerable<ApplicationUser>(userList);
         _userManager.Setup(x => x.Users).Returns(() => queryable);
 
-        var command = new RegisterCommand("12345678901", ConsentToNinVerification: true);
+        var command = new RegisterCommand("12345678901", ConsentToNinVerification: true, ContractVersion: "v1.0");
         var result = await _authService.RegisterAsync(command);
 
         Assert.True(result.IsFailure);
@@ -160,17 +183,25 @@ public class AuthServiceTests
         var emptyUsers = new TestAsyncEnumerable<ApplicationUser>(new List<ApplicationUser>());
         _userManager.Setup(x => x.Users).Returns(() => emptyUsers);
         _userManager.Setup(x => x.CreateAsync(It.IsAny<ApplicationUser>()))
+                    .Callback<ApplicationUser>(user => _dbContext.Users.Add(user))
                     .ReturnsAsync(IdentityResult.Success);
         _userManager.Setup(x => x.UpdateAsync(It.IsAny<ApplicationUser>()))
                     .ReturnsAsync(IdentityResult.Success);
         _redisDb.Setup(x => x.StringSetAsync(It.IsAny<RedisKey>(), It.IsAny<RedisValue>(), It.IsAny<TimeSpan>(), It.IsAny<bool>(), It.IsAny<When>(), It.IsAny<CommandFlags>()))
                 .ReturnsAsync(true);
 
-        var command = new RegisterCommand("12345678901", ConsentToNinVerification: true);
+        var command = new RegisterCommand("12345678901", ConsentToNinVerification: true, ContractVersion: "v1.0");
         var result = await _authService.RegisterAsync(command);
 
         Assert.True(result.IsSuccess);
         Assert.False(string.IsNullOrEmpty(result.Value!.RegistrationToken)); // Returns a registration token
+
+        var user = _dbContext.Users.Single();
+        Assert.Equal("v1.0", user.AcceptedContractVersion);
+        Assert.NotNull(user.ContractAcceptedAtUtc);
+        var acceptance = _dbContext.ConsentAcceptances.Single();
+        Assert.Equal(user.Id, acceptance.UserId);
+        Assert.Equal("v1.0", acceptance.ContractVersion);
     }
 
     // ── Login ──────────────────────────────────────────────────────────────
@@ -240,6 +271,174 @@ public class AuthServiceTests
         Assert.Equal("access-token", result.Value!.AccessToken);
     }
 
+    [Fact]
+    public async Task LoginAsync_WhenValid_ClearsUserBlacklist()
+    {
+        // Regression: RevokeAllUserTokensAsync (admin revoke-tokens, device clear,
+        // refresh-reuse detection) stores a 7-day blacklist:user:{id} entry to kill
+        // EXISTING tokens — "the user will need to log in again". A successful login
+        // must clear it, or every freshly-minted token keeps being rejected by the
+        // JWT middleware for the full TTL (which surfaced on mobile as a verified
+        // user being rendered "Incomplete" because profile/KYC calls all 401'd).
+        var user = new ApplicationUser
+        {
+            Id = Guid.NewGuid(),
+            Email = "test@test.com",
+            FirstName = "John",
+            LastName = "Doe"
+        };
+
+        _userManager.Setup(x => x.FindByEmailAsync("test@test.com"))
+                    .ReturnsAsync(user);
+        _signInManager.Setup(x => x.CheckPasswordSignInAsync(user, "Pass123!", false))
+                      .ReturnsAsync(Microsoft.AspNetCore.Identity.SignInResult.Success);
+        _userManager.Setup(x => x.UpdateAsync(user))
+                    .ReturnsAsync(IdentityResult.Success);
+        _userManager.Setup(x => x.GetRolesAsync(user))
+                    .ReturnsAsync(new List<string> { "Buyer" });
+        _jwtService.Setup(x => x.GenerateAccessTokenAsync(user, "Buyer"))
+                   .ReturnsAsync(("access-token", DateTime.UtcNow.AddHours(1)));
+        _jwtService.Setup(x => x.GenerateRefreshToken())
+                   .Returns("refresh-token");
+        _redisDb.Setup(x => x.StringSetAsync(It.IsAny<RedisKey>(), It.IsAny<RedisValue>(), It.IsAny<TimeSpan>(), It.IsAny<bool>(), It.IsAny<When>(), It.IsAny<CommandFlags>()))
+                .ReturnsAsync(true);
+
+        var result = await _authService.LoginAsync(new LoginCommand("test@test.com", "Pass123!"));
+
+        Assert.True(result.IsSuccess);
+        // The stale user-level blacklist must be lifted for the fresh token to pass
+        // the JWT middleware's IsUserBlacklistedAsync check.
+        _tokenBlacklist.Verify(x => x.ClearUserBlacklistAsync(user.Id), Times.Once);
+    }
+
+    [Fact]
+    public async Task LoginAsync_WhenPasswordInvalid_DoesNotClearUserBlacklist()
+    {
+        // The blacklist must only be lifted after CREDENTIALS are verified — a
+        // failed login must not clear a revocation marker (e.g. refresh-reuse).
+        var user = new ApplicationUser { Id = Guid.NewGuid(), Email = "test@test.com" };
+        _userManager.Setup(x => x.FindByEmailAsync("test@test.com"))
+                    .ReturnsAsync(user);
+        _signInManager.Setup(x => x.CheckPasswordSignInAsync(user, "wrong", false))
+                      .ReturnsAsync(Microsoft.AspNetCore.Identity.SignInResult.Failed);
+
+        var result = await _authService.LoginAsync(new LoginCommand("test@test.com", "wrong"));
+
+        Assert.True(result.IsFailure);
+        _tokenBlacklist.Verify(x => x.ClearUserBlacklistAsync(It.IsAny<Guid>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task LoginAsync_WhenDeviceMismatch_DoesNotClearUserBlacklist()
+    {
+        // Device binding is a second authentication factor: a wrong device must
+        // NOT lift a revocation marker — only verified credentials + the registered
+        // device may (a stolen session must not self-heal the user blacklist).
+        var user = new ApplicationUser
+        {
+            Id = Guid.NewGuid(),
+            Email = "test@test.com",
+            DeviceId = "registered-device"
+        };
+        _userManager.Setup(x => x.FindByEmailAsync("test@test.com"))
+                    .ReturnsAsync(user);
+        _signInManager.Setup(x => x.CheckPasswordSignInAsync(user, "Pass123!", false))
+                      .ReturnsAsync(Microsoft.AspNetCore.Identity.SignInResult.Success);
+
+        var result = await _authService.LoginAsync(
+            new LoginCommand("test@test.com", "Pass123!", "other-device"));
+
+        Assert.True(result.IsFailure);
+        _tokenBlacklist.Verify(x => x.ClearUserBlacklistAsync(It.IsAny<Guid>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task LoginAsync_StoresTheRealTokenJti_OnTheSession()
+    {
+        // Regression: CreateSessionAsync previously stored a RANDOM Guid as
+        // session.CurrentJti instead of the access token's actual jti, so the
+        // per-request session check and admin jti-blacklisting could never match
+        // a real token (revocation had no effect on live access tokens).
+        var user = new ApplicationUser
+        {
+            Id = Guid.NewGuid(),
+            Email = "test@test.com",
+            FirstName = "John",
+            LastName = "Doe"
+        };
+
+        var jti = Guid.NewGuid().ToString("N");
+        var realToken = new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
+            issuer: "test",
+            audience: "test",
+            claims: new[] { new Claim(JwtRegisteredClaimNames.Jti, jti) },
+            signingCredentials: new SigningCredentials(
+                new SymmetricSecurityKey(Encoding.UTF8.GetBytes("test-secret-key-32-bytes-minimum!")),
+                SecurityAlgorithms.HmacSha256)));
+
+        _userManager.Setup(x => x.FindByEmailAsync("test@test.com"))
+                    .ReturnsAsync(user);
+        _signInManager.Setup(x => x.CheckPasswordSignInAsync(user, "Pass123!", false))
+                      .ReturnsAsync(Microsoft.AspNetCore.Identity.SignInResult.Success);
+        _userManager.Setup(x => x.UpdateAsync(user))
+                    .ReturnsAsync(IdentityResult.Success);
+        _userManager.Setup(x => x.GetRolesAsync(user))
+                    .ReturnsAsync(new List<string> { "Buyer" });
+        _jwtService.Setup(x => x.GenerateAccessTokenAsync(user, "Buyer"))
+                   .ReturnsAsync((realToken, DateTime.UtcNow.AddHours(1)));
+        _jwtService.Setup(x => x.GenerateRefreshToken())
+                   .Returns("refresh-token");
+        _redisDb.Setup(x => x.StringSetAsync(It.IsAny<RedisKey>(), It.IsAny<RedisValue>(), It.IsAny<TimeSpan>(), It.IsAny<bool>(), It.IsAny<When>(), It.IsAny<CommandFlags>()))
+                .ReturnsAsync(true);
+
+        var result = await _authService.LoginAsync(new LoginCommand("test@test.com", "Pass123!"));
+
+        Assert.True(result.IsSuccess);
+        var session = _dbContext.UserSessions.FirstOrDefault(s => s.UserId == user.Id);
+        Assert.NotNull(session);
+        // The stored jti must equal the jti inside the token the user received
+        Assert.Equal(jti, session!.CurrentJti);
+        // A real jti parsed cleanly — the session is NOT legacy-flagged
+        Assert.False(session.CurrentJtiLegacy);
+    }
+
+    [Fact]
+    public async Task LoginAsync_WhenJtiUnparseable_FlagsSessionLegacy()
+    {
+        // F3: when the token's jti cannot be extracted, the session is marked
+        // CurrentJtiLegacy so the admin Sessions view can surface it (and the
+        // per-request self-heal clears it as soon as a real jti proves valid).
+        var user = new ApplicationUser
+        {
+            Id = Guid.NewGuid(),
+            Email = "test@test.com",
+            FirstName = "John",
+            LastName = "Doe"
+        };
+
+        _userManager.Setup(x => x.FindByEmailAsync("test@test.com"))
+                    .ReturnsAsync(user);
+        _signInManager.Setup(x => x.CheckPasswordSignInAsync(user, "Pass123!", false))
+                      .ReturnsAsync(Microsoft.AspNetCore.Identity.SignInResult.Success);
+        _userManager.Setup(x => x.UpdateAsync(user))
+                    .ReturnsAsync(IdentityResult.Success);
+        _userManager.Setup(x => x.GetRolesAsync(user))
+                    .ReturnsAsync(new List<string> { "Buyer" });
+        _jwtService.Setup(x => x.GenerateAccessTokenAsync(user, "Buyer"))
+                   .ReturnsAsync(("not-a-jwt-token", DateTime.UtcNow.AddHours(1)));
+        _jwtService.Setup(x => x.GenerateRefreshToken())
+                   .Returns("refresh-token");
+        _redisDb.Setup(x => x.StringSetAsync(It.IsAny<RedisKey>(), It.IsAny<RedisValue>(), It.IsAny<TimeSpan>(), It.IsAny<bool>(), It.IsAny<When>(), It.IsAny<CommandFlags>()))
+                .ReturnsAsync(true);
+
+        var result = await _authService.LoginAsync(new LoginCommand("test@test.com", "Pass123!"));
+
+        Assert.True(result.IsSuccess);
+        var session = _dbContext.UserSessions.FirstOrDefault(s => s.UserId == user.Id);
+        Assert.NotNull(session);
+        Assert.True(session!.CurrentJtiLegacy);
+    }
+
     // ── Refresh Token ──────────────────────────────────────────────────────
 
     [Fact]
@@ -253,6 +452,279 @@ public class AuthServiceTests
 
         Assert.True(result.IsFailure);
         Assert.Equal("Invalid or expired refresh token", result.Error);
+    }
+
+    [Fact]
+    public async Task RefreshTokenAsync_PreservesSessionActiveRole()
+    {
+        // Regression: a user who switched to Seller view must get a refreshed JWT
+        // with the Seller active role — NOT silently demoted to Buyer (which caused
+        // 403 "Access denied. Required role: Seller" after the 401 auto-refresh).
+        var user = new ApplicationUser
+        {
+            Id = Guid.NewGuid(),
+            Email = "test@test.com",
+            FirstName = "John",
+            LastName = "Doe"
+        };
+
+        var familyId = Guid.NewGuid().ToString("N")[..16];
+        var jti = Guid.NewGuid().ToString("N");
+        // RefreshTokenAsync matches the session by SHA-256 hash of the presented refresh token
+        var refreshHash = Convert.ToHexString(
+            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("refresh-token")))
+            .ToLowerInvariant();
+
+        // Seed an ACTIVE session whose ActiveRole is Seller (as SwitchRoleAsync creates)
+        _dbContext.UserSessions.Add(new UserSession
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            Status = "Active",
+            ActiveRole = "Seller",
+            CurrentJti = jti,
+            RefreshTokenFamilyId = familyId,
+            RefreshTokenHash = refreshHash,
+            RefreshTokenVersion = 1,
+            LastActivityAt = DateTime.UtcNow,
+        });
+        await _dbContext.SaveChangesAsync();
+
+        _userManager.Setup(x => x.FindByIdAsync(user.Id.ToString()))
+                    .ReturnsAsync(user);
+        _userManager.Setup(x => x.GetRolesAsync(user))
+                    .ReturnsAsync(new List<string> { "Buyer", "Seller" }); // FirstOrDefault would be Buyer!
+        _jwtService.Setup(x => x.GenerateAccessTokenAsync(user, "Seller"))
+                   .ReturnsAsync(("seller-access-token", DateTime.UtcNow.AddHours(1)));
+        _jwtService.Setup(x => x.GenerateRefreshToken())
+                   .Returns("new-refresh-token");
+        // `refresh:{token}` → user id; reuse-check and other keys → empty
+        _redisDb.Setup(x => x.StringGetAsync("refresh:refresh-token", It.IsAny<CommandFlags>()))
+                .ReturnsAsync(new RedisValue(user.Id.ToString()));
+        _redisDb.Setup(x => x.StringGetAsync(It.Is<RedisKey>(k => !k.ToString().StartsWith("refresh:")), It.IsAny<CommandFlags>()))
+                .ReturnsAsync(RedisValue.Null);
+        _redisDb.Setup(x => x.StringGetAsync(It.Is<RedisKey>(k => k.ToString().StartsWith("refresh_used:")), It.IsAny<CommandFlags>()))
+                .ReturnsAsync(RedisValue.Null);
+        _redisDb.Setup(x => x.StringSetAsync(It.IsAny<RedisKey>(), It.IsAny<RedisValue>(), It.IsAny<TimeSpan>(), It.IsAny<bool>(), It.IsAny<When>(), It.IsAny<CommandFlags>()))
+                .ReturnsAsync(true);
+
+        var command = new RefreshTokenCommand("refresh-token");
+        var result = await _authService.RefreshTokenAsync(command);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("seller-access-token", result.Value!.AccessToken);
+
+        // The session's active role was honored instead of roles.FirstOrDefault() (Buyer)
+        _jwtService.Verify(x => x.GenerateAccessTokenAsync(user, "Seller"), Times.Once);
+    }
+
+    // ── My Sessions (user-facing) ──────────────────────────────────────────
+
+    [Fact]
+    public async Task GetUserSessionsAsync_ReturnsUsersOwnSessions_ActiveFirst()
+    {
+        var user = new ApplicationUser { Id = Guid.NewGuid(), Email = "test@test.com" };
+        var other = new ApplicationUser { Id = Guid.NewGuid(), Email = "other@test.com" };
+        _dbContext.UserSessions.AddRange(
+            new UserSession { Id = Guid.NewGuid(), UserId = user.Id, Status = "Revoked", DeviceLabel = "Old phone", CreatedAt = DateTime.UtcNow.AddDays(-5) },
+            new UserSession { Id = Guid.NewGuid(), UserId = user.Id, Status = "Active", DeviceLabel = "Chrome", CreatedAt = DateTime.UtcNow.AddDays(-1) },
+            new UserSession { Id = Guid.NewGuid(), UserId = other.Id, Status = "Active", DeviceLabel = "Someone else" });
+        await _dbContext.SaveChangesAsync();
+
+        var sessions = await _authService.GetUserSessionsAsync(user.Id);
+
+        // Only the caller's own sessions, Active first
+        Assert.Equal(2, sessions.Count);
+        Assert.Equal("Active", sessions[0].Status);
+        Assert.Equal("Revoked", sessions[1].Status);
+        Assert.DoesNotContain(sessions, s => s.UserId == other.Id);
+    }
+
+    [Fact]
+    public async Task RevokeSessionAsync_RejectsCurrentSession()
+    {
+        var user = new ApplicationUser { Id = Guid.NewGuid(), Email = "test@test.com" };
+        var jti = Guid.NewGuid().ToString("N");
+        var sessionId = Guid.NewGuid();
+        _dbContext.UserSessions.Add(new UserSession
+        {
+            Id = sessionId, UserId = user.Id, Status = "Active", CurrentJti = jti
+        });
+        await _dbContext.SaveChangesAsync();
+
+        var result = await _authService.RevokeSessionAsync(
+            user.Id, sessionId, jti, DateTime.UtcNow.AddHours(1));
+
+        Assert.True(result.IsFailure);
+        Assert.Contains("currently using", result.Error);
+        Assert.Equal("Active", _dbContext.UserSessions.First().Status); // untouched
+    }
+
+    [Fact]
+    public async Task RevokeSessionAsync_RejectsSessionNotOwned()
+    {
+        var user = new ApplicationUser { Id = Guid.NewGuid(), Email = "test@test.com" };
+        var other = new ApplicationUser { Id = Guid.NewGuid(), Email = "other@test.com" };
+        var otherSessionId = Guid.NewGuid();
+        _dbContext.UserSessions.Add(new UserSession
+        {
+            Id = otherSessionId, UserId = other.Id, Status = "Active",
+            CurrentJti = Guid.NewGuid().ToString("N")
+        });
+        await _dbContext.SaveChangesAsync();
+
+        var result = await _authService.RevokeSessionAsync(
+            user.Id, otherSessionId, Guid.NewGuid().ToString("N"), DateTime.UtcNow.AddHours(1));
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("Session not found", result.Error);
+        Assert.Equal("Active", _dbContext.UserSessions.First().Status); // untouched
+    }
+
+    [Fact]
+    public async Task RevokeSessionAsync_RejectsAlreadyInactive()
+    {
+        var user = new ApplicationUser { Id = Guid.NewGuid(), Email = "test@test.com" };
+        var sessionId = Guid.NewGuid();
+        _dbContext.UserSessions.Add(new UserSession
+        {
+            Id = sessionId, UserId = user.Id, Status = "ExpiredIdle",
+            CurrentJti = Guid.NewGuid().ToString("N")
+        });
+        await _dbContext.SaveChangesAsync();
+
+        var result = await _authService.RevokeSessionAsync(
+            user.Id, sessionId, Guid.NewGuid().ToString("N"), DateTime.UtcNow.AddHours(1));
+
+        Assert.True(result.IsFailure);
+        Assert.Contains("already", result.Error);
+    }
+
+    [Fact]
+    public async Task RevokeSessionAsync_RevokesAndCleansCacheAndBlacklists()
+    {
+        var user = new ApplicationUser { Id = Guid.NewGuid(), Email = "test@test.com" };
+        var targetJti = Guid.NewGuid().ToString("N");
+        var currentJti = Guid.NewGuid().ToString("N");
+        var sessionId = Guid.NewGuid();
+        _dbContext.UserSessions.Add(new UserSession
+        {
+            Id = sessionId, UserId = user.Id, Status = "Active",
+            DeviceLabel = "Old phone", CurrentJti = targetJti,
+            AbsoluteExpiresAt = DateTime.UtcNow.AddDays(2)
+        });
+        await _dbContext.SaveChangesAsync();
+
+        _redisDb.Setup(x => x.KeyDeleteAsync(It.IsAny<RedisKey>(), It.IsAny<CommandFlags>()))
+                .ReturnsAsync(true);
+        _redisDb.Setup(x => x.SetRemoveAsync(It.IsAny<RedisKey>(), It.IsAny<RedisValue>(), It.IsAny<CommandFlags>()))
+                .ReturnsAsync(true);
+        _tokenBlacklist.Setup(x => x.BlacklistJwtAsync(It.IsAny<string>(), It.IsAny<TimeSpan>()))
+                       .Returns(Task.CompletedTask);
+
+        var result = await _authService.RevokeSessionAsync(
+            user.Id, sessionId, currentJti, DateTime.UtcNow.AddHours(1));
+
+        Assert.True(result.IsSuccess);
+
+        // DB authoritative revoke + REVOKED audit event
+        var session = _dbContext.UserSessions.First(s => s.Id == sessionId);
+        Assert.Equal("Revoked", session.Status);
+        Assert.Equal("USER", session.RevokedBy);
+        Assert.Contains("My Sessions", session.RevocationReason!);
+        Assert.Contains(_dbContext.SessionEventLogs,
+            e => e.SessionId == sessionId && e.EventType == "REVOKED");
+
+        // Redis jti reverse index dropped + jti blacklisted (belt-and-suspenders)
+        _redisDb.Verify(x => x.KeyDeleteAsync(
+            $"jti:{targetJti}", It.IsAny<CommandFlags>()), Times.Once);
+        _tokenBlacklist.Verify(x => x.BlacklistJwtAsync(
+            targetJti, It.IsAny<TimeSpan>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task RefreshTokenAsync_RepointsRedisIndexesAndClearsLegacyFlag()
+    {
+        // F2/F3 regression: after rotation the Redis session cache + jti reverse index
+        // must be rebuilt with the NEW token's jti (so the old token's jti can no longer
+        // pass the per-request session check), and a legacy session whose jti couldn't
+        // previously be matched must have its flag cleared once a real jti is stored.
+        var user = new ApplicationUser
+        {
+            Id = Guid.NewGuid(),
+            Email = "test@test.com",
+            FirstName = "John",
+            LastName = "Doe"
+        };
+
+        var oldJti = Guid.NewGuid().ToString("N");
+        var newJti = Guid.NewGuid().ToString("N");
+        var realToken = new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
+            issuer: "test",
+            audience: "test",
+            claims: new[] { new Claim(JwtRegisteredClaimNames.Jti, newJti) },
+            signingCredentials: new SigningCredentials(
+                new SymmetricSecurityKey(Encoding.UTF8.GetBytes("test-secret-key-32-bytes-minimum!")),
+                SecurityAlgorithms.HmacSha256)));
+
+        var refreshHash = Convert.ToHexString(
+            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("refresh-token")))
+            .ToLowerInvariant();
+        var sessionId = Guid.NewGuid();
+        _dbContext.UserSessions.Add(new UserSession
+        {
+            Id = sessionId,
+            UserId = user.Id,
+            Status = "Active",
+            ActiveRole = "Buyer",
+            CurrentJti = oldJti,
+            CurrentJtiLegacy = true, // pre-fix legacy session
+            RefreshTokenHash = refreshHash,
+            RefreshTokenVersion = 1,
+            LastActivityAt = DateTime.UtcNow,
+        });
+        await _dbContext.SaveChangesAsync();
+
+        _userManager.Setup(x => x.FindByIdAsync(user.Id.ToString()))
+                    .ReturnsAsync(user);
+        _userManager.Setup(x => x.GetRolesAsync(user))
+                    .ReturnsAsync(new List<string> { "Buyer" });
+        _jwtService.Setup(x => x.GenerateAccessTokenAsync(user, "Buyer"))
+                   .ReturnsAsync((realToken, DateTime.UtcNow.AddHours(1)));
+        _jwtService.Setup(x => x.GenerateRefreshToken())
+                   .Returns("new-refresh-token");
+        _redisDb.Setup(x => x.StringGetAsync("refresh:refresh-token", It.IsAny<CommandFlags>()))
+                .ReturnsAsync(new RedisValue(user.Id.ToString()));
+        _redisDb.Setup(x => x.StringGetAsync(It.Is<RedisKey>(k => k.ToString().StartsWith("refresh_used:")), It.IsAny<CommandFlags>()))
+                .ReturnsAsync(RedisValue.Null);
+        _redisDb.Setup(x => x.StringGetAsync(It.Is<RedisKey>(k => !k.ToString().StartsWith("refresh:")), It.IsAny<CommandFlags>()))
+                .ReturnsAsync(RedisValue.Null);
+        _redisDb.Setup(x => x.StringSetAsync(It.IsAny<RedisKey>(), It.IsAny<RedisValue>(), It.IsAny<TimeSpan>(), It.IsAny<bool>(), It.IsAny<When>(), It.IsAny<CommandFlags>()))
+                .ReturnsAsync(true);
+        _redisDb.Setup(x => x.KeyDeleteAsync(It.IsAny<RedisKey>(), It.IsAny<CommandFlags>()))
+                .ReturnsAsync(true);
+
+        var result = await _authService.RefreshTokenAsync(new RefreshTokenCommand("refresh-token"));
+
+        Assert.True(result.IsSuccess);
+
+        // F3: the session now stores the refreshed token's REAL jti with the flag cleared
+        var session = _dbContext.UserSessions.First(s => s.UserId == user.Id);
+        Assert.Equal(newJti, session.CurrentJti);
+        Assert.False(session.CurrentJtiLegacy);
+
+        // F2: the Redis indexes were repointed — new jti reverse index written,
+        // old jti reverse index deleted, session entry re-cached with the new jti.
+        // (A 3-arg StringSetAsync call binds to the StackExchange.Redis 3.x overload
+        // — key, value, Expiration expiry, ValueCondition when, CommandFlags flags.)
+        _redisDb.Verify(x => x.StringSetAsync(
+            $"jti:{newJti}", It.IsAny<RedisValue>(), It.IsAny<Expiration>(),
+            It.IsAny<ValueCondition>(), It.IsAny<CommandFlags>()), Times.Once);
+        _redisDb.Verify(x => x.KeyDeleteAsync(
+            $"jti:{oldJti}", It.IsAny<CommandFlags>()), Times.Once);
+        _redisDb.Verify(x => x.StringSetAsync(
+            $"session:{sessionId:N}", It.IsAny<RedisValue>(), It.IsAny<Expiration>(),
+            It.IsAny<ValueCondition>(), It.IsAny<CommandFlags>()), Times.AtLeastOnce);
     }
 
     // ── Verify Email ───────────────────────────────────────────────────────
@@ -368,7 +840,8 @@ public class AuthServiceTests
         var user = new ApplicationUser { Email = "test@test.com" };
         _userManager.Setup(x => x.FindByEmailAsync("test@test.com"))
                     .ReturnsAsync(user);
-        _redisDb.Setup(x => x.StringGetAsync("password_reset:test@test.com", It.IsAny<CommandFlags>()))
+        // Password reset now uses a UUID key — invalid code means no Redis entry
+        _redisDb.Setup(x => x.StringGetAsync(It.IsAny<RedisKey>(), It.IsAny<CommandFlags>()))
                 .ReturnsAsync(RedisValue.Null);
 
         var command = new ResetPasswordCommand("test@test.com", "invalid-code", "NewPass123!");
@@ -383,14 +856,16 @@ public class AuthServiceTests
         var user = new ApplicationUser { Email = "test@test.com" };
         _userManager.Setup(x => x.FindByEmailAsync("test@test.com"))
                     .ReturnsAsync(user);
-        _redisDb.Setup(x => x.StringGetAsync("password_reset:test@test.com", It.IsAny<CommandFlags>()))
-                .ReturnsAsync(new RedisValue("valid-token"));
-        _userManager.Setup(x => x.ResetPasswordAsync(user, "valid-token", "NewPass123!"))
+        // Password reset now uses a UUID key (ResetCode) → "email|resetToken" in Redis
+        var resetKey = Guid.NewGuid().ToString("N");
+        _redisDb.Setup(x => x.StringGetAsync($"password_reset:{resetKey}", It.IsAny<CommandFlags>()))
+                .ReturnsAsync(new RedisValue("test@test.com|valid-token"));
+        _userManager.Setup(x => x.ResetPasswordAsync(user, "valid-token", "NewPass1234!ab"))
                     .ReturnsAsync(IdentityResult.Success);
         _redisDb.Setup(x => x.KeyDeleteAsync(It.IsAny<RedisKey>(), It.IsAny<CommandFlags>()))
                 .ReturnsAsync(true);
 
-        var command = new ResetPasswordCommand("test@test.com", "valid-token", "NewPass123!");
+        var command = new ResetPasswordCommand("test@test.com", resetKey, "NewPass1234!ab");
         var result = await _authService.ResetPasswordAsync(command);
 
         Assert.True(result.IsSuccess);
@@ -408,6 +883,99 @@ public class AuthServiceTests
 
         _otpService.Verify(x => x.GenerateOtpAsync("verify_phone:+2348012345678", It.IsAny<TimeSpan>()), Times.Once);
         _voiceOtpService.Verify(x => x.SendVoiceOtpAsync("+2348012345678", "654321", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    // ── Profile (KYC self-heal) ──────────────────────────────────────────
+
+    [Fact]
+    public async Task GetProfileAsync_WhenKycComponentsComplete_ReportsVerifiedAndPersistsStaleStatus()
+    {
+        // Regression: a user who completed KYC (BVN verified + payout bank account)
+        // but whose stored KYCStatus lags behind the component state must be reported
+        // as Verified — and the stale status self-healed — so clients never ask a
+        // verified user to "complete KYC" again on the next app open.
+        var user = new ApplicationUser
+        {
+            Id = Guid.NewGuid(),
+            Email = "verified@test.com",
+            FirstName = "Jane",
+            LastName = "Doe",
+            BvnVerified = true,
+            BankAccountNumber = "0123456789",
+            EscrowId = "ESC-123",
+            BuyerEscrowId = "BESC-456",
+            KYCStatus = PayGuard.Shared.Enums.KYCStatus.NotSubmitted, // stale
+        };
+
+        _userManager.Setup(x => x.FindByIdAsync(user.Id.ToString()))
+                    .ReturnsAsync(user);
+        _userManager.Setup(x => x.GetRolesAsync(user))
+                    .ReturnsAsync(new List<string> { "Buyer", "Seller" });
+        _userManager.Setup(x => x.UpdateAsync(user))
+                    .ReturnsAsync(IdentityResult.Success);
+
+        var result = await _authService.GetProfileAsync(user.Id);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("Verified", result.Value!.KYCStatus);
+        // Self-heal persisted: the stored status now matches the reported one.
+        Assert.Equal(PayGuard.Shared.Enums.KYCStatus.Verified, user.KYCStatus);
+        _userManager.Verify(x => x.UpdateAsync(user), Times.Once);
+        // Escrow IDs are disclosed now that verification is complete.
+        Assert.Equal("ESC-123", result.Value.EscrowId);
+        Assert.Equal("BESC-456", result.Value.BuyerEscrowId);
+    }
+
+    [Fact]
+    public async Task GetProfileAsync_WhenKycComponentsIncomplete_KeepsStoredStatusUntouched()
+    {
+        // A user with partial progress (BVN not yet verified) must keep their
+        // stored status — no self-heal write, and no Escrow-ID disclosure.
+        var user = new ApplicationUser
+        {
+            Id = Guid.NewGuid(),
+            Email = "pending@test.com",
+            BvnVerified = false,
+            KYCStatus = PayGuard.Shared.Enums.KYCStatus.Pending,
+        };
+
+        _userManager.Setup(x => x.FindByIdAsync(user.Id.ToString()))
+                    .ReturnsAsync(user);
+        _userManager.Setup(x => x.GetRolesAsync(user))
+                    .ReturnsAsync(new List<string> { "Buyer" });
+
+        var result = await _authService.GetProfileAsync(user.Id);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("Pending", result.Value!.KYCStatus);
+        Assert.Equal(PayGuard.Shared.Enums.KYCStatus.Pending, user.KYCStatus);
+        _userManager.Verify(x => x.UpdateAsync(It.IsAny<ApplicationUser>()), Times.Never);
+        Assert.Null(result.Value.EscrowId); // verification incomplete → IDs withheld
+    }
+
+    [Fact]
+    public async Task GetProfileAsync_WhenComponentsIncompleteButStatusAlreadyVerified_KeepsVerified()
+    {
+        // Admin-approved accounts can carry Verified without the self-service
+        // components; the self-heal must never demote an explicitly granted status.
+        var user = new ApplicationUser
+        {
+            Id = Guid.NewGuid(),
+            Email = "admin-ok@test.com",
+            BvnVerified = false,
+            KYCStatus = PayGuard.Shared.Enums.KYCStatus.Verified,
+        };
+
+        _userManager.Setup(x => x.FindByIdAsync(user.Id.ToString()))
+                    .ReturnsAsync(user);
+        _userManager.Setup(x => x.GetRolesAsync(user))
+                    .ReturnsAsync(new List<string> { "Buyer" });
+
+        var result = await _authService.GetProfileAsync(user.Id);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("Verified", result.Value!.KYCStatus);
+        _userManager.Verify(x => x.UpdateAsync(It.IsAny<ApplicationUser>()), Times.Never);
     }
 
     // ── Mock Helpers ───────────────────────────────────────────────────────

@@ -45,11 +45,6 @@ async function loadTransactions() {
         const pages = Math.ceil(totalCount/state.pageSize)||1;
         const paged = filtered.slice((state.page-1)*state.pageSize, state.page*state.pageSize);
 
-        function canDisputeFromStatus(s, isBuyerRole) {
-            if (isBuyerRole) return s === 'Delivered';
-            return s === 'InProgress' || s === 'Delivered';
-        }
-
         const rows = paged.length === 0 ? '<tr><td colspan="9" style="text-align:center;padding:32px;color:var(--text-muted)">No '+(isBuyer?'purchases':'sales')+' found</td></tr>'
             : paged.map(t => {
                 const partyName = isBuyer 
@@ -63,6 +58,16 @@ async function loadTransactions() {
                 // Check if mock actions are visible
                 var showMock = state.showMockActions;
 
+                // Terminal rows (cancelled/refunded) carry NO action buttons — the
+                // decision + HTML are built by the pure, unit-tested
+                // transaction-row-actions module (refunded → disabled "Refunded"
+                // tag, cancelled → disabled "View", active → full action group).
+                actionsCellHtml = buildTransactionActionsCell(t, {
+                    showMock: showMock,
+                    userId: state.user?.id,
+                    sameUser: sameUser,
+                });
+
                 return '<tr>'+
                     '<td class="cell-mono">'+esc(t.reference||shortId(t.id))+'</td>'+
                     '<td class="dash-txn-item"><span class="dash-txn-name">'+esc(parsed.shortText||shortId(t.id))+'</span></td>'+
@@ -74,38 +79,7 @@ async function loadTransactions() {
                     '<td>'+partyName+'</td>'+
                     '<td>'+formatDate(t.createdAt)+'</td>'+
                     '<td>'+(completedDate ? formatDate(completedDate) : '-')+'</td>'+
-                    '<td><div class="btn-group">'+
-                        '<button class="btn btn-sm btn-primary" onclick="showTransactionDetail(\''+t.id+'\')">View</button>'+
-                        (t.status === 'AwaitingFunding' && t.buyerId === state.user?.id ?
-                        '<button class="btn btn-sm btn-primary" onclick="fundTransaction(\''+t.id+'\')">Fund</button>' : '')+
-                        // Dispatch button: active when Funded+no delivery, disabled when already dispatched
-                        (t.sellerId === state.user?.id && (t.status === 'Funded' || t.displayStatus === 'Dispatched') ?
-                            (t.displayStatus === 'Dispatched' || t.status === 'InProgress' ?
-                                '<button class="btn btn-sm btn-success" disabled title="Dispatch already submitted" style="opacity:0.5;cursor:not-allowed">Dispatched</button>' :
-                                '<button class="btn btn-sm btn-success" onclick="showDispatchForm(\''+t.id+'\')">Dispatch</button>') : '')+
-                        // Confirm Delivery button: buyer clicks after receiving item
-                        ((t.displayStatus === 'Dispatched' || t.status === 'InProgress') && t.buyerId === state.user?.id ?
-                        '<button class="btn btn-sm btn-success" onclick="showConfirmDeliveryPinForm(\''+t.id+'\')">Confirm</button>' : '')+
-                        (t.status === 'InProgress' && t.sellerId === state.user?.id ?
-                        '<button class="btn btn-sm btn-primary" onclick="triggerDispatchCall(\''+t.id+'\')">Call Rider</button>' : '')+
-                        (t.status === 'Delivered' && t.sellerId === state.user?.id ?
-                        '<button class="btn btn-sm btn-info" onclick="releaseFunds(\''+t.id+'\')">Release</button>' : '')+
-                        ((t.status === 'Created' || t.status === 'AwaitingFunding') && t.buyerId === state.user?.id ?
-                        '<button class="btn btn-sm btn-warning" onclick="cancelTransaction(\''+t.id+'\')">Cancel</button>' : '')+
-                        (canDisputeFromStatus(t.status, isBuyer) ? 
-                        '<button class="btn btn-sm btn-danger" onclick="showDisputeForm(\''+t.id+'\')">Dispute</button>' : '')+
-                        // Mock action buttons (hidden by default, toggle with /mock)
-                        (showMock && t.status === 'AwaitingFunding' && t.buyerId === state.user?.id ?
-                        '<button class="btn btn-sm btn-purple" onclick="mockFundStep(\''+t.id+'\')">M-Fund</button>' : '')+
-                        (showMock && t.sellerId === state.user?.id && (t.status === 'Funded' || t.displayStatus === 'Dispatched') ?
-                            (t.displayStatus === 'Dispatched' || t.status === 'InProgress' ?
-                                '<button class="btn btn-sm btn-purple" disabled style="opacity:0.4;cursor:not-allowed">M-Dispatched</button>' :
-                                '<button class="btn btn-sm btn-purple" onclick="mockDispatchStep(\''+t.id+'\')">M-Dispatch</button>') : '')+
-                        (showMock && (t.status === 'InProgress' || t.displayStatus === 'Dispatched') && t.buyerId === state.user?.id ?
-                        '<button class="btn btn-sm btn-purple" onclick="mockConfirmDeliveryStep(\''+t.id+'\')">M-Confirm</button>' : '')+
-                        (showMock && t.status === 'Delivered' && t.sellerId === state.user?.id ?
-                        '<button class="btn btn-sm btn-purple" onclick="mockReleaseStep(\''+t.id+'\')">M-Release</button>' : '')+
-                    '</div></td>'+
+                    '<td>'+actionsCellHtml+'</td>'+
                 '</tr>';
             }).join('');
 
@@ -186,11 +160,17 @@ async function showTransactionDetail(id) {
     const t = await apiGet('/escrow/'+id);
     if (!t) return;
 
-    const isBuyer = t.buyerId === state.user?.id;
-    const isSeller = t.sellerId === state.user?.id;
-    const canFund = t.status === 'AwaitingFunding' && isBuyer && !isSeller;
-    const canCancel = (t.status === 'Created' || t.status === 'AwaitingFunding') && isBuyer;
-    const canDispute = (isBuyer && t.status === 'Delivered') || (isSeller && (t.status === 'InProgress' || t.status === 'Delivered'));
+    // Role gates use sameUser (case-insensitive) — JWT GUID casing can differ from
+    // the transaction DTO, and a strict === would silently flip buyer/seller views.
+    const isBuyer = sameUser(t.buyerId, state.user?.id);
+    const isSeller = sameUser(t.sellerId, state.user?.id);
+    // Action capabilities come from the backend (CanFund/CanCancel/CanDispute/...),
+    // with a local fallback for older API responses. Role checks stay client-side.
+    const canFund = (t.canFund !== undefined ? t.canFund : t.status === 'AwaitingFunding') && isBuyer && !isSeller;
+    const canCancel = (t.canCancel !== undefined ? t.canCancel : (t.status === 'Created' || t.status === 'AwaitingFunding')) && isBuyer;
+    // Dispute requires a successful delivery (Delivered) — never before the seller
+    // ships, even if the buyer has paid. Backend CanDispute is authoritative.
+    const canDispute = (t.canDispute !== undefined ? t.canDispute : t.status === 'Delivered');
 
     // Load delivery/return records in parallel
     const [delivery, ret] = await Promise.all([
@@ -198,16 +178,38 @@ async function showTransactionDetail(id) {
         apiGet('/delivery/'+id+'/return'),
     ]);
 
-    const canDispatch = t.status === 'Funded' && isSeller && (!delivery || delivery.status === 'AwaitingDispatch');
+    const canDispatch = (t.canDispatch !== undefined ? t.canDispatch : t.status === 'Funded') && isSeller && (!delivery || delivery.status === 'AwaitingDispatch');
     const canTriggerDispatch = delivery && delivery.status === 'DispatchPinIssued' && isSeller;
-    const canConfirmDelivery = t.status === 'InProgress' && isBuyer && delivery && (delivery.status === 'DispatchPinIssued' || delivery.status === 'DispatchSubmitted');
-    const canInitiateDelivery = delivery && (delivery.status === 'InTransit' || delivery.status === 'DispatchConfirmed') && isBuyer;
-    const canMockDtmf = delivery && (delivery.status === 'DispatchCallInProgress' || delivery.status === 'DeliveryCallInProgress') && (isSeller || isBuyer);
-    const canStillWait = t.status === 'InProgress' && isBuyer && delivery && (delivery.status === 'InTransit' || delivery.status === 'DispatchConfirmed');
+    // Two-step flow — step 2 for the seller: the dispatch code was verified (delivery is
+    // DispatchConfirmed), so reveal the "Dispatch" button that completes the dispatch and
+    // moves the item to InTransit. Entering the correct code alone never ships the item.
+    const canConfirmDispatch = delivery && delivery.status === 'DispatchConfirmed' && isSeller;
+    // Two-step flow — step 1 for the buyer: the rider has arrived and announced the
+    // buyer's 6-digit code, so the buyer can enter it to verify (moves to DeliveryConfirmed).
+    const canVerifyDeliveryCode = t.status === 'InProgress' && isBuyer && delivery && delivery.status === 'RiderArrived';
+    // Two-step flow — step 2 for the buyer: the code was verified (DeliveryConfirmed),
+    // so reveal the "Package Received" button that completes the handoff and releases funds.
+    const canConfirmDelivery = t.status === 'InProgress' && isBuyer && delivery && delivery.status === 'DeliveryConfirmed';
+    // Rider-arrival flow: the buyer taps "Rider Arrived" while the rider is in
+    // transit; that places an outbound call to the rider announcing the buyer's
+    // 6-digit delivery code, which the rider then reads to the buyer in person.
+    const canRiderIsHere = delivery && delivery.status === 'InTransit' && isBuyer;
+    // Soft re-call: the rider missed the first arrival call / the buyer didn't hear
+    // the code. Same code, delivery stays RiderArrived — NOT a reissue.
+    const canReAnnounceCode = t.status === 'InProgress' && isBuyer && delivery && delivery.status === 'RiderArrived';
+    // The code-entry form is leg-owned: only the SELLER enters the dispatch code
+    // (announced on the handoff call) and only the BUYER enters the delivery code
+    // (announced to the rider on arrival). The backend gates verification the same
+    // way, so showing the form to the other party would just burn attempt counters.
+    const canMockDtmf = delivery && (
+        (delivery.status === 'DispatchCallInProgress' && isSeller) ||
+        (delivery.status === 'DeliveryCallInProgress' && isBuyer)
+    );
+    const canStillWait = t.status === 'InProgress' && isBuyer && delivery && delivery.status === 'InTransit';
     const canConfirmReturn = ret && ret.status === 'ReturnDispatchSubmitted' && isSeller;
     const canSubmitReturn = ret && ret.status === 'ReturnRequired' && isBuyer;
     const canDisputeReturn = ret && (ret.status === 'ReturnDispatchSubmitted' || ret.status === 'ReturnReceiptConfirmed') && isSeller && !ret.sellerDisputedCondition;
-    const canRelease = t.status === 'Delivered' && isSeller;
+    const canRelease = (t.canRelease !== undefined ? t.canRelease : t.status === 'Delivered') && isSeller;
 
     // Build delivery info section — show for both roles once dispatch is submitted
     var deliveryHtml = '';
@@ -220,6 +222,14 @@ async function showTransactionDetail(id) {
         var delLabel = friendlyStatus(delivery.status);
         deliveryHtml = '<div class="modal-section"><div class="modal-section-title"> Delivery Details</div>'+
             '<table class="detail-table">'+
+                // Split-code readout: the seller's 6 digits are announced on the handoff
+                // call (visible to the seller while the dispatch leg is pending); the buyer's
+                // 6 digits are announced to the rider on arrival (visible to the buyer from
+                // RiderArrived onwards). These match the fixed 111111 test codes in mock mode.
+                (isSeller && delivery.status === 'DispatchPinIssued' && delivery.sellerPin ?
+                '<tr><td class="dt-label">Dispatch Code (Step 1)</td><td class="dt-value cell-mono" style="font-size:16px;letter-spacing:4px">'+esc(delivery.sellerPin)+' <span style="font-size:11px;color:var(--text-muted);letter-spacing:0">— announced on the handoff call; enter it to verify, then tap “Dispatch”</span></td></tr>' : '')+
+                (isBuyer && delivery.status === 'RiderArrived' && delivery.buyerPin ?
+                '<tr><td class="dt-label">Delivery Code (Step 2)</td><td class="dt-value cell-mono" style="font-size:16px;letter-spacing:4px">'+esc(delivery.buyerPin)+' <span style="font-size:11px;color:var(--text-muted);letter-spacing:0">— the rider reads this to you; enter it to verify, then tap “Package Received”</span></td></tr>' : '')+
                 '<tr><td class="dt-label">Dispatch Type</td><td class="dt-value">'+esc(delivery.dispatchType)+'</td></tr>'+
                 '<tr><td class="dt-label">Rider / Bus</td><td class="dt-value">'+esc(delivery.riderOrBusName)+' ('+esc(delivery.riderOrBusPhone)+')</td></tr>'+
                 (delivery.pickupStationName ? '<tr><td class="dt-label">Pickup Station</td><td class="dt-value">'+esc(delivery.pickupStationName)+'</td></tr>' : '')+
@@ -251,6 +261,21 @@ async function showTransactionDetail(id) {
 
     const displayStatus = displayTxnStatus(t, delivery);
 
+    // Refund banner — a cancelled-funded transaction must tell the buyer their money
+    // is coming back, with the payout transfer reference for tracking.
+    const isRefunded = (t.displayStatus || t.status) === 'Refunded' || !!t.refundedAt;
+    const refundFailed = isRefunded && !!t.payoutFailedReason;
+    const refundHtml = isRefunded ?
+        '<div style="display:flex;gap:12px;align-items:flex-start;background:'+(refundFailed?'rgba(245,158,11,0.08)':'rgba(34,197,94,0.08)')+';border:1px solid '+(refundFailed?'rgba(245,158,11,0.30)':'rgba(34,197,94,0.25)')+';border-radius:12px;padding:14px;margin-bottom:16px">'+
+            '<div style="flex:1">'+
+                '<div style="font-weight:700;color:'+(refundFailed?'#f59e0b':'#22c55e')+';font-size:14px">'+(refundFailed?'Refund failed':(isBuyer?'Refunded to your bank account':'Refunded to the buyer'))+'</div>'+
+                '<div style="font-size:12px;color:var(--text-muted);margin-top:2px">'+(refundFailed?(isBuyer?'We could not complete your refund to your registered bank account. Please contact support.':"The buyer's refund could not be completed."):(isBuyer?(t.payoutSettledAt?'Your refund has been paid out to your registered bank account.':'Your refund is being returned to your registered bank account.'):'The buyer has been refunded for this transaction.'))+'</div>'+
+                (t.payoutTransferRef?'<div style="font-size:11px;color:var(--text-muted);margin-top:6px;font-family:monospace">Ref: '+esc(t.payoutTransferRef)+'</div>':'')+
+                (refundFailed && t.payoutFailedReason?'<div style="font-size:11px;color:#f59e0b;margin-top:2px">'+esc(t.payoutFailedReason)+'</div>':'')+
+                (t.refundedAt?'<div style="font-size:11px;color:var(--text-muted);margin-top:2px">Refunded '+formatDate(t.refundedAt)+'</div>':'')+
+            '</div>'+
+        '</div>' : '';
+
     openModal(640,
         // Redesigned header with stat cards (Amount, Status, Reference)
         '<div class="stats-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:16px">'+
@@ -262,6 +287,10 @@ async function showTransactionDetail(id) {
         '<div style="margin-bottom:16px">'+
             (function(){ var dp=parseDescription(t.description); return (dp.category?'<span style="font-size:11px;color:var(--text-muted);display:block">'+esc(dp.category)+'</span>':'')+'<span>'+esc(dp.text)+'</span>'; })()+
         '</div>'+
+
+        // Refund banner
+        refundHtml +
+
         // Counterparty profile cards — circular avatar + trust score ring + name/phone below
         (!isSeller ? '<table class="detail-table" style="margin-bottom:12px">'+buildPartyProfileHTML(t.sellerName, t.sellerPhone, t.sellerTrustScore)+'</table>' : '')+
         (!isBuyer ? '<table class="detail-table" style="margin-bottom:12px">'+buildPartyProfileHTML(t.buyerName, t.buyerPhone, t.buyerTrustScore)+'</table>' : '')+
@@ -284,16 +313,22 @@ async function showTransactionDetail(id) {
         // Return Details
         returnHtml +
 
-        // Actions
-        (canFund||canDispatch||canTriggerDispatch||canConfirmDelivery||canInitiateDelivery||canMockDtmf||canStillWait||canRelease||canCancel||canDispute||canSubmitReturn||canConfirmReturn||canDisputeReturn ?
+        // Actions — refunded transactions are archived: NO action buttons at all.
+        // The capability flags are already false for Refunded/payout states, but the
+        // delivery/return-record shortcuts are transaction-status-independent, so this
+        // guard removes every action surface.
+        (!isRefunded && (canFund||canDispatch||canTriggerDispatch||canConfirmDispatch||canVerifyDeliveryCode||canConfirmDelivery||canRiderIsHere||canReAnnounceCode||canMockDtmf||canStillWait||canRelease||canCancel||canDispute||canSubmitReturn||canConfirmReturn||canDisputeReturn ?
             '<div class="modal-section"><div class="modal-section-title">Actions</div>'+
             '<div class="btn-group">'+
                 (canFund ? '<button class="btn btn-sm btn-primary" onclick="fundTransaction(\''+id+'\')"> Fund Escrow</button>' : '')+
                 (canDispatch ? '<button class="btn btn-sm btn-success" onclick="showDispatchForm(\''+id+'\')"> Submit Dispatch</button>' : '')+
-                (canTriggerDispatch ? '<button class="btn btn-sm btn-primary" onclick="triggerDispatchCall(\''+id+'\')"> Call Rider (IVR)</button>' : '')+
-                (canInitiateDelivery ? '<button class="btn btn-sm btn-primary" onclick="initiateDeliveryCall(\''+id+'\')"> Initiate Delivery IVR</button>' : '')+
-                (canMockDtmf ? '<button class="btn btn-sm btn-outline" onclick="showMockDtmfForm(\''+id+'\')"> Enter DTMF (Mock)</button>' : '')+
-                (canConfirmDelivery ? '<button class="btn btn-sm btn-success" onclick="showConfirmDeliveryPinForm(\''+id+'\')"> Enter PIN to Confirm</button>' : '')+
+                (canTriggerDispatch ? '<button class="btn btn-sm btn-primary" title="Calls the rider/bus and announces your 6-digit dispatch code" onclick="triggerDispatchCall(\''+id+'\')"> 1. Initiate Handoff Call</button>' : '')+
+                (canConfirmDispatch ? '<button class="btn btn-sm btn-success" title="The dispatch code was verified — complete the dispatch and send the item in transit" onclick="confirmDispatch(\''+id+'\')"> 2. Dispatch</button>' : '')+
+                (canRiderIsHere ? '<button class="btn btn-sm btn-primary" onclick="riderIsHere(\''+id+'\')"> 1. Rider Arrived</button>' : '')+
+                (canReAnnounceCode ? '<button class="btn btn-sm btn-outline" onclick="reAnnounceRiderCode(\''+id+'\')"> Re-send rider code</button>' : '')+
+                (canMockDtmf ? '<button class="btn btn-sm btn-outline" onclick="showMockDtmfForm(\''+id+'\')"> 1. Enter Dispatch Code</button>' : '')+
+                (canVerifyDeliveryCode ? '<button class="btn btn-sm btn-outline" onclick="showConfirmDeliveryPinForm(\''+id+'\')"> 1. Enter Delivery Code</button>' : '')+
+                (canConfirmDelivery ? '<button class="btn btn-sm btn-success" title="The delivery code was verified — confirm receipt and release the escrow" onclick="confirmDeliveryByPin(\''+id+'\')"> 2. Package Received</button>' : '')+
                 (canStillWait ? '<button class="btn btn-sm btn-outline" onclick="pingStillWaiting(\''+id+'\')"> Still Waiting</button>' : '')+
                 (canRelease ? '<button class="btn btn-sm btn-info" onclick="releaseFunds(\''+id+'\')"> Release Funds</button>' : '')+
                 (canCancel ? '<button class="btn btn-sm btn-warning" onclick="cancelTransaction(\''+id+'\')"> Cancel</button>' : '')+
@@ -301,7 +336,7 @@ async function showTransactionDetail(id) {
                 (canSubmitReturn ? '<button class="btn btn-sm btn-warning" onclick="showReturnDispatchForm(\''+id+'\')"> Submit Return Dispatch</button>' : '')+
                 (canConfirmReturn ? '<button class="btn btn-sm btn-success" onclick="showConfirmReturnPinForm(\''+id+'\')"> Enter Return PIN</button>' : '')+
                 (canDisputeReturn ? '<button class="btn btn-sm btn-danger" onclick="disputeReturnCondition(\''+id+'\')"> Dispute Item Condition</button>' : '')+
-            '</div></div>' : '')+
+            '</div></div>' : ''))+
 
         '<div class="modal-actions"><button class="btn btn-outline" onclick="closeModal()">Close</button></div>'
     );
@@ -368,11 +403,29 @@ function buildTimelineHtml(t, delivery) {
     ];
 
     const statusOrder = ['Created', 'AwaitingFunding', 'Funded', 'InProgress', 'Delivered', 'Released'];
-    // Base currentIdx on transaction status, but advance to Dispatched (InProgress)
-    // when delivery has been submitted, even if transaction is still 'Funded'
-    var currentIdx = statusOrder.indexOf(t.status);
+    // Terminal detection uses the headline displayStatus (covers payout-state
+    // refunds whose raw status is PayoutInitiated/Settled/Failed).
+    var effStatus = t.displayStatus || t.status;
+    // "Dispatched" is the headline displayStatus for any funded/in-progress
+    // transaction with an active delivery record (backend ComputeDisplayStatus).
+    // It is NOT a stage key in statusOrder — without this normalization the
+    // stage index resolves to -1 and the ENTIRE chain renders gray (no green
+    // completed dots, no gold/yellow active dot). Map it to the InProgress
+    // (Dispatched) stage so the lifecycle colors come back even when the
+    // delivery record hasn't loaded yet (delivery param is null).
+    if (effStatus === 'Dispatched') effStatus = 'InProgress';
+    // UnderReview is the post-dispute admin-review pause (money held, flow frozen)
+    // — like Disputed it is NOT in statusOrder, so it must render a terminal-style
+    // marker rather than an empty all-gray chain. Amber reads as "paused awaiting
+    // admin" (red stays reserved for an actually disputed transaction).
+    var isTerminalState = effStatus === 'Cancelled' || effStatus === 'Refunded' || effStatus === 'Disputed' || effStatus === 'UnderReview';
+    // Base currentIdx on the effective status, but advance to Dispatched (InProgress)
+    // when delivery has been submitted, even if transaction is still 'Funded'.
+    // NEVER for terminal states — a cancelled/refunded/disputed transaction must not
+    // show an active (pulsing "rolling") stage; its flow is over.
+    var currentIdx = statusOrder.indexOf(effStatus);
     var hasActiveDelivery = delivery && delivery.status && delivery.status !== 'AwaitingDispatch';
-    if (hasActiveDelivery && currentIdx < 3) {
+    if (hasActiveDelivery && currentIdx < 3 && !isTerminalState) {
         currentIdx = 3; // InProgress = Dispatched
     }
 
@@ -403,7 +456,7 @@ function buildTimelineHtml(t, delivery) {
         var isCompleted = i < currentIdx;
         var isActive = i === currentIdx && currentIdx >= 0;
         var isUpcoming = i > currentIdx;
-        var isCancelledOrRefunded = (t.status === 'Cancelled' || t.status === 'Refunded');
+        var isCancelledOrRefunded = effStatus === 'Cancelled' || effStatus === 'Refunded';
 
         // For cancelled/refunded transactions, mark stages up to current as completed, everything after as skipped
         var dotClass, itemClass;
@@ -430,7 +483,7 @@ function buildTimelineHtml(t, delivery) {
         var dotContent = isCompleted ? '<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>' : '';
         var eventTime = getEventTime(s.key);
         var detailId = 'tl-detail-' + i;
-        var isViewerBuyer = state.user?.id === t.buyerId;
+        var isViewerBuyer = sameUser(state.user?.id, t.buyerId);
 
         // Description text (plain text only - no HTML, will be safely escaped)
         var descText = '';
@@ -474,24 +527,33 @@ function buildTimelineHtml(t, delivery) {
         '</div>';
     });
 
-    // Handle Cancelled/Refunded/Disputed terminal state
-    if (t.status === 'Cancelled' || t.status === 'Refunded' || t.status === 'Disputed') {
-        var terminalLabel = t.status === 'Disputed' ? 'Disputed' : t.status;
-        var terminalDesc = t.status === 'Disputed' ? 'Transaction disputed' : 'Transaction '+t.status.toLowerCase();
+    // Handle Cancelled/Refunded/Disputed terminal state — the flow is OVER: no
+    // active/rolling indicator, and the marker is GRAY + non-clickable for
+    // cancelled/refunded (red is reserved for an actually disputed transaction).
+    if (isTerminalState) {
+        var terminalLabel = effStatus === 'Disputed' ? 'Disputed' : effStatus === 'UnderReview' ? 'Under Review' : effStatus;
+        var terminalDesc = effStatus === 'Disputed' ? 'Transaction disputed' : effStatus === 'UnderReview' ? 'Dispute under admin review — funds remain held' : 'Transaction '+effStatus.toLowerCase();
         var terminalDetail = '';
-        if (t.status === 'Disputed') {
+        if (effStatus === 'Disputed') {
             terminalDetail = '<div class="tl-detail-text">A dispute has been opened on this transaction. An admin will review the case.</div>';
-        } else if (t.status === 'Cancelled') {
+        } else if (effStatus === 'UnderReview') {
+            terminalDetail = '<div class="tl-detail-text">A dispute is being reviewed by an admin. Funds remain held in escrow until the case is resolved.</div>';
+        } else if (effStatus === 'Cancelled') {
             terminalDetail = '<div class="tl-detail-text">The transaction was cancelled. No funds were transferred.</div>';
         } else {
             terminalDetail = '<div class="tl-detail-text">The funds have been refunded to the buyer.</div>';
         }
-        html += '<div class="tl-chain-item completed" onclick="toggleTlDetail(\'tl-detail-terminal\')">'+
-            '<div class="tl-chain-dot tl-dot-red"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></div>'+
+        // UnderReview uses amber — the dispute marker is red, cancelled/refunded gray.
+        var terminalDotClass = effStatus === 'Disputed' ? 'tl-dot-red' : effStatus === 'UnderReview' ? 'tl-dot-yellow' : 'tl-dot-gray';
+        var terminalTitleColor = effStatus === 'Disputed' ? 'var(--danger)' : effStatus === 'UnderReview' ? 'var(--warning)' : 'var(--text-dim)';
+        // Terminal markers are inert — no onclick, no expandable detail for the
+        // cancelled/refunded case (disputed/under-review keep their read-only detail block).
+        html += '<div class="tl-chain-item terminal">'+
+            '<div class="tl-chain-dot '+terminalDotClass+'"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></div>'+
             '<div class="tl-chain-content">'+
-                '<div class="tl-chain-title">'+esc(terminalLabel)+'</div>'+
+                '<div class="tl-chain-title" style="color:'+terminalTitleColor+'">'+esc(terminalLabel)+'</div>'+
                 '<div class="tl-chain-desc">'+esc(terminalDesc)+'</div>'+
-                '<div class="tl-chain-detail open" id="tl-detail-terminal">'+terminalDetail+'</div>'+
+                ((effStatus === 'Disputed' || effStatus === 'UnderReview') ? '<div class="tl-chain-detail open" id="tl-detail-terminal">'+terminalDetail+'</div>' : '')+
             '</div>'+
         '</div>';
     }
@@ -556,10 +618,10 @@ async function fundTransaction(id) {
     if (res) { toast('Escrow funded!', 'success'); closeModal(); loadTransactions(); }
 }
 
-async function startDelivery(id) {
-    const res = await apiPost('/escrow/'+id+'/start-delivery');
-    if (res) { toast('Delivery started!', 'success'); closeModal(); loadTransactions(); }
-}
+// NOTE: the legacy /escrow/{id}/start-delivery endpoint is intentionally NOT
+// exposed — it flips a transaction to InProgress without creating a delivery
+// record or buyer PIN, which strands the flow. Sellers must use
+// /delivery/{id}/submit-dispatch (submitDispatch) instead.
 
 async function confirmDelivery(id) {
     const res = await apiPost('/escrow/'+id+'/confirm-delivery');
@@ -569,7 +631,15 @@ async function confirmDelivery(id) {
 async function releaseFunds(id) {
     if (!confirm('Release funds to seller? This cannot be undone.')) return;
     const settlementRef = 'RLS-'+Date.now();
-    const res = await apiPost('/escrow/'+id+'/release', { settlementRef });
+    // Release is step-up protected ([RequireStepUp] → 401 without a valid step-up).
+    // Collect the password and send it as X-Step-Up-Password (the step-up alternative
+    // path), and keep the session intact on a failed attempt instead of logging out.
+    const password = prompt('Confirm your password to authorize this release:');
+    if (!password) return;
+    const res = await apiPost('/escrow/'+id+'/release', { settlementRef }, {
+        headers: { 'X-Step-Up-Password': password },
+        skipLogoutOn401: true,
+    });
     if (res) { toast('Funds released to seller!', 'success'); closeModal(); loadTransactions(); }
 }
 
@@ -584,7 +654,7 @@ async function cancelTransaction(id) {
 async function showDisputeForm(id) {
     const t = await apiGet('/escrow/'+id);
     if (!t) return;
-    const isBuyer = t.buyerId === state.user?.id;
+    const isBuyer = sameUser(t.buyerId, state.user?.id);
     const otherName = isBuyer ? esc(t.sellerUsername||t.sellerName||shortId(t.sellerId)) : esc(t.buyerUsername||t.buyerName||shortId(t.buyerId));
 
     clearFieldErrors();
@@ -603,6 +673,8 @@ async function showDisputeForm(id) {
         '</table></div>'+
         '<div class="form-group"><label>Reason for Dispute</label>'+
         '<textarea id="disputeReason" rows="3" placeholder="Describe what went wrong..." required></textarea><div class="field-error" id="FE_disputeReason"></div></div>'+
+        '<div class="form-group"><label>Confirm Password (authorizes this action)</label>'+
+        '<input type="password" id="disputePassword" required autocomplete="current-password" placeholder="Enter your account password"><div class="field-error" id="FE_disputePassword"></div></div>'+
         '<div class="modal-actions">'+
             '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'+
             '<button class="btn btn-danger" onclick="submitDispute(\''+t.id+'\')"> Open Dispute</button></div>'
@@ -613,7 +685,15 @@ async function submitDispute(id) {
     clearFieldErrors();
     const reason = $('disputeReason')?.value?.trim();
     if (!reason) { toast('Please describe the reason for the dispute', 'warning'); return; }
-    const res = await apiPost('/escrow/'+id+'/dispute', { reason });
+    const password = $('disputePassword')?.value;
+    if (!password) { toast('Enter your password to authorize opening the dispute', 'warning'); return; }
+    // Step-up is REQUIRED for dispute (backend returns 401 otherwise). Sending the
+    // password in X-Step-Up-Password satisfies step-up without an OTP round-trip, and
+    // skipLogoutOn401 ensures a wrong password never looks like a session expiry.
+    const res = await apiPost('/escrow/'+id+'/dispute', { reason }, {
+        headers: { 'X-Step-Up-Password': password },
+        skipLogoutOn401: true,
+    });
     if (res) { toast('Dispute opened! An admin will review it.', 'warning'); closeModal(); loadTransactions(); }
     else if (state.lastValidationErrors) { showFieldErrors(state.lastValidationErrors); }
 }
@@ -638,7 +718,7 @@ async function showDispatchForm(id) {
             '<option value="FormalCourier">Formal Courier (e.g., DHL, GIG)</option>'+
         '</select></div>'+
         '<div id="dispHighValueWarning" class="alert alert-warning" style="display:none;margin-bottom:12px">'+
-            '⚠️ This is a high-value transaction. Formal courier with tracking code is required for items ≥ ₦500,000.'+
+            '&#9888; This is a high-value transaction. Formal courier with tracking code is required for items ≥ ₦500,000.'+
         '</div>'+
         '<div class="form-group"><label>Rider / Driver Name</label>'+
         '<input id="dispRiderName" required placeholder="e.g., John Doe"><div class="field-error" id="FE_dispRiderName"></div></div>'+
@@ -658,16 +738,32 @@ async function showDispatchForm(id) {
         '<input id="dispPhotoUrl" placeholder="https://..."><div class="field-error" id="FE_dispPhotoUrl"></div>'+
         '<div class="help-text">Photo is required for informal rider/bus-park dispatch. Include a slip with the transaction reference written on it.</div></div>'+
         '<div class="form-group" id="dispAckGroup" style="display:none">'+
-            '<label class="checkbox-label"><input type="checkbox" id="dispAck"> '+
-            'I understand: Informal dispatch has no tracking. A clear photo and accurate rider details protect me in case of dispute. I confirm the rider details are correct.</label></div>'+
+            '<div class="alert alert-warning" style="margin-bottom:8px;font-size:12px">&#9888; Informal riders and bus-park drop-offs have <strong>no tracking</strong>. Delivery status is only verifiable through the buyer\'s confirmation, and PayGuard may not be able to trace the item if it goes missing.</div>'+
+            '<label class="checkbox-label"><input type="checkbox" id="dispAck" onchange="updateDispatchSubmitState()"> '+
+            'I understand and accept the risk of dispatching without formal tracking.</label></div>'+
         '<div class="modal-actions">'+
             '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'+
-            '<button class="btn btn-success" onclick="submitDispatch(\''+id+'\')"> Submit Dispatch</button></div>'
+            '<button class="btn btn-success" id="dispSubmitBtn" onclick="submitDispatch(\''+id+'\')"> Submit Dispatch</button></div>'
     );
     toggleDispatchFields();
 }
 
-function toggleDispatchFields() {
+function updateDispatchSubmitState() {
+    const type = $('dispType')?.value;
+    const isInformalOrBus = type === 'InformalRider' || type === 'BusPark';
+    const ack = $('dispAck')?.checked || false;
+    const btn = $('dispSubmitBtn');
+    if (btn) {
+        btn.disabled = isInformalOrBus && !ack;
+        btn.style.opacity = (isInformalOrBus && !ack) ? '0.5' : '1';
+        btn.style.cursor = (isInformalOrBus && !ack) ? 'not-allowed' : 'pointer';
+    }
+}
+
+// Dispatch-type switch: show/hide method-specific fields and re-gate the submit button.
+function setDispatchTypeFromSelect() { toggleDispatchFields(); }
+
+async function toggleDispatchFields() {
     const type = $('dispType')?.value;
     const isBus = type === 'BusPark';
     const isCourier = type === 'FormalCourier';
@@ -678,6 +774,7 @@ function toggleDispatchFields() {
     // Show warning for high-value
     var amount = parseFloat(state._currentTxnAmount || '0');
     $('dispHighValueWarning').style.display = (amount >= 500000 && !isCourier) ? 'block' : 'none';
+    updateDispatchSubmitState();
 }
 
 async function submitDispatch(id) {
@@ -695,6 +792,7 @@ async function submitDispatch(id) {
     if (!riderName) { toast('Rider name is required', 'warning'); return; }
     if (!riderPhone) { toast('Rider phone is required', 'warning'); return; }
     if (!photoUrl && dispatchType !== 'FormalCourier') { toast('Handoff photo is required for this dispatch type', 'warning'); return; }
+    if ((dispatchType === 'InformalRider' || dispatchType === 'BusPark') && !ack) { toast('Please read and confirm the informal dispatch warning before submitting', 'warning'); return; }
 
     toast('Submitting dispatch...', 'info');
     const res = await apiPost('/delivery/'+id+'/submit-dispatch', {
@@ -710,46 +808,74 @@ async function submitDispatch(id) {
 
 async function showConfirmDeliveryPinForm(id) {
     openModal(460,
-        '<h3> Confirm Delivery</h3>'+
-        '<p style="color:var(--text-muted);margin-bottom:16px">Enter the 6-digit delivery PIN you received from the rider. '+
-        'Only confirm when you have inspected the item and it matches the description.</p>'+
-        '<div class="form-group"><label>Delivery PIN (6 digits)</label>'+
+        '<h3> Enter Delivery Code</h3>'+
+        '<p style="color:var(--text-muted);margin-bottom:16px">The rider-arrival call announced your 6-digit delivery code. '+
+        'Enter it to verify — once verified, a “Package Received” button appears to complete the handoff. '+
+        'Only verify when you have inspected the item and it matches the description.</p>'+
+        '<div class="form-group"><label>Delivery Code (6 digits)</label>'+
         '<input id="delPin" type="text" maxlength="6" pattern="[0-9]{6}" inputmode="numeric" autocomplete="off" '+
         'style="font-size:24px;letter-spacing:8px;text-align:center;font-family:monospace" placeholder="000000">'+
         '<div class="field-error" id="FE_delPin"></div></div>'+
         '<div class="modal-actions">'+
             '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'+
-            '<button class="btn btn-success" onclick="confirmDeliveryByPin(\''+id+'\')"> Confirm Delivery</button></div>'
+            '<button class="btn btn-primary" onclick="verifyDeliveryCode(\''+id+'\')"> Verify Code</button></div>'
     );
 }
 
-async function confirmDeliveryByPin(id) {
+async function verifyDeliveryCode(id) {
     clearFieldErrors();
     const pin = $('delPin')?.value?.trim();
-    if (!pin || pin.length !== 6 || !/^[0-9]{6}$/.test(pin)) {
-        toast('Please enter a valid 6-digit PIN', 'warning');
+    if (!pin || !/^[0-9]{6}$/.test(pin)) {
+        toast('Please enter a valid 6-digit delivery code', 'warning');
         return;
     }
-    const res = await apiPost('/delivery/'+id+'/confirm-delivery', { pin });
-    if (res) { toast('Delivery confirmed! Thank you.', 'success'); closeModal(); showTransactionDetail(id); }
+    const res = await apiPost('/delivery/'+id+'/verify-delivery-code', { code: pin });
+    if (res) {
+        if (res.isMatch) {
+            toast('Code verified! Tap “Package Received” to complete the delivery.', 'success');
+            closeModal(); showTransactionDetail(id);
+        } else {
+            toast(res.message || 'Invalid code', 'warning');
+        }
+    }
+}
+
+async function confirmDeliveryByPin(id) {
+    const res = await apiPost('/delivery/'+id+'/confirm-delivery', { pin: '' });
+    if (res) { toast('Delivery confirmed! Thank you.', 'success'); showTransactionDetail(id); }
+}
+
+async function confirmDispatch(id) {
+    toast('Completing dispatch...', 'info');
+    const res = await apiPost('/delivery/'+id+'/confirm-dispatch');
+    if (res) { toast('Dispatched! Item is now in transit.', 'success'); showTransactionDetail(id); }
 }
 
 // ── Still Waiting ─────────────────────────────────────────────────
 
 async function triggerDispatchCall(id) {
-    toast('Calling rider via IVR...', 'info');
+    toast('Initiating handoff call to the rider...', 'info');
     const res = await apiPost('/delivery/'+id+'/trigger-dispatch-call');
     if (res) {
-        toast('Dispatch call connected! Rider IVR flow started.', 'success');
+        toast('Handoff call placed! The call announces your 6-digit dispatch code — enter it to confirm dispatch.', 'success');
         showTransactionDetail(id);
     }
 }
 
-async function initiateDeliveryCall(id) {
-    toast('Initiating delivery IVR...', 'info');
-    const res = await apiPost('/delivery/'+id+'/initiate-delivery-call');
+async function riderIsHere(id) {
+    toast('Acknowledging rider arrival...', 'info');
+    const res = await apiPost('/delivery/'+id+'/rider-is-here');
     if (res) {
-        toast('Delivery IVR initiated! Rider/customer can enter PIN.', 'success');
+        toast('Rider arrival confirmed! We are calling the rider with your 6-digit delivery code — enter it once the rider reads it to you.', 'success');
+        showTransactionDetail(id);
+    }
+}
+
+async function reAnnounceRiderCode(id) {
+    toast('Re-calling the rider with your delivery code...', 'info');
+    const res = await apiPost('/delivery/'+id+'/re-announce-rider-code');
+    if (res) {
+        toast('We called the rider again with your delivery code.', 'success');
         showTransactionDetail(id);
     }
 }
@@ -757,26 +883,28 @@ async function initiateDeliveryCall(id) {
 async function showMockDtmfForm(id) {
     clearFieldErrors();
     openModal(460,
-        '<h3> Mock DTMF Entry</h3>'+
+        '<h3> Enter Code</h3>'+
         '<p style="color:var(--text-muted);margin-bottom:16px">'+
-            'Simulate entering DTMF digits on the phone keypad for testing. '+
-            'In production, this is handled by the telephony provider webhook.'+
+            'The handoff call announces your 6-digit dispatch code. Enter it to verify — once '+
+            'verified, a “Dispatch” button appears to send the item in transit (two-step flow). '+
+            'In production the digits are verified over the live call; in development the mock '+
+            'gateway simulates the call.'+
         '</p>'+
         '<div class="form-group"><label>Call SID</label>'+
         '<input id="dtmfCallSid" required placeholder="e.g., mock-call-dispatch-xxx">'+
-        '<div class="help-text">Use the callSid returned by the IVR trigger endpoint above.</div>'+
+        '<div class="help-text">Use the callSid returned by the handoff-call button above.</div>'+
         '<div class="field-error" id="FE_dtmfCallSid"></div></div>'+
-        '<div class="form-group"><label>DTMF Digits (4-digit PIN)</label>'+
-        '<input id="dtmfDigits" type="text" maxlength="4" pattern="[0-9]{4}" inputmode="numeric" '+
-        'style="font-size:24px;letter-spacing:8px;text-align:center;font-family:monospace" placeholder="1234">'+
-        '<div class="help-text">Enter the 4-digit PIN (seller PIN for dispatch leg, buyer PIN for delivery leg).</div>'+
+        '<div class="form-group"><label>Code (6 digits)</label>'+
+        '<input id="dtmfDigits" type="text" maxlength="6" pattern="[0-9]{6}" inputmode="numeric" '+
+        'style="font-size:24px;letter-spacing:8px;text-align:center;font-family:monospace" placeholder="123456">'+
+        '<div class="help-text">The 6 digits announced on the call (fixed 111111 in mock mode).</div>'+
         '<div class="field-error" id="FE_dtmfDigits"></div></div>'+
         '<div class="form-group"><label>Call Leg</label>'+
-        '<select id="dtmfLeg"><option value="dispatch">Dispatch (seller PIN → rider)</option>'+
-        '<option value="delivery">Delivery (buyer PIN → rider call-in)</option></select></div>'+
+        '<select id="dtmfLeg"><option value="dispatch">Dispatch (seller 6-digit code)</option>'+
+        '<option value="delivery">Delivery (buyer 6-digit code)</option></select></div>'+
         '<div class="modal-actions">'+
             '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'+
-            '<button class="btn btn-primary" onclick="submitMockDtmf(\''+id+'\')"> Submit DTMF</button></div>'
+            '<button class="btn btn-primary" onclick="submitMockDtmf(\''+id+'\')"> Verify Code</button></div>'
     );
 }
 
@@ -787,8 +915,8 @@ async function submitMockDtmf(id) {
     const isDispatchLeg = $('dtmfLeg')?.value === 'dispatch';
 
     if (!callSid) { toast('Call SID is required', 'warning'); return; }
-    if (!dtmfDigits || dtmfDigits.length !== 4 || !/^[0-9]{4}$/.test(dtmfDigits)) {
-        toast('Please enter a valid 4-digit PIN', 'warning');
+    if (!dtmfDigits || dtmfDigits.length !== 6 || !/^[0-9]{6}$/.test(dtmfDigits)) {
+        toast('Please enter a valid 6-digit code', 'warning');
         return;
     }
 
@@ -797,7 +925,11 @@ async function submitMockDtmf(id) {
         callSid, dtmfDigits, isDispatchLeg
     });
     if (res) {
-        toast('DTMF verified! ' + (res.verified ? '✅ PIN correct.' : '❌ PIN incorrect.'), res.verified ? 'success' : 'warning');
+        if (res.isMatch) {
+            toast('Code verified! ' + (isDispatchLeg ? 'Tap “Dispatch” to send the item in transit.' : 'Tap “Package Received” to complete the delivery.'), 'success');
+        } else {
+            toast(res.message || (res.isDeliveryLocked ? 'Delivery locked.' : 'Invalid code.'), 'warning');
+        }
         showTransactionDetail(id);
     }
 }
@@ -950,10 +1082,11 @@ Object.assign(window, {
     showDisputeForm, submitDispute, openDispute,
     toggleTlDetail, buildTimelineHtml, buildPartyProfileHTML,
     showDispatchForm, toggleDispatchFields, submitDispatch,
-    showConfirmDeliveryPinForm, confirmDeliveryByPin,
-    triggerDispatchCall, initiateDeliveryCall,
+    showConfirmDeliveryPinForm, verifyDeliveryCode, confirmDeliveryByPin, confirmDispatch,
+    triggerDispatchCall, riderIsHere, reAnnounceRiderCode,
     showMockDtmfForm, submitMockDtmf,
     pingStillWaiting,
+    updateDispatchSubmitState, setDispatchTypeFromSelect,
     showReturnDispatchForm, submitReturnDispatch,
     showConfirmReturnPinForm, confirmReturnByPin,
     disputeReturnCondition,

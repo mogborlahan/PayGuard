@@ -122,15 +122,18 @@ Props: { status: string; size?: 'sm' | 'md' }
 | Status                          | Background      | Text Color      |
 |---------------------------------|-----------------|-----------------|
 | Pending, AwaitingFunding        | `warningLight`  | `warning`       |
-| Funded, InProgress              | `accentLight`   | `accent` (gold) |
+| Funded, InProgress, RiderArrived| `accentLight`   | `accent` (gold) |
+| InTransit, DispatchConfirmed    | `accentLight`   | `accent` (gold) |
 | Delivered                       | `escrowLight`   | `escrow`        |
 | Released, Completed, Verified   | `successLight`  | `success`       |
-| Cancelled, Rejected, Dismissed  | `dangerLight`   | `danger`        |
+| Cancelled, Rejected, Dismissed, DeliveryLocked, DeliveryOverdue | `dangerLight` | `danger` |
 | Open, UnderReview               | `warningLight`  | `warning`       |
 | Resolved                        | `successLight`  | `success`       |
 | Default                         | `accentLight`   | `dark.textSecondary` |
 
 Pill shape (`Radius.pill`), font 12px (sm)/11px (xs), weight 700, letter-spacing 0.2.
+
+**Delivery IVR code flow (6+6):** dispatch mints one 12-digit code split 6+6. The seller's handoff call announces the first 6 digits (seller enters → Dispatch); the buyer's **Rider Arrived** call announces the last 6 digits (buyer enters → Package Received). The app only shows the half for the active leg (`sellerPin` / `buyerPin`); the full code is stored hashed (`FullCodeHash`). Mock mode fixes both halves to `111111`.
 
 ### 7.2 LoadingSpinner
 

@@ -8,10 +8,13 @@ namespace PayGuard.Escrow.Domain;
 /// by the seller to IVR-confirmed receipt by the buyer. Includes handoff photo,
 /// rider details, grace-period pings, value-based tiering, and IVR call tracking.
 /// 
-/// The IVR-based flow replaces the app-typed PIN with DTMF phone call verification:
-///   1. Seller submits dispatch → 8-digit PIN split (seller gets first 4, buyer gets last 4)
-///   2. Seller triggers outbound call to rider → rider enters seller's 4 digits via DTMF
-///   3. At delivery, rider calls toll-free line → enters buyer's 4 digits via DTMF
+/// The IVR-based flow replaces the app-typed PIN with phone-call verification (two-step):
+///   1. Seller submits dispatch → 12-digit code split (seller gets first 6, buyer gets last 6)
+///   2. Seller initiates handoff call → first 6 digits announced, seller enters them in-app to
+///      VERIFY (DispatchConfirmed), then taps "Dispatch" to move the item to in transit
+///   3. At delivery, buyer taps "Rider arrived" → outbound call announces the last 6 digits to the
+///      rider, who reads them to the buyer → buyer enters them in-app to VERIFY (DeliveryConfirmed),
+///      then taps "Package Received" to complete the handoff and release the escrow
 /// </summary>
 public class DeliveryRecord : BaseEntity
 {
@@ -49,13 +52,13 @@ public class DeliveryRecord : BaseEntity
 
     // ── IVR Fields ───────────────────────────────────────────────────
 
-    /// <summary>SHA-256 hash of the full 8-digit IVR code (never stored in plaintext).</summary>
+    /// <summary>SHA-256 hash of the full 12-digit IVR code (never stored in plaintext).</summary>
     public string? FullCodeHash { get; private set; }
 
-    /// <summary>First 4 digits of the 8-digit code — shown to seller for dispatch leg.</summary>
+    /// <summary>First 6 digits of the 12-digit code — announced on the seller's handoff call.</summary>
     public string? SellerPin { get; private set; }
 
-    /// <summary>Last 4 digits of the 8-digit code — shown to buyer for delivery leg.</summary>
+    /// <summary>Last 6 digits of the 12-digit code — announced to the rider on arrival.</summary>
     public string? BuyerPin { get; private set; }
 
     /// <summary>Number of failed DTMF attempts on the dispatch leg (reset on reissue).</summary>
@@ -302,20 +305,69 @@ public class DeliveryRecord : BaseEntity
         return true;
     }
 
-    // ── Legacy PIN Flow (backward compatible) ───────────────────────
+    // ── Rider Arrival ("Rider is Here") flow ────────────────────────
 
     /// <summary>
-    /// Attempts to confirm delivery with the given legacy PIN.
-    /// Returns true if PIN is correct, false if it's wrong.
+    /// Buyer acknowledges the rider has arrived with the item. Records that an outbound
+    /// IVR call was placed to the rider announcing the buyer's delivery code (which the
+    /// rider then reads to the buyer in person). Moves the delivery to <see cref="DeliveryStatus.RiderArrived"/>,
+    /// which unlocks the buyer's in-app delivery-code confirmation.
+    /// </summary>
+    public void RecordRiderArrival(string callSid)
+    {
+        if (Status != DeliveryStatus.InTransit)
+            throw new InvalidOperationException($"Cannot acknowledge rider arrival: delivery is in {Status} status.");
+
+        DeliveryCallSid = callSid;
+        Status = DeliveryStatus.RiderArrived;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Records a re-announcement of the buyer's delivery code: the buyer asked us to call the
+    /// rider again (first call missed / code not heard). Replaces the previous call SID and
+    /// keeps the delivery in <see cref="DeliveryStatus.RiderArrived"/> — the state never changes,
+    /// only the provider call reference used to track the re-announce call leg.
+    /// </summary>
+    public void RecordRiderCodeReAnnouncement(string callSid)
+    {
+        if (Status != DeliveryStatus.RiderArrived)
+            throw new InvalidOperationException($"Cannot re-announce the delivery code: delivery is in {Status} status. The rider must have arrived first.");
+
+        DeliveryCallSid = callSid;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// True when the buyer's in-app delivery-code confirmation is currently allowed.
+    /// Only RiderArrived: under the announce-on-call model the buyer cannot know their
+    /// 6-digit code until the rider-arrival call announces it, so a pre-arrival window
+    /// (DispatchPinIssued/DispatchSubmitted) would offer a form for a code they don't have.
+    /// (The legacy app-typed PIN path is still accepted by <see cref="TryConfirmDelivery"/>,
+    /// which also accepts the legacy <see cref="DeliveryPin"/>.)
+    /// </summary>
+    public bool CanConfirmDeliveryNow =>
+        Status is DeliveryStatus.RiderArrived;
+
+    // ── Delivery Code Confirmation (legacy PIN + rider-announced code) ──
+
+    /// <summary>
+    /// Attempts to confirm delivery with the entered code.
+    /// Accepts BOTH the legacy 6-digit app-typed PIN (<see cref="DeliveryPin"/>) and the
+    /// 6-digit buyer code announced to the rider in the rider-arrival call (<see cref="BuyerPin"/>),
+    /// so the new flow (rider reads the code to the buyer) works through the same endpoint.
+    /// Returns true if the code is correct, false if it's wrong.
     /// On the Nth wrong attempt, flags the delivery for manual review.
     /// </summary>
-    public bool TryConfirmDelivery(string enteredPin)
+    public bool TryConfirmDelivery(string enteredCode)
     {
-        // Only allow legacy PIN flow if we're in DispatchPinIssued or DispatchSubmitted
-        if (Status != DeliveryStatus.DispatchSubmitted && Status != DeliveryStatus.DispatchPinIssued)
+        // Only allow confirmation in the pre-arrival PIN windows or after rider arrival
+        if (!CanConfirmDeliveryNow)
             throw new InvalidOperationException($"Cannot confirm delivery: delivery is in {Status} status.");
 
-        if (string.IsNullOrEmpty(DeliveryPin) || DeliveryPin != enteredPin)
+        var legacyMatch = !string.IsNullOrEmpty(DeliveryPin) && DeliveryPin == enteredCode;
+        var riderCodeMatch = !string.IsNullOrEmpty(BuyerPin) && BuyerPin == enteredCode;
+        if (!legacyMatch && !riderCodeMatch)
         {
             PinAttemptCount++;
             if (PinAttemptCount >= MaxLegacyPinAttempts)

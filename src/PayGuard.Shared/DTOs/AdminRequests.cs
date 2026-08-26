@@ -31,6 +31,9 @@ public record AdminUserDto(
 public record SetUserRoleRequest(
     [Required] string Role);
 
+/// <summary>Admin force-revoke of a specific user session. Reason is optional and stored in the audit trail.</summary>
+public record RevokeUserSessionRequest(string? Reason = null);
+
 public record UpdateUserKycStatusRequest(
     [Required] string Status);
 

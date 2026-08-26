@@ -123,6 +123,32 @@ public class ErrorEventsService
     }
 
     /// <summary>
+    /// Gets the full detail for a single error event (including the stack trace).
+    /// </summary>
+    public async Task<Result<ErrorEventDetailResult>> GetErrorEventDetailAsync(Guid id)
+    {
+        var errorEvent = await _repository.GetErrorEventByIdAsync(id);
+        if (errorEvent is null)
+            return Result.Failure<ErrorEventDetailResult>($"Error event {id} not found.");
+
+        return Result.Success(new ErrorEventDetailResult(
+            errorEvent.Id,
+            errorEvent.Source.ToString(),
+            errorEvent.Category.ToString(),
+            errorEvent.Severity.ToString(),
+            errorEvent.Message,
+            errorEvent.ExceptionType,
+            errorEvent.StackTrace,
+            errorEvent.CorrelationId,
+            errorEvent.UserId,
+            errorEvent.HttpStatusCode,
+            errorEvent.IsResolved,
+            errorEvent.CreatedAt,
+            errorEvent.ResolvedAt,
+            errorEvent.ResolvedBy));
+    }
+
+    /// <summary>
     /// Gets error trends for the specified number of days.
     /// Returns daily counts broken down by severity, plus category breakdown.
     /// </summary>

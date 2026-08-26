@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using PayGuard.Shared.Abstractions;
+using PayGuard.Shared.MockData;
 
 namespace PayGuard.KYC.Infrastructure;
 
@@ -17,30 +18,6 @@ public class MockIdentityAdapter : IIdentityVendorAdapter
     public string VendorName => "Mock";
     public bool IsHealthy => true;
 
-    // ── Mock Test Profiles ─────────────────────────────────────────────
-    // Consistent with PremblyIdentityAdapter mock data: realistic names so
-    // registration/KYC flows show real-looking identity data (not "Mock User").
-    private static readonly (string First, string Last, string Dob, string Phone, string Photo)[] MockProfiles =
-    [
-        ("Adebayo", "Okafor", "1990-05-15", "09012345671", "https://mock-storage.payguard.local/photos/user-1.jpg"),
-        ("Chiamaka", "Eze", "1988-11-22", "09012345672", "https://mock-storage.payguard.local/photos/user-2.jpg"),
-        ("Emeka", "Okonkwo", "1995-03-08", "09012345673", "https://mock-storage.payguard.local/photos/user-3.jpg"),
-        ("Funmilayo", "Balogun", "1992-07-30", "09012345674", "https://mock-storage.payguard.local/photos/user-4.jpg"),
-        ("Ibrahim", "Musa", "1987-12-01", "09012345675", "https://mock-storage.payguard.local/photos/user-5.jpg"),
-    ];
-
-    private static (string First, string Last, string Dob, string Phone, string Photo) ProfileFor(string identifier)
-    {
-        var digit = 0;
-        if (!string.IsNullOrEmpty(identifier))
-        {
-            var last = identifier[^1];
-            if (char.IsDigit(last))
-                digit = (last - '0') % MockProfiles.Length;
-        }
-        return MockProfiles[digit];
-    }
-
     public MockIdentityAdapter(ILogger<MockIdentityAdapter> logger)
     {
         _logger = logger;
@@ -49,16 +26,16 @@ public class MockIdentityAdapter : IIdentityVendorAdapter
     public Task<IdentityVerificationResult> VerifyBvnAsync(string bvn, CancellationToken ct = default)
     {
         _logger.LogInformation("[MOCK KYC] BVN verification: {Bvn}", MaskValue(bvn));
-        var p = ProfileFor(bvn);
+        var p = MockProfiles.ProfileFor(bvn);
 
         return Task.FromResult(new IdentityVerificationResult(
             IsVerified: true,
             VerificationReference: $"MOCK-BVN-{Guid.NewGuid():N}",
-            FirstName: p.First,
-            LastName: p.Last,
-            DateOfBirth: p.Dob,
+            FirstName: p.FirstName,
+            LastName: p.LastName,
+            DateOfBirth: p.DateOfBirth,
             PhoneNumber: p.Phone,
-            PhotoUrl: p.Photo,
+            PhotoUrl: p.PhotoUrl,
             AdditionalData: null,
             ErrorMessage: null));
     }
@@ -66,16 +43,16 @@ public class MockIdentityAdapter : IIdentityVendorAdapter
     public Task<IdentityVerificationResult> VerifyNinAsync(string nin, CancellationToken ct = default)
     {
         _logger.LogInformation("[MOCK KYC] NIN verification: {Nin}", MaskValue(nin));
-        var p = ProfileFor(nin);
+        var p = MockProfiles.ProfileFor(nin);
 
         return Task.FromResult(new IdentityVerificationResult(
             IsVerified: true,
             VerificationReference: $"MOCK-NIN-{Guid.NewGuid():N}",
-            FirstName: p.First,
-            LastName: p.Last,
-            DateOfBirth: p.Dob,
+            FirstName: p.FirstName,
+            LastName: p.LastName,
+            DateOfBirth: p.DateOfBirth,
             PhoneNumber: p.Phone,
-            PhotoUrl: p.Photo,
+            PhotoUrl: p.PhotoUrl,
             AdditionalData: null,
             ErrorMessage: null));
     }
@@ -83,16 +60,16 @@ public class MockIdentityAdapter : IIdentityVendorAdapter
     public Task<NinWithFaceResult> VerifyNinWithFaceAsync(string nin, string image, string? dateOfBirth = null, CancellationToken ct = default)
     {
         _logger.LogInformation("[MOCK KYC] NIN+Face verification: {Nin}", MaskValue(nin));
-        var p = ProfileFor(nin);
+        var p = MockProfiles.ProfileFor(nin);
 
         return Task.FromResult(new NinWithFaceResult(
             IsVerified: true,
             VerificationReference: $"MOCK-NIN-FACE-{Guid.NewGuid():N}",
-            FirstName: p.First,
-            LastName: p.Last,
-            DateOfBirth: p.Dob,
+            FirstName: p.FirstName,
+            LastName: p.LastName,
+            DateOfBirth: p.DateOfBirth,
             PhoneNumber: p.Phone,
-            Photo: p.Photo,
+            Photo: p.PhotoUrl,
             Signature: null,
             NinNumber: nin,
             FaceMatchConfidence: 95.5,
@@ -102,17 +79,17 @@ public class MockIdentityAdapter : IIdentityVendorAdapter
     public Task<BvnWithFaceResult> VerifyBvnWithFaceAsync(string bvn, string image, CancellationToken ct = default)
     {
         _logger.LogInformation("[MOCK KYC] BVN+Face verification: {Bvn}", MaskValue(bvn));
-        var p = ProfileFor(bvn);
+        var p = MockProfiles.ProfileFor(bvn);
 
         return Task.FromResult(new BvnWithFaceResult(
             IsVerified: true,
             VerificationReference: $"MOCK-BVN-FACE-{Guid.NewGuid():N}",
-            FirstName: p.First,
-            LastName: p.Last,
+            FirstName: p.FirstName,
+            LastName: p.LastName,
             MiddleName: "M.",
-            DateOfBirth: p.Dob,
+            DateOfBirth: p.DateOfBirth,
             PhoneNumber: p.Phone,
-            Email: "mock@test.com",
+            Email: p.Email,
             BvnNumber: bvn,
             Gender: "Male",
             FaceMatchConfidence: 94.2,
@@ -145,12 +122,12 @@ public class MockIdentityAdapter : IIdentityVendorAdapter
     public Task<BankAccountVerificationResult> VerifyBankAccountAsync(string accountNumber, string bankCode, CancellationToken ct = default)
     {
         _logger.LogInformation("[MOCK KYC] Bank account verification: {Acc}/{Bank}", accountNumber, bankCode);
-        var p = ProfileFor(accountNumber);
+        var p = MockProfiles.ProfileFor(accountNumber);
 
         return Task.FromResult(new BankAccountVerificationResult(
             IsVerified: true,
             AccountNumber: accountNumber,
-            AccountName: $"{p.First} {p.Last}",
+            AccountName: p.FullName(),
             BankCode: bankCode,
             VerificationReference: $"MOCK-BANK-{Guid.NewGuid():N}",
             ErrorMessage: null));

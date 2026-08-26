@@ -120,6 +120,25 @@ async function sendNotification(entry) {
   return true;
 }
 
+// ── Rate limiting (in-memory, per-IP) ─────────────────────────────
+const rateLimitMap = new Map();
+const RATE_LIMIT_MAX = 5;           // max signups per window
+const RATE_LIMIT_WINDOW_MS = 60_000; // 1 minute window
+
+function checkRateLimit(ip) {
+  const now = Date.now();
+  const entry = rateLimitMap.get(ip);
+  if (!entry || now - entry.start > RATE_LIMIT_WINDOW_MS) {
+    rateLimitMap.set(ip, { start: now, count: 1 });
+    return true;
+  }
+  entry.count++;
+  if (entry.count > RATE_LIMIT_MAX) {
+    return false;
+  }
+  return true;
+}
+
 // ── Handler ───────────────────────────────────────────────────────
 export default async function handler(req, res) {
   // Handle CORS preflight
@@ -134,6 +153,13 @@ export default async function handler(req, res) {
   // Only accept POST
   if (req.method !== 'POST') {
     res.status(405).json({ error: 'Method not allowed' });
+    return;
+  }
+
+  // Rate limit: 5 signups per IP per minute
+  const clientIp = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || 'unknown';
+  if (!checkRateLimit(clientIp)) {
+    res.status(429).json({ error: 'Too many requests. Please try again in a minute.' });
     return;
   }
 

@@ -187,6 +187,113 @@ public class StateMachinePropertyTests
         Assert.True(result.IsError);
     }
 
+    // ── DisplayStatus (headline) mapping ──────────────────────────────────────
+    // The F# state machine is the single source of truth for the state → headline
+    // mapping. The critical invariant: webhook-driven payout states (which are only
+    // reachable from Released) must ALWAYS surface as "Released" — never regressing
+    // the released headline, even after ConfirmPayoutSettled / ConfirmPayoutFailed.
+
+    /// <summary>
+    /// Released (7) and every payout state (10-12) must surface as "Released".
+    /// </summary>
+    [Fact]
+    public void DisplayStatus_ReleasedAndPayoutStates_SurfaceAsReleased()
+    {
+        foreach (var code in new[]
+        {
+            (int)TransactionStatus.Released,
+            (int)TransactionStatus.PayoutInitiated,
+            (int)TransactionStatus.PayoutSettled,
+            (int)TransactionStatus.PayoutFailed
+        })
+        {
+            Assert.Equal("Released", Workflows.displayStatusByCode(code));
+        }
+    }
+
+    /// <summary>
+    /// Refunded (8) and Cancelled (9) surface as themselves and can never be
+    /// regressed by a payout event (the machine has no transitions out of them).
+    /// </summary>
+    [Fact]
+    public void DisplayStatus_RefundedAndCancelled_SurfaceAsThemselves()
+    {
+        Assert.Equal("Refunded", Workflows.displayStatusByCode((int)TransactionStatus.Refunded));
+        Assert.Equal("Cancelled", Workflows.displayStatusByCode((int)TransactionStatus.Cancelled));
+    }
+
+    /// <summary>
+    /// All active/pre-terminal states pass through as their own name.
+    /// </summary>
+    [Fact]
+    public void DisplayStatus_ActiveStates_PassThrough()
+    {
+        Assert.Equal("Created", Workflows.displayStatusByCode((int)TransactionStatus.Created));
+        Assert.Equal("AwaitingFunding", Workflows.displayStatusByCode((int)TransactionStatus.AwaitingFunding));
+        Assert.Equal("Funded", Workflows.displayStatusByCode((int)TransactionStatus.Funded));
+        Assert.Equal("InProgress", Workflows.displayStatusByCode((int)TransactionStatus.InProgress));
+        Assert.Equal("Delivered", Workflows.displayStatusByCode((int)TransactionStatus.Delivered));
+        Assert.Equal("Disputed", Workflows.displayStatusByCode((int)TransactionStatus.Disputed));
+        Assert.Equal("UnderReview", Workflows.displayStatusByCode((int)TransactionStatus.UnderReview));
+    }
+
+    /// <summary>
+    /// Property: for Released and every webhook-reachable payout state,
+    /// the headline is always "Released" — payout events never regress it.
+    /// </summary>
+    [Property]
+    public void ReleasedLineage_NeverRegressesHeadline(int statusCode)
+    {
+        // Released (7) + payout states (10-12) are the whole released lineage.
+        // Refunded (8) and Cancelled (9) are separate terminal headlines.
+        if (statusCode is not (7 or 10 or 11 or 12))
+            return;
+
+        Assert.Equal("Released", Workflows.displayStatusByCode(statusCode));
+    }
+
+    /// <summary>
+    /// An unknown/future status code must never silently surface as a valid
+    /// headline (e.g. the statusCodeToState `_ -> Created` guard default) —
+    /// it should surface as "Status(<code>)" so a wrong label is impossible.
+    /// </summary>
+    [Property]
+    public void UnknownStatusCode_NeverSurfacesAsValidHeadline(int statusCode)
+    {
+        if (statusCode is >= 0 and <= 12)
+            return;
+
+        Assert.Equal($"Status({statusCode})", Workflows.displayStatusByCode(statusCode));
+    }
+
+    /// <summary>
+    /// Deterministic walk of the full webhook payout chain from a release:
+    /// Released → InitiatePayout → PayoutInitiated → ConfirmPayoutSettled/Failed,
+    /// asserting the headline stays "Released" at every step.
+    /// </summary>
+    [Fact]
+    public void FullPayoutWebhookChain_KeepsReleasedHeadline()
+    {
+        var released = (int)TransactionStatus.Released;
+        var initiated = Workflows.applyTransitionByCode(
+            released, "initiate_payout", 0m, Guid.Empty, "");
+        Assert.True(initiated.IsOk);
+        Assert.Equal((int)TransactionStatus.PayoutInitiated, initiated.ResultValue);
+        Assert.Equal("Released", Workflows.displayStatusByCode(initiated.ResultValue));
+
+        var settled = Workflows.applyTransitionByCode(
+            initiated.ResultValue, "confirm_payout_settled", 0m, Guid.Empty, "");
+        Assert.True(settled.IsOk);
+        Assert.Equal((int)TransactionStatus.PayoutSettled, settled.ResultValue);
+        Assert.Equal("Released", Workflows.displayStatusByCode(settled.ResultValue));
+
+        var failed = Workflows.applyTransitionByCode(
+            initiated.ResultValue, "confirm_payout_failed", 0m, Guid.Empty, "bank declined");
+        Assert.True(failed.IsOk);
+        Assert.Equal((int)TransactionStatus.PayoutFailed, failed.ResultValue);
+        Assert.Equal("Released", Workflows.displayStatusByCode(failed.ResultValue));
+    }
+
     private static void AssertTransition(int statusCode, string transitionName, int expectedStatusCode)
     {
         var result = Workflows.applyTransitionByCode(

@@ -198,13 +198,20 @@ public class PaymentLink : BaseEntity
     /// and seller ID to a signing key. This makes the token a verifiable
     /// "contract credential" — only the intended buyer can use it, and tampering
     /// with any embedded ID invalidates the signature.
-    /// The token embeds both party IDs so the server can verify at access time
-    /// that the clicking user matches the intended buyer (see /pay/{token}).
+    /// The token embeds both party IDs; access-time buyer matching is enforced
+    /// via DB lookup of the locked buyer (see /pay/{token}).
+    ///
+    /// Uniqueness: a random nonce is folded into the signed payload so that
+    /// every link gets a DISTINCT token even when the same seller creates
+    /// multiple links for the same buyer (the Token column is a unique index;
+    /// a deterministic HMAC over just (buyerId, sellerId) would collide on the
+    /// second link and fail with a 500 duplicate-key error).
     /// </summary>
     public static string GenerateHmacToken(
-        Guid buyerId, Guid sellerId, string signingKey)
+        Guid buyerId, Guid sellerId, string signingKey, string? nonce = null)
     {
-        var data = $"{buyerId:N}:{sellerId:N}";
+        nonce ??= Guid.NewGuid().ToString("N");
+        var data = $"{buyerId:N}:{sellerId:N}:{nonce}";
         var keyBytes = Encoding.UTF8.GetBytes(signingKey);
         var dataBytes = Encoding.UTF8.GetBytes(data);
         var hash = HMACSHA256.HashData(keyBytes, dataBytes);

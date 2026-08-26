@@ -6,6 +6,7 @@ using PayGuard.Escrow.Application;
 using PayGuard.Escrow.Domain;
 using PayGuard.Escrow.Infrastructure;
 using PayGuard.Identity.Domain;
+using PayGuard.Payments.Infrastructure;
 using PayGuard.Shared.Extensions;
 
 using PayGuard.Shared.DTOs;
@@ -28,15 +29,21 @@ public class TransactionsController : BaseController
     private readonly EscrowService _escrowService;
     private readonly IHubContext<TransactionHub> _hubContext;
     private readonly UserManager<ApplicationUser> _userManager;
+    private readonly PaymentLinkService _paymentLinkService;
+    private readonly ILogger<TransactionsController> _logger;
 
     public TransactionsController(
         EscrowService escrowService,
         IHubContext<TransactionHub> hubContext,
-        UserManager<ApplicationUser> userManager)
+        UserManager<ApplicationUser> userManager,
+        PaymentLinkService paymentLinkService,
+        ILogger<TransactionsController> logger)
     {
         _escrowService = escrowService;
         _hubContext = hubContext;
         _userManager = userManager;
+        _paymentLinkService = paymentLinkService;
+        _logger = logger;
     }
 
     [HttpPost]
@@ -182,6 +189,10 @@ public class TransactionsController : BaseController
         return Ok(result.Value);
     }
 
+    // LEGACY: flips a transaction to InProgress WITHOUT creating a delivery
+    // record or buyer PIN, which strands the dispatch flow. The UI intentionally
+    // no longer calls this — sellers use DeliveryController.SubmitDispatch
+    // (/api/delivery/{id}/submit-dispatch) which creates the delivery record + PIN.
     [HttpPost("{id:guid}/start-delivery")]
     [ProducesResponseType(typeof(TransactionResult), 200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
@@ -245,6 +256,27 @@ public class TransactionsController : BaseController
             return BadRequest(new ErrorResponse(result.Error!, 400));
 
         await NotifyTransactionUpdate(id.ToString(), "cancelled", result.Value!);
+
+        // If this transaction originated from a payment link, disable the link too —
+        // a cancelled transaction must not leave a live (redeemable/payable) link
+        // behind. Best-effort: link bookkeeping must never fail the cancellation.
+        //
+        // Note: EscrowService also publishes transaction.cancelled for this cancel, so
+        // TransactionCancelledLinkConsumer will invoke CancelLinkByTransactionAsync a
+        // second time. That is intentional defense-in-depth — this direct hook still
+        // works when RabbitMQ is down, and the consumer covers background auto-cancels
+        // that never reach this controller. The call is idempotent, so the double-fire
+        // is a no-op.
+        try
+        {
+            await _paymentLinkService.CancelLinkByTransactionAsync(id, request.Reason);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex,
+                "Failed to cancel payment link for cancelled transaction {TxnId}", id);
+        }
+
         return Ok(result.Value);
     }
 

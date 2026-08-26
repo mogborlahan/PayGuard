@@ -2,8 +2,8 @@
 
 > **Consolidated, authoritative system reference** combining all project documentation into a single source of truth.
 >
-> **Last Updated:** July 28, 2026
-> **Status:** 100% Complete — All Systems Operational
+> **Last Updated:** August 7, 2026
+> **Status:** Backend build/tests verified locally; mobile and live infrastructure have open validation findings. See [`PROJECT_HEALTH_AUDIT.md`](PROJECT_HEALTH_AUDIT.md).
 >
 > **Sources merged:** `PAYGARD_SPECIFICATIONS.md`, `PAYGARD_COMPLETE_REFERENCE.md`, `SYSTEM_AS_BUILT.md`, `PAYGARD_SETUP_AND_OPS.md`,
 > `PAYGARD_ARCHIVED_MAUI.md`, `MOBILE_UI_IMPLEMENTATION.md`, `ADMIN_UI_IMPLEMENTATION.md`, `ADMIN_SETTINGS_GUIDE.md`,
@@ -62,10 +62,11 @@ To provide affordable, accessible, and transparent transaction protection servic
 |--------|-------|
 | Backend Stories | **114/114 (100%)** |
 | Mobile Frontend Stories | **38/38 (100%)** |
-| Test Projects | **8 of 8** |
-| Total Tests | **578+ (all passing)** |
-| E2E Smoke Tests | **17/17 PASS** |
-| Code Warnings | **0** |
+| Test Projects | **9 backend projects** |
+| Total Tests | **1,004 passed, 1 skipped, 0 failed** |
+| Mobile Tests | **93 passed, 5 failed, 2 skipped** |
+| E2E Smoke Tests | **Not run — live API unavailable during Aug 7 audit** |
+| Code Warnings | **0 in full Release build with warnings-as-errors; mobile lint has 23 errors/132 warnings** |
 | Vulnerable Packages | **0** |
 
 ### Project Structure
@@ -86,7 +87,7 @@ PayGuard/
 │   ├── PayGuard.Web/            # User API host (port 5001)
 │   ├── PayGuard.AdminApi/       # Admin API host + SPA admin portal (port 5002)
 │   └── PayGuard.Mobile/         # React Native mobile app (59 files, ~3,542 lines)
-├── tests/                       # 8 test projects, 578+ tests
+├── tests/                       # 9 backend test projects, 1,004 passing + 1 skipped in latest full run
 ├── docs/                        # Complete documentation
 └── scripts/                     # DevOps, seed, deployment scripts
 ```
@@ -307,7 +308,7 @@ User Request → AuthService → OtpService (Redis storage)
 - `EscrowService` — Transaction lifecycle: create, fund, deliver, confirm, release, cancel, dispute
 - `EscrowRuleOverrideService` — Admin override of any F# transition
 - `DeliveryService` — PIN generation, IVR call triggers, dispatch/delivery confirmation
-- `PinSplitService` — Generates 8-digit code, splits into seller/buyer halves
+- `PinSplitService` — Generates 12-digit code, splits into seller (first 6) / buyer (last 6) halves
 - `TransactionAutoCancelService` — Background service for expired AwaitingFunding transactions
 - `TransactionAutoReleaseService` — Background service for delivered transactions after 14 days
 - `DeliveryOverdueCheckService` — Background service for overdue deliveries
@@ -561,7 +562,7 @@ Dismissed:      Admin dismissed
 ```
 AWAITING_DISPATCH        → Seller needs to submit dispatch info
 DISPATCH_SUBMITTED       → Seller submitted rider details + photo
-DISPATCH_PIN_ISSUED      → 8-digit code generated, split into seller/buyer halves
+DISPATCH_PIN_ISSUED      → 12-digit code generated, split into seller/buyer 6-digit halves
 DISPATCH_CALL_IN_PROGRESS → IVR call placed to rider
 DISPATCH_CONFIRMED       → Rider entered correct PIN via IVR call
 DISPATCH_LOCKED          → 3 failed attempts → manual reissue required
@@ -855,29 +856,27 @@ Adapter management at `/admin#adapters` — toggle providers, set active provide
 
 ### PIN Split Service
 
-Generates 8-digit code → splits into `seller_pin` (first 4) and `buyer_pin` (last 4) → stores SHA-256 hash of full code.
+Generates a 12-digit code → splits into `seller_pin` (first 6) and `buyer_pin` (last 6) → stores SHA-256 hash of the full 12-digit code.
 
 ### Dispatch Leg (Outbound Call to Rider)
 
 ```
 1. Seller submits rider details + mandatory handoff photo
-2. PIN Split Service generates + splits 8-digit code
-3. Seller gives seller_pin to rider in person (anti-phishing warning in UI)
-4. Seller taps "Confirm Dispatch" → IVR places outbound call to rider_phone_number
-5. Rider enters 4-digit code via DTMF
-6. Match → DISPATCH_CONFIRMED → IN_TRANSIT
-7. 3 mismatches → DISPATCH_LOCKED → reissue required
+2. PIN Split Service generates + splits the 12-digit code (6+6)
+3. Seller taps "Initiate Handoff Call" → outbound call to rider announces the FIRST 6 digits
+4. Seller enters the 6-digit dispatch code in the app
+5. Match → DISPATCH_CONFIRMED → IN_TRANSIT
+6. 3 mismatches → DISPATCH_LOCKED → reissue required
 ```
 
 ### Delivery Leg (Inbound Call from Rider)
 
 ```
 1. Rider arrives at buyer's location
-2. Buyer gives buyer_pin to rider verbally
-3. Rider dials toll-free number (inbound call → ANI checked against rider_phone_number)
-4. Rider enters buyer's 4-digit code via DTMF
-5. Match → DELIVERY_CONFIRMED → inspection window starts
-6. 3 mismatches → DELIVERY_LOCKED → reissue required
+2. Buyer taps "Rider Arrived" → outbound call to rider announces the LAST 6 digits
+3. Buyer enters the 6-digit delivery code in the app
+4. Match → DELIVERY_CONFIRMED → inspection window starts
+5. 3 mismatches → DELIVERY_LOCKED → reissue required
 ```
 
 ### Security Controls
@@ -1295,7 +1294,7 @@ Not yet implemented. The `PAYGUARD_AUDIT_TRAIL_ARCHITECTURE.md` proposes a unifi
 | PayGuard.Web.Tests | 248 | Controllers, integration |
 | PayGuard.AdminApi.Tests | 28 | Admin endpoints |
 | PayGuard.SignalR.Tests | - | SignalR hub tests |
-| **Total** | **578+** | All passing |
+| **Total** | **1,004 passed + 1 skipped** | 0 failed in latest full .NET run; see `PROJECT_HEALTH_AUDIT.md` |
 
 ### Mock Mode Activation
 
@@ -1389,7 +1388,7 @@ All 16 items from 7 implementation sessions completed:
 | 11 | Mobile Phase 2: Core Screens | 15 | 100% |
 | 12 | Mobile Phase 3: Admin, Real-time & Polish | 11 | 100% |
 
-**Overall: 114/114 backend stories (100%) | 38/38 mobile stories (100%) | 578+ tests passing**
+**Feature inventory: 114/114 backend stories and 38/38 mobile stories are tracked as implemented; operational verification is not equivalent to story completion. Latest full .NET run: 1,004 passed, 1 skipped, 0 failed.**
 
 ### System Implementation Confidence (Spec vs. Codebase)
 
@@ -1406,4 +1405,4 @@ All 16 items from 7 implementation sessions completed:
 ---
 
 > **See Also:** `PAYGARD_SETUP_AND_OPS.md` (ops guide) | `PAYGARD_SPECIFICATIONS.md` (hardening specs) | `docs/adr/` (ADRs) | `docs/System_Specs/` (full spec details)
-> **Document Version:** 2.0 — Consolidated | **Last Updated:** July 28, 2026
+> **Document Version:** 2.1 — Consolidated | **Last Updated:** August 7, 2026 | **Validation detail:** `PROJECT_HEALTH_AUDIT.md`

@@ -19,6 +19,7 @@ function renderLogin() {
                 '<div class="form-group"><label>Email or Username</label><input type="text" id="loginEmail" required placeholder="email@example.com or username" autocomplete="username"><div class="field-error" id="FE_loginEmail"></div></div>'+
                 '<div class="form-group"><label>Password</label><div class="pw-wrapper"><input type="password" id="loginPassword" required placeholder="Enter your password" autocomplete="current-password"><button type="button" class="pw-toggle" onclick="togglePwReveal(\'loginPassword\', this)" tabindex="-1" aria-label="Toggle password visibility">&#128065;</button></div><div class="field-error" id="FE_loginPassword"></div></div>'+
                 '<button type="submit" class="btn btn-primary btn-full btn-lg" id="loginBtn">Sign In</button>'+
+                '<div style="text-align:center;margin-top:12px"><button type="button" class="btn btn-ghost btn-sm" onclick="showForgotPassword()" style="color:var(--accent);font-size:12px">Forgot Password?</button></div>'+
             '</form>'+
         '<p id="loginError" style="display:none;color:var(--danger);font-size:13px;margin-top:12px"></p>'+
     '</div></div>';
@@ -37,7 +38,12 @@ function renderLogin() {
         if (res) {
             state.token = res.accessToken;
             state.refreshToken = res.refreshToken;
-            state.activeRole = res.roles?.includes('Seller') ? 'Seller' : 'Buyer';
+            // Fresh login tokens are minted with roles.FirstOrDefault() = Buyer (the
+            // default view), so the UI must match the JWT. Picking Seller here would
+            // render the seller view with a Buyer token → 403 "Access denied." on
+            // seller-gated endpoints. Use the role toggle to switch (it re-mints a
+            // proper Seller token via /auth/switch-role).
+            state.activeRole = 'Buyer';
             localStorage.setItem('pg_test_token', res.accessToken);
             localStorage.setItem('pg_test_refresh', res.refreshToken);
             localStorage.setItem('pg_test_role', state.activeRole);
@@ -82,7 +88,12 @@ function showLoginForm() {
         if (res) {
             state.token = res.accessToken;
             state.refreshToken = res.refreshToken;
-            state.activeRole = res.roles?.includes('Seller') ? 'Seller' : 'Buyer';
+            // Fresh login tokens are minted with roles.FirstOrDefault() = Buyer (the
+            // default view), so the UI must match the JWT. Picking Seller here would
+            // render the seller view with a Buyer token → 403 "Access denied." on
+            // seller-gated endpoints. Use the role toggle to switch (it re-mints a
+            // proper Seller token via /auth/switch-role).
+            state.activeRole = 'Buyer';
             localStorage.setItem('pg_test_token', res.accessToken);
             localStorage.setItem('pg_test_refresh', res.refreshToken);
             localStorage.setItem('pg_test_role', state.activeRole);
@@ -120,6 +131,8 @@ function togglePwReveal(inputId, btn) {
 
 /* State for registration steps */
 let regState = {};
+const ACCEPTANCE_CONTRACT_VERSION = 'v1.0';
+let currentContractVersion = ACCEPTANCE_CONTRACT_VERSION;
 
 // Persist registration progress in sessionStorage so page refresh doesn't lose it
 const REG_STORAGE_KEY = 'pg_reg_state';
@@ -153,7 +166,70 @@ function showRegisterForm() {
     clearFieldErrors();
     document.querySelectorAll('.login-tab').forEach(t=>t.classList.remove('active'));
     $('loginTabRegister').classList.add('active');
-    
+    showRegContract();
+}
+
+async function showRegContract() {
+    // Render the exact version served by the backend so the web contract cannot
+    // drift from the mobile/API contract. If the contract cannot be loaded, keep
+    // registration blocked rather than showing terms the server will reject.
+    const contract = await apiGet('/consent/current', {silent: true});
+    if (!contract || !Array.isArray(contract.sections) || !contract.version) {
+        $('loginFormContainer').innerHTML =
+            '<div class="consent-contract"><h3>Contract unavailable</h3>'+
+            '<p class="consent-contract-intro">We could not load the current Acceptance and Usage Contract. Please try again.</p>'+
+            '<button type="button" class="btn btn-primary btn-full" onclick="showRegContract()">Try again</button>'+
+            '<button type="button" class="btn btn-ghost btn-full" id="regContractBack">Not now</button></div>';
+        $('regContractBack').addEventListener('click', showLoginForm);
+        return;
+    }
+
+    currentContractVersion = String(contract.version);
+    const sections = contract.sections.map(section =>
+        '<h4>'+esc(section.heading)+'</h4><p>'+esc(section.body)+'</p>'
+    ).join('');
+    const minimum = Number(contract.faceMatchMinimumPercent) || 80;
+
+    $('loginFormContainer').innerHTML =
+        '<div class="consent-contract">'+
+            '<div class="consent-contract-eyebrow">BEFORE YOU START · '+esc(contract.version)+'</div>'+
+            '<h3>'+esc(contract.title)+'</h3>'+
+            '<p class="consent-contract-intro">Review this contract before creating your PayGuard account.</p>'+
+            '<div class="consent-contract-scroll" id="regContractScroll" tabindex="0" role="document" aria-label="'+esc(contract.title)+'">'+
+                '<div class="consent-contract-notice"><strong>Your identity is part of the service</strong><span>PayGuard requires identity verification before account creation can proceed.</span></div>'+
+                sections.replace('minimum match threshold of 80%', 'minimum match threshold of '+minimum+'%')+
+                '<div class="consent-contract-end"><strong>END OF CONTRACT</strong><span>Reach the end to activate registration.</span></div>'+ 
+            '</div>'+ 
+            '<p id="regContractHint" class="consent-contract-hint">Scroll to the end to activate Agree and Continue</p>'+ 
+            '<button type="button" class="btn btn-primary btn-full btn-lg" id="regContractBtn" disabled>Agree and Continue</button>'+ 
+            '<button type="button" class="btn btn-ghost btn-full" id="regContractBack">Not now</button>'+ 
+        '</div>';
+
+    const scroll = $('regContractScroll'), btn = $('regContractBtn'), hint = $('regContractHint');
+    const sync = () => {
+        const distance = scroll.scrollHeight - (scroll.scrollTop + scroll.clientHeight);
+        const ready = distance <= 24;
+        btn.disabled = !ready;
+        btn.setAttribute('aria-disabled', String(!ready));
+        if (hint) hint.style.display = ready ? 'none' : 'block';
+    };
+    scroll.addEventListener('scroll', sync, {passive: true});
+    sync();
+    btn.addEventListener('click', () => {
+        if (btn.disabled) return;
+        // Acceptance starts a new registration. Do not attach a fresh consent event
+        // to an older pending token or silently resume a flow accepted under another
+        // contract version.
+        regState = {};
+        clearRegProgress();
+        showRegStep1();
+    });
+    $('regContractBack').addEventListener('click', showLoginForm);
+}
+
+/* Registration starts only after the contract gate above. */
+function showRegisterFormLegacyResume() {
+    clearFieldErrors();
     // Check if there's saved registration progress to resume
     var saved = loadRegProgress();
     if (saved && saved.registrationToken) {
@@ -186,7 +262,7 @@ function showRegStep1() {
     $('loginFormContainer').innerHTML =
         '<form id="registerForm">'+
             '<div style="margin-bottom:16px">'+
-                '<h3 style="margin:0 0 4px">Step 1 of 5: Create Account</h3>'+
+                '<h3 style="margin:0 0 4px">Step 1 of 6: Create Account</h3>'+
                 '<p style="color:var(--text-muted);font-size:12px;margin:0">Enter your NIN to get started. Your NIN is verified with NIMC to retrieve your name and photograph for identity verification.</p>'+
             '</div>'+
             '<div class="form-group"><label>NIN (11 digits)</label><input type="text" id="regNin" placeholder="91234567891" maxlength="11" pattern="[0-9]{11}" autocomplete="off"><div class="field-error" id="FE_regNin"></div></div>'+
@@ -194,9 +270,25 @@ function showRegStep1() {
                 '<input type="checkbox" id="regNinConsent">'+
                 '<label for="regNinConsent">I authorize PayGuard to verify my NIN with NIMC to retrieve my name and photograph for identity verification.</label>'+
             '</div>'+
+            '<p id="regConsentHint" style="display:none;color:var(--text-muted);font-size:12px;margin:8px 0 0">Tick the box above to authorize NIN verification and continue</p>'+
             '<button type="submit" class="btn btn-primary btn-full btn-lg" id="registerBtn">Continue</button>'+
         '</form>'+
         '<p id="loginError" style="display:none;color:var(--danger);font-size:13px;margin-top:12px"></p>';
+    // The Continue button stays disabled until the user agrees to NIN authorization —
+    // mirroring the mobile register screen. Styling comes from .btn:disabled (opacity +
+    // cursor). The submit handler still validates as defense.
+    (function gateRegisterButton() {
+        const consentBox = $('regNinConsent'), btn = $('registerBtn'), hint = $('regConsentHint');
+        if (!consentBox || !btn || !hint) return;
+        function sync() {
+            const agreed = consentBox.checked;
+            btn.disabled = !agreed;
+            if (hint) hint.style.display = agreed ? 'none' : 'block';
+        }
+        consentBox.addEventListener('change', sync);
+        sync();
+    })();
+
     $('registerForm').addEventListener('submit', async e => {
         e.preventDefault();
         const btn = $('registerBtn'), err = $('loginError');
@@ -214,10 +306,11 @@ function showRegStep1() {
         btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Verifying NIN...';
         err.style.display = 'none';
         clearFieldErrors();
-        const res = await apiPost('/auth/register', {
+            const res = await apiPost('/auth/register', {
             nin: nin,
             deviceId: getDeviceId(),
             consentToNinVerification: true,
+            contractVersion: currentContractVersion,
         });
         if (res && res.registrationToken) {
             regState.registrationToken = res.registrationToken;
@@ -286,7 +379,7 @@ function showRegStep2() {
     $('loginFormContainer').innerHTML =
         '<form id="regEmailForm">'+
             '<div style="margin-bottom:16px">'+
-                '<h3 style="margin:0 0 4px">Step 2 of 5: Verify Email</h3>'+
+                '<h3 style="margin:0 0 4px">Step 2 of 6: Verify Email</h3>'+
                 '<p style="color:var(--text-muted);font-size:12px;margin:0">Enter your email address. A verification code will be sent.</p>'+
             '</div>'+
             '<div class="form-group"><label>Email</label><input type="email" id="regEmail" required placeholder="you@example.com" autocomplete="email"><div class="field-error" id="FE_regEmail"></div></div>'+
@@ -337,7 +430,7 @@ function showRegStep3() {
     $('loginFormContainer').innerHTML =
         '<form id="regOtpForm">'+
             '<div style="margin-bottom:16px">'+
-                '<h3 style="margin:0 0 4px">Step 3 of 5: Verify Email Code</h3>'+
+                '<h3 style="margin:0 0 4px">Step 3 of 6: Verify Email Code</h3>'+
                 '<p style="color:var(--text-muted);font-size:12px;margin:0">Enter the 6-digit code sent to <strong>'+(regState.email||'your email')+'</strong>.</p>'+
             '</div>'+
             '<div class="form-group"><label>Verification Code</label><input type="text" id="regOtp" placeholder="000000" maxlength="6" pattern="[0-9]{6}" autocomplete="one-time-code"><div class="field-error" id="FE_regOtp"></div></div>'+
@@ -386,7 +479,7 @@ function showRegStep4() {
     $('loginFormContainer').innerHTML =
         '<form id="regPhoneForm">'+
             '<div style="margin-bottom:16px">'+
-                '<h3 style="margin:0 0 4px">Step 4 of 5: Verify Phone</h3>'+
+                '<h3 style="margin:0 0 4px">Step 4 of 6: Verify Phone</h3>'+
                 '<p style="color:var(--text-muted);font-size:12px;margin:0">Enter your phone number. A voice call will deliver your verification code.</p>'+
             '</div>'+
             '<div class="form-group"><label>Phone Number</label><input type="tel" id="regPhone" required placeholder="+2348012345678" autocomplete="tel"><div class="field-error" id="FE_regPhone"></div></div>'+
@@ -437,7 +530,7 @@ function showRegStep5() {
     $('loginFormContainer').innerHTML =
         '<form id="regPhoneOtpForm">'+
             '<div style="margin-bottom:16px">'+
-                '<h3 style="margin:0 0 4px">Step 5 of 5: Verify Phone Code</h3>'+
+                '<h3 style="margin:0 0 4px">Step 5 of 6: Verify Phone Code</h3>'+
                 '<p style="color:var(--text-muted);font-size:12px;margin:0">Enter the 6-digit code delivered via voice call to <strong>'+(regState.phone||'your phone')+'</strong>.</p>'+
             '</div>'+
             '<div class="form-group"><label>Verification Code</label><input type="text" id="regPhoneOtp" placeholder="000000" maxlength="6" pattern="[0-9]{6}" autocomplete="one-time-code"><div class="field-error" id="FE_regPhoneOtp"></div></div>'+
@@ -486,11 +579,11 @@ function showRegStep6() {
     $('loginFormContainer').innerHTML =
         '<form id="regFinalForm">'+
             '<div style="margin-bottom:16px">'+
-                '<h3 style="margin:0 0 4px">Final Step: Set Credentials</h3>'+
+                '<h3 style="margin:0 0 4px">Step 6 of 6: Set Credentials</h3>'+
                 '<p style="color:var(--text-muted);font-size:12px;margin:0">Choose a username and password to complete your account setup.</p>'+
             '</div>'+
             '<div class="form-group"><label>Username</label><input type="text" id="regUsername" placeholder="johndoe (3-20 chars, lowercase)" minlength="3" maxlength="20" pattern="[a-z0-9_-]{3,20}" autocomplete="username"><div class="field-error" id="FE_regUsername"></div></div>'+
-            '<div class="form-group"><label>Password</label><div class="pw-wrapper"><input type="password" id="regPassword" required placeholder="Min. 8 characters, 1 uppercase, 1 digit, 1 special char" minlength="8" autocomplete="new-password"><button type="button" class="pw-toggle" onclick="togglePwReveal(\'regPassword\', this)" tabindex="-1" aria-label="Toggle password visibility">&#128065;</button></div><div class="field-error" id="FE_regPassword"></div></div>'+
+            '<div class="form-group"><label>Password</label><div class="pw-wrapper"><input type="password" id="regPassword" required placeholder="Min. 12 characters, uppercase, lowercase, digit, special char" minlength="12" autocomplete="new-password"><button type="button" class="pw-toggle" onclick="togglePwReveal(\'regPassword\', this)" tabindex="-1" aria-label="Toggle password visibility">&#128065;</button></div><div class="field-error" id="FE_regPassword"></div></div>'+
             '<div id="regPwCriteria" style="font-size:11px;color:var(--text-muted);margin:-8px 0 16px;padding:0">'+
                 '<div id="pwC1">&#9679; At least 8 characters</div>'+
                 '<div id="pwC2">&#9679; Uppercase letter (A-Z)</div>'+
@@ -526,8 +619,8 @@ function showRegStep6() {
             err.style.display = 'block';
             return;
         }
-        if (!password || password.length < 8) {
-            err.textContent = 'Password must be at least 8 characters';
+        if (!password || password.length < 12) {
+            err.textContent = 'Password must be at least 12 characters with uppercase, lowercase, digit, and special character';
             err.style.display = 'block';
             return;
         }

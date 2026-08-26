@@ -3,7 +3,7 @@
 > **Consolidated documentation** containing the system architecture, API reference, features inventory, sprint plan, project completion report, and system as-built documentation.
 >
 > **Generated:** July 20, 2026
-> **Status:** 100% Complete — All Systems Operational
+> **Validation update:** August 7, 2026 — backend build/tests pass locally; mobile and live infrastructure have open findings. See [`PROJECT_HEALTH_AUDIT.md`](PROJECT_HEALTH_AUDIT.md).
 >
 > **Source documents merged:** `ARCHITECTURE.md`, `API.md`, `features.txt`, `SPRINT_PLAN.md`, `PROJECT_COMPLETION_REPORT.md`, `SYSTEM_AS_BUILT.md`
 >
@@ -55,10 +55,11 @@ To provide affordable, accessible, and transparent transaction protection servic
 |--------|-------|
 | Backend Stories | **114/114 (100%)** |
 | Mobile Frontend Stories | **38/38 (100%)** |
-| Test Projects | **8 of 8** |
-| Total Tests | **578+ (all passing)** |
-| E2E Smoke Tests | **17/17 PASS** |
-| Code Warnings | **0** |
+| Test Projects | **9 backend projects** |
+| Total Tests | **1,004 passed, 1 skipped, 0 failed** |
+| Mobile Tests | **93 passed, 5 failed, 2 skipped** |
+| E2E Smoke Tests | **Not run — live API unavailable during Aug 7 audit** |
+| Code Warnings | **0 in full Release build with warnings-as-errors; mobile lint has 23 errors/132 warnings** |
 | Vulnerable Packages | **0** |
 
 ### Project Structure
@@ -959,6 +960,6 @@ The app runs in mock mode when Paystack:SecretKey and/or Prembly:SecretKey are e
 
 ---
 
-> **Document Version:** 1.0
-> **Last Updated:** July 20, 2026
+> **Document Version:** 1.1
+> **Last Updated:** August 7, 2026 — see `PROJECT_HEALTH_AUDIT.md` for current verification results.
 > **See Also:** `PAYGARD_SETUP_AND_OPS.md` | `PAYGARD_SPECIFICATIONS.md` | `PAYGARD_ARCHIVED_MAUI.md`

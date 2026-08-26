@@ -39,12 +39,13 @@ public class AfricaTalkingVoiceGateway : IIvrGateway
         string toPhoneNumber,
         string fromDisplayNumber,
         int dtmfTimeoutSeconds,
-        string callbackUrl)
+        string callbackUrl,
+        string? announcedPin = null)
     {
         if (_useMockMode)
         {
-            _logger.LogInformation("[AT MOCK] Voice call to {Phone}: timeout={Timeout}s, callback={Callback}",
-                toPhoneNumber, dtmfTimeoutSeconds, callbackUrl);
+            _logger.LogInformation("[AT MOCK] Voice call to {Phone}: timeout={Timeout}s, callback={Callback}, announced={Pin}",
+                toPhoneNumber, dtmfTimeoutSeconds, callbackUrl, announcedPin ?? "<none>");
             return new IvrOutboundCallResult($"AT-MOCK-{Guid.NewGuid():N}", true);
         }
 

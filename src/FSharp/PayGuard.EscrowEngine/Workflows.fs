@@ -183,3 +183,34 @@ let applyTransitionByCode (statusCode: int) (transitionName: string) (amount: de
             | DuplicateOperation d -> sprintf "Duplicate operation: %s" d
             | MissingRequirement m -> m
         Error msg
+
+/// Maps a state to its user-facing headline status.
+/// Payout states are ONLY ever reached from Released in this machine (webhook-driven
+/// InitiatePayout -> ConfirmPayoutSettled / ConfirmPayoutFailed), so they must always
+/// surface as "Released" — webhook events can never regress the headline. Refund
+/// payouts are initiated outside this machine (there is no InitiatePayout from
+/// Refunded), so Refunded always surfaces as "Refunded".
+/// Note: delivery-driven "Dispatched" is layered on top by the C# read layer, which
+/// knows about delivery records; this function is purely the state machine's view.
+let displayStatus (state: EscrowState) : string =
+    match state with
+    | Released _ | PayoutInitiated _ | PayoutSettled _ | PayoutFailed _ -> "Released"
+    | Refunded _ -> "Refunded"
+    | Cancelled _ -> "Cancelled"
+    | Disputed _ -> "Disputed"
+    | UnderReview -> "UnderReview"
+    | Delivered _ -> "Delivered"
+    | InProgress -> "InProgress"
+    | Funded _ -> "Funded"
+    | AwaitingFunding -> "AwaitingFunding"
+    | Created -> "Created"
+
+/// C#-friendly: returns the user-facing headline status for a TransactionStatus code.
+/// e.g. 7 (Released), 10-12 (payout states) -> "Released"; 8 -> "Refunded"; 9 -> "Cancelled".
+/// Unknown/future codes surface as "Status(<code>)" rather than silently collapsing to a
+/// valid headline (statusCodeToState's `_ -> Created` guard default is fine for transition
+/// validation but would be a lie for display).
+let displayStatusByCode (statusCode: int) : string =
+    match statusCode with
+    | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 -> displayStatus (statusCodeToState statusCode)
+    | _ -> sprintf "Status(%d)" statusCode

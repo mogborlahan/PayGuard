@@ -199,7 +199,7 @@ public abstract class IntegrationTestBase : IClassFixture<CustomWebApplicationFa
             CreatedAt = DateTime.UtcNow.AddDays(-60),
             TrustScore = 70
         };
-        var result = await userManager.CreateAsync(user, "Test@123456");
+        var result = await userManager.CreateAsync(user, "Test@1234567");
         if (!result.Succeeded)
             throw new InvalidOperationException(
                 $"Failed to seed test user {email}: {string.Join("; ", result.Errors.Select(e => e.Description))}");

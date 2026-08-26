@@ -9,6 +9,7 @@ using PayGuard.Shared.Abstractions;
 using PayGuard.Shared.Enums;
 using PayGuard.Shared.Extensions;
 using PayGuard.Shared.DTOs;
+using PayGuard.Shared.Consent;
 using PayGuard.Shared.Infrastructure;
 using PayGuard.Web.DTOs;
 
@@ -28,17 +29,20 @@ public class KYCController : BaseController
     private readonly KYCService _kycService;
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly IIdentityVendorAdapter _identityVendor;
+    private readonly PiiEncryptionService _piiEncryption;
     private readonly ILogger<KYCController> _logger;
 
     public KYCController(
         KYCService kycService,
         UserManager<ApplicationUser> userManager,
         IIdentityVendorAdapter identityVendor,
+        PiiEncryptionService piiEncryption,
         ILogger<KYCController> logger)
     {
         _kycService = kycService;
         _userManager = userManager;
         _identityVendor = identityVendor;
+        _piiEncryption = piiEncryption;
         _logger = logger;
     }
 
@@ -125,9 +129,36 @@ public class KYCController : BaseController
 
         // §EscrowId disclosure: only expose Escrow IDs once verification is complete
         // (BVN verified + payout bank account supplied). Withheld until then.
-        var verificationComplete = user.BvnVerified && bankAccountAdded;
-        var escrowId = verificationComplete ? user.EscrowId : null;
-        var buyerEscrowId = verificationComplete ? user.BuyerEscrowId : null;
+        // Single source of truth: ApplicationUser.HasCompleteKycComponents.
+        var verificationComplete = user.HasCompleteKycComponents;
+
+        // Self-heal: report (and persist) the EFFECTIVE status derived from components —
+        // mirrors AuthService.GetProfileAsync. A user who completed KYC (BVN + payout bank
+        // account) but whose stored KYCStatus lags must NEVER render "Incomplete": this is
+        // the mobile 'loses KYC verification' bug (mobile KYC reads this endpoint while the
+        // web profile self-heals). Reuse the write path's TryCompleteKycFromComponents so
+        // the promote also mints EscrowId/BuyerEscrowId — a self-healed user must never end
+        // up "Verified but ID-less" (escrow-gated flows block such users). Admin-granted
+        // Verified is never demoted. Best-effort persist so a failure can never fail the read.
+        if (verificationComplete && user.KYCStatus != KYCStatus.Verified)
+        {
+            try
+            {
+                await TryCompleteKycFromComponents(user);
+            }
+            catch (Exception ex)
+            {
+                // Deliberately broad: a status read must never fail because the
+                // self-heal persistence did. The effective status is still reported below.
+                _logger.LogWarning(ex,
+                    "Failed to persist self-healed KYC status for user {UserId} — status still reported correctly",
+                    userId);
+            }
+        }
+
+        var effectiveKycStatus = user.EffectiveKycStatus;
+        var escrowId = effectiveKycStatus == KYCStatus.Verified ? user.EscrowId : null;
+        var buyerEscrowId = effectiveKycStatus == KYCStatus.Verified ? user.BuyerEscrowId : null;
 
         return Ok(new
         {
@@ -140,11 +171,11 @@ public class KYCController : BaseController
             bvnVerified = user.BvnVerified,
             bvnVerificationRef = user.BvnVerificationRef,
             bankName = user.BankName,
-            bankAccountNumber = user.BankAccountNumber,
+            bankAccountNumber = user.BankAccountNumber?.Length >= 4 ? "****" + user.BankAccountNumber[^4..] : "****",
             bankAccountName = user.BankAccountName,
             trustScore = currentBuyerScore,
             buyerTrustScore = currentBuyerScore,
-            kycStatus = user.KYCStatus.ToString(),
+            kycStatus = effectiveKycStatus.ToString(),
             hasEscrowId = !string.IsNullOrEmpty(escrowId) || !string.IsNullOrEmpty(buyerEscrowId),
             escrowId = escrowId,
             buyerEscrowId = buyerEscrowId,
@@ -227,9 +258,9 @@ public class KYCController : BaseController
         if (user is null)
             return BadRequest(new ErrorResponse("User not found", 400));
 
-        if (user.NinVerified && user.FaceMatched)
-            return Ok(new { message = "NIN and Face already verified", verificationRef = user.NinVerificationRef });
-
+        // Do not short-circuit on stored FaceMatched: older records may have been
+        // marked before the current liveness + 80% policy. Re-run the biometric
+        // checks so every successful request satisfies the current contract.
         return await VerifyNinWithFaceInternal(user, request.NinNumber, request.SelfieUrl, request.DateOfBirth);
     }
 
@@ -333,6 +364,13 @@ public class KYCController : BaseController
     {
         var userId = user.Id;
 
+        var liveness = await _identityVendor.FaceLivelinessCheckAsync(selfieUrl);
+        if (!liveness.IsAlive)
+        {
+            return BadRequest(new ErrorResponse(
+                liveness.ErrorMessage ?? "Liveness verification failed. Please use a live, clear selfie.", 400));
+        }
+
         var combinedResult = await _identityVendor.VerifyNinWithFaceAsync(ninNumber, selfieUrl, dateOfBirth);
         if (!combinedResult.IsVerified)
         {
@@ -346,12 +384,16 @@ public class KYCController : BaseController
         user.NinVerified = true;
         user.NinVerificationRef = combinedResult.VerificationReference;
 
-        // Update face match status from combined result
-        if (combinedResult.FaceMatchConfidence.HasValue && combinedResult.FaceMatchConfidence >= 0.5)
+        // The contract threshold is a hard gate, not just a display hint.
+        if (!combinedResult.FaceMatchConfidence.HasValue ||
+            combinedResult.FaceMatchConfidence < AcceptanceUsageContract.FaceMatchMinimumPercent / 100d)
         {
-            user.FaceMatched = true;
-            user.FaceMatchRef = $"{combinedResult.VerificationReference}-FACE";
+            return BadRequest(new ErrorResponse(
+                $"Face match must meet the minimum {AcceptanceUsageContract.FaceMatchMinimumPercent}% threshold.", 400));
         }
+
+        user.FaceMatched = true;
+        user.FaceMatchRef = $"{combinedResult.VerificationReference}-FACE";
 
         // Mark as optimized (combined endpoint was used)
         user.NinVerifiedOptimized = true;
@@ -396,8 +438,15 @@ public class KYCController : BaseController
         if (string.IsNullOrWhiteSpace(request.ReferenceImageUrl))
             return BadRequest(new ErrorResponse("Reference image URL is required for face matching", 400));
 
+        var liveness = await _identityVendor.FaceLivelinessCheckAsync(request.SelfieUrl);
+        if (!liveness.IsAlive)
+        {
+            return BadRequest(new ErrorResponse(
+                liveness.ErrorMessage ?? "Liveness verification failed. Please use a live, clear selfie.", 400));
+        }
+
         var faceMatch = await _identityVendor.VerifyFaceMatchAsync(request.SelfieUrl, request.ReferenceImageUrl);
-        if (!faceMatch.IsMatch)
+        if (!faceMatch.IsMatch || faceMatch.ConfidenceScore < AcceptanceUsageContract.FaceMatchMinimumPercent / 100d)
         {
             _logger.LogWarning("Face match failed for user {UserId}: confidence={Confidence}",
                 userId, faceMatch.ConfidenceScore);
@@ -429,6 +478,7 @@ public class KYCController : BaseController
     /// Verifies the user's BVN via Prembly identity verification.
     /// BVN verification contributes 50 points to the trust score.
     /// If a selfie URL is provided, uses the combined BVN+Face endpoint.
+    /// Requires explicit authorization (<c>consentToBvnVerification</c>) — declined with 400 otherwise.
     /// </summary>
     [HttpPost("verify-bvn")]
     [ProducesResponseType(200)]
@@ -442,6 +492,16 @@ public class KYCController : BaseController
 
         if (user.BvnVerified)
             return Ok(new { message = "BVN already verified", verificationRef = user.BvnVerificationRef });
+
+        // Explicit authorization gate: sending the BVN to a third-party identity partner
+        // requires recorded consent — mirrors the NIN registration consent gate (§3.3).
+        if (!request.ConsentToBvnVerification)
+        {
+            _logger.LogWarning("BVN verification declined for user {UserId}: missing explicit authorization", userId);
+            return BadRequest(new ErrorResponse(
+                "BVN verification requires your explicit authorization. Please tick the consent box and try again.", 400));
+        }
+        _logger.LogInformation("Explicit authorization recorded for BVN verification of user {UserId}", userId);
 
         // If selfie URL is provided, use the combined BVN+Face endpoint for liveness check
         if (!string.IsNullOrWhiteSpace(request.SelfieUrl))
@@ -482,6 +542,7 @@ public class KYCController : BaseController
     /// <summary>
     /// Combined BVN + Face Match verification in a single API call.
     /// Performance optimization — reduces API calls from 2 to 1.
+    /// Requires explicit authorization (<c>consentToBvnVerification</c>) — declined with 400 otherwise.
     /// </summary>
     [HttpPost("verify-bvn-with-face")]
     [ProducesResponseType(200)]
@@ -493,8 +554,19 @@ public class KYCController : BaseController
         if (user is null)
             return BadRequest(new ErrorResponse("User not found", 400));
 
-        if (user.BvnVerified && user.FaceMatched)
-            return Ok(new { message = "BVN and Face already verified", verificationRef = user.BvnVerificationRef });
+        // Do not short-circuit on stored FaceMatched: older records may have been
+        // marked before the current liveness + 80% policy. Re-run the biometric
+        // checks so every successful request satisfies the current contract.
+
+        // Explicit authorization gate — sending the BVN (+ selfie) to a third-party
+        // identity partner requires recorded consent.
+        if (!request.ConsentToBvnVerification)
+        {
+            _logger.LogWarning("BVN+Face verification declined for user {UserId}: missing explicit authorization", userId);
+            return BadRequest(new ErrorResponse(
+                "BVN verification requires your explicit authorization. Please tick the consent box and try again.", 400));
+        }
+        _logger.LogInformation("Explicit authorization recorded for BVN+Face verification of user {UserId}", userId);
 
         return await VerifyBvnWithFaceInternal(user, request.BvnNumber, request.SelfieUrl);
     }
@@ -507,6 +579,13 @@ public class KYCController : BaseController
         ApplicationUser user, string bvnNumber, string selfieUrl)
     {
         var userId = user.Id;
+
+        var liveness = await _identityVendor.FaceLivelinessCheckAsync(selfieUrl);
+        if (!liveness.IsAlive)
+        {
+            return BadRequest(new ErrorResponse(
+                liveness.ErrorMessage ?? "Liveness verification failed. Please use a live, clear selfie.", 400));
+        }
 
         var combinedResult = await _identityVendor.VerifyBvnWithFaceAsync(bvnNumber, selfieUrl);
         if (!combinedResult.IsVerified)
@@ -521,12 +600,16 @@ public class KYCController : BaseController
         user.BvnVerified = true;
         user.BvnVerificationRef = combinedResult.VerificationReference;
 
-        // Update face match status from combined result
-        if (combinedResult.FaceMatchConfidence.HasValue && combinedResult.FaceMatchConfidence >= 0.5)
+        // The contract threshold is a hard gate, not just a display hint.
+        if (!combinedResult.FaceMatchConfidence.HasValue ||
+            combinedResult.FaceMatchConfidence < AcceptanceUsageContract.FaceMatchMinimumPercent / 100d)
         {
-            user.FaceMatched = true;
-            user.FaceMatchRef = $"{combinedResult.VerificationReference}-FACE";
+            return BadRequest(new ErrorResponse(
+                $"Face match must meet the minimum {AcceptanceUsageContract.FaceMatchMinimumPercent}% threshold.", 400));
         }
+
+        user.FaceMatched = true;
+        user.FaceMatchRef = $"{combinedResult.VerificationReference}-FACE";
 
         // Mark as optimized (combined endpoint was used)
         user.BvnVerifiedOptimized = true;
@@ -556,6 +639,7 @@ public class KYCController : BaseController
     /// Verifies and stores the user's payout bank account via Prembly.
     /// Uses the /verification/bank_account/basic endpoint to resolve
     /// the account name from the account number and bank code.
+    /// Requires explicit authorization (<c>consentToBankVerification</c>) — declined with 400 otherwise.
     /// </summary>
     [HttpPost("bank-account")]
     [ProducesResponseType(200)]
@@ -568,7 +652,19 @@ public class KYCController : BaseController
             return BadRequest(new ErrorResponse("User not found", 400));
 
         if (!user.BvnVerified)
-            return BadRequest(new ErrorResponse("BVN verification is required before adding a bank account. Please verify your BVN first.", 400));        // Resolve bank code from bank name, then verify via Prembly
+            return BadRequest(new ErrorResponse("BVN verification is required before adding a bank account. Please verify your BVN first.", 400));
+
+        // Explicit authorization gate: linking a payout account is sensitive — the backend
+        // records the consent before storing bank details.
+        if (!request.ConsentToBankVerification)
+        {
+            _logger.LogWarning("Bank account setup declined for user {UserId}: missing explicit authorization", userId);
+            return BadRequest(new ErrorResponse(
+                "Adding a payout bank account requires your explicit authorization. Please tick the consent box and try again.", 400));
+        }
+        _logger.LogInformation("Explicit authorization recorded for payout bank account setup of user {UserId}", userId);
+
+        // Resolve bank code from bank name, then verify via Prembly
         if (!BankCodeMap.TryGetValue(request.BankName, out var bankCode))
             return BadRequest(new ErrorResponse($"Unrecognized bank: {request.BankName}. Please select from the list.", 400));
 
@@ -617,15 +713,17 @@ public class KYCController : BaseController
                     userId, resolvedAccountName, userFullName, commonWords, minRequired);
 
                 return BadRequest(new ErrorResponse(
-                    $"Bank account name mismatch. The name on the bank account \"{resolvedAccountName}\" " +
-                    $"does not match your verified BVN/NIN name \"{userFullName}\". " +
-                    "Please use a bank account registered under your verified identity. " +
-                    "If you believe this is an error, contact support.", 400));
+                    "Bank account name mismatch. The name on the bank account does not match " +
+                    "your verified identity name. Please use a bank account registered under your " +
+                    "verified identity. If you believe this is an error, contact support.", 400));
             }
         }
 
         user.BankName = request.BankName;
-        user.BankAccountNumber = request.AccountNumber;
+        user.BankAccountNumber = _piiEncryption.Encrypt(request.AccountNumber!);
+        user.BankAccountNumberHash = string.IsNullOrEmpty(request.AccountNumber)
+            ? null
+            : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(request.AccountNumber)));
         user.BankAccountName = resolvedAccountName ?? $"{user.FirstName} {user.LastName}";
         user.BankVerificationRef = verification.VerificationReference ?? $"BANK-{Guid.NewGuid():N}"[..20];
 
@@ -752,16 +850,12 @@ public class KYCController : BaseController
 
     /// <summary>
     /// Checks whether the user has completed the required KYC component verifications.
-    /// Primary completion path: BVN verified + Bank Account added.
-    /// NIN and Face Match provide additional scoring layers but don't block KYC completion.
+    /// Single source of truth: <see cref="ApplicationUser.HasCompleteKycComponents"/>
+    /// (BVN verified + payout bank account supplied). NIN and Face Match provide
+    /// additional scoring layers but don't block KYC completion.
     /// </summary>
-    private static bool AreComponentsComplete(ApplicationUser user)
-    {
-        // KYC is complete when core identity (BVN + Bank Account) is verified.
-        // NIN and FaceMatch boost trust scores but don't block KYC completion.
-        return user.BvnVerified
-            && !string.IsNullOrEmpty(user.BankAccountNumber);
-    }
+    private static bool AreComponentsComplete(ApplicationUser user) =>
+        user.HasCompleteKycComponents;
 
     /// <summary>
     /// Manages KYC status progression based on component verification state:
@@ -947,7 +1041,8 @@ public record VerifyBvnRequest(
      System.ComponentModel.DataAnnotations.StringLength(11, MinimumLength = 11,
          ErrorMessage = "BVN must be exactly 11 digits")]
     string BvnNumber,
-    string? SelfieUrl = null);
+    string? SelfieUrl = null,
+    bool ConsentToBvnVerification = false);
 
 public record VerifyBvnWithFaceRequest(
     [System.ComponentModel.DataAnnotations.Required,
@@ -956,7 +1051,8 @@ public record VerifyBvnWithFaceRequest(
     string BvnNumber,
     [System.ComponentModel.DataAnnotations.Required,
      System.ComponentModel.DataAnnotations.Url]
-    string SelfieUrl);
+    string SelfieUrl,
+    bool ConsentToBvnVerification = false);
 
 public record SetBankAccountRequest(
     [System.ComponentModel.DataAnnotations.Required,
@@ -967,4 +1063,5 @@ public record SetBankAccountRequest(
          ErrorMessage = "Account number must be 10 digits")]
     string AccountNumber,
     [System.ComponentModel.DataAnnotations.StringLength(200)]
-    string? AccountName = null);
+    string? AccountName = null,
+    bool ConsentToBankVerification = false);

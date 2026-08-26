@@ -42,10 +42,11 @@
         var html = '<div class="section-header"><h2>Adapter Providers</h2>' +
             '<p class="section-subtitle">Runtime-switchable external service providers — changes take effect within 30 seconds.</p></div>';
 
-        // Payment, Identity, IVR sections
+        // Payment, Identity, IVR, Email sections
         html += renderAdapterGroup('Payment Providers', status.payment, 'payment');
         html += renderAdapterGroup('Identity / KYC Vendors', status.identity, 'identity');
         html += renderAdapterGroup('IVR / Telephony', status.ivr, 'ivr');
+        html += renderAdapterGroup('Email (SMTP / API)', status.email, 'email');
 
         // Info card
         html += '<div class="card" style="margin-top:20px;padding:16px;background:var(--bg-card);border:1px solid var(--border);border-radius:12px">' +

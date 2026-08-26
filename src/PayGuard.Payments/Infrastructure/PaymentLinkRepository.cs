@@ -56,7 +56,17 @@ public class PaymentLinkRepository : IPaymentLinkRepository
     public async Task AddAsync(PaymentLink link)
     {
         await _context.PaymentLinks.AddAsync(link);
-        await _context.SaveChangesAsync();
+        try
+        {
+            await _context.SaveChangesAsync();
+        }
+        catch (DbUpdateException)
+        {
+            // Detach the failed entity so a retry from PaymentLinkService (fresh
+            // token + nonce) doesn't double-insert the tracked failed instance.
+            _context.Entry(link).State = EntityState.Detached;
+            throw;
+        }
     }
 
     public async Task UpdateAsync(PaymentLink link)

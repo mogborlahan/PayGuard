@@ -193,7 +193,13 @@ async function changePassword() {
     if (!newPassword || newPassword.length < 8) { toast('New password must be at least 8 characters', 'warning'); return; }
     if (newPassword !== confirmPassword) { toast('Passwords do not match', 'warning'); return; }
 
-    const res = await apiPost('/auth/change-password', { currentPassword, newPassword });
+    // Change-password is step-up protected ([RequireStepUp(ActionType = "change_password")] → 401
+    // without a valid step-up). The current password doubles as the step-up credential, and
+    // skipLogoutOn401 keeps a failed attempt from looking like a session expiry.
+    const res = await apiPost('/auth/change-password', { currentPassword, newPassword }, {
+        headers: { 'X-Step-Up-Password': currentPassword },
+        skipLogoutOn401: true,
+    });
     if (res) {
         toast('Password changed successfully!', 'success');
         closeModal();

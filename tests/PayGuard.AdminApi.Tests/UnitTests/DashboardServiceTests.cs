@@ -6,6 +6,7 @@ using PayGuard.Dispute.Infrastructure;
 using PayGuard.Escrow.Domain;
 using PayGuard.Escrow.Infrastructure;
 using PayGuard.Identity.Domain;
+using PayGuard.Identity.Infrastructure;
 using PayGuard.KYC.Infrastructure;
 using PayGuard.Payments.Domain;
 using PayGuard.Payments.Infrastructure;
@@ -19,6 +20,7 @@ public class DashboardServiceTests : IDisposable
     private readonly DisputeDbContext _disputeDb;
     private readonly KYCDbContext _kycDb;
     private readonly PaymentDbContext _paymentDb;
+    private readonly IdentityDbContext _identityDb;
     private readonly DashboardService _service;
 
     private readonly Guid _txnId1 = Guid.NewGuid();
@@ -45,11 +47,15 @@ public class DashboardServiceTests : IDisposable
         var paymentOptions = new DbContextOptionsBuilder<PaymentDbContext>()
             .UseInMemoryDatabase($"payment_{dbName}")
             .Options;
+        var identityDbOptions = new DbContextOptionsBuilder<IdentityDbContext>()
+            .UseInMemoryDatabase($"identity_{dbName}")
+            .Options;
 
         _escrowDb = new EscrowDbContext(escrowOptions);
         _disputeDb = new DisputeDbContext(disputeOptions);
         _kycDb = new KYCDbContext(kycOptions);
         _paymentDb = new PaymentDbContext(paymentOptions);
+        _identityDb = new IdentityDbContext(identityDbOptions);
 
         // Mock UserManager — not used by GetDeliveryStatsAsync but required by constructor
         var userStoreMock = new Mock<IUserStore<ApplicationUser>>();
@@ -66,13 +72,14 @@ public class DashboardServiceTests : IDisposable
 
         var logger = Mock.Of<ILogger<DashboardService>>();
         _service = new DashboardService(
-            _escrowDb, _disputeDb, _kycDb, _paymentDb, userManager.Object, logger);
+            _escrowDb, _disputeDb, _kycDb, _paymentDb, _identityDb, userManager.Object, logger);
     }
 
     public void Dispose()
     {
         _escrowDb.Dispose();
         _disputeDb.Dispose();
+        _identityDb.Dispose();
         _kycDb.Dispose();
         _paymentDb.Dispose();
     }
@@ -377,5 +384,124 @@ public class DashboardServiceTests : IDisposable
         record.SubmitDispatch(DispatchType.FormalCourier, "Test Rider", phone,
             null, null, "TestCourier", "TRK001", "000000", null, null);
         return record;
+    }
+
+    // ═══════════════════════════════════════════════
+    //  Pending payout metrics (PayoutInitiated only)
+    // ═══════════════════════════════════════════════
+
+    [Fact]
+    public async Task GetMetricsAsync_WithPendingPayouts_CountsInFlightOnly()
+    {
+        // Arrange — two PayoutInitiated (in flight), one PayoutSettled, one Released
+        var inFlight1 = new Transaction(Guid.NewGuid(), Guid.NewGuid(), 50000m, "NGN", "pending 1", 7);
+        inFlight1.MarkPayoutInitiated("TFR-IN-FLIGHT-1");
+        var inFlight2 = new Transaction(Guid.NewGuid(), Guid.NewGuid(), 30000m, "NGN", "pending 2", 7);
+        inFlight2.MarkPayoutInitiated("TFR-IN-FLIGHT-2");
+        var settled = new Transaction(Guid.NewGuid(), Guid.NewGuid(), 20000m, "NGN", "settled", 7);
+        settled.MarkPayoutInitiated("TFR-SETTLED");
+        settled.MarkPayoutSettled();
+        var released = new Transaction(Guid.NewGuid(), Guid.NewGuid(), 10000m, "NGN", "released", 7);
+
+        _escrowDb.Transactions.AddRange(inFlight1, inFlight2, settled, released);
+        await _escrowDb.SaveChangesAsync();
+
+        // Act
+        var result = await _service.GetMetricsAsync();
+
+        // Assert — only PayoutInitiated counts as pending; volume = 50k + 30k
+        Assert.Equal(2, result.PendingPayouts);
+        Assert.Equal(80000m, result.PendingPayoutVolume);
+    }
+
+    [Fact]
+    public async Task GetMetricsAsync_WithNoPendingPayouts_ReturnsZero()
+    {
+        // Arrange — settled + released only (nothing in flight)
+        var settled = new Transaction(Guid.NewGuid(), Guid.NewGuid(), 20000m, "NGN", "settled", 7);
+        settled.MarkPayoutInitiated("TFR-SETTLED");
+        settled.MarkPayoutSettled();
+        var released = new Transaction(Guid.NewGuid(), Guid.NewGuid(), 10000m, "NGN", "released", 7);
+
+        _escrowDb.Transactions.AddRange(settled, released);
+        await _escrowDb.SaveChangesAsync();
+
+        // Act
+        var result = await _service.GetMetricsAsync();
+
+        // Assert
+        Assert.Equal(0, result.PendingPayouts);
+        Assert.Equal(0m, result.PendingPayoutVolume);
+    }
+
+    [Fact]
+    public async Task GetMetricsAsync_CountsActiveSessionsOnly()
+    {
+        // Arrange — 2 Active, 1 Revoked
+        var userId = Guid.NewGuid();
+        _identityDb.UserSessions.AddRange(
+            new UserSession { UserId = userId, Status = "Active" },
+            new UserSession { UserId = userId, Status = "Active" },
+            new UserSession { UserId = Guid.NewGuid(), Status = "Revoked", RevokedAt = DateTime.UtcNow });
+        await _identityDb.SaveChangesAsync();
+
+        // Act
+        var result = await _service.GetMetricsAsync();
+
+        // Assert — only Active sessions count toward the live-session metric
+        Assert.Equal(2, result.ActiveSessions);
+    }
+
+    // ═══════════════════════════════════════════════
+    //  Escrow volume semantics — funded-held vs pending
+    // ═══════════════════════════════════════════════
+
+    [Fact]
+    public async Task GetMetricsAsync_EscrowVolumeCountsFundedHeldOnly()
+    {
+        // Arrange — funded, in-progress, delivered, disputed count as held;
+        // created/awaiting-funding are pending; released/refunded are not held.
+        var funded = new Transaction(Guid.NewGuid(), Guid.NewGuid(), 50000m, "NGN", "funded", 7);
+        funded.MarkFunded();
+        var inProgress = new Transaction(Guid.NewGuid(), Guid.NewGuid(), 40000m, "NGN", "in progress", 7);
+        inProgress.MarkInProgress();
+        var delivered = new Transaction(Guid.NewGuid(), Guid.NewGuid(), 30000m, "NGN", "delivered", 7);
+        delivered.MarkDelivered();
+        var created = new Transaction(Guid.NewGuid(), Guid.NewGuid(), 20000m, "NGN", "created", 7);
+        // Default status is AwaitingFunding; flip one to the legacy Created state via reflection.
+        typeof(Transaction).GetProperty("Status")?.SetValue(created, TransactionStatus.Created);
+        var awaitingFunding = new Transaction(Guid.NewGuid(), Guid.NewGuid(), 10000m, "NGN", "awaiting", 7);
+
+        _escrowDb.Transactions.AddRange(funded, inProgress, delivered, created, awaitingFunding);
+        await _escrowDb.SaveChangesAsync();
+
+        // Act
+        var result = await _service.GetMetricsAsync();
+
+        // Assert — held = 50k + 40k + 30k = 120k; pending = 20k + 10k = 30k
+        Assert.Equal(120000m, result.TotalEscrowVolume);
+        Assert.Equal(30000m, result.PendingEscrowVolume);
+    }
+
+    [Fact]
+    public async Task GetMetricsAsync_EscrowVolumeExcludesReleasedAndRefunded()
+    {
+        // Arrange — released/refunded money has LEFT escrow; must not count as held.
+        var released = new Transaction(Guid.NewGuid(), Guid.NewGuid(), 50000m, "NGN", "released", 7);
+        released.MarkReleased("TFR-RELEASE");
+        var refunded = new Transaction(Guid.NewGuid(), Guid.NewGuid(), 30000m, "NGN", "refunded", 7);
+        refunded.MarkRefunded("buyer cancelled");
+
+        _escrowDb.Transactions.AddRange(released, refunded);
+        await _escrowDb.SaveChangesAsync();
+
+        // Act
+        var result = await _service.GetMetricsAsync();
+
+        // Assert — zero held, zero pending (no created/awaiting-funding rows).
+        // CompletedEscrowVolume counts only Released transactions (refunds are not completions).
+        Assert.Equal(0m, result.TotalEscrowVolume);
+        Assert.Equal(0m, result.PendingEscrowVolume);
+        Assert.Equal(50000m, result.CompletedEscrowVolume);
     }
 }

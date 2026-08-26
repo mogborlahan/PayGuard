@@ -3,6 +3,7 @@
 > **Consolidated guide** covering development setup, local runbook, mobile app setup, QA test plan, production deployment, operations runbook, and contributing guidelines.
 >
 > **Generated:** July 20, 2026
+> **Validation update:** August 7, 2026 — see `PROJECT_HEALTH_AUDIT.md` for verified results and known blockers.
 >
 > **Source documents merged:** `README.md`, `CONTRIBUTING.md`, `RUNBOOK.md`, `DEV_SETUP.md`, `QA_TEST_PLAN.md`, `PRODUCTION_DEPLOYMENT.md`, `operational-runbook.md`
 >
@@ -391,14 +392,15 @@ Exercises the exact API sequence the mobile app drives for the payment-link flow
 
 Exit code `0` if all checks pass, `1` otherwise. Re-running for the same buyer/seller pair requires the deterministic token slots to be freed — the script cleans prior `E2E Item %` links from the `payments.payment_links` table on startup (non-fatal if the Postgres container isn't reachable).
 
-### 6.7 Expected Test Results
+### 6.7 Latest verified test results (August 7, 2026)
 
 | Test Suite | Expected |
 |------------|----------|
-| Backend unit tests | **578+ passing** |
-| Mobile Jest tests | **38 tests passing** |
+| Backend tests | **1,004 passed, 1 skipped, 0 failed** in latest full Release run |
+| Mobile Jest tests | **93 passed, 5 failed, 2 skipped** (12 suites passed, 1 failed, 1 skipped) |
 | TypeScript compilation | **0 errors** |
-| E2E smoke tests | **17/17 passing** |
+| Mobile ESLint | **23 errors, 132 warnings** |
+| E2E smoke tests | **Not run — configured Dev Tunnel timed out during audit** |
 
 ---
 
@@ -542,7 +544,7 @@ docker compose exec redis redis-cli PING
 | MinIO | `localhost:9000` (Docker) |
 | User API | `http://localhost:5001` |
 | Admin API | `http://localhost:5002` |
-| Mobile App | Emulator → `http://10.0.2.2:5001` (Android) |
+| Mobile App | React Native; current configured development endpoint is the Microsoft Dev Tunnel (live availability must be checked) |
 | Swagger UI | `http://localhost:5001/swagger` |
 
 ### 9.2 Backend API Test Categories
@@ -993,5 +995,5 @@ pg_restore --no-owner --no-acl --clean --if-exists \
 ---
 
 > **Document Version:** 2.0
-> **Last Updated:** July 27, 2026
+> **Last Updated:** August 7, 2026 — validation refreshed; see `PROJECT_HEALTH_AUDIT.md`.
 > **See Also:** `PAYGARD_COMPLETE_REFERENCE.md` | `docs/RUNBOOK.md` §11 | `scripts/backup.sh`

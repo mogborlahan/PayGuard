@@ -14,6 +14,15 @@ public class UserSession
     /// <summary>Active, ExpiredIdle, ExpiredAbsolute, Revoked</summary>
     public string Status { get; set; } = "Active";
 
+    /// <summary>
+    /// The role the session was created with (Buyer or Seller). Persisted so that
+    /// token refresh mints a new JWT with the SAME active role — previously refresh
+    /// used roles.FirstOrDefault() (Buyer), which silently demoted users who were
+    /// in Seller view back to Buyer and caused 403 "Access denied. Required role:
+    /// Seller" on seller-only endpoints after the 401 auto-refresh.
+    /// </summary>
+    public string? ActiveRole { get; set; }
+
     /// <summary>Human-readable device label (e.g. "Chrome on Windows")</summary>
     public string? DeviceLabel { get; set; }
 
@@ -55,6 +64,15 @@ public class UserSession
 
     /// <summary>Current access token's JWT ID (jti)</summary>
     public string? CurrentJti { get; set; }
+
+    /// <summary>
+    /// True when this session's CurrentJti was stored by pre-fix code (a random GUID
+    /// instead of the access token's real jti) or the real jti could not be parsed.
+    /// The now-live per-request session check cannot match such a session's token, so
+    /// it will force a re-login on the user's next request. Surfaced in the admin
+    /// Sessions view so ops can identify sessions affected by the jti fix.
+    /// </summary>
+    public bool CurrentJtiLegacy { get; set; }
 
     /// <summary>Hash of the current refresh token</summary>
     public string? RefreshTokenHash { get; set; }

@@ -21,12 +21,25 @@ async function loadDashboard() {
         }
 
         const txns = Array.isArray(transactions) ? transactions : [];
-        const activeTxns = txns.filter(t => !['Released','Cancelled','Refunded','Closed'].includes(t.status));
+        // Terminal filtering is computed by the backend (IsTerminal) — a funded
+        // transaction cancelled & refunded enters an internal payout state while the
+        // refund lands and must drop out of "Active Transactions". The local list is
+        // only a fallback for older API responses that predate the flag.
+        const terminalStatuses = ['Released','Cancelled','Refunded','Closed'];
+        const payoutStatuses = ['PayoutInitiated','PayoutSettled','PayoutFailed'];
+        const isTerminalTxn = (t) => t.isTerminal !== undefined
+            ? t.isTerminal
+            : terminalStatuses.includes(t.status) || terminalStatuses.includes(t.displayStatus) || payoutStatuses.includes(t.status);
+        const activeTxns = txns.filter(t => !isTerminalTxn(t));
     // Active Escrow Value = funds actually held in escrow with licensed partners
     // (funded/in-progress/delivered/disputed only) — never pre-funding statuses,
     // mirroring the mobile dashboard's hero metric.
     const fundsInEscrow = txns
         .filter(t => ['Funded','InProgress','Delivered','Disputed'].includes(t.status))
+        .reduce((s,t)=>s+Number(t.amount||0), 0);
+    // Pending Escrow Value = created-but-unfunded escrows (awaiting the buyer's deposit).
+    const pendingEscrow = txns
+        .filter(t => ['Created','AwaitingFunding'].includes(t.status))
         .reduce((s,t)=>s+Number(t.amount||0), 0);
     const kycStatus = state.user?.kycStatus || 'Incomplete';
     const trustScore = state.user?.trustScore || 0;
@@ -60,6 +73,11 @@ async function loadDashboard() {
             '<div class="dash-card-header"><div class="stat-icon purple">'+icons.lock+'</div><div class="stat-label">Active Escrow Value</div></div>'+
             '<div class="stat-value purple">'+formatMoney(fundsInEscrow)+'</div>'+
             '<div class="stat-sub">'+activeTxns.length+' active escrow(s)</div></div>'+
+        // Pending Escrow Value Card
+        '<div class="stat-card dash-redesigned-card">'+
+            '<div class="dash-card-header"><div class="stat-icon yellow">'+icons.clock+'</div><div class="stat-label">Pending Escrow Value</div></div>'+
+            '<div class="stat-value yellow">'+formatMoney(pendingEscrow)+'</div>'+
+            '<div class="stat-sub">Awaiting funding</div></div>'+
         // Total Transactions Card (clickable routes to Transactions)
         '<div class="stat-card dash-redesigned-card" style="cursor:pointer" onclick="switchView(\'transactions\')">'+
             '<div class="dash-card-header"><div class="stat-icon blue">'+icons.transactions+'</div><div class="stat-label">Total Transactions</div></div>'+
@@ -111,7 +129,17 @@ async function loadDashboard() {
             '<td class="dash-txn-item"><span class="dash-txn-name">'+itemText+'</span></td>'+
             '<td style="font-size:13px;color:var(--text)">'+sellerName+'</td>'+
             '<td style="font-size:12px;color:var(--text-muted)">'+formatDate(t.createdAt)+'</td>'+
-            '<td>'+statusBadge(t.status)+
+            '<td>'+statusBadge(t.displayStatus || t.status)+
+                // 'Rider is Here' hint — ONLY for transactions where the viewer is the
+                // buyer: the dashboard lists both sides of the user's activity (their
+                // purchases AND their sales), so a seller-side InTransit transaction
+                // must never show buyer actions ("tap to acknowledge arrival", "enter
+                // delivery code") even if the role pill is currently set to Buyer.
+                // sameUser is case-insensitive (JWT GUID casing can differ from the DTO).
+                ((t.deliveryStatus === 'InTransit' && !t.canConfirmDelivery && sameUser(t.buyerId, state.user?.id)) ?
+                    '<div class="dash-txn-hint" style="margin-top:4px">Rider on the way — tap to acknowledge arrival</div>' : '')+
+                ((t.canConfirmDelivery && sameUser(t.buyerId, state.user?.id)) ?
+                    '<div class="dash-txn-hint" style="margin-top:4px">Rider here — enter delivery code</div>' : '')+
                 '<div class="dash-txn-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+p+'">'+
                     '<div class="dash-txn-progress-fill'+(p>=100?' dash-txn-progress-fill-full':'')+'" style="width:'+p+'%"></div></div></td>'+
             '<td class="dash-txn-amount">'+formatMoney(t.amount)+'</td></tr>';

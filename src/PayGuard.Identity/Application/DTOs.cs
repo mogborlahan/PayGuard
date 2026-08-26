@@ -4,7 +4,10 @@ namespace PayGuard.Identity.Application;
 public record RegisterCommand(
     string Nin,
     string? DeviceId = null,
-    bool ConsentToNinVerification = false);
+    bool ConsentToNinVerification = false,
+    string? ContractVersion = null,
+    string? IpAddress = null,
+    string? UserAgent = null);
 
 /// <summary>
 /// Result of NIN-only registration. Contains the registration token for subsequent
@@ -68,7 +71,8 @@ public record AuthResult(
     string FirstName,
     string LastName,
     IReadOnlyList<string> Roles,
-    string? Username = null);
+    string? Username = null,
+    string? ActiveRole = null);
 
 public record UserProfileResult(
     Guid Id,
@@ -93,4 +97,5 @@ public record UserProfileResult(
     string? BankName = null,
     string? BankAccountNumber = null,
     string? BankAccountName = null,
-    string? BuyerEscrowId = null);
+    string? BuyerEscrowId = null,
+    string? PhoneNumber = null);

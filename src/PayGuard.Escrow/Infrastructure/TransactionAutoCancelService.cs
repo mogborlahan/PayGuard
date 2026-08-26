@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using PayGuard.Escrow.Domain;
+using PayGuard.Shared.Abstractions;
 using PayGuard.Shared.Enums;
 
 namespace PayGuard.Escrow.Infrastructure;
@@ -12,10 +13,14 @@ namespace PayGuard.Escrow.Infrastructure;
 /// their TimelineDays and auto-cancels them. Runs every hour.
 /// Retries on optimistic concurrency exceptions to handle race conditions
 /// when the same transaction is updated concurrently by other services.
+/// Publishes a <c>transaction.cancelled</c> event for every successful auto-cancel so
+/// dependent services (e.g. payment-link cancellation) stay in sync — auto-cancels bypass
+/// the controller, so they would otherwise silently skip the link bookkeeping.
 /// </summary>
 public class TransactionAutoCancelService : BackgroundService
 {
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly IEventBus _eventBus;
     private readonly ILogger<TransactionAutoCancelService> _logger;
     private static readonly TimeSpan CheckInterval = TimeSpan.FromHours(1);
     private const int MaxRetries = 3;
@@ -23,9 +28,11 @@ public class TransactionAutoCancelService : BackgroundService
 
     public TransactionAutoCancelService(
         IServiceScopeFactory scopeFactory,
+        IEventBus eventBus,
         ILogger<TransactionAutoCancelService> logger)
     {
         _scopeFactory = scopeFactory;
+        _eventBus = eventBus;
         _logger = logger;
     }
 
@@ -86,11 +93,37 @@ public class TransactionAutoCancelService : BackgroundService
             {
                 try
                 {
+                    var fromStatus = currentTxn.Status.ToString();
                     currentTxn.MarkCancelled("Auto-cancelled: payment not received within timeline");
                     await repository.UpdateAsync(currentTxn);
                     _logger.LogInformation(
                         "Auto-cancelled transaction {Reference} ({Id}) — TimelineDays {Days}",
                         currentTxn.Reference, currentTxn.Id, currentTxn.TimelineDays);
+
+                    // Publish transaction.cancelled so cross-module bookkeeping (e.g. cancelling
+                    // the linked payment link) runs for auto-cancels too. Best-effort: a publish
+                    // failure must not fail the sweep — the lazy link guard still covers the link.
+                    try
+                    {
+                        await _eventBus.PublishAsync(new TransactionEventMessage(
+                            currentTxn.Id,
+                            currentTxn.Reference,
+                            "cancelled",
+                            fromStatus,
+                            currentTxn.Status.ToString(),
+                            currentTxn.Amount,
+                            currentTxn.Currency,
+                            ActorId: Guid.Empty,
+                            Reason: "Auto-cancelled: payment not received within timeline",
+                            OccurredAt: DateTime.UtcNow), cancellationToken);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex,
+                            "Failed to publish cancelled event for auto-cancelled transaction {Reference} ({Id})",
+                            currentTxn.Reference, currentTxn.Id);
+                    }
+
                     break; // Success — exit retry loop
                 }
                 catch (DbUpdateConcurrencyException) when (attempt < MaxRetries)

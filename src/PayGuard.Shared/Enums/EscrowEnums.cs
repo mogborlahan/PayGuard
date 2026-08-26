@@ -59,7 +59,13 @@ public enum DeliveryStatus
     /// <summary>Inbound IVR call from rider for delivery confirmation.</summary>
     DeliveryCallInProgress = 15,
     /// <summary>Rider entered correct buyer PIN via DTMF — delivery confirmed.</summary>
-    DeliveryLocked = 16
+    DeliveryLocked = 16,
+    /// <summary>
+    /// Rider-arrival flow: the buyer acknowledged the rider is here ("Rider is Here") and the
+    /// system placed an outbound call to the rider announcing the buyer's delivery code. The
+    /// rider reads the code to the buyer in person, who then enters it in the app to confirm.
+    /// </summary>
+    RiderArrived = 17
 }
 
 /// <summary>

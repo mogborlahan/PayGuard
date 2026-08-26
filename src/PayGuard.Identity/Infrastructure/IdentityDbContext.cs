@@ -15,6 +15,7 @@ public class IdentityDbContext : IdentityDbContext<ApplicationUser, IdentityRole
     public DbSet<ScoringConfigVersion> ScoringConfigVersions => Set<ScoringConfigVersion>();
     public DbSet<ScoreAppeal> ScoreAppeals => Set<ScoreAppeal>();
     public DbSet<RefreshTokenUsageLog> RefreshTokenUsageLogs => Set<RefreshTokenUsageLog>();
+    public DbSet<ConsentAcceptance> ConsentAcceptances => Set<ConsentAcceptance>();
 
     public IdentityDbContext(DbContextOptions<IdentityDbContext> options) : base(options) { }
 
@@ -43,6 +44,7 @@ public class IdentityDbContext : IdentityDbContext<ApplicationUser, IdentityRole
 
             // Buyer-specific trust score (0-40 max)
             entity.Property(u => u.BuyerTrustScore).HasPrecision(5, 2);
+            entity.Property(u => u.AcceptedContractVersion).HasMaxLength(20);
         });
 
         builder.Entity<UserSession>(entity =>
@@ -50,6 +52,7 @@ public class IdentityDbContext : IdentityDbContext<ApplicationUser, IdentityRole
             entity.ToTable("user_sessions");
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Status).HasMaxLength(30).IsRequired();
+            entity.Property(e => e.ActiveRole).HasMaxLength(30);
             entity.Property(e => e.DeviceLabel).HasMaxLength(200);
             entity.Property(e => e.IpAddress).HasMaxLength(50);
             entity.Property(e => e.UserAgent).HasMaxLength(500);
@@ -58,6 +61,7 @@ public class IdentityDbContext : IdentityDbContext<ApplicationUser, IdentityRole
             entity.Property(e => e.RefreshTokenFamilyId).HasMaxLength(64);
             entity.Property(e => e.RefreshTokenHash).HasMaxLength(128);
             entity.Property(e => e.CurrentJti).HasMaxLength(64);
+            entity.Property(e => e.CurrentJtiLegacy);
             entity.Property(e => e.DeviceFingerprintHash).HasMaxLength(64);
             entity.HasIndex(e => e.DeviceFingerprintHash)
                 .HasDatabaseName("IX_user_sessions_device_fingerprint")
@@ -128,6 +132,22 @@ public class IdentityDbContext : IdentityDbContext<ApplicationUser, IdentityRole
             entity.Property(e => e.VersionLabel).HasMaxLength(100).IsRequired();
             entity.HasIndex(e => e.VersionLabel).IsUnique();
             entity.HasIndex(e => e.EffectiveFrom);
+        });
+
+        builder.Entity<ConsentAcceptance>(entity =>
+        {
+            entity.ToTable("consent_acceptances", "identity");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.ContractVersion).HasMaxLength(20).IsRequired();
+            entity.Property(e => e.IpAddress).HasMaxLength(50);
+            entity.Property(e => e.UserAgent).HasMaxLength(500);
+            entity.HasOne(e => e.User)
+                .WithMany()
+                .HasForeignKey(e => e.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => e.UserId);
+            entity.HasIndex(e => e.ContractVersion);
+            entity.HasIndex(e => e.AcceptedAtUtc);
         });
 
         builder.Entity<RefreshTokenUsageLog>(entity =>

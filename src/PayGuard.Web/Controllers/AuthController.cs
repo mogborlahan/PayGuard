@@ -55,7 +55,13 @@ public class AuthController : BaseController
             return BadRequest(new ErrorResponse(
                 "New account registration is temporarily disabled. Please try again later.", 400));
 
-        var result = await _authService.RegisterAsync(new RegisterCommand(request.Nin, request.DeviceId, request.ConsentToNinVerification));
+        var result = await _authService.RegisterAsync(new RegisterCommand(
+            request.Nin,
+            request.DeviceId,
+            request.ConsentToNinVerification,
+            request.ContractVersion,
+            TruncateMetadata(HttpContext.Connection.RemoteIpAddress?.ToString(), 50),
+            TruncateMetadata(Request.Headers.UserAgent.ToString(), 500)));
 
         return result.IsSuccess
             ? Ok(new RegisterResponse(
@@ -281,8 +287,8 @@ public class AuthController : BaseController
         if (string.IsNullOrWhiteSpace(request.CurrentPassword))
             return BadRequest(new ErrorResponse("Current password is required.", 400));
 
-        if (string.IsNullOrWhiteSpace(request.NewPassword) || request.NewPassword.Length < 8)
-            return BadRequest(new ErrorResponse("New password must be at least 8 characters.", 400));
+        if (string.IsNullOrWhiteSpace(request.NewPassword) || request.NewPassword.Length < 12)
+            return BadRequest(new ErrorResponse("New password must be at least 12 characters with uppercase, lowercase, digit, and special character.", 400));
 
         var result = await _userManager.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword);
 
@@ -307,6 +313,73 @@ public class AuthController : BaseController
         return result.IsSuccess
             ? Ok(result.Value)
             : NotFound(new ErrorResponse(result.Error!, 404));
+    }
+
+    /// <summary>
+    /// Lists the caller's own sessions — device/IP/last-activity for every session
+    /// on the account, active first. IsCurrent marks the session backing this token
+    /// so the UI can hide its revoke button (use logout-all to kill the current one).
+    /// GET /api/auth/sessions
+    /// </summary>
+    [Authorize]
+    [HttpGet("sessions")]
+    [ProducesResponseType(typeof(IReadOnlyList<UserSessionInfo>), 200)]
+    public async Task<IActionResult> GetUserSessions()
+    {
+        var userId = GetUserId();
+        var currentJti = User.FindFirst(JwtRegisteredClaimNames.Jti)?.Value;
+
+        var sessions = await _authService.GetUserSessionsAsync(userId);
+        var items = sessions
+            .Select(s => new UserSessionInfo(
+                s.Id,
+                s.DeviceLabel,
+                s.IpAddress,
+                s.ActiveRole,
+                s.Status,
+                s.CreatedAt,
+                s.LastActivityAt,
+                s.IdleExpiresAt,
+                s.AbsoluteExpiresAt,
+                IsCurrent: !string.IsNullOrEmpty(currentJti) && s.CurrentJti == currentJti))
+            .ToList();
+
+        return Ok(items);
+    }
+
+    /// <summary>
+    /// Revokes ONE of the caller's sessions (a stale/other-device session) from the
+    /// "My Sessions" manage dialog. The current session's revoke is refused — log
+    /// out-all for that. POST /api/auth/sessions/{id}/revoke
+    /// </summary>
+    [Authorize]
+    [HttpPost("sessions/{id:guid}/revoke")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
+    public async Task<IActionResult> RevokeUserSession(Guid id)
+    {
+        var userId = GetUserId();
+        var jti = User.FindFirst(JwtRegisteredClaimNames.Jti)?.Value;
+        if (string.IsNullOrEmpty(jti))
+            return BadRequest(new ErrorResponse("Cannot revoke session: token missing jti claim.", 400));
+
+        var expClaim = User.FindFirst("exp")?.Value;
+        if (expClaim is null || !long.TryParse(expClaim, out var expUnix))
+            return BadRequest(new ErrorResponse("Cannot revoke session: token missing exp claim.", 400));
+        var expiresAt = DateTimeOffset.FromUnixTimeSeconds(expUnix).UtcDateTime;
+
+        var result = await _authService.RevokeSessionAsync(userId, id, jti, expiresAt);
+        if (result.IsFailure)
+        {
+            // Unknown session → 404 (matches the admin endpoint); everything else
+            // (already inactive, current session) → 400.
+            if (string.Equals(result.Error, "Session not found", StringComparison.OrdinalIgnoreCase))
+                return NotFound(new ErrorResponse(result.Error!, 404));
+            return BadRequest(new ErrorResponse(result.Error!, 400));
+        }
+
+        return Ok(new { message = "Session revoked successfully" });
     }
 
     /// <summary>
@@ -366,6 +439,9 @@ public class AuthController : BaseController
         }
     }
 
+    private static string? TruncateMetadata(string? value, int maxLength) =>
+        string.IsNullOrEmpty(value) ? value : value.Length <= maxLength ? value : value[..maxLength];
+
     private static AuthResponse Map(AuthResult result) => new(
         result.AccessToken,
         result.RefreshToken,
@@ -375,5 +451,12 @@ public class AuthController : BaseController
         result.FirstName,
         result.LastName,
         result.Roles,
-        result.Username);
+        result.Username)
+    {
+        // Override the computed default (Roles.FirstOrDefault() == Buyer) with the
+        // session's ACTUAL active role. Refresh must report Seller when the user
+        // was in Seller view — otherwise clients (web/mobile) that read activeRole
+        // off the refresh response would silently flip back to Buyer.
+        ActiveRole = result.ActiveRole ?? "Buyer",
+    };
 }

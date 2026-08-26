@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using PayGuard.Escrow.Application;
 using PayGuard.Escrow.Domain;
@@ -15,9 +16,11 @@ namespace PayGuard.Escrow.Infrastructure;
 /// now including IVR-based phone call verification (dispatch + delivery legs).
 /// 
 /// The IVR flow replaces the app-typed PIN entry with DTMF phone call verification:
-///   1. Seller submits dispatch → 8-digit PIN split (seller gets 4-digit, buyer gets 4-digit)
-///   2. Seller triggers outbound call to rider → rider enters seller's 4 digits via DTMF
-///   3. At delivery, rider calls toll-free line → enters buyer's 4 digits via DTMF
+///   1. Seller submits dispatch → 12-digit code split (seller gets first 6, buyer gets last 6)
+///   2. Seller initiates a handoff call to the rider announcing the first 6 digits → the seller
+///      enters them in the app, the app verifies, and the dispatch is confirmed (item in transit)
+///   3. At delivery, the buyer taps "Rider arrived" → outbound call announces the last 6 digits
+///      to the rider, who reads them to the buyer → the buyer enters them in the app to confirm
 /// 
 /// Legacy 6-digit app-typed PIN flow is preserved for backward compatibility.
 /// </summary>
@@ -29,6 +32,7 @@ public class DeliveryService
     private readonly IIvrGateway _ivrGateway;
     private readonly IvrRateLimiter _rateLimiter;
     private readonly IvrRecordingService _recordingService;
+    private readonly bool _useFixedTestCodes;
     private readonly ILogger<DeliveryService> _logger;
 
     private static readonly decimal HighValueThreshold = 500_000m;
@@ -45,6 +49,7 @@ public class DeliveryService
         IIvrGateway ivrGateway,
         IvrRateLimiter rateLimiter,
         IvrRecordingService recordingService,
+        IConfiguration configuration,
         ILogger<DeliveryService> logger)
     {
         _repository = repository;
@@ -53,6 +58,11 @@ public class DeliveryService
         _ivrGateway = ivrGateway;
         _rateLimiter = rateLimiter;
         _recordingService = recordingService;
+        // Explicit opt-in flag (Delivery:UseFixedTestCodes). Defaults to OFF so a
+        // production wiring that resolves the Mock gateway can never silently get
+        // predictable delivery codes — the flag is enabled only in Development.
+        _useFixedTestCodes = string.Equals(
+            configuration["Delivery:UseFixedTestCodes"], "true", StringComparison.OrdinalIgnoreCase);
         _logger = logger;
     }
 
@@ -65,6 +75,10 @@ public class DeliveryService
         {
             AfricaTalkingVoiceGateway => "africastalking",
             TwilioVoiceGateway => "twilio",
+            // NOTE: the WebRTC subclass must be matched BEFORE the base Asterisk gateway
+            // (C# type patterns match derived types against the base pattern too).
+            AsteriskWebRtcGateway => "webrtc",
+            AsteriskIvrGateway => "asterisk",
             MockIvrGateway => "mock",
             _ => "unknown"
         };
@@ -120,12 +134,41 @@ public class DeliveryService
         return System.Security.Cryptography.RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
     }
 
+    /// <summary>
+    /// True only when BOTH the active IVR gateway is the in-memory mock AND the
+    /// explicit Delivery:UseFixedTestCodes config flag is enabled (Development only).
+    /// The double gate means real providers (or a production wiring that resolves
+    /// Mock) can never silently produce predictable delivery codes.
+    /// </summary>
+    private bool UseFixedTestCodes => _useFixedTestCodes && _ivrGateway is MockIvrGateway;
+
+    /// <summary>
+    /// Generates the legacy 6-digit delivery PIN. When fixed test codes are enabled
+    /// (mock gateway + Delivery:UseFixedTestCodes=true) returns the fixed value 111111
+    /// (matching MockFlowController's existing constant) so a full test can be walked
+    /// without reading the code from the DB; otherwise keeps cryptographically random codes.
+    /// </summary>
+    private string GenerateLegacyPin() => UseFixedTestCodes ? "111111" : GeneratePin();
+
+    /// <summary>
+    /// Generates the IVR split codes (seller first 6 / buyer last 6). When fixed test
+    /// codes are enabled (mock gateway + Delivery:UseFixedTestCodes=true) both halves
+    /// are the fixed value 111111 so the dispatch and delivery legs verify with a
+    /// known code; otherwise keeps random 12-digit codes.
+    /// </summary>
+    private PinSplitResult GenerateIvrSplit()
+    {
+        if (UseFixedTestCodes)
+            return new PinSplitResult("111111", "111111", PinSplitService.HashCode("111111111111"));
+        return _pinSplitService.GenerateCode();
+    }
+
     // ── Dispatch Flow (IVR) ─────────────────────────────────────────
 
     /// <summary>
     /// Seller submits dispatch details for a funded escrow transaction.
-    /// Generates an 8-digit IVR code split into seller/buyer halves, validates photo
-    /// requirements, upserts rider reputation, and notifies the buyer.
+    /// Generates a 12-digit IVR code split into seller (first 6) / buyer (last 6) halves,
+    /// validates photo requirements, upserts rider reputation, and notifies the buyer.
     /// Returns a result containing the record, seller PIN, and buyer PIN.
     /// </summary>
     public virtual async Task<Result<DeliveryRecordDetailResult>> SubmitDispatchAsync(SubmitDispatchCommand command)
@@ -158,7 +201,7 @@ public class DeliveryService
         try
         {
             var record = existing ?? new DeliveryRecord(command.TransactionId, transaction.Amount);
-            var legacyPin = GeneratePin();
+            var legacyPin = GenerateLegacyPin();
 
             record.SubmitDispatch(
                 dispatchType,
@@ -173,8 +216,8 @@ public class DeliveryService
                 command.HandoffPhotoTakenAt,
                 command.InformalAcknowledged);
 
-            // Generate IVR split codes
-            var split = _pinSplitService.GenerateCode();
+            // Generate IVR split codes (fixed 111111/111111 in mock mode for full tests)
+            var split = GenerateIvrSplit();
             record.SetIvrCodes(split.FullCodeHash, split.SellerPin, split.BuyerPin);
 
             if (existing is null)
@@ -197,15 +240,18 @@ public class DeliveryService
             transaction.MarkInProgress();
             await _repository.UpdateAsync(transaction);
 
-            // Notify buyer with their 4-digit PIN
+            // Notify buyer — the delivery code is NOT sent in advance: in the rider-arrival
+            // flow the code is announced to the RIDER (via the outbound "Rider is Here" call)
+            // and the rider reads it to the buyer in person, so pre-sharing would defeat the
+            // verification. (The legacy 6-digit app-typed PIN flow remains supported server-side.)
             try
             {
                 await _notificationService.SendAsync(new SendNotificationCommand(
                     transaction.BuyerId, "delivery.dispatched", "in-app", transaction.BuyerId.ToString(),
                     "Item Dispatched",
                     $"The seller has dispatched your item for transaction {transaction.Reference}. " +
-                    $"Your delivery PIN is: {split.BuyerPin}. Give this 4-digit code to the rider ONLY when they " +
-                    $"arrive to deliver the package. Never share it over the phone beforehand."));
+                    $"When the rider arrives, tap \"Rider is Here\" in the app and we will call the rider " +
+                    $"with your delivery code — the rider will read it to you to confirm the handoff."));
             }
             catch (Exception ex)
             {
@@ -229,8 +275,11 @@ public class DeliveryService
     }
 
     /// <summary>
-    /// Seller triggers an outbound IVR call to the rider for dispatch confirmation.
-    /// The rider must enter the seller's 4-digit PIN via DTMF during the call.
+    /// Seller triggers the outbound handoff call to the rider/bus for dispatch confirmation.
+    /// The call announces the seller's first 6 split digits; the seller enters them in the app
+    /// to VERIFY (two-step flow — delivery → DispatchConfirmed), then taps "Dispatch"
+    /// (ConfirmDispatchAsync) to move the item to in transit. Entering the code alone never
+    /// ships the item; the explicit Dispatch button completes the handoff.
     /// </summary>
     public virtual async Task<Result<DispatchIvrResult>> TriggerDispatchCallAsync(TriggerDispatchCallCommand command)
     {
@@ -265,7 +314,8 @@ public class DeliveryService
                 record.RiderOrBusPhone,
                 fromDisplayNumber: "+2348000000000",
                 dtmfTimeoutSeconds: DtmfTimeoutSeconds,
-                callbackUrl: callbackUrl);
+                callbackUrl: callbackUrl,
+                announcedPin: record.SellerPin);
 
             // Store expected PIN for mock gateway
             if (_ivrGateway is MockIvrGateway mockGateway)
@@ -377,6 +427,184 @@ public class DeliveryService
     }
 
     /// <summary>
+    /// Buyer acknowledges the rider has arrived ("Rider arrived").
+    /// Places an OUTBOUND call to the rider announcing the buyer's last-6 delivery code;
+    /// the rider reads that code to the buyer in person, and the buyer then enters it in
+    /// the app (confirm-delivery) to confirm the handoff. Moves the delivery to
+    /// <see cref="DeliveryStatus.RiderArrived"/>.
+    /// </summary>
+    public virtual async Task<Result<DeliveryIvrInitResult>> RiderIsHereAsync(RiderIsHereCommand command)
+    {
+        var (allowed, reason) = await _rateLimiter.CanPlaceCallAsync();
+        if (!allowed)
+            return Result.Failure<DeliveryIvrInitResult>(reason ?? "IVR calls are temporarily paused.");
+
+        var transaction = await _repository.GetByIdAsync(command.TransactionId);
+        if (transaction is null)
+            return Result.Failure<DeliveryIvrInitResult>("Transaction not found.");
+
+        if (transaction.BuyerId != command.BuyerId)
+            return Result.Failure<DeliveryIvrInitResult>("Only the buyer can acknowledge rider arrival.");
+
+        var record = await _repository.GetDeliveryByTransactionAsync(command.TransactionId);
+        if (record is null)
+            return Result.Failure<DeliveryIvrInitResult>("No delivery record found. Submit dispatch first.");
+
+        if (record.Status != DeliveryStatus.InTransit)
+            return Result.Failure<DeliveryIvrInitResult>(
+                $"Cannot acknowledge rider arrival: delivery is in {record.Status} status. The rider must be in transit.");
+
+        if (string.IsNullOrEmpty(record.BuyerPin))
+            return Result.Failure<DeliveryIvrInitResult>("Buyer delivery code not generated. Please contact support.");
+
+        try
+        {
+            // Outbound call to the rider that announces the buyer's delivery code.
+            var callbackUrl = "/api/delivery/ivr-webhook";
+            var callResult = await _ivrGateway.PlaceOutboundCallAsync(
+                record.RiderOrBusPhone,
+                fromDisplayNumber: "+2348000000000",
+                dtmfTimeoutSeconds: DtmfTimeoutSeconds,
+                callbackUrl: callbackUrl,
+                announcedPin: record.BuyerPin);
+
+            // Store expected PIN for the mock gateway so mock DTMF entry for the delivery
+            // leg still verifies against the announced code in development.
+            if (_ivrGateway is MockIvrGateway mockGateway)
+            {
+                MockIvrGateway.SetExpectedPin(callResult.CallSid, record.BuyerPin);
+            }
+
+            record.RecordRiderArrival(callResult.CallSid);
+            await _repository.UpdateDeliveryRecordAsync(record);
+
+            var callLog = new IvrCallLog(
+                record.Id, IvrCallLeg.Delivery, IvrCallDirection.Outbound,
+                "+2348000000000", record.RiderOrBusPhone,
+                IvrCallResult.NoAnswer, callResult.CallSid,
+                disclosurePlayed: true);
+            await _repository.AddIvrCallLogAsync(callLog);
+
+            await LogTelephonyCostAsync(
+                record.Id, callResult.CallSid, IvrCallLeg.Delivery, callDurationMs: 0);
+
+            await _rateLimiter.RecordCallAsync();
+
+            _logger.LogInformation(
+                "Rider-arrival call placed to rider {Phone} for transaction {TxnId}: CallSid={CallSid} (buyer code announced)",
+                record.RiderOrBusPhone, command.TransactionId, callResult.CallSid);
+
+            // Notify buyer the rider has been called with their code
+            try
+            {
+                await _notificationService.SendAsync(new SendNotificationCommand(
+                    transaction.BuyerId, "delivery.rider_arrived", "in-app", transaction.BuyerId.ToString(),
+                    "Rider is Here — Confirm Delivery",
+                    $"The rider for transaction {transaction.Reference} has arrived. We called them with your " +
+                    $"delivery code. When the rider reads it to you, enter it in the app to confirm delivery."));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to send rider-arrival notification to buyer {BuyerId}", transaction.BuyerId);
+            }
+
+            return Result.Success(new DeliveryIvrInitResult(callResult.CallSid, record.RiderOrBusPhone));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to place rider-arrival call for transaction {TxnId}", command.TransactionId);
+            return Result.Failure<DeliveryIvrInitResult>("Failed to call the rider. Please try again.");
+        }
+    }
+
+    /// <summary>
+    /// Re-places the outbound rider-arrival call announcing the buyer's delivery code when the
+    /// rider missed the first call or the buyer didn't hear the code ("Re-send rider code").
+    /// The delivery stays in <see cref="DeliveryStatus.RiderArrived"/> — this is a soft re-call of
+    /// the SAME buyer code, NOT a reissue (which generates a new code for locked deliveries).
+    /// </summary>
+    public virtual async Task<Result<DeliveryIvrInitResult>> ReAnnounceRiderCodeAsync(ReAnnounceRiderCodeCommand command)
+    {
+        var (allowed, reason) = await _rateLimiter.CanPlaceCallAsync();
+        if (!allowed)
+            return Result.Failure<DeliveryIvrInitResult>(reason ?? "IVR calls are temporarily paused.");
+
+        var transaction = await _repository.GetByIdAsync(command.TransactionId);
+        if (transaction is null)
+            return Result.Failure<DeliveryIvrInitResult>("Transaction not found.");
+
+        if (transaction.BuyerId != command.BuyerId)
+            return Result.Failure<DeliveryIvrInitResult>("Only the buyer can re-request the rider call.");
+
+        var record = await _repository.GetDeliveryByTransactionAsync(command.TransactionId);
+        if (record is null)
+            return Result.Failure<DeliveryIvrInitResult>("No delivery record found. Submit dispatch first.");
+
+        if (record.Status != DeliveryStatus.RiderArrived)
+            return Result.Failure<DeliveryIvrInitResult>(
+                $"Cannot re-announce the delivery code: delivery is in {record.Status} status. The rider must have arrived first.");
+
+        if (string.IsNullOrEmpty(record.BuyerPin))
+            return Result.Failure<DeliveryIvrInitResult>("Buyer delivery code not generated. Please contact support.");
+
+        try
+        {
+            // Re-place the outbound call announcing the buyer's delivery code to the rider.
+            var callbackUrl = "/api/delivery/ivr-webhook";
+            var callResult = await _ivrGateway.PlaceOutboundCallAsync(
+                record.RiderOrBusPhone,
+                fromDisplayNumber: "+2348000000000",
+                dtmfTimeoutSeconds: DtmfTimeoutSeconds,
+                callbackUrl: callbackUrl,
+                announcedPin: record.BuyerPin);
+
+            if (_ivrGateway is MockIvrGateway mockGateway)
+            {
+                MockIvrGateway.SetExpectedPin(callResult.CallSid, record.BuyerPin);
+            }
+
+            record.RecordRiderCodeReAnnouncement(callResult.CallSid);
+            await _repository.UpdateDeliveryRecordAsync(record);
+
+            var callLog = new IvrCallLog(
+                record.Id, IvrCallLeg.Delivery, IvrCallDirection.Outbound,
+                "+2348000000000", record.RiderOrBusPhone,
+                IvrCallResult.NoAnswer, callResult.CallSid,
+                disclosurePlayed: true);
+            await _repository.AddIvrCallLogAsync(callLog);
+
+            await LogTelephonyCostAsync(
+                record.Id, callResult.CallSid, IvrCallLeg.Delivery, callDurationMs: 0);
+
+            await _rateLimiter.RecordCallAsync();
+
+            _logger.LogInformation(
+                "Rider code re-announced to rider {Phone} for transaction {TxnId}: CallSid={CallSid}",
+                record.RiderOrBusPhone, command.TransactionId, callResult.CallSid);
+
+            try
+            {
+                await _notificationService.SendAsync(new SendNotificationCommand(
+                    transaction.BuyerId, "delivery.rider_code_reannounced", "in-app", transaction.BuyerId.ToString(),
+                    "Delivery Code Re-Sent to Rider",
+                    $"We called the rider again for transaction {transaction.Reference}. When the rider reads " +
+                    $"the delivery code to you, enter it in the app to confirm delivery."));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to send re-announce notification to buyer {BuyerId}", transaction.BuyerId);
+            }
+
+            return Result.Success(new DeliveryIvrInitResult(callResult.CallSid, record.RiderOrBusPhone));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to re-announce rider code for transaction {TxnId}", command.TransactionId);
+            return Result.Failure<DeliveryIvrInitResult>("Failed to re-call the rider. Please try again.");
+        }
+    }
+
+    /// <summary>
     /// Processes DTMF digits entered during an IVR call and updates the delivery record.
     /// This is called either via the mock endpoint (development) or the real IVR webhook (production).
     /// Uses the IIvrGateway interface for PIN verification and the repository for efficient
@@ -446,9 +674,12 @@ public class DeliveryService
                         remaining));
                 }
 
-                // Dispatch match via IVR!
+                // Dispatch match — TWO-STEP flow: the code is verified here and the
+                // delivery moves to DispatchConfirmed, but the dispatch is NOT yet complete.
+                // The app then reveals a "Dispatch" button (ConfirmDispatchAsync) that moves
+                // the item to InTransit, so entering a correct code can never silently ship
+                // an item — the seller explicitly confirms the handoff.
                 record.TryVerifyDispatchDtmf(command.DtmfDigits);
-                record.MarkInTransit();
                 await _repository.UpdateDeliveryRecordAsync(record);                    // Log the successful call with recording
                     var successLogs = await _repository.GetIvrCallLogsByDeliveryAsync(record.Id);
                     var successLog = successLogs.FirstOrDefault(l => l.ProviderCallSid == command.CallSid);
@@ -460,29 +691,11 @@ public class DeliveryService
                         await _repository.UpdateIvrCallLogAsync(successLog);
                     }
 
-                // Transaction is already InProgress from SubmitDispatchAsync — reload for notification
-                var transaction = await _repository.GetByIdAsync(record.TransactionId);
-
                 _logger.LogInformation(
-                    "Dispatch confirmed via IVR for transaction {TxnId}",
+                    "Dispatch code verified via IVR for transaction {TxnId} — awaiting seller's Dispatch confirmation",
                     record.TransactionId);
 
-                // Notify buyer
-                try
-                {
-                    await _notificationService.SendAsync(new SendNotificationCommand(
-                        transaction!.BuyerId, "delivery.in_transit", "in-app", transaction.BuyerId.ToString(),
-                        "Item In Transit",
-                        $"The rider has confirmed pickup for transaction {transaction.Reference}. " +
-                        $"Your item is on its way. When the rider arrives, give them your 4-digit delivery code: " +
-                        $"{record.BuyerPin}. Never share this code over the phone."));
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Failed to send in-transit notification to buyer");
-                }
-
-                return Result.Success(new DtmfVerificationResult(true, false, "✓ Dispatch confirmed! Item is in transit.", 3));
+                return Result.Success(new DtmfVerificationResult(true, false, "✓ Code verified! Tap 'Dispatch' to send the item in transit.", 3));
             }
             else
             {
@@ -521,7 +734,10 @@ public class DeliveryService
                         remaining));
                 }
 
-                // Delivery match!
+                // Delivery match — TWO-STEP flow: the code is verified here and the delivery
+                // moves to DeliveryConfirmed, but the transaction is NOT marked Delivered yet.
+                // The buyer must then tap "Package Received" (ConfirmDeliveryByPinAsync) to
+                // complete the handoff, so a correct code alone never releases funds.
                 record.TryVerifyDeliveryDtmf(command.DtmfDigits);
                 await _repository.UpdateDeliveryRecordAsync(record);
 
@@ -535,38 +751,69 @@ public class DeliveryService
                     await _repository.UpdateIvrCallLogAsync(delSuccessLog);
                 }
 
-                // Update transaction to Delivered
-                var tx = await _repository.GetByIdAsync(record.TransactionId);
-                if (tx is not null)
-                {
-                    tx.MarkDelivered();
-                    await _repository.UpdateAsync(tx);
-                }
-
                 _logger.LogInformation(
-                    "Delivery confirmed via IVR for transaction {TxnId}",
+                    "Delivery code verified via IVR for transaction {TxnId} — awaiting buyer's Package Received confirmation",
                     record.TransactionId);
 
-                // Notify seller
-                try
-                {
-                    await _notificationService.SendAsync(new SendNotificationCommand(
-                        tx!.SellerId, "delivery.confirmed", "in-app", tx.SellerId.ToString(),
-                        "Delivery Confirmed",
-                        $"The buyer has confirmed delivery for transaction {tx.Reference} via IVR verification."));
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Failed to send delivery confirmation notification to seller");
-                }
-
-                return Result.Success(new DtmfVerificationResult(true, false, "✓ Delivery confirmed! Thank you.", 3));
+                return Result.Success(new DtmfVerificationResult(true, false, "✓ Code verified! Tap 'Package Received' to complete the delivery.", 3));
             }
         }
         catch (InvalidOperationException ex)
         {
             return Result.Failure<DtmfVerificationResult>(ex.Message);
         }
+    }
+
+    // ── Two-Step: Confirm Dispatch ──────────────────────────────────
+
+    /// <summary>
+    /// Seller completes the dispatch AFTER the dispatch code was verified (two-step flow).
+    /// Step 1 (VerifyDtmfAsync) verified the code and moved the delivery to DispatchConfirmed;
+    /// this step moves it to InTransit and notifies the buyer. The "Dispatch" button is only
+    /// revealed to the seller once the delivery is in DispatchConfirmed, so entering a correct
+    /// code alone never ships the item — the seller explicitly confirms the handoff.
+    /// </summary>
+    public virtual async Task<Result<DeliveryRecordDetailResult>> ConfirmDispatchAsync(ConfirmDispatchCommand command)
+    {
+        var transaction = await _repository.GetByIdAsync(command.TransactionId);
+        if (transaction is null)
+            return Result.Failure<DeliveryRecordDetailResult>("Transaction not found.");
+
+        if (transaction.SellerId != command.SellerId)
+            return Result.Failure<DeliveryRecordDetailResult>("Only the seller can confirm dispatch.");
+
+        var record = await _repository.GetDeliveryByTransactionAsync(command.TransactionId);
+        if (record is null)
+            return Result.Failure<DeliveryRecordDetailResult>("No delivery record found for this transaction.");
+
+        // The code must have been verified first — the two-step flow never skips step 1.
+        if (record.Status != DeliveryStatus.DispatchConfirmed)
+            return Result.Failure<DeliveryRecordDetailResult>(
+                $"Cannot confirm dispatch: delivery is in {record.Status} status. The dispatch code must be verified first.");
+
+        record.MarkInTransit();
+        await _repository.UpdateDeliveryRecordAsync(record);
+
+        _logger.LogInformation(
+            "Dispatch confirmed for transaction {TxnId} — item now in transit",
+            record.TransactionId);
+
+        // Notify buyer — no code in the message: it is announced to the rider on arrival.
+        try
+        {
+            await _notificationService.SendAsync(new SendNotificationCommand(
+                transaction.BuyerId, "delivery.in_transit", "in-app", transaction.BuyerId.ToString(),
+                "Item In Transit",
+                $"The rider has confirmed pickup for transaction {transaction.Reference}. " +
+                $"Your item is on its way. When the rider arrives, tap \"Rider is Here\" in the app " +
+                $"and we will call the rider with your delivery code so they can confirm the handoff."));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to send in-transit notification to buyer");
+        }
+
+        return Result.Success(MapDetail(record));
     }
 
     /// <summary>
@@ -604,8 +851,8 @@ public class DeliveryService
                     "Maximum reissues (2) exceeded. This delivery has been escalated for manual admin review.");
             }
 
-            // Generate new IVR codes
-            var split = _pinSplitService.GenerateCode();
+            // Generate new IVR codes (fixed 111111/111111 in mock mode for full tests)
+            var split = GenerateIvrSplit();
             record.SetIvrCodes(split.FullCodeHash, split.SellerPin, split.BuyerPin);
 
             await _repository.UpdateDeliveryRecordAsync(record);
@@ -621,13 +868,13 @@ public class DeliveryService
                     transaction.SellerId, "delivery.reissued", "in-app", transaction.SellerId.ToString(),
                     "Delivery Code Reissued",
                     $"A new dispatch code has been generated for transaction {transaction.Reference}. " +
-                    $"Your new 4-digit seller code is: {split.SellerPin}. Give this to the rider in person."));
+                    $"Your new 6-digit dispatch code is: {split.SellerPin}. Give this to the rider in person."));
 
                 await _notificationService.SendAsync(new SendNotificationCommand(
                     transaction.BuyerId, "delivery.reissued", "in-app", transaction.BuyerId.ToString(),
                     "Delivery Code Reissued",
                     $"A new delivery code has been generated for transaction {transaction.Reference}. " +
-                    $"Your new 4-digit buyer code is: {split.BuyerPin}. Share this with the rider ONLY at delivery."));
+                    $"Your new 6-digit delivery code is: {split.BuyerPin}. Share this with the rider ONLY at delivery."));
             }
             catch (Exception ex)
             {
@@ -643,11 +890,81 @@ public class DeliveryService
         }
     }
 
+    // ── Two-Step: Verify Delivery Code ─────────────────────────────
+
+    /// <summary>
+    /// Buyer verifies the rider-announced delivery code WITHOUT completing the delivery
+    /// (two-step flow). A correct code moves the delivery to DeliveryConfirmed and the app
+    /// then reveals the "Package Received" button that completes the handoff — so entering
+    /// the right code alone never releases the escrow; the buyer explicitly confirms receipt.
+    /// Accepts both the rider-announced buyer code and the legacy 6-digit PIN (backward compat).
+    /// </summary>
+    public virtual async Task<Result<DtmfVerificationResult>> VerifyDeliveryCodeAsync(VerifyDeliveryCodeCommand command)
+    {
+        var transaction = await _repository.GetByIdAsync(command.TransactionId);
+        if (transaction is null)
+            return Result.Failure<DtmfVerificationResult>("Transaction not found.");
+
+        if (transaction.BuyerId != command.BuyerId)
+            return Result.Failure<DtmfVerificationResult>("Only the buyer can verify the delivery code.");
+
+        var record = await _repository.GetDeliveryByTransactionAsync(command.TransactionId);
+        if (record is null)
+            return Result.Failure<DtmfVerificationResult>("No delivery record found for this transaction.");
+
+        // Only after the rider arrived (RiderArrived) — the code is announced to the rider
+        // on arrival, so before that the buyer has no code to enter.
+        if (!record.CanConfirmDeliveryNow)
+            return Result.Failure<DtmfVerificationResult>(
+                $"Cannot verify delivery code: delivery is in {record.Status} status. The rider must have arrived first.");
+
+        var trimmedCode = command.Code?.Trim() ?? "";
+
+        bool codeCorrect;
+        try
+        {
+            codeCorrect = record.TryConfirmDelivery(trimmedCode);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Result.Failure<DtmfVerificationResult>(ex.Message);
+        }
+
+        await _repository.UpdateDeliveryRecordAsync(record);
+
+        if (!codeCorrect)
+        {
+            _logger.LogWarning(
+                "Failed delivery-code attempt #{Attempt} for transaction {Ref} ({TxnId})",
+                record.PinAttemptCount, transaction.Reference, transaction.Id);
+
+            if (record.FlaggedForReview)
+            {
+                return Result.Success(new DtmfVerificationResult(false, true,
+                    "Too many invalid codes. This delivery has been flagged for review. Please contact support.",
+                    0));
+            }
+
+            return Result.Success(new DtmfVerificationResult(false, false,
+                $"Invalid code. {5 - record.PinAttemptCount} attempt(s) remaining.",
+                5 - record.PinAttemptCount));
+        }
+
+        _logger.LogInformation(
+            "Delivery code verified for transaction {TxnId} — awaiting buyer's Package Received confirmation",
+            record.TransactionId);
+
+        return Result.Success(new DtmfVerificationResult(true, false,
+            "✓ Code verified! Tap 'Package Received' to complete the delivery.", 5));
+    }
+
     // ── Legacy PIN Flow ────────────────────────────────────────────
 
     /// <summary>
-    /// Buyer confirms delivery by entering the 6-digit legacy PIN.
-    /// Kept for backward compatibility.
+    /// Completes the delivery ("Package Received").
+    /// Two-step flow: the code was verified by <see cref="VerifyDeliveryCodeAsync"/> and the delivery
+    /// is already DeliveryConfirmed — this just marks the transaction Delivered. Legacy one-shot
+    /// flow: if the delivery is still in RiderArrived, the PIN is verified inline (backward compat).
     /// </summary>
     public virtual async Task<Result<DeliveryRecordDetailResult>> ConfirmDeliveryByPinAsync(ConfirmDeliveryByPinCommand command)
     {
@@ -662,27 +979,34 @@ public class DeliveryService
         if (record is null)
             return Result.Failure<DeliveryRecordDetailResult>("No delivery record found for this transaction.");
 
-        if (record.Status != DeliveryStatus.DispatchSubmitted && record.Status != DeliveryStatus.DispatchPinIssued)
-            return Result.Failure<DeliveryRecordDetailResult>(
-                $"Cannot confirm delivery: delivery is in {record.Status} status.");
-
-        if (string.IsNullOrEmpty(record.DeliveryPin))
-            return Result.Failure<DeliveryRecordDetailResult>("Delivery PIN has not been generated.");
-
-        var trimmedPin = command.Pin?.Trim() ?? "";
-
-        bool pinCorrect;
-        try
+        // Two-step flow: the delivery code was already verified by VerifyDeliveryCodeAsync
+        // (delivery → DeliveryConfirmed); the "Package Received" button simply completes it.
+        // Legacy one-shot flow: still in RiderArrived — verify the PIN/code inline.
+        if (record.Status != DeliveryStatus.DeliveryConfirmed)
         {
-            pinCorrect = record.TryConfirmDelivery(trimmedPin);
-        }
-        catch (InvalidOperationException ex)
-        {
-            return Result.Failure<DeliveryRecordDetailResult>(ex.Message);
-        }
+            // Confirmation is allowed in the legacy pre-arrival windows AND after the buyer
+            // acknowledged the rider arrived (RiderArrived) — the code the rider read to them.
+            if (!record.CanConfirmDeliveryNow)
+                return Result.Failure<DeliveryRecordDetailResult>(
+                    $"Cannot confirm delivery: delivery is in {record.Status} status.");
 
-        if (!pinCorrect)
-        {
+            if (string.IsNullOrEmpty(record.DeliveryPin))
+                return Result.Failure<DeliveryRecordDetailResult>("Delivery PIN has not been generated.");
+
+            var trimmedPin = command.Pin?.Trim() ?? "";
+
+            bool pinCorrect;
+            try
+            {
+                pinCorrect = record.TryConfirmDelivery(trimmedPin);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Result.Failure<DeliveryRecordDetailResult>(ex.Message);
+            }
+
+            if (!pinCorrect)
+            {
             await _repository.UpdateDeliveryRecordAsync(record);
 
             _logger.LogWarning(
@@ -711,6 +1035,7 @@ public class DeliveryService
             return Result.Failure<DeliveryRecordDetailResult>(
                 $"Invalid delivery PIN ({5 - record.PinAttemptCount} attempts remaining). " +
                 $"Please check with the seller or rider.");
+            }
         }
 
         await _repository.UpdateDeliveryRecordAsync(record);
@@ -741,23 +1066,28 @@ public class DeliveryService
     /// delivery record and IVR call log with the MinIO URL.
     /// </summary>
     /// <param name="callSid">The provider's call SID for the completed call.</param>
-    /// <param name="providerRecordingUrl">The recording URL from the telephony provider.</param>
+    /// <param name="providerRecordingUrl">
+    /// Recording URL from the telephony provider. May be null (Asterisk ARI path) — recording
+    /// is optional; the call-log outcome/duration and the cost updates still apply.
+    /// </param>
     /// <param name="callDurationMs">Optional call duration in milliseconds.</param>
+    /// <param name="result">
+    /// Optional outcome stamped on the IVR call log (e.g. <see cref="IvrCallResult.Dropped"/> for
+    /// a hangup observed via Asterisk ARI). When null, the existing result is kept.
+    /// </param>
     /// <param name="disclosurePlayed">Whether the warning disclosure was played during the call.</param>
     /// <param name="cancellationToken">Optional cancellation token.</param>
-    /// <returns>Success if the recording was stored and the record was updated.</returns>
+    /// <returns>Success if the call log/cost were updated for the completed call.</returns>
     public virtual async Task<Result> ProcessIvrWebhookAsync(
         string callSid,
-        string providerRecordingUrl,
+        string? providerRecordingUrl = null,
         int? callDurationMs = null,
+        IvrCallResult? result = null,
         bool disclosurePlayed = false,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrEmpty(callSid))
             return Result.Failure("Call SID is required.");
-
-        if (string.IsNullOrEmpty(providerRecordingUrl))
-            return Result.Failure("Provider recording URL is required.");
 
         try
         {
@@ -769,35 +1099,40 @@ public class DeliveryService
             // Determine which leg this call belongs to
             var leg = callSid == record.DispatchCallSid ? "dispatch" : "delivery";
 
-            // Store the recording in MinIO
-            var recordingUrl = await _recordingService.StoreRecordingAsync(
-                providerRecordingUrl, callSid, leg, cancellationToken);
-
-            if (recordingUrl is null)
+            // Recording is optional (the Asterisk ARI path has no provider-hosted URL).
+            string? recordingUrl = null;
+            if (!string.IsNullOrEmpty(providerRecordingUrl))
             {
-                _logger.LogWarning(
-                    "Failed to store IVR recording for call {CallSid}, but proceeding with provider URL",
-                    callSid);
-                recordingUrl = providerRecordingUrl;
+                // Store the recording in MinIO
+                recordingUrl = await _recordingService.StoreRecordingAsync(
+                    providerRecordingUrl, callSid, leg, cancellationToken);
+
+                if (recordingUrl is null)
+                {
+                    _logger.LogWarning(
+                        "Failed to store IVR recording for call {CallSid}, but proceeding with provider URL",
+                        callSid);
+                    recordingUrl = providerRecordingUrl;
+                }
+
+                // Update the delivery record with the recording URL
+                if (leg == "dispatch")
+                {
+                    record.SetDispatchRecordingUrl(recordingUrl);
+                }
+                else
+                {
+                    record.SetDeliveryRecordingUrl(recordingUrl);
+                }
+                await _repository.UpdateDeliveryRecordAsync(record);
             }
 
-            // Update the delivery record with the recording URL
-            if (leg == "dispatch")
-            {
-                record.SetDispatchRecordingUrl(recordingUrl);
-            }
-            else
-            {
-                record.SetDeliveryRecordingUrl(recordingUrl);
-            }
-            await _repository.UpdateDeliveryRecordAsync(record);
-
-            // Update the IVR call log with the recording URL
+            // Update the IVR call log with the outcome, duration and (optional) recording URL
             var callLogs = await _repository.GetIvrCallLogsByDeliveryAsync(record.Id);
             var callLog = callLogs.FirstOrDefault(l => l.ProviderCallSid == callSid);
             if (callLog is not null)
             {
-                callLog.UpdateResult(callLog.Result, callDurationMs, recordingUrl);
+                callLog.UpdateResult(result ?? callLog.Result, callDurationMs, recordingUrl);
                 await _repository.UpdateIvrCallLogAsync(callLog);
             }
 
@@ -919,7 +1254,7 @@ public class DeliveryService
 
         try
         {
-            var pin = GeneratePin();
+            var pin = GenerateLegacyPin(); // fixed 111111 in mock mode for full tests
             record.SubmitReturnDispatch(command.RiderOrBusName, command.RiderOrBusPhone, command.PickupStationName, pin, command.HandoffPhotoUrl, command.HandoffPhotoTakenAt);
             await _repository.UpdateReturnRecordAsync(record);
             try { await _notificationService.SendAsync(new SendNotificationCommand(transaction.SellerId, "return.dispatched", "in-app", transaction.SellerId.ToString(), "Return Dispatched", $"Return PIN: {pin}.")); } catch { }

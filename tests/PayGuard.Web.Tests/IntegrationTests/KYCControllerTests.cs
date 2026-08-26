@@ -1,3 +1,7 @@
+using Microsoft.AspNetCore.Identity;
+using PayGuard.Identity.Domain;
+using PayGuard.Shared.Enums;
+
 namespace PayGuard.Web.Tests.IntegrationTests;
 
 public class KYCControllerTests : IntegrationTestBase
@@ -134,5 +138,104 @@ public class KYCControllerTests : IntegrationTestBase
         response.EnsureSuccessStatusCode();
     }
 
+    /// <summary>
+    /// Regression test for the mobile "lost KYC verification" bug: a user whose
+    /// components are complete (BVN verified + payout bank account set) but whose
+    /// stored KYCStatus lags at Pending (shown as "Incomplete" in the mobile UI)
+    /// must be reported as Verified by /kyc/verification-status — mirroring the
+    /// self-heal /auth/profile already performs. The stale status is also persisted
+    /// so the next read is clean.
+    /// </summary>
+    [Fact]
+    public async Task VerificationStatus_WithCompleteComponents_ButStaleStatus_ReportsVerified()
+    {
+        // Arrange — a fully-verified user whose stored status is stale (Pending => "Incomplete").
+        var userId = Guid.NewGuid();
+        var email = $"kyc-selfheal-{Guid.NewGuid():N}@test.com";
+        await EnsureUserAsync(userId, email, "SelfHeal", "Test", KYCStatus.Pending);
+
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = await userManager.FindByIdAsync(userId.ToString());
+            Assert.NotNull(user);
+            user!.BvnVerified = true;
+            user.BvnVerificationRef = $"BVN-{Guid.NewGuid():N}";
+            user.BankName = "GTBank";
+            user.BankAccountNumber = "0123456789";
+            user.BankAccountName = "SelfHeal Test";
+            await userManager.UpdateAsync(user);
+        }
+
+        var client = CreateAuthenticatedClient(userId, "Buyer", new[]
+        {
+            "wallet:transfer", "escrow:dispute", "notifications:read"
+        });
+
+        // Act — mobile reads this endpoint to decide whether to nag "Complete KYC".
+        var response = await client.GetAsync("/api/v1/kyc/verification-status");
+        response.EnsureSuccessStatusCode();
+        var status = await ReadAsAsync<VerificationStatusResponse>(response);
+
+        // Assert — the effective status is Verified despite the stale stored Pending,
+        // and the self-heal minted escrow IDs (a verified-but-ID-less user would still
+        // be blocked by escrow-gated flows).
+        Assert.NotNull(status);
+        Assert.Equal("Verified", status!.KycStatus);
+        Assert.True(status!.HasEscrowId, "Self-heal must mint EscrowId/BuyerEscrowId like the write path");
+        Assert.False(string.IsNullOrWhiteSpace(status!.EscrowId) || string.IsNullOrWhiteSpace(status!.BuyerEscrowId),
+            "Self-healed user must have both escrow IDs");
+
+        // And the self-heal persisted: the stored status is now Verified, not Pending.
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = await userManager.FindByIdAsync(userId.ToString());
+            Assert.NotNull(user);
+            Assert.Equal(KYCStatus.Verified, user!.KYCStatus);
+            Assert.False(string.IsNullOrWhiteSpace(user!.EscrowId));
+            Assert.False(string.IsNullOrWhiteSpace(user.BuyerEscrowId));
+        }
+    }
+
+    /// <summary>
+    /// A partially-verified user (missing BVN or bank account) must NOT be promoted:
+    /// the self-heal only upgrades to Verified when the components genuinely complete.
+    /// </summary>
+    [Fact]
+    public async Task VerificationStatus_WithIncompleteComponents_KeepsStoredStatus()
+    {
+        var userId = Guid.NewGuid();
+        var email = $"kyc-noselfheal-{Guid.NewGuid():N}@test.com";
+        await EnsureUserAsync(userId, email, "SelfHeal", "Test", KYCStatus.Pending);
+
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = await userManager.FindByIdAsync(userId.ToString());
+            Assert.NotNull(user);
+            user!.BvnVerified = true; // BVN done, but NO bank account → still incomplete
+            await userManager.UpdateAsync(user);
+        }
+
+        var client = CreateAuthenticatedClient(userId, "Buyer", new[]
+        {
+            "wallet:transfer", "escrow:dispute", "notifications:read"
+        });
+
+        var response = await client.GetAsync("/api/v1/kyc/verification-status");
+        response.EnsureSuccessStatusCode();
+        var status = await ReadAsAsync<VerificationStatusResponse>(response);
+
+        Assert.NotNull(status);
+        Assert.Equal("Pending", status!.KycStatus);
+    }
+
     private record KycStatusResponse(string Status);
+
+    private record VerificationStatusResponse(
+        string KycStatus,
+        bool HasEscrowId = false,
+        string? EscrowId = null,
+        string? BuyerEscrowId = null);
 }

@@ -1,8 +1,9 @@
 # PayGuard — System As-Built
 
 > **Generated:** July 25, 2026  
-> **Last Updated:** July 30, 2026  
-> **Scope:** Full PayGuard solution — .NET 10 backend, F# 10 escrow engine, React Native mobile app, HTML/JS admin app  
+> **Last Updated:** August 7, 2026
+> **Scope:** Full PayGuard solution — .NET 10 backend, F# 10 escrow engine, React Native mobile app, HTML/JS admin app
+> **Validation note:** Latest audit results are in [`PROJECT_HEALTH_AUDIT.md`](PROJECT_HEALTH_AUDIT.md); implementation descriptions below are not a live deployment sign-off.
 > **Built to spec:** `docs/System Specs/` (Escrow Orchestration, Dispatch Architecture, Delivery & Return Flow, Session Management, Trust Score System v2)
 
 ---
@@ -12,7 +13,7 @@
 ```
 PayGuard.slnx          → Main solution (User API + all modules)
 PayGuard.Admin.slnx    → Admin API solution
-PayGuard.User.slnx     → User mobile-only solution
+PayGuard.User.slnx     → User API/backend solution
 
 src/PayGuard.Web/           → User-facing REST API (port 5001)
 src/PayGuard.AdminApi/      → Admin REST API + SPA admin portal (port 5002)
@@ -38,7 +39,7 @@ src/FSharp/PayGuard.Fraud/        → F# risk evaluation engine
 |-------|-------------|-------------|
 | `AspNetUsers` | User accounts | `Id`, `Email`, `FirstName`, `LastName`, `KYCStatus`, `TrustScore`, `DeviceId`, `EscrowId`, `BuyerEscrowId`, `NinVerified`, `BvnVerified`, `FaceMatched`, `NinNumber`, `BankName`, `BankAccountNumber`, `UserType` |
 | `AspNetRoles` | Role definitions | `Id`, `Name` (SuperAdmin, Admin, SupportAgent, FraudAnalyst, Viewer, Auditor, Buyer, Seller) |
-| `user_sessions` | Active/inactive sessions | `Id`, `UserId`, `Status`, `CurrentJti`, `RefreshTokenHash`, `RefreshTokenFamilyId`, `IdleExpiresAt`, `AbsoluteExpiresAt` |
+| `user_sessions` | Active/inactive sessions | `Id`, `UserId`, `Status`, `CurrentJti`, `RefreshTokenHash`, `RefreshTokenFamilyId`, `ActiveRole` (Buyer/Seller the session was created with), `IdleExpiresAt`, `AbsoluteExpiresAt` |
 | `session_event_logs` | Append-only session audit | `Id`, `SessionId`, `UserId`, `EventType`, `Metadata`, `CreatedAt` |
 | `refresh_token_usage_log` | Append-only token usage audit | `Id`, `SessionId`, `TokenFamilyId`, `Jti`, `UsedAt`, `IpAddress`, `Result` (0=VALID, 1=REUSE_DETECTED) |
 
@@ -103,6 +104,10 @@ Disputed → UnderReview → Resolved (release to one party or split)
 AwaitingDispatch → DispatchPinIssued → DispatchCallInProgress
                  → DispatchConfirmed → InTransit → DeliveryCallInProgress
                  → DeliveryConfirmed
+Buyer-rider flow ("Rider is Here"): InTransit → RiderArrived
+    (outbound call to rider announces buyer's 6-digit code → buyer enters it in-app)
+    RiderArrived → DeliveryConfirmed (same confirm-delivery endpoint as legacy PIN)
+Soft re-call: RiderArrived → RiderArrived (re-announce same code — no state change)
 Lockout path at any call leg: DISPATCH_LOCKED / DELIVERY_LOCKED
 Overdue path: DeliveryOverdue (from InTransit after grace period)
 ```
@@ -128,6 +133,17 @@ Open → UnderReview → Resolved → Closed
 5. Paystack webhook → Payment.verify → Escrow.create + Payment.complete
 6. On release: PlatformFee = 1% × 2 (buyer + seller), net settlement to seller
 ```
+
+**Cancelled transaction → link disabled.** Cancelling an escrow transaction cancels
+the linked payment link so it can no longer be redeemed/paid:
+- Controller cancels call `PaymentLinkService.CancelLinkByTransactionAsync` directly
+  (best-effort — link bookkeeping can never fail the cancellation).
+- Background auto-cancels (`TransactionAutoCancelService`) publish
+  `transaction.cancelled`, which `TransactionCancelledLinkConsumer` (Web host)
+  consumes to cancel the link the same way.
+- The lazy guard `IsLinkedTransactionCancelled` on both the redeem endpoint and the
+  `/pay/{token}` landing page is the safety net for any path that slips through
+  (no-op for active/paid/absent links).
 
 ### 4.2 Escrow Settlement Flow
 
@@ -189,6 +205,102 @@ Application-level: `SELECT ... FOR UPDATE` row lock prevents race conditions.
 Required for: fund release, payout changes, dispute actions, password changes.
 `IStepUpService` → generates short-lived token (5min, single-use, scoped to action type).
 
+### 5.5 Active Role — the session's role is the source of truth
+
+Accounts are dual-role (every user holds both `Buyer` and `Seller`). Which role the
+JWT's `ClaimTypes.Role` carries is the **active role**, and it is what `RequireRole`
+gates on — a UI showing Seller mode with a Buyer JWT gets `403 Access denied.
+Required role: Seller`. The active role therefore lives on the **session**, not on
+client-side guesses.
+
+| Path | JWT role minted | Session `ActiveRole` |
+|------|----------------|----------------------|
+| `Login` | `roles.FirstOrDefault()` → **Buyer** (default view) | `primaryRole` (Buyer) |
+| `SetupCredentials` (registration) | `Buyer` | `Buyer` |
+| `SwitchRole` | requested `newRole` | `newRole` |
+| `Refresh` | **`session.ActiveRole`** (fallback: `roles.FirstOrDefault()`) | unchanged (same session) |
+
+Why refresh honors the session:
+> Before `AddActiveRoleToUserSession`, refresh minted with `roles.FirstOrDefault()`
+> (= Buyer for dual-role accounts). A user in Seller view whose token expired got
+> silently demoted to Buyer on refresh → the next seller-gated call 403'd with
+> "Access denied. Required role: Seller" even though the UI still showed Seller.
+
+Response contract: every auth response (`login`, `switch-role`, `refresh`) now
+includes `activeRole` so clients never guess. Clients must default the UI to
+**Buyer** at login (matching the JWT) and only enter Seller view via the role
+toggle, which re-mints a proper Seller token through `SwitchRole`.
+
+Migration/backfill: `AddActiveRoleToUserSession` added the column; existing
+sessions were backfilled from `session_event_logs` CREATED metadata (`role`).
+Sessions with no recoverable role fall back to `roles.FirstOrDefault()` (Buyer).
+Concurrency limit (1 active session/user) means `ActiveRole` always reflects the
+last login/switch — there is never a stale second session to disagree with.
+
+### 5.6 Session revocation must actually kill the token (jti fixes)
+
+Two pre-existing bugs meant session revocation never invalidated a live access
+token; both are fixed as part of the admin Sessions feature:
+
+1. **`CreateSessionAsync`/`RefreshTokenAsync` stored a random GUID as
+   `CurrentJti`** instead of the access token's real `jti` (the `jti:{jti}` reverse
+   index, the per-request DB fallback `CurrentJti == jti`, and jti blacklisting all
+   key off it). Both now derive `CurrentJti` from the actual token
+   (`ExtractJti` with a random fallback).
+2. **The JWT middleware read the `sub` claim via `FindFirst(JwtRegisteredClaimNames.Sub)`**,
+   but the JwtBearer default inbound claim map renames `sub` →
+   `ClaimTypes.NameIdentifier`, so the user-blacklist and session-status checks
+   never ran — `revoke-tokens` and session revocation had no effect on access
+   tokens. Both `PayGuard.Web` and `PayGuard.AdminApi` now read
+   `NameIdentifier ?? Sub`.
+
+Admin force-revoke (`POST /api/v1/admin/sessions/{id}/revoke`) therefore: marks
+the session Revoked (authoritative), removes the Redis cache entry, **blacklists
+the token's jti** (TTL ≥ configured `Jwt:ExpiryMinutes`, so the entry outlives the
+token), and publishes `session:revoked` for SignalR force-close. The web app
+additionally derives its active role from the token's `active_role` claim on
+reload (`decodeJwtRole`), so the UI can never desync from the JWT.
+
+### 5.7 Session cache consistency + legacy-jti visibility
+
+- **Token refresh repoints the Redis indexes.** `RefreshTokenAsync` now removes
+the old jti reverse index (`jti:{oldJti}`) and re-caches the session with the new
+token's jti before handing the rotated token out, so the per-request session check
+matches immediately and the previous token's jti can no longer pass.
+- **`CurrentJtiLegacy` flag.** `user_sessions.CurrentJtiLegacy` is set when a
+token's jti cannot be parsed (fallback random value) and cleared on any successful
+refresh that stores a real jti. The migration backfill flags every ACTIVE session
+at deploy time — pre-fix sessions stored a random GUID in the *same format* as a
+real jti, so they are not distinguishable in SQL (cross-referencing
+`refresh_token_usage_log`/`session_event_logs` yields no discriminator either: the
+usage log's Jti column mirrors `session.CurrentJti` and the fix has no timestamp
+marker in the data). Two mechanisms keep the badge honest:
+  - **Self-heal.** When the per-request session check PASSES for a flagged
+  session, the token's real jti just matched the DB — the flag was a false
+  positive, so the middleware clears it (`CurrentJtiLegacy` rides in the Redis
+  `SessionCacheEntry`, so this fires once the session's cache entry refreshes,
+  ≤15 min after deploy, or immediately for runtime parse-failure flags).
+  - **Refresh clears.** Storing a real jti on rotation clears the flag.
+  In a clean deploy (fix + migration shipped together) every flagged session
+  genuinely forces one re-login. The admin Sessions view shows a `legacy jti`
+  badge for flagged rows so ops can see which sessions predate the fix.
+- **Token rotation kills the previous access token.** Refresh unlinks the old
+token's jti (DB `CurrentJti` now points at the rotated token, and the `jti:{oldJti}`
+reverse index is dropped), so a refreshed session's previous access token is
+rejected immediately instead of lingering until natural expiry. Clients that
+auto-refresh on 401 always use the latest token, so this only affects code that
+reuses an access token across a refresh.
+- **Session self-management API remains backend-only.** `GET /api/auth/sessions` lists the caller's own sessions and `POST /api/auth/sessions/{id}/revoke` revokes a stale session. The user-facing web My Sessions card/modal was removed; operational session management remains in the admin portal.
+- **Expiry sweep cleans the jti index.** `SessionExpiryService` (15-min
+background sweep, hosted in Web + AdminApi) marks idle/absolute-expired sessions
+ExpiredIdle/ExpiredAbsolute with audit events and removes the Redis entry
+including the `jti:{jti}` reverse index, so an expired token is rejected without a
+DB fallback.
+- **Dashboard `ActiveSessions` metric.** The admin dashboard now shows a live
+count of sessions with `Status = Active` (click-through to the Sessions view with
+the Active filter), giving ops a one-glance read on live sessions that would pass
+the session check.
+
 ---
 
 ## 6. External Integrations — Real vs Mocked
@@ -198,13 +310,16 @@ Required for: fund release, payout changes, dispute actions, password changes.
 | **Paystack** (payments) | ✅ **Real** | `PaystackClient.cs` — initialize/verify/deactivate transactions, virtual accounts |
 | **Prembly** (KYC) | ✅ **Real** | `PremblyIdentityVendor.cs` — BVN, NIN, face match verification |
 | **Africa's Talking** (voice IVR) | 🔄 **Mock mode** | `AfricaTalkingVoiceGateway.cs` — API wired, uses mock if ApiKey not set |
-| **Twilio** (voice IVR) | 🔄 **Mock mode** | `TwilioVoiceGateway.cs` — API wired, uses mock if AuthToken not set |
+| **Twilio** (voice IVR) | 🔄 **Mock mode** | `TwilioVoiceGateway.cs` — API wired, uses mock if AuthToken not set; announces the code digit-by-digit when an `announcedPin` is supplied |
+| **Asterisk** (voice IVR — self-hosted lab) | ⚠️ **Opt-in, adapter-switchable** | `AsteriskIvrGateway.cs` — writes atomic `.call` files into a shared spool; `payguard-asterisk` compose service + `asterisk-config/` dialplan reads the announced code back digit-by-digit. Activated via Admin → Adapters → IVR (provider `asterisk`); dormant until switched |
+| **Asterisk WebRTC** (voice IVR — in-browser riders) | ⚠️ **Opt-in, adapter-switchable** | `AsteriskWebRtcGateway.cs` — same spool mechanics dialing the WS/WebRTC endpoint (`webrtc-rider`, plain `ws://host:5061/ws`). The image's pjproject has no TLS (WSS terminates at an edge proxy in production) **and no SRTP** — the endpoint loads with `media_encryption` unset, so registration/signaling work in-browser but real audio needs an SRTP-enabled Asterisk build (`media_encryption=dtls_srtp` — the line to restore is commented in `pjsip.conf`); dev client at `/app/webrtc-rider.html` |
+| **Asterisk ARI** (IVR webhook monitor) | ⚠️ **Opt-in** | `AsteriskAriMonitor.cs` — subscribes to ARI events. The dialplan passes `CALL_SID` as the **Stasis app argument** (`Stasis(payguard,${CALL_SID})` — this build emits no ARI `channelvars`, verified live), the monitor maps `StasisStart` channel-id→SID and **hangs the channel up via `DELETE /ari/channels/{id}`** (Stasis channels are never auto-destroyed), then correlates the `ChannelDestroyed` back to the SID and replays it into `ProcessIvrWebhookAsync` so call logs get real result/duration and cost rows are recalculated |
 | **RabbitMQ** (event bus) | ✅ **Real** | `RabbitMqEventBus.cs` — durable queue, retry, dead-letter |
 | **Redis** (cache/sessions) | ✅ **Real** | `ConnectionMultiplexer` — session cache, rate limiting, JWT blacklist |
 | **PostgreSQL** (database) | ✅ **Real** | EF Core + Npgsql — all schemas |
 | **Seq** (logging) | ⚠️ **Optional** | Enabled when `Seq:ServerUrl` is configured |
 | **OpenTelemetry** (APM) | ⚠️ **Optional** | Enabled when `Otlp:Endpoint` is configured |
-| **MinIO/S3** (storage) | ⚠️ **Not wired** | Schema has `RecordingUrl` fields but no backend integration |
+| **MinIO/S3** (storage) | ⚠️ **Implemented, live connectivity unverified** | `IObjectStorageService`/MinIO adapter stores KYC, evidence, and IVR recordings when configured; the Aug 7 audit did not establish a live storage connection |
 | **Firebase** (push) | 🔄 **Mock mode** | `FirebasePushService.cs` — logs instead of sending |
 | **Email (SendGrid)** | ✅ **Real** | `SendGridEmailService.cs` — templated emails |
 | **SMS (Twilio)** | 🔄 **Mock mode** | `TwilioSmsService.cs` — uses mock if credentials not set |
@@ -233,7 +348,7 @@ Runtime-switchable multi-provider pattern via `IAdapterSelector<T>`:
 |-----|----------|-------------|
 | `TrustScoreCalculationService` | Every 1h | Periodic window rolloff and score recompute |
 | `TransactionAutoReleaseService` | Every 5min | Auto-release after inspection window expires |
-| `TransactionAutoCancelService` | Every 5min | Cancel expired unfunded transactions |
+| `TransactionAutoCancelService` | Every 1h | Cancel expired unfunded transactions |
 | `PendingPaymentReminderService` | Every 30min | Remind users of pending/unfunded payments |
 | `PaymentLinkExpiryService` | Every 15min | Expire payment links past their deadline |
 | `NotificationDigestService` | Every 1h | Batch and send digest notifications |
@@ -245,6 +360,7 @@ Runtime-switchable multi-provider pattern via `IAdapterSelector<T>`:
 | `IvrRecordingCleanupService` | Every 7d | Clean up old IVR recordings from MinIO storage beyond retention period |
 | `ConfigChangeListenerService` | Real-time | Listen for Redis pub/sub config changes |
 | `TransactionEventConsumer` | Real-time | Consume and process RabbitMQ events |
+| `TransactionCancelledLinkConsumer` | Real-time | On `transaction.cancelled`, cancel the linked payment link (covers background auto-cancels that bypass the controller) |
 
 ### 8.1 On-Demand Infrastructure Services
 
@@ -284,6 +400,7 @@ Runtime-switchable multi-provider pattern via `IAdapterSelector<T>`:
 |------|----------|-------------|
 | Dashboard | `/admin/` | KPIs, trends, SLA metrics |
 | Users | `/admin/users` | User list, details, role assignment, device binding |
+| Sessions | `/admin/sessions` | User sessions: active role, device, IP, lifecycle + force-revoke (`GET/POST /api/v1/admin/sessions`, `POST /sessions/{id}/revoke` → jti blacklist + Redis cache invalidation + `session:revoked` publish; self-revoke blocked) |
 | Transactions | `/admin/transactions` | Transaction oversight, manual release |
 | Disputes | `/admin/disputes` | Dispute resolution, evidence review |
 | KYC | `/admin/kyc` | Identity verification review, document approval |
@@ -316,12 +433,15 @@ Runtime-switchable multi-provider pattern via `IAdapterSelector<T>`:
 
 ## 12. Testing Strategy
 
-- **578+ automated tests** across 10+ test projects
-- **Unit tests:** Service-layer logic, state machines, scoring engine
-- **Integration tests:** Controller endpoints via `CustomWebApplicationFactory`
-- **E2E smoke tests:** k6 scripts (`scripts/e2e-smoke-test.js`, `scripts/e2e-mobile-flow-test.js`)
-- **E2E payment-link flow test:** Node script (`scripts/e2e-payment-link-flow-test.js`) — verifies, declines, redeems, and funds a payment link end-to-end against a live backend
-- **Coverage:** XPlat Code Coverage → ReportGenerator HTML reports
+Latest repository audit (August 7, 2026):
+- **Backend:** 1,004 passed, 1 skipped, 0 failed across 9 .NET test projects.
+- **Backend build:** full Release solution build passed with warnings treated as errors (0 warnings, 0 errors).
+- **Mobile TypeScript:** passed.
+- **Mobile Jest:** 93 passed, 5 failed, 2 skipped; all five failures are in `ToastContext.test.tsx` because the implementation currently renders empty icons while tests expect icon glyphs.
+- **Mobile ESLint:** 23 errors and 132 warnings.
+- **Web static JavaScript:** syntax checks passed.
+- **E2E smoke tests:** not run because the configured Dev Tunnel timed out; live dependency connectivity is not claimed.
+- **Coverage:** XPlat Code Coverage → ReportGenerator HTML reports.
 
 ---
 
@@ -329,7 +449,7 @@ Runtime-switchable multi-provider pattern via `IAdapterSelector<T>`:
 
 | Gap | Status | Details |
 |-----|--------|---------|
-| No real telephony provider for IVR | **Medium** | AfricaTalkingVoiceGateway and TwilioVoiceGateway wired but in mock mode; need API credentials for production |
+| No real telephony provider for IVR | **Medium** | AfricaTalkingVoiceGateway and TwilioVoiceGateway wired but in mock mode; need API credentials for production. Self-hosted **Asterisk** lab provider (`AsteriskIvrGateway`, adapter-switchable from Admin → Adapters → IVR) covers offline/dev voice OTP with zero credentials |
 | WebSocket force-close on session revocation | ✅ **Implemented** | `AuthService.RevokeAllUserSessionsAsync()` publishes JSON payload with embedded connection IDs to Redis `session:revoked` channel; `AdminSessionRevocationListener`/`WebSessionRevocationListener` subscribe and force-close via `IHubContext` |
 | IVR recording storage in MinIO | ✅ **Implemented** | `IvrRecordingService.cs` downloads provider recordings and re-uploads to MinIO; `IvrRecordingCleanupService` handles retention |
 | Configurable rules engine | ✅ **Implemented** | `RuleDefinition` entity + `EscrowRuleOverrideService` — admin can override any F# transition via admin UI/API; 11 default transitions seeded |
@@ -367,3 +487,49 @@ Runtime-switchable multi-provider pattern via `IAdapterSelector<T>`:
 | **Mobile: displayStatus** | Uses `displayStatus` for StatusBadge (shows "Dispatched" instead of "InProgress") | `TransactionsScreen.tsx` |
 | **Mobile: Mock flow endpoints** | Added 8 mock API endpoints to escrow service | `escrow.ts` |
 | **Mobile: Type updates** | Added `displayStatus`, `riderName`, `riderPhone`, `buyerPhone`, `sellerPhone` to TransactionResult | `types/index.ts` |
+
+### August 6, 2026 — Login clears stale user blacklist (fixes mobile "Incomplete" KYC for verified users)
+
+| Change | Details | Files |
+|--------|---------|-------|
+| **Login clears the user-level token blacklist** | `RevokeAllUserTokensAsync` (admin revoke-tokens, clear-device, refresh-reuse detection) stores a 7-day `blacklist:user:{id}` entry to kill EXISTING tokens — the documented contract is "the user will need to log in again". But `LoginAsync` never cleared it, so the freshly-minted login token was still rejected by the JWT middleware (`IsUserBlacklistedAsync`) for the full TTL. On mobile this surfaced as a fully-verified user being rendered **"Incomplete"** (every profile/KYC call 401'd → the app's stale-`kycStatus` fallback showed the Complete-KYC banner). `LoginAsync` now clears the blacklist after credentials + device binding verify. Disabled accounts are unaffected: `DisableUser` also sets `LockoutEnd`, which `CheckPasswordSignInAsync` rejects before the clear point. Live-verified: re-set blacklist → login → entry auto-cleared → profile + `/kyc/verification-status` return `Verified` with escrow IDs. 2 regression tests (valid login clears, failed login does not) | `AuthService.cs`, `AuthServiceTests.cs` |
+
+### August 6, 2026 — Dispute step-up fix, Mailpit email adapter, admin UI polish
+
+| Change | Details | Files |
+|--------|---------|-------|
+| **Step-up no longer auto-logs-out** | Web calls to `[RequireStepUp]`-protected endpoints (open dispute, release funds, change password) returned 401 and the api client treated it as session expiry → logout. `api()` now supports `skipLogoutOn401` (surface the server message, keep the session) and the sensitive actions collect the account password into the `X-Step-Up-Password` header (the step-up alternative path): the dispute form has a dedicated password field, release funds prompts for it, and change-password reuses the current-password input | `app.js`, `transactions.js`, `profile.js` |
+| **Mailpit in docker + email adapter** | New `mailpit` container (SMTP sink 1025, web UI 8025) in `docker-compose.yml`; `MailpitEmailService` (SMTP capture, log-stub when `Mailpit:Host` unset) + `SelectorRoutingEmailService` route `IEmailService` through a new `email` adapter selector (providers `mailgun`, `sendgrid`, `mock`, `mailpit`) registered in both Web + AdminApi; the Adapters UI gains an **Email** group (status, active provider, routing, priority, toggle) | `docker-compose.yml`, `.env.example`, `MailpitEmailService.cs`, `SelectorRoutingEmailService.cs`, `Identity/DependencyInjection.cs`, `Web/Program.cs`, `AdminApi/Program.cs`, `AdapterController.cs`, `admin.js`, `admin-adapters.js` |
+| **Admin: error event detail modal** | Each row in the Error Events table has a **View** button opening a detailed modal (severity badge, source, message, exception type, HTTP status, correlation ID, user ID, timestamps, full **stack trace** from the new `GET /api/v1/admin/error-events/{id}` detail endpoint) with **Copy** (clipboard with execCommand fallback) and **Close** buttons | `admin.js`, `AdminController.cs`, `ErrorEventsService.cs`, `ErrorEventDTOs.cs` |
+| **Admin: audit-log SVG icons** | The Hash-Chain Integrity card's ✓/✗ glyphs and the export-card CTA emojis (⬇ export, 🔎 verify, ⟳ re-verify, plus 📂/♻ in the verify modal) replaced with stroke SVG icons matching the app's icon scheme | `admin.js` |
+| **Admin: adapters edit-priority icon** | The ✏️ emoji button on the Adapters priority column replaced with a matching SVG pencil icon (13px, `currentColor`) | `admin.js` |
+
+### August 6, 2026 — Registration flow polish, web forgot-password reset step, mobile KYC self-heal
+
+| Change | Details | Files |
+|--------|---------|-------|
+| **Web forgot-password reset step** | The web flow only sent the reset code with nowhere to enter it. `forgotPassword()` now moves straight into a reset step (code + new password) calling `POST /auth/reset-password` (`ResetPasswordRequest` = `email`/`resetCode`/`newPassword`) with an in-flight guard — reset codes are single-use server-side, so a double-click can't burn the code | `app.js` |
+| **Mobile reset-password wire fix** | Mobile `auth.ts` `resetPassword` sent `code`; the DTO requires `resetCode` — reset was silently broken on mobile. Now sends `resetCode` | `auth.ts` |
+| **Reset code is the FULL Identity token, not 6 digits** | `GeneratePasswordResetTokenAsync` returns a ~240-char token and the email template renders it verbatim (`{{RESET_CODE}}`) — but the web reset modal (`maxlength=6 pattern=[0-9]{6}`) and the mobile `ResetPasswordScreen` (`keyboardType=number-pad maxLength=6`) both rejected it, so the reset could never complete. Both inputs are now free-text "paste the code from your email". Live-verified: forgot → read real token from Redis (240 chars) → reset 200 → old password 401 / new password 200. 3 endpoint regression tests + 3 wire-contract tests (`email`/`resetCode`/`newPassword`, legacy `code` key 400s) lock the contract | `app.js`, `ResetPasswordScreen.tsx`, `auth.ts`, `types/index.ts`, `AuthControllerTests.cs`, `PasswordResetWireContractTests.cs` |
+| **Admin user view self-heals KYC status** | `AdminController.MapUser` now derives the effective status from components (BVN + payout bank ⇒ `Verified`), mirroring the user-facing self-heal — ops never sees a stale "Incomplete" for an actually-verified user. Never demotes admin-set status. Live-verified (demoted stored status → admin API reported Verified → restored) + 2 regression tests | `AdminController.cs`, `AdminControllerTests.cs` |
+| **KYC self-heal on `/kyc/verification-status`** | The endpoint returned the raw stored `KYCStatus` while `/auth/profile` self-healed — a fully-verified user (BVN + payout bank account) with a stale stored status showed **Incomplete** in the mobile app but **Verified** in web. Now mirrors the profile self-heal: derives the effective status from components and persists via the write path's `TryCompleteKycFromComponents`, which also mints `EscrowId`/`BuyerEscrowId` (a self-healed user is never "Verified but ID-less"). Never demotes admin-granted `Verified`; best-effort persist can never fail the read. 2 regression tests added | `KYCController.cs`, `KYCControllerTests.cs` |
+| **Mobile KYC component fallback** | `KycScreen` derives verified from components (`bvnVerified && bank account`, or disclosed escrow IDs) matching the backend definition, so a lagging/cached status never renders the banner as Incomplete | `KycScreen.tsx` |
+| **Registration flow polish** | Web step counters aligned to "Step X of 6"; mobile steps gained back links, Start Over, and AsyncStorage resume (saved wizard cleared on successful completion) — the NIN → photo → email+OTP → phone+OTP → username/password order was already correct on both platforms | `auth.js`, `RegisterScreen.tsx` |
+| **Web Forgot Password link on first load** | Browser E2E found `renderLogin()` (the FIRST login render) omitted the Forgot Password button that `showLoginForm()` (post-tab-click) had — a user who loaded the page cold could never reach password reset. Now both render paths include it. Live browser-verified end-to-end: link click → forgot modal → email submit → reset modal (free-text "Paste the code from your email") → Redis minted a 240-char token → pasted + new password → "Password reset successfully" → login with new password 200 | `auth.js` |
+| **Registration wire-contract tests** | `RegistrationWireContractTests` (+12) lock the exact camelCase bodies the TypeScript clients POST to `register`/`set-email`/`verify-email`/`set-phone`/`verify-phone`/`setup-credentials` — key names AND camelCase binding (e.g. `setup-credentials` binds `username`-before-`password` order), so a DTO rename fails loudly instead of silently 400ing the mobile app | `RegistrationWireContractTests.cs` |
+| **Mobile auth wire-contract jest tests** | `AuthWireContract.test.ts` (+8) assert the mobile `authApi` posts the exact payloads (incl. `resetCode` never the legacy `code`); `AuthResetLive.test.ts` (+2, guarded by `RUN_LIVE_TESTS=1` + `/health` reachability, skipped otherwise) exercises forgot/reset against the real backend | `AuthWireContract.test.ts`, `AuthResetLive.test.ts` |
+| **Unified reset copy** | Mobile Reset/Forgot screens now use the same phrasing as the web modal ("Enter the reset code from the email sent to … and choose a new password") | `ResetPasswordScreen.tsx`, `ForgotPasswordScreen.tsx` |
+
+### August 6, 2026 — Two-step delivery, link cancellation on cancel, register consent gate
+
+| Change | Details | Files |
+|--------|---------|-------|
+| **Two-step delivery (verify → confirm)** | Code entry now stops at `DispatchConfirmed`/`DeliveryConfirmed`; a separate Dispatch / Package Received step completes the leg. New `ConfirmDispatchAsync` + `VerifyDeliveryCodeAsync`; `confirm-delivery` is the completion step (legacy one-shot PIN still works) | `DeliveryService.cs`, `DeliveryController.cs`, `MockController.cs`, web `transactions.js`/`app.js`, mobile `escrow.ts`/`TransactionDetailScreen.tsx`/`StatusBadge.tsx` |
+| **Cancelled transaction cancels linked payment link** | `CancelLinkByTransactionAsync` + controller hook + `TransactionCancelledLinkConsumer` for background auto-cancels + lazy guard on redeem/landing | `PaymentLinkService.cs`, `TransactionsController.cs`, `PaymentLinksController.cs`, `TransactionCancelledLinkConsumer.cs` |
+| **Mobile register consent gate** | "Continue" is disabled until the NIN-authorization checkbox is ticked (with an inline hint) | `RegisterScreen.tsx` |
+| **Web register consent gate** | Same gating on the web auth register step — Continue stays disabled until the NIN-authorization checkbox is ticked | `auth.js` |
+| **Admin App Users action buttons** | Icon-only action buttons replaced with icon + text labeled buttons (View / Enable / Disable) with intent-colored borders and hover states — the icons alone were too faint against dark rows | `admin.js`, `admin.css` |
+| **Auto-cancel event coverage** | `TransactionAutoCancelServiceTests` (3 tests) assert the sweep publishes `transaction.cancelled`; `TransactionCancelledLinkConsumerTests` (3 tests) assert the consumer cancels the linked link, survives service failures, and that bus-serialized JSON round-trips. `transaction.refunded` needs no consumer: a funded escrow's link is already Paid (no-op by design) | `TransactionAutoCancelServiceTests.cs`, `TransactionCancelledLinkConsumerTests.cs` |
+| **Consumer DI wiring tests** | `TransactionCancelledLinkConsumerDiTests` (2 tests, dedicated factory that re-adds the consumer after the standard factory strips hosted services) verify the consumer is registered as a hosted service and is constructed with the app's own `IServiceScopeFactory`, resolving the same scoped `PaymentLinkService` the controllers use | `TransactionCancelledLinkConsumerDiTests.cs` |
+| **Web register consent hint** | Step 1 now shows "Tick the box above to authorize NIN verification and continue" while the consent checkbox is unchecked, matching the mobile screen | `auth.js` |
+| **KYC consent gates (BVN + bank account)** | `verify-bvn`, `verify-bvn-with-face`, and `bank-account` now require explicit authorization (`ConsentToBvnVerification` / `ConsentToBankVerification`); declined without it (400) and the grant is recorded in structured audit logs. Mobile + web KYC UIs gate the Verify BVN / Save Account buttons on a consent checkbox with the hint pattern | `KYCController.cs`, `kyc.ts`, `KycScreen.tsx`, `kyc.js` |

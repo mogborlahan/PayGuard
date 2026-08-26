@@ -348,10 +348,10 @@ public class PaymentLinksControllerIntegrationTests : IntegrationTestBase
 
     // ── Decline Link (buyer cancel → seller sees Cancelled) ───────────
     //
-    // NOTE: payment-link tokens are HMACs over (buyerId, sellerId), so every
-    // link created for the SAME buyer+seller pair shares a token. These tests
-    // therefore mint a UNIQUE buyer per test so token lookups never collide
-    // with links created by earlier tests in this class.
+    // NOTE: payment-link tokens are HMACs over (buyerId, sellerId, nonce),
+    // where the nonce is random per link — so each link gets a UNIQUE token
+    // even for the same buyer+seller pair (the Token column is a unique index).
+    // The per-test unique buyer is still kept for hermetic isolation.
 
     [Fact]
     public async Task DeclineLink_WithoutAuth_ReturnsUnauthorized()
