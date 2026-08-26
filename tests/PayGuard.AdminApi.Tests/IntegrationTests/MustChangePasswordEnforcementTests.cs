@@ -77,7 +77,7 @@ public class MustChangePasswordEnforcementTests : IntegrationTestBase
         var client = CreateClientWithClaim("must_change_password", "1");
 
         var response = await client.PostAsync("/api/v1/admin/auth/change-password",
-            ToJson(new { currentPassword = "Test@123456", newPassword = "NewPass@123456" }));
+            ToJson(new { currentPassword = "Test@1234567", newPassword = "NewPass@123456" }));
 
         // The fabricated test identity does not exist in the store, so the endpoint
         // itself returns 401 — but it must NOT be the filter's 403.

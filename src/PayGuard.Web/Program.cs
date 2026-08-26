@@ -1,4 +1,5 @@
 using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
 using System.Text;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -14,6 +15,7 @@ using PayGuard.Escrow;
 using PayGuard.Escrow.Services;
 using PayGuard.Identity;
 using PayGuard.Identity.Domain;
+using PayGuard.Identity.Infrastructure;
 using PayGuard.KYC;
 using PayGuard.Notifications;
 using PayGuard.Payments;
@@ -61,9 +63,30 @@ if (!ProductionCredentialValidator.Validate(builder.Configuration, builder.Envir
     Environment.Exit(1);
 }
 
+// ── Production encryption sanity checks ──
+if (builder.Environment.IsProduction())
+{
+    var connStr = builder.Configuration.GetConnectionString("Default") ?? "";
+    if (!connStr.Contains("SSL Mode", StringComparison.OrdinalIgnoreCase)
+        && !connStr.Contains("sslmode", StringComparison.OrdinalIgnoreCase))
+        Log.Warning("Production database connection string does NOT enforce SSL. Add 'SSL Mode=VerifyFull' to ConnectionStrings:Default.");
+
+    var piiKey = builder.Configuration["PiiEncryption:Key"] ?? builder.Configuration["PiiEncryption__Key"];
+    if (string.IsNullOrEmpty(piiKey))
+        Log.Warning("PiiEncryption__Key is not set. PII fields (NIN, BVN, bank account) are stored as PLAINTEXT. Set this for production.");
+}
+
 builder.Services.Configure<HostOptions>(options =>
 {
-    options.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.Ignore;
+    // Fail fast in Production only: previously Ignore everywhere, which let background
+    // services (auto-release, auto-cancel, event consumers) die SILENTLY — for a fintech
+    // escrow engine that means stuck funds with no signal. StopHost crashes the process;
+    // the container restart policy brings it back and alerting sees the failure.
+    // Non-production keeps Ignore — dev/test environments routinely have infra
+    // (Redis/RabbitMQ) down and must not have the host killed by a retry loop.
+    options.BackgroundServiceExceptionBehavior = builder.Environment.IsProduction()
+        ? BackgroundServiceExceptionBehavior.StopHost
+        : BackgroundServiceExceptionBehavior.Ignore;
 });
 
 builder.Services.AddControllersWithViews(options =>
@@ -72,39 +95,54 @@ builder.Services.AddControllersWithViews(options =>
     options.Filters.Add<InputSanitizationFilter>();
 });
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen(options =>
+// Swagger only in Development/Staging — never expose the API schema in Production
+if (!builder.Environment.IsProduction())
 {
-    options.SwaggerDoc("v1", new()
+    builder.Services.AddSwaggerGen(options =>
     {
-        Title = "PayGuard API",
-        Version = "v1",
-        Description = "Escrow payment platform API",
-        Contact = new()
+        options.SwaggerDoc("v1", new()
         {
-            Name = "PayGuard Support",
-            Email = builder.Configuration["Support:Email"] ?? "support@payguard.com",
-            Url = Uri.TryCreate(builder.Configuration["Support:Url"], UriKind.Absolute, out var supportUrl)
-                ? supportUrl
-                : null
-        }
+            Title = "PayGuard API",
+            Version = "v1",
+            Description = "Escrow payment platform API",
+            Contact = new()
+            {
+                Name = "PayGuard Support",
+                Email = builder.Configuration["Support:Email"] ?? "support@payguard.com",
+                Url = Uri.TryCreate(builder.Configuration["Support:Url"], UriKind.Absolute, out var supportUrl)
+                    ? supportUrl
+                    : null
+            }
+        });
+        options.AddServer(new Microsoft.OpenApi.OpenApiServer { Url = "http://localhost:5001", Description = "Local development" });
+        options.AddSecurityDefinition("Bearer", new Microsoft.OpenApi.OpenApiSecurityScheme
+        {
+            Name = "Authorization", In = Microsoft.OpenApi.ParameterLocation.Header,
+            Type = Microsoft.OpenApi.SecuritySchemeType.Http, Scheme = "bearer",
+            BearerFormat = "JWT",
+            Description = "Enter your JWT token from login/register"
+        });
+        options.AddSecurityRequirement(doc => new Microsoft.OpenApi.OpenApiSecurityRequirement
+        {
+            { new Microsoft.OpenApi.OpenApiSecuritySchemeReference("Bearer"), new List<string>() }
+        });
     });
-    options.AddServer(new Microsoft.OpenApi.OpenApiServer { Url = "http://localhost:5001", Description = "Local development" });
-    options.AddSecurityDefinition("Bearer", new Microsoft.OpenApi.OpenApiSecurityScheme
-    {
-        Name = "Authorization", In = Microsoft.OpenApi.ParameterLocation.Header,
-        Type = Microsoft.OpenApi.SecuritySchemeType.Http, Scheme = "bearer",
-        BearerFormat = "JWT",
-        Description = "Enter your JWT token from login/register"
-    });
-    options.AddSecurityRequirement(doc => new Microsoft.OpenApi.OpenApiSecurityRequirement
-    {
-        { new Microsoft.OpenApi.OpenApiSecuritySchemeReference("Bearer"), new List<string>() }
-    });
-});
+}
 
 var jwtSecret = builder.Configuration["Jwt:Secret"]!;
+const string placeholderSecret = "replace-with-your-super-secret-key-at-least-32-characters";
 if (string.IsNullOrEmpty(jwtSecret) || jwtSecret.Length < 32)
-    Log.Warning("JWT Secret is missing or too short. Authentication will fail.");
+{
+    Log.Fatal("JWT Secret is missing or too short. Authentication will fail. Exiting.");
+    Log.CloseAndFlush();
+    Environment.Exit(1);
+}
+if (string.Equals(jwtSecret, placeholderSecret, StringComparison.OrdinalIgnoreCase))
+{
+    Log.Fatal("JWT Secret is still the placeholder value. Set a real secret in .env (Jwt__Secret). Exiting.");
+    Log.CloseAndFlush();
+    Environment.Exit(1);
+}
 
 var paystackSecretKey = builder.Configuration["Paystack:SecretKey"];
 if (string.IsNullOrEmpty(paystackSecretKey))
@@ -132,7 +170,12 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 if (string.IsNullOrEmpty(jti)) { context.Fail("Token missing jti claim"); return; }
                 var blacklistService = context.HttpContext.RequestServices.GetRequiredService<ITokenBlacklistService>();
                 if (await blacklistService.IsJwtBlacklistedAsync(jti)) { context.Fail("Token revoked"); return; }
-                var subClaim = context.Principal?.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+                // The JwtBearer handler's default inbound claim map renames "sub" to
+                // ClaimTypes.NameIdentifier, so the raw "sub" claim is absent here.
+                // Reading both keeps the user-blacklist + session checks live — without
+                // this, session revocation never invalidated live access tokens.
+                var subClaim = context.Principal?.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                    ?? context.Principal?.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
                 if (Guid.TryParse(subClaim, out var userId) && !string.IsNullOrEmpty(subClaim))
                 {
                     if (await blacklistService.IsUserBlacklistedAsync(userId))
@@ -144,6 +187,31 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                         var sessionEntry = await sessionCache.GetSessionByJtiAsync(jti);
                         if (sessionEntry is null || !sessionEntry.IsValid)
                             context.Fail("Session has been terminated. Please log in again.");
+                        else if (sessionEntry.CurrentJtiLegacy)
+                        {
+                            // Self-heal: the check just PASSED with this token's real
+                            // jti, so the legacy flag was a false positive (e.g. a
+                            // split-deploy backfill flagged a post-fix session). Clear
+                            // it once so the admin Sessions badge reflects reality.
+                            // Note: the Redis entry still carries the flag until its
+                            // TTL (~15 min), so this no-op UPDATE may fire a few more
+                            // times for the same session — bounded and harmless, and
+                            // the next cache refresh repopulates with the flag false.
+                            try
+                            {
+                                var identityDb = context.HttpContext.RequestServices
+                                    .GetRequiredService<PayGuard.Identity.Infrastructure.IdentityDbContext>();
+                                await identityDb.UserSessions
+                                    .Where(s => s.CurrentJti == jti && s.CurrentJtiLegacy)
+                                    .ExecuteUpdateAsync(setters =>
+                                        setters.SetProperty(s => s.CurrentJtiLegacy, false));
+                            }
+                            catch (Exception ex)
+                            {
+                                var logger = context.HttpContext.RequestServices.GetRequiredService<ILogger<Program>>();
+                                logger.LogWarning(ex, "Failed to clear legacy-jti flag (non-critical)");
+                            }
+                        }
                     }
                     catch (Exception ex)
                     {
@@ -181,7 +249,23 @@ builder.Services.AddHttpClient("VpnDetection", client =>
     client.Timeout = TimeSpan.FromSeconds(5);
 });
 builder.Services.AddHttpClient("ImmuDb", client => { client.Timeout = TimeSpan.FromSeconds(5); });
+// SignalR core services must ALWAYS be registered (hubs are mapped unconditionally).
 builder.Services.AddSignalR();
+
+// SignalR Redis backplane — required for horizontal scale. Without it, clients
+// connected to replica A never receive events pushed from replica B.
+// Enabled in Staging/Production only: dev/test environments have no shared Redis
+// reachable from the test host, and a single dev instance doesn't need it.
+var signalRRedis = builder.Configuration.GetConnectionString("Redis");
+if (!string.IsNullOrEmpty(signalRRedis)
+    && (builder.Environment.IsProduction() || builder.Environment.IsStaging()))
+{
+    builder.Services.AddSignalR().AddStackExchangeRedis(signalRRedis!);
+}
+else if (builder.Environment.IsProduction() || builder.Environment.IsStaging())
+{
+    Log.Warning("No Redis connection string — SignalR will NOT scale beyond a single instance.");
+}
 
 var otlpEndpoint = builder.Configuration["Otlp:Endpoint"];
 var useOtlp = !string.IsNullOrEmpty(otlpEndpoint);
@@ -222,17 +306,18 @@ builder.Services.AddCors(options =>
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = 429;
-    options.AddFixedWindowLimiter("Global", opt => { opt.PermitLimit = 200; opt.Window = TimeSpan.FromMinutes(1); opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
-    options.AddFixedWindowLimiter("Auth", opt => { opt.PermitLimit = 10; opt.Window = TimeSpan.FromMinutes(1); opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
-    options.AddFixedWindowLimiter("AuthLogin", opt => { opt.PermitLimit = 5; opt.Window = TimeSpan.FromMinutes(1); opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
-    options.AddFixedWindowLimiter("AuthRegister", opt => { opt.PermitLimit = 3; opt.Window = TimeSpan.FromMinutes(1); opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
-    options.AddFixedWindowLimiter("AuthForgotPassword", opt => { opt.PermitLimit = 3; opt.Window = TimeSpan.FromMinutes(5); opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
-    options.AddFixedWindowLimiter("AuthResetPassword", opt => { opt.PermitLimit = 5; opt.Window = TimeSpan.FromMinutes(5); opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
-    options.AddFixedWindowLimiter("Webhook", opt => { opt.PermitLimit = 100; opt.Window = TimeSpan.FromMinutes(1); opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
-    options.AddFixedWindowLimiter("DtmfMock", opt => { opt.PermitLimit = 30; opt.Window = TimeSpan.FromMinutes(1); opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
-    options.AddFixedWindowLimiter("Admin", opt => { opt.PermitLimit = 300; opt.Window = TimeSpan.FromMinutes(1); opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
-    options.AddFixedWindowLimiter("PayLink", opt => { opt.PermitLimit = 20; opt.Window = TimeSpan.FromMinutes(1); opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
-    options.AddFixedWindowLimiter("BuyerIdLookup", opt => { opt.PermitLimit = 30; opt.Window = TimeSpan.FromMinutes(1); opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
+    // Sliding window limiters — prevent burst attacks at window boundaries
+    options.AddSlidingWindowLimiter("Global", opt => { opt.PermitLimit = 200; opt.Window = TimeSpan.FromMinutes(1); opt.SegmentsPerWindow = 4; opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
+    options.AddSlidingWindowLimiter("Auth", opt => { opt.PermitLimit = 10; opt.Window = TimeSpan.FromMinutes(1); opt.SegmentsPerWindow = 4; opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
+    options.AddSlidingWindowLimiter("AuthLogin", opt => { opt.PermitLimit = 5; opt.Window = TimeSpan.FromMinutes(1); opt.SegmentsPerWindow = 2; opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
+    options.AddSlidingWindowLimiter("AuthRegister", opt => { opt.PermitLimit = 3; opt.Window = TimeSpan.FromMinutes(1); opt.SegmentsPerWindow = 2; opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
+    options.AddSlidingWindowLimiter("AuthForgotPassword", opt => { opt.PermitLimit = 3; opt.Window = TimeSpan.FromMinutes(5); opt.SegmentsPerWindow = 5; opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
+    options.AddSlidingWindowLimiter("AuthResetPassword", opt => { opt.PermitLimit = 5; opt.Window = TimeSpan.FromMinutes(5); opt.SegmentsPerWindow = 5; opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
+    options.AddSlidingWindowLimiter("Webhook", opt => { opt.PermitLimit = 100; opt.Window = TimeSpan.FromMinutes(1); opt.SegmentsPerWindow = 4; opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
+    options.AddSlidingWindowLimiter("DtmfMock", opt => { opt.PermitLimit = 30; opt.Window = TimeSpan.FromMinutes(1); opt.SegmentsPerWindow = 4; opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
+    options.AddSlidingWindowLimiter("Admin", opt => { opt.PermitLimit = 300; opt.Window = TimeSpan.FromMinutes(1); opt.SegmentsPerWindow = 4; opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
+    options.AddSlidingWindowLimiter("PayLink", opt => { opt.PermitLimit = 20; opt.Window = TimeSpan.FromMinutes(1); opt.SegmentsPerWindow = 4; opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
+    options.AddSlidingWindowLimiter("BuyerIdLookup", opt => { opt.PermitLimit = 30; opt.Window = TimeSpan.FromMinutes(1); opt.SegmentsPerWindow = 4; opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
 });
 
 var connectionString = builder.Configuration.GetConnectionString("Default")!;
@@ -261,7 +346,9 @@ builder.Services.AddHealthChecks()
     })
     .AddCheck<PayGuard.Web.HealthChecks.RedisHealthCheck>("redis")
     .AddCheck<PayGuard.Web.HealthChecks.RabbitMQHealthCheck>("rabbitmq")
-    .AddCheck<PayGuard.Web.HealthChecks.MinIOHealthCheck>("minio");
+    .AddCheck<PayGuard.Web.HealthChecks.MinIOHealthCheck>("minio")
+    // Immutable audit store — if this is down, tamper-proof audit entries are lost
+    .AddCheck<PayGuard.Admin.Infrastructure.ImmuDbHealthCheck>("immudb");
 
 builder.Services.AddEscrowModule(builder.Configuration);
 builder.Services.AddIdentityModule(builder.Configuration);
@@ -269,6 +356,7 @@ builder.Services.AddHostedService<TrustScoreCalculationService>();
 builder.Services.AddHostedService<KycDocumentExpiryService>();
 builder.Services.AddHostedService<PayGuard.Identity.Infrastructure.SessionExpiryService>();
 builder.Services.AddHostedService<PaymentLinkEventConsumer>();
+builder.Services.AddHostedService<TransactionCancelledLinkConsumer>();
 builder.Services.AddKYCModule(builder.Configuration);
 builder.Services.AddDisputeModule(builder.Configuration);
 builder.Services.AddAdminModule(builder.Configuration);
@@ -276,6 +364,9 @@ builder.Services.AddPaymentsModule(builder.Configuration);
 builder.Services.AddNotificationsModule(builder.Configuration);
 builder.Services.AddSingleton<UserConnectionTracker>();
 builder.Services.AddHostedService<WebSessionRevocationListener>();
+// Asterisk ARI monitor — replays lab call hangups into the IVR webhook pipeline
+// (call-log result/duration + cost). No-op unless Asterisk:Ari:Enabled=true.
+builder.Services.AddHostedService<AsteriskAriMonitor>();
 
 builder.Services.AddAuthentication(options =>
 {
@@ -310,9 +401,25 @@ builder.Services.AddSingleton<IAdapterSelector<IIvrGateway>>(sp =>
     var configProvider = sp.GetRequiredService<AdapterConfigurationProvider>();
     var logger = sp.GetRequiredService<ILogger<ConfigDrivenAdapterSelector<IIvrGateway>>>();
     return new ConfigDrivenAdapterSelector<IIvrGateway>(
-        adapters, a => a switch { AfricaTalkingVoiceGateway => "africastalking", TwilioVoiceGateway => "twilio", _ => "mock" },
+        // NOTE: the WebRTC subclass must be matched BEFORE the base Asterisk gateway
+        // (C# type patterns match derived types against the base pattern too).
+        adapters, a => a switch { AfricaTalkingVoiceGateway => "africastalking", TwilioVoiceGateway => "twilio", AsteriskWebRtcGateway => AsteriskWebRtcGateway.ProviderName, AsteriskIvrGateway => AsteriskIvrGateway.ProviderName, _ => "mock" },
         async a => { try { return true; } catch { return false; } },
         configProvider, logger, configPrefix: "ivr", defaultProvider: "africastalking");
+});
+
+// Email adapter selector — routes IEmailService through the active provider so devs can
+// switch to Mailpit (local SMTP capture) for email testing from the Admin → Adapters UI.
+builder.Services.AddSingleton<IAdapterSelector<IEmailService>>(sp =>
+{
+    var adapters = sp.GetRequiredService<IEnumerable<IEmailService>>();
+    var configProvider = sp.GetRequiredService<AdapterConfigurationProvider>();
+    var logger = sp.GetRequiredService<ILogger<ConfigDrivenAdapterSelector<IEmailService>>>();
+    return new ConfigDrivenAdapterSelector<IEmailService>(
+        adapters,
+        a => a switch { MailgunEmailService => "mailgun", SendGridEmailService => "sendgrid", MockEmailService => "mock", _ => "mailpit" },
+        async a => { try { return true; } catch { return false; } },
+        configProvider, logger,        configPrefix: "email", defaultProvider: "mailpit");
 });
 
 var app = builder.Build();
@@ -669,6 +776,7 @@ using (var scope = app.Services.CreateScope())
     try
     {
         var adminCtx = scope.ServiceProvider.GetRequiredService<PayGuard.Admin.Infrastructure.AdminDbContext>();
+        await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE SCHEMA IF NOT EXISTS admin");
         // Ensure system_configurations has all columns required by the entity
         await adminCtx.Database.ExecuteSqlRawAsync(
             "ALTER TABLE admin.system_configurations ADD COLUMN IF NOT EXISTS \"Category\" integer NOT NULL DEFAULT 0");
@@ -711,8 +819,10 @@ using (var scope = app.Services.CreateScope())
                 ADD COLUMN IF NOT EXISTS ""NinVerifiedOptimized"" boolean NOT NULL DEFAULT false,
                 ADD COLUMN IF NOT EXISTS ""BvnVerifiedOptimized"" boolean NOT NULL DEFAULT false,
                 ADD COLUMN IF NOT EXISTS ""NinNumber"" text,
+                ADD COLUMN IF NOT EXISTS ""NinHash"" character varying(64),
                 ADD COLUMN IF NOT EXISTS ""BankName"" text,
                 ADD COLUMN IF NOT EXISTS ""BankAccountNumber"" text,
+                ADD COLUMN IF NOT EXISTS ""BankAccountNumberHash"" character varying(64),
                 ADD COLUMN IF NOT EXISTS ""BankAccountName"" text,
                 ADD COLUMN IF NOT EXISTS ""BankVerificationRef"" text,
                 ADD COLUMN IF NOT EXISTS ""MustChangePassword"" boolean NOT NULL DEFAULT false");
@@ -757,8 +867,11 @@ app.UseMiddleware<VpnDetectionMiddleware>();
 app.UseMiddleware<LockdownMiddleware>();
 app.UseDefaultFiles();
 app.UseStaticFiles();
-app.UseSwagger();
-app.UseSwaggerUI();
+if (!app.Environment.IsProduction())
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
 app.UseRateLimiter();
 app.UseCors("PayGuardCors");
 app.UseAuthentication();

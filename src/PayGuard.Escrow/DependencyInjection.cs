@@ -18,7 +18,8 @@ public static class DependencyInjection
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        services.AddDbContext<EscrowDbContext>(options =>
+        // Pooled: contexts are stateless (single options ctor) — see Identity DI note.
+        services.AddDbContextPool<EscrowDbContext>(options =>
             options.UseNpgsql(configuration.GetConnectionString("Default"),
                     o => o.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery))
                 .ConfigureWarnings(w => w.Ignore(
@@ -71,12 +72,58 @@ public static class DependencyInjection
                 cfg["Twilio:FromPhoneNumber"] ?? "+15005550006");
         });
 
+        // Asterisk Voice gateway (self-hosted IVR lab — announce-only voice OTP).
+        // Queues atomic .call files into the shared Asterisk spool; switch it active via
+        // Admin → Adapters → IVR (provider "asterisk"). Requires the payguard-asterisk
+        // compose service AND the asterisk_spool volume mounted into this container.
+        services.AddSingleton<AsteriskIvrGateway>(sp =>
+        {
+            var logger = sp.GetRequiredService<ILogger<AsteriskIvrGateway>>();
+            var overrides = configuration.GetSection("Asterisk:EndpointOverrides")
+                .Get<Dictionary<string, string>>() ?? new Dictionary<string, string>();
+            int.TryParse(configuration["Asterisk:MaxRetries"], out var maxRetries);
+            int.TryParse(configuration["Asterisk:RetryTimeSeconds"], out var retryTime);
+            int.TryParse(configuration["Asterisk:WaitTimeSeconds"], out var waitTime);
+            return new AsteriskIvrGateway(
+                logger,
+                configuration["Asterisk:SpoolDirectory"] ?? "/var/spool/asterisk/outgoing",
+                configuration["Asterisk:DefaultEndpoint"] ?? "rider-phone",
+                overrides,
+                configuration["Asterisk:FromDisplayNumber"] ?? "+2348000000000",
+                maxRetries >= 0 ? maxRetries : 1,  // unset → 1 (dial + 1 retry); explicit 0 allowed (dial once)
+                retryTime > 0 ? retryTime : 30,
+                waitTime > 0 ? waitTime : 25);
+        });
+
+        // Asterisk WebRTC Voice gateway (in-browser rider verification — no softphone install).
+        // Identical spool mechanics to the SIP lab, but dials the WSS/WebRTC endpoint by default.
+        services.AddSingleton<AsteriskWebRtcGateway>(sp =>
+        {
+            var logger = sp.GetRequiredService<ILogger<AsteriskWebRtcGateway>>();
+            var overrides = configuration.GetSection("Asterisk:EndpointOverrides")
+                .Get<Dictionary<string, string>>() ?? new Dictionary<string, string>();
+            int.TryParse(configuration["Asterisk:MaxRetries"], out var maxRetries);
+            int.TryParse(configuration["Asterisk:RetryTimeSeconds"], out var retryTime);
+            int.TryParse(configuration["Asterisk:WaitTimeSeconds"], out var waitTime);
+            return new AsteriskWebRtcGateway(
+                logger,
+                configuration["Asterisk:SpoolDirectory"] ?? "/var/spool/asterisk/outgoing",
+                overrides,
+                configuration["Asterisk:FromDisplayNumber"] ?? "+2348000000000",
+                maxRetries >= 0 ? maxRetries : 1,
+                retryTime > 0 ? retryTime : 30,
+                waitTime > 0 ? waitTime : 25,
+                webRtcEndpoint: configuration["Asterisk:WebRtcEndpoint"]);
+        });
+
         // Register all IIvrGateway implementations for the adapter selector pattern.
         // The adapter selector uses IEnumerable<IIvrGateway> to get all registered gateways.
         // IMPORTANT: Mock is registered LAST so that non-IEnumerable resolution returns Mock by default.
         // The AdminApi/Web Program.cs wires IAdapterSelector<IIvrGateway> to enable runtime switching.
         services.AddSingleton<IIvrGateway>(sp => sp.GetRequiredService<AfricaTalkingVoiceGateway>());
         services.AddSingleton<IIvrGateway>(sp => sp.GetRequiredService<TwilioVoiceGateway>());
+        services.AddSingleton<IIvrGateway>(sp => sp.GetRequiredService<AsteriskIvrGateway>());
+        services.AddSingleton<IIvrGateway>(sp => sp.GetRequiredService<AsteriskWebRtcGateway>());
         services.AddSingleton<IIvrGateway>(sp => sp.GetRequiredService<MockIvrGateway>());
 
         services.AddScoped<IvrRateLimiter>();

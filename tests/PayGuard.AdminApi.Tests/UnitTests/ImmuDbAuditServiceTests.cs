@@ -62,9 +62,9 @@ public class ImmuDbAuditServiceTests : IDisposable
     public async Task WriteAuditAsync_WhenImmuDbIsReachable_ShouldInitializeAndWrite()
     {
         // Arrange: login → create table (both OK)
-        _handler.QueueResponse(HttpMethod.Post, "/v1/immurestproxy/login", HttpStatusCode.OK, """{"Token":"valid-token"}""");
-        _handler.QueueResponse(HttpMethod.Post, "/v1/immurestproxy/exec", HttpStatusCode.OK);
-        _handler.QueueResponse(HttpMethod.Post, "/v1/immurestproxy/exec", HttpStatusCode.OK); // INSERT
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/authorization/session/open", HttpStatusCode.OK, """{"sessionID":"valid-session"}""");
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/sqlexec", HttpStatusCode.OK);
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/sqlexec", HttpStatusCode.OK); // INSERT
 
         var service = CreateService();
 
@@ -72,8 +72,8 @@ public class ImmuDbAuditServiceTests : IDisposable
         await service.WriteAuditAsync(_actorId, TestAction, TestEntityType, TestEntityId, TestDetails);
 
         // Assert
-        Assert.Equal(1, _handler.Calls.Count(c => c.Path == "/v1/immurestproxy/login" && c.Method == HttpMethod.Post));
-        Assert.Equal(2, _handler.Calls.Count(c => c.Path == "/v1/immurestproxy/exec" && c.Method == HttpMethod.Post));
+        Assert.Equal(1, _handler.Calls.Count(c => c.Path == "/api/v2/authorization/session/open" && c.Method == HttpMethod.Post));
+        Assert.Equal(2, _handler.Calls.Count(c => c.Path == "/api/v2/sqlexec" && c.Method == HttpMethod.Post));
         VerifyNoWarnings();
     }
 
@@ -83,12 +83,12 @@ public class ImmuDbAuditServiceTests : IDisposable
     public async Task WriteAuditAsync_WhenTokenExpires_ShouldReAuthenticateAndRetry()
     {
         // Arrange: login OK → create table OK → INSERT gets 401 → re-login OK → retry succeeds
-        _handler.QueueResponse(HttpMethod.Post, "/v1/immurestproxy/login", HttpStatusCode.OK, """{"Token":"token-1"}""");
-        _handler.QueueResponse(HttpMethod.Post, "/v1/immurestproxy/exec", HttpStatusCode.OK); // CREATE TABLE
-        _handler.QueueResponse(HttpMethod.Post, "/v1/immurestproxy/exec", HttpStatusCode.Unauthorized); // INSERT gets 401
-        _handler.QueueResponse(HttpMethod.Post, "/v1/immurestproxy/login", HttpStatusCode.OK, """{"Token":"token-2"}"""); // re-login
-        _handler.QueueResponse(HttpMethod.Post, "/v1/immurestproxy/exec", HttpStatusCode.OK); // CREATE TABLE (retry)
-        _handler.QueueResponse(HttpMethod.Post, "/v1/immurestproxy/exec", HttpStatusCode.OK); // INSERT (retry)
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/authorization/session/open", HttpStatusCode.OK, """{"sessionID":"session-1"}""");
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/sqlexec", HttpStatusCode.OK); // CREATE TABLE
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/sqlexec", HttpStatusCode.Unauthorized); // INSERT gets 401
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/authorization/session/open", HttpStatusCode.OK, """{"sessionID":"session-2"}"""); // re-login
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/sqlexec", HttpStatusCode.OK); // CREATE TABLE (retry)
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/sqlexec", HttpStatusCode.OK); // INSERT (retry)
 
         var service = CreateService();
 
@@ -96,8 +96,8 @@ public class ImmuDbAuditServiceTests : IDisposable
         await service.WriteAuditAsync(_actorId, TestAction, TestEntityType, TestEntityId, TestDetails);
 
         // Assert: login called twice, exec called 4 times (create table x2 + INSERT x2)
-        Assert.Equal(2, _handler.Calls.Count(c => c.Path == "/v1/immurestproxy/login"));
-        var execCalls = _handler.Calls.Where(c => c.Path == "/v1/immurestproxy/exec").ToList();
+        Assert.Equal(2, _handler.Calls.Count(c => c.Path == "/api/v2/authorization/session/open"));
+        var execCalls = _handler.Calls.Where(c => c.Path == "/api/v2/sqlexec").ToList();
         Assert.True(execCalls.Count >= 4, $"Expected at least 4 exec calls, got {execCalls.Count}");
         VerifyNoWarnings();
     }
@@ -108,7 +108,7 @@ public class ImmuDbAuditServiceTests : IDisposable
     public async Task WriteAuditAsync_WhenImmuDbIsUnreachable_ShouldNotThrow()
     {
         // Arrange: login fails
-        _handler.QueueResponse(HttpMethod.Post, "/v1/immurestproxy/login", HttpStatusCode.ServiceUnavailable, "Service unavailable");
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/authorization/session/open", HttpStatusCode.ServiceUnavailable, "Service unavailable");
 
         var service = CreateService();
 
@@ -122,10 +122,10 @@ public class ImmuDbAuditServiceTests : IDisposable
     public async Task WriteAuditAsync_WhenReAuthFailsOn401_ShouldLogWarningAndNotThrow()
     {
         // Arrange: login OK → create table OK → INSERT 401 → re-login fails
-        _handler.QueueResponse(HttpMethod.Post, "/v1/immurestproxy/login", HttpStatusCode.OK, """{"Token":"token-1"}""");
-        _handler.QueueResponse(HttpMethod.Post, "/v1/immurestproxy/exec", HttpStatusCode.OK); // CREATE TABLE
-        _handler.QueueResponse(HttpMethod.Post, "/v1/immurestproxy/exec", HttpStatusCode.Unauthorized);
-        _handler.QueueResponse(HttpMethod.Post, "/v1/immurestproxy/login", HttpStatusCode.ServiceUnavailable);
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/authorization/session/open", HttpStatusCode.OK, """{"sessionID":"session-1"}""");
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/sqlexec", HttpStatusCode.OK); // CREATE TABLE
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/sqlexec", HttpStatusCode.Unauthorized);
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/authorization/session/open", HttpStatusCode.ServiceUnavailable);
 
         var service = CreateService();
 
@@ -140,9 +140,9 @@ public class ImmuDbAuditServiceTests : IDisposable
     [Fact]
     public async Task WriteAuditAsync_WithNullDetails_ShouldWriteWithoutError()
     {
-        _handler.QueueResponse(HttpMethod.Post, "/v1/immurestproxy/login", HttpStatusCode.OK, """{"Token":"token"}""");
-        _handler.QueueResponse(HttpMethod.Post, "/v1/immurestproxy/exec", HttpStatusCode.OK); // CREATE TABLE
-        _handler.QueueResponse(HttpMethod.Post, "/v1/immurestproxy/exec", HttpStatusCode.OK); // INSERT
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/authorization/session/open", HttpStatusCode.OK, """{"sessionID":"session"}""");
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/sqlexec", HttpStatusCode.OK); // CREATE TABLE
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/sqlexec", HttpStatusCode.OK); // INSERT
 
         var service = CreateService();
 
@@ -157,11 +157,11 @@ public class ImmuDbAuditServiceTests : IDisposable
     public async Task WriteAuditAsync_ConcurrentCalls_ShouldOnlyInitializeOnce()
     {
         // Queue: login + CREATE TABLE, then 3 INSERTs
-        _handler.QueueResponse(HttpMethod.Post, "/v1/immurestproxy/login", HttpStatusCode.OK, """{"Token":"shared-token"}""");
-        _handler.QueueResponse(HttpMethod.Post, "/v1/immurestproxy/exec", HttpStatusCode.OK); // CREATE TABLE
-        _handler.QueueResponse(HttpMethod.Post, "/v1/immurestproxy/exec", HttpStatusCode.OK); // Insert 1
-        _handler.QueueResponse(HttpMethod.Post, "/v1/immurestproxy/exec", HttpStatusCode.OK); // Insert 2
-        _handler.QueueResponse(HttpMethod.Post, "/v1/immurestproxy/exec", HttpStatusCode.OK); // Insert 3
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/authorization/session/open", HttpStatusCode.OK, """{"sessionID":"shared-session"}""");
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/sqlexec", HttpStatusCode.OK); // CREATE TABLE
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/sqlexec", HttpStatusCode.OK); // Insert 1
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/sqlexec", HttpStatusCode.OK); // Insert 2
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/sqlexec", HttpStatusCode.OK); // Insert 3
 
         var service = CreateService();
 
@@ -175,9 +175,9 @@ public class ImmuDbAuditServiceTests : IDisposable
         await Task.WhenAll(tasks);
 
         // Only 1 login should have occurred
-        Assert.Equal(1, _handler.Calls.Count(c => c.Path == "/v1/immurestproxy/login"));
+        Assert.Equal(1, _handler.Calls.Count(c => c.Path == "/api/v2/authorization/session/open"));
         // At least 4 exec calls (1 create table + 3 inserts)
-        Assert.True(_handler.Calls.Count(c => c.Path == "/v1/immurestproxy/exec") >= 4);
+        Assert.True(_handler.Calls.Count(c => c.Path == "/api/v2/sqlexec") >= 4);
     }
 
     // ── SanitizeSqlString Tests ───────────────────────────────────

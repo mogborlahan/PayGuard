@@ -103,6 +103,8 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
                 if (d.ServiceType is { IsGenericType: true })
                 {
                     var args = d.ServiceType.GetGenericArguments();
+                    // NOTE: this also catches EF Core pooling descriptors (IDbContextPool<T>,
+                    // DbContextPool<T>) — they are all generic over T.
                     if (args.Any(a => a == typeof(T)))
                         return true;
                 }
@@ -114,7 +116,7 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
             services.Remove(descriptor);
 
         var databaseName = $"Test-{dbName}-{Guid.NewGuid():N}";
-        services.AddDbContext<T>(options =>
+        services.AddDbContextPool<T>(options =>
             options.UseInMemoryDatabase(databaseName));
     }
 

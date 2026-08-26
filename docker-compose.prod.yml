@@ -23,6 +23,22 @@ version: "3.9"
 # explicit origins; only override them with explicit Cors__AllowedOrigins__N values.
 
 services:
+  # Immutable audit log — dual-write target for admin/user audit entries.
+  # immudb has no managed cloud offering, so it runs alongside the API container.
+  # Its data volume MUST be included in host-level backups (see scripts/backup.sh).
+  immudb:
+    image: codenotary/immudb:latest
+    container_name: payguard-prod-immudb
+    environment:
+      IMMUDB_ADMIN_USER: ${IMMUDB_USER:-immudb}
+      IMMUDB_ADMIN_PASSWORD: ${IMMUDB_PASSWORD:?Set IMMUDB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${IMMUDB_PORT:-3322}:3322"   # bound to loopback — never expose publicly
+      - "127.0.0.1:${IMMUDB_WEB_PORT:-8082}:8080"
+    volumes:
+      - immudb_data:/var/lib/immudb
+    restart: unless-stopped
+
   payguard-api:
     build:
       context: .
@@ -35,6 +51,10 @@ services:
     environment:
       # Override ASP.NET environment for production
       - ASPNETCORE_ENVIRONMENT=Production
+      # Immutable audit store — service name, NOT localhost (localhost = this container)
+      - ImmuDb__BaseUrl=http://immudb:8080
+      - ImmuDb__Username=${IMMUDB_USER:-immudb}
+      - ImmuDb__Password=${IMMUDB_PASSWORD}
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/api/health/ready"]
       interval: 30s
@@ -59,11 +79,15 @@ services:
       - .env
     environment:
       - ASPNETCORE_ENVIRONMENT=Production
+      # Immutable audit store — service name, NOT localhost
+      - ImmuDb__BaseUrl=http://immudb:8080
+      - ImmuDb__Username=${IMMUDB_USER:-immudb}
+      - ImmuDb__Password=${IMMUDB_PASSWORD}
+    # NOTE: Postgres/Redis are cloud-hosted in production (see header) — no local
+    # depends_on entries here.
     depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+      immudb:
+        condition: service_started
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/api/health/ready"]
       interval: 30s
@@ -76,3 +100,6 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+volumes:
+  immudb_data:

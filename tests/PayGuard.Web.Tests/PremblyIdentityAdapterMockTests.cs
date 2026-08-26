@@ -494,12 +494,13 @@ public class PremblyIdentityAdapterMockTests
     [Fact]
     public async Task VerifyBankAccountAsync_KnownAccount_ReturnsVerified()
     {
-        var result = await _adapter.VerifyBankAccountAsync("0123456789", "011");
+        // Canonical profile-0 account from MockProfiles (ends in 0 → Adebayo Okafor)
+        var result = await _adapter.VerifyBankAccountAsync("0123456780", "058");
 
         Assert.NotNull(result);
         Assert.True(result.IsVerified);
-        Assert.Equal("0123456789", result.AccountNumber);
-        Assert.Equal("011", result.BankCode);
+        Assert.Equal("0123456780", result.AccountNumber);
+        Assert.Equal("058", result.BankCode);
         Assert.NotNull(result.VerificationReference);
         Assert.StartsWith("MOCK-BANK-", result.VerificationReference);
     }
@@ -507,7 +508,7 @@ public class PremblyIdentityAdapterMockTests
     [Fact]
     public async Task VerifyBankAccountAsync_KnownAccount_ReturnsAccountName()
     {
-        var result = await _adapter.VerifyBankAccountAsync("0123456789", "011");
+        var result = await _adapter.VerifyBankAccountAsync("0123456780", "058");
 
         Assert.NotNull(result);
         Assert.True(result.IsVerified);
@@ -519,11 +520,11 @@ public class PremblyIdentityAdapterMockTests
     {
         string[][] testAccounts =
         [
-            ["0123456789", "011"],  // First Bank
-            ["0234567890", "058"],  // GTBank
-            ["0345678901", "033"],  // UBA
-            ["0456789012", "044"],  // Access Bank
-            ["0567890123", "221"],  // Stanbic IBTC
+            ["0123456780", "058"],  // GTBank (profile 0 — Adebayo Okafor)
+            ["0234567891", "044"],  // Access Bank (profile 1 — Chiamaka Eze)
+            ["0345678922", "033"],  // UBA (profile 2 — Emeka Okonkwo)
+            ["0456789033", "035"],  // Wema Bank (profile 3 — Funmilayo Balogun)
+            ["0567890144", "214"],  // FCMB (profile 4 — Ibrahim Musa)
         ];
 
         foreach (var acct in testAccounts)
@@ -538,14 +539,15 @@ public class PremblyIdentityAdapterMockTests
     }
 
     [Fact]
-    public async Task VerifyBankAccountAsync_UnknownAccount_ReturnsFallbackName()
+    public async Task VerifyBankAccountAsync_UnknownAccount_ReturnsProfileName()
     {
-        // For unknown accounts, the mock uses the last digit to generate a fallback name.
+        // Unknown accounts still resolve via the shared mock profiles (last digit).
+        // 9999999999 ends in 9 → profile index 9 % 5 = 4 → Ibrahim Musa.
         var result = await _adapter.VerifyBankAccountAsync("9999999999", "999");
 
         Assert.NotNull(result);
         Assert.True(result.IsVerified);
-        Assert.Equal("Verified Customer 9", result.AccountName);
+        Assert.Equal("Ibrahim Musa", result.AccountName);
     }
 
     [Fact]
@@ -591,36 +593,36 @@ public class PremblyIdentityAdapterMockTests
     [Fact]
     public async Task VerifyBankAccountAsync_AccountNumberMatchesUserOneName()
     {
-        // 0123456789 maps to "Adebayo Okafor" – matches NIN/BVN profile for User 1
-        var result = await _adapter.VerifyBankAccountAsync("0123456789", "011");
+        // Profile 0's canonical account maps to "Adebayo Okafor" — matches NIN/BVN profile for User 1
+        var result = await _adapter.VerifyBankAccountAsync("0123456780", "058");
         Assert.Equal("Adebayo Okafor", result.AccountName);
     }
 
     [Fact]
     public async Task VerifyBankAccountAsync_AccountNumberMatchesUserTwoName()
     {
-        var result = await _adapter.VerifyBankAccountAsync("0234567890", "058");
+        var result = await _adapter.VerifyBankAccountAsync("0234567891", "044");
         Assert.Equal("Chiamaka Eze", result.AccountName);
     }
 
     [Fact]
     public async Task VerifyBankAccountAsync_AccountNumberMatchesUserThreeName()
     {
-        var result = await _adapter.VerifyBankAccountAsync("0345678901", "033");
+        var result = await _adapter.VerifyBankAccountAsync("0345678922", "033");
         Assert.Equal("Emeka Okonkwo", result.AccountName);
     }
 
     [Fact]
     public async Task VerifyBankAccountAsync_AccountNumberMatchesUserFourName()
     {
-        var result = await _adapter.VerifyBankAccountAsync("0456789012", "044");
+        var result = await _adapter.VerifyBankAccountAsync("0456789033", "035");
         Assert.Equal("Funmilayo Balogun", result.AccountName);
     }
 
     [Fact]
     public async Task VerifyBankAccountAsync_AccountNumberMatchesUserFiveName()
     {
-        var result = await _adapter.VerifyBankAccountAsync("0567890123", "221");
+        var result = await _adapter.VerifyBankAccountAsync("0567890144", "214");
         Assert.Equal("Ibrahim Musa", result.AccountName);
     }
 

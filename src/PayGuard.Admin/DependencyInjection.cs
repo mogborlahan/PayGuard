@@ -15,7 +15,8 @@ public static class DependencyInjection
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        services.AddDbContext<AdminDbContext>(options =>
+        // Pooled: contexts are stateless (single options ctor) — see Identity DI note.
+        services.AddDbContextPool<AdminDbContext>(options =>
             options.UseNpgsql(configuration.GetConnectionString("Default"),
                     o => o.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery))
                 .ConfigureWarnings(w => w.Ignore(
@@ -29,7 +30,9 @@ public static class DependencyInjection
         services.AddScoped<IKillSwitchCheck, KillSwitchCheck>();
         services.AddScoped<BreakGlassService>();
         services.AddScoped<ErrorEventsService>();
-        services.AddScoped<ImmuDbAuditService>();
+        // SINGLETON: the session token is cached per-instance, so scoped registration
+        // would re-run session open + CREATE TABLE on every request.
+        services.AddSingleton<ImmuDbAuditService>();
         services.AddScoped<AuditExportService>();
 
         // Register the AdapterConfigurationProvider as a singleton global service.

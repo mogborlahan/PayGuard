@@ -85,6 +85,20 @@ services:
       timeout: 5s
       retries: 5
 
+  # Immutable audit log — the app dual-writes admin/user audit entries here.
+  immudb:
+    image: codenotary/immudb:latest
+    container_name: payguard-staging-immudb
+    environment:
+      IMMUDB_ADMIN_USER: ${IMMUDB_USER:-immudb}
+      IMMUDB_ADMIN_PASSWORD: ${IMMUDB_PASSWORD:-payguard_staging}
+    ports:
+      - "${IMMUDB_PORT:-3322}:3322"
+      - "${IMMUDB_WEB_PORT:-8082}:8080"   # web console + REST API listen on container port 8080
+    volumes:
+      - staging_immudb_data:/var/lib/immudb
+    restart: unless-stopped
+
   payguard-api:
     build:
       context: .
@@ -96,6 +110,10 @@ services:
       - .env
     environment:
       - ASPNETCORE_ENVIRONMENT=Staging
+      # Immutable audit store — service name, NOT localhost (localhost = this container)
+      - ImmuDb__BaseUrl=http://immudb:8080
+      - ImmuDb__Username=${IMMUDB_USER:-immudb}
+      - ImmuDb__Password=${IMMUDB_PASSWORD:-payguard_staging}
     depends_on:
       postgres:
         condition: service_healthy
@@ -105,6 +123,8 @@ services:
         condition: service_healthy
       minio:
         condition: service_healthy
+      immudb:
+        condition: service_started
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/api/health/ready"]
       interval: 30s
@@ -129,11 +149,17 @@ services:
       - .env
     environment:
       - ASPNETCORE_ENVIRONMENT=Staging
+      # Immutable audit store — service name, NOT localhost
+      - ImmuDb__BaseUrl=http://immudb:8080
+      - ImmuDb__Username=${IMMUDB_USER:-immudb}
+      - ImmuDb__Password=${IMMUDB_PASSWORD:-payguard_staging}
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
+      immudb:
+        condition: service_started
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/api/health/ready"]
       interval: 30s
@@ -152,3 +178,4 @@ volumes:
   staging_redis_data:
   staging_rabbitmq_data:
   staging_minio_data:
+  staging_immudb_data:

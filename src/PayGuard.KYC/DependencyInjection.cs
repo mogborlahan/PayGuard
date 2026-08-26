@@ -16,7 +16,8 @@ public static class DependencyInjection
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        services.AddDbContext<KYCDbContext>(options =>
+        // Pooled: contexts are stateless (single options ctor) — see Identity DI note.
+        services.AddDbContextPool<KYCDbContext>(options =>
             options.UseNpgsql(configuration.GetConnectionString("Default"),
                     o => o.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery))
                 .ConfigureWarnings(w => w.Ignore(

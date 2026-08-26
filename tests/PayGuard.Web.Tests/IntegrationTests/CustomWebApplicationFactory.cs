@@ -192,7 +192,9 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
         // Capture the database name outside the lambda so all DbContext
         // instances from this factory share the same in-memory database.
         var databaseName = $"Test-{dbName}-{Guid.NewGuid():N}";
-        services.AddDbContext<T>(options =>
+        // Pool to mirror production registration (AddDbContextPool) — pooled contexts
+        // require identical options, which the fixed database name satisfies.
+        services.AddDbContextPool<T>(options =>
             options.UseInMemoryDatabase(databaseName));
     }
 

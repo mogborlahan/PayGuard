@@ -13,7 +13,8 @@ public static class DependencyInjection
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        services.AddDbContext<NotificationDbContext>(options =>
+        // Pooled: contexts are stateless (single options ctor) — see Identity DI note.
+        services.AddDbContextPool<NotificationDbContext>(options =>
             options.UseNpgsql(configuration.GetConnectionString("Default"),
                     o => o.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery))
                 .ConfigureWarnings(w => w.Ignore(

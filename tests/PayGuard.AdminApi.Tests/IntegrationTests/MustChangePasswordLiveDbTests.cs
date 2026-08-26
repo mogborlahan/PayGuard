@@ -77,7 +77,7 @@ public class MustChangePasswordLiveDbTests : IntegrationTestBase
             CreatedAt = DateTime.UtcNow
         };
 
-        var result = await userManager.CreateAsync(user, "Test@123456");
+        var result = await userManager.CreateAsync(user, "Test@1234567");
         Assert.True(result.Succeeded, string.Join("; ", result.Errors.Select(e => e.Description)));
 
         // Give the user the Admin role so the dashboard policy authorizes the request.

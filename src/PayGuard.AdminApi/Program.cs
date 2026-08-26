@@ -1,4 +1,5 @@
 using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
 using System.Text;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -13,6 +14,7 @@ using PayGuard.Escrow;
 using PayGuard.Escrow.Services;
 using PayGuard.Identity;
 using PayGuard.Identity.Domain;
+using PayGuard.Identity.Infrastructure;
 using PayGuard.KYC;
 using PayGuard.Notifications;
 using PayGuard.Payments;
@@ -64,6 +66,19 @@ if (!ProductionCredentialValidator.Validate(builder.Configuration, builder.Envir
     Environment.Exit(1);
 }
 
+// ── Production encryption sanity checks ──
+if (builder.Environment.IsProduction())
+{
+    var connStr = builder.Configuration.GetConnectionString("Default") ?? "";
+    if (!connStr.Contains("SSL Mode", StringComparison.OrdinalIgnoreCase)
+        && !connStr.Contains("sslmode", StringComparison.OrdinalIgnoreCase))
+        Log.Warning("Production database connection string does NOT enforce SSL. Add 'SSL Mode=VerifyFull' to ConnectionStrings:Default.");
+
+    var piiKey = builder.Configuration["PiiEncryption:Key"] ?? builder.Configuration["PiiEncryption__Key"];
+    if (string.IsNullOrEmpty(piiKey))
+        Log.Warning("PiiEncryption__Key is not set. PII fields (NIN, BVN, bank account) are stored as PLAINTEXT. Set this for production.");
+}
+
 // Add database-backed configuration provider
 var dbConnString = builder.Configuration.GetConnectionString("Default");
 if (!string.IsNullOrEmpty(dbConnString))
@@ -72,7 +87,14 @@ if (!string.IsNullOrEmpty(dbConnString))
 
 builder.Services.Configure<HostOptions>(options =>
 {
-    options.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.Ignore;
+    // Fail fast in Production only: previously Ignore everywhere, which let background
+    // services die SILENTLY. StopHost crashes the process so the container restart
+    // policy + orchestrator alerting surface the failure. Non-production keeps Ignore —
+    // dev/test environments routinely have infra (Redis/RabbitMQ) down and must not
+    // have the whole host killed by a background service retry loop.
+    options.BackgroundServiceExceptionBehavior = builder.Environment.IsProduction()
+        ? BackgroundServiceExceptionBehavior.StopHost
+        : BackgroundServiceExceptionBehavior.Ignore;
 });
 
 builder.Services.AddControllers(options =>
@@ -126,7 +148,12 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 if (string.IsNullOrEmpty(jti)) { context.Fail("Token missing required jti claim"); return; }
                 var blacklistService = context.HttpContext.RequestServices.GetRequiredService<ITokenBlacklistService>();
                 if (await blacklistService.IsJwtBlacklistedAsync(jti)) { context.Fail("Token has been revoked"); return; }
-                var subClaim = context.Principal?.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+                // The JwtBearer handler's default inbound claim map renames "sub" to
+                // ClaimTypes.NameIdentifier, so the raw "sub" claim is absent here.
+                // Reading both keeps the user-blacklist + session checks live — without
+                // this, session revocation never invalidated live access tokens.
+                var subClaim = context.Principal?.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                    ?? context.Principal?.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
                 if (!string.IsNullOrEmpty(subClaim) && Guid.TryParse(subClaim, out var userId))
                 {
                     if (await blacklistService.IsUserBlacklistedAsync(userId))
@@ -228,7 +255,9 @@ builder.Services.AddHealthChecks()
             return Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckResult.Unhealthy("PostgreSQL health check timed out");
         }
         catch (Exception ex) { return Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckResult.Unhealthy($"PostgreSQL: {ex.Message}"); }
-    });
+    })
+    // Immutable audit store — if this is down, tamper-proof audit entries are lost
+    .AddCheck<PayGuard.Admin.Infrastructure.ImmuDbHealthCheck>("immudb");
 
 builder.Services.AddEscrowModule(builder.Configuration);
 builder.Services.AddIdentityModule(builder.Configuration);
@@ -238,6 +267,7 @@ builder.Services.AddAdminModule(builder.Configuration);
 builder.Services.AddPaymentsModule(builder.Configuration);
 builder.Services.AddNotificationsModule(builder.Configuration);
 builder.Services.AddScoped<DashboardService>();
+builder.Services.AddScoped<UserSessionAdminService>();
 builder.Services.AddScoped<TrustScoreEventService>();
 builder.Services.AddScoped<ConsolidatedAuditService>();
 builder.Services.AddScoped<DependencyHealthMonitor>();
@@ -290,13 +320,42 @@ builder.Services.AddScoped<IAdapterSelector<IIvrGateway>>(sp =>
     var logger = sp.GetRequiredService<ILogger<ConfigDrivenAdapterSelector<IIvrGateway>>>();
     var configService = sp.GetRequiredService<ConfigurationService>();
     return new ConfigDrivenAdapterSelector<IIvrGateway>(
-        adapters, a => a switch { AfricaTalkingVoiceGateway => "africastalking", TwilioVoiceGateway => "twilio", _ => "mock" },
+        // NOTE: the WebRTC subclass must be matched BEFORE the base Asterisk gateway
+        // (C# type patterns match derived types against the base pattern too).
+        adapters, a => a switch { AfricaTalkingVoiceGateway => "africastalking", TwilioVoiceGateway => "twilio", AsteriskWebRtcGateway => AsteriskWebRtcGateway.ProviderName, AsteriskIvrGateway => AsteriskIvrGateway.ProviderName, _ => "mock" },
         async a => { try { return true; } catch { return false; } },
         configProvider, logger, configPrefix: "ivr", defaultProvider: "africastalking",
         writeConfig: async (key, value) =>
         {
             var result = await configService.SetConfigurationAsync(new SetConfigurationCommand(key, value, $"IVR adapter config change: {key}", Guid.Empty));
             if (result.IsFailure) logger.LogWarning("Failed to persist IVR adapter config {Key}: {Error}", key, result.Error);
+        });
+});
+
+// Email adapter selector — routes IEmailService through the active provider so devs can
+// switch to Mailpit (local SMTP capture) for email testing from the Admin → Adapters UI.
+// Providers: mailgun, sendgrid, mock (log-only), mailpit (docker SMTP capture).
+builder.Services.AddSingleton<IAdapterSelector<IEmailService>>(sp =>
+{
+    var adapters = sp.GetRequiredService<IEnumerable<IEmailService>>();
+    var configProvider = sp.GetRequiredService<AdapterConfigurationProvider>();
+    var logger = sp.GetRequiredService<ILogger<ConfigDrivenAdapterSelector<IEmailService>>>();
+    return new ConfigDrivenAdapterSelector<IEmailService>(
+        adapters,
+        a => a switch { MailgunEmailService => "mailgun", SendGridEmailService => "sendgrid", MockEmailService => "mock", _ => "mailpit" },
+        async a => { try { return true; } catch { return false; } },
+        configProvider, logger, configPrefix: "email", defaultProvider: "mailgun",
+        writeConfig: async (key, value) =>
+        {
+            // ConfigurationService is SCOPED while this selector is a SINGLETON, so it
+            // must never be resolved from the root provider at factory time — that would
+            // throw "Cannot resolve scoped service ... from root provider" (InvalidOperationException),
+            // which the exception middleware surfaces as a 409 CONFLICT and breaks the
+            // entire Adapters page on load. Resolve it per-write through a fresh scope.
+            using var scope = sp.CreateScope();
+            var configService = scope.ServiceProvider.GetRequiredService<ConfigurationService>();
+            var result = await configService.SetConfigurationAsync(new SetConfigurationCommand(key, value, $"Email adapter config change: {key}", Guid.Empty));
+            if (result.IsFailure) logger.LogWarning("Failed to persist email adapter config {Key}: {Error}", key, result.Error);
         });
 });
 
@@ -326,17 +385,41 @@ using (var scope = app.Services.CreateScope())
             await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"BvnVerified\" boolean NOT NULL DEFAULT false");
             await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"FaceMatched\" boolean NOT NULL DEFAULT false");
             await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"NinNumber\" text");
+            await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"NinHash\" character varying(64)");
             await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"BankName\" text");
             await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"BankAccountNumber\" text");
+            await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"BankAccountNumberHash\" character varying(64)");
             await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"BankAccountName\" text");
             await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"BuyerEscrowId\" character varying(9)");
             await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"KybVerified\" boolean NOT NULL DEFAULT false");
             await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"MustChangePassword\" boolean NOT NULL DEFAULT false");
+            // Columns added by recent EF migrations (2026-07-21 KYC optimization flags)
+            await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"NinVerifiedOptimized\" boolean NOT NULL DEFAULT false");
+            await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"BvnVerifiedOptimized\" boolean NOT NULL DEFAULT false");
+            // Columns added by 2026-08-07 AddConsentAcceptance migration
+            await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"AcceptedContractVersion\" character varying(20)");
+            await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"ContractAcceptedAtUtc\" timestamp with time zone");
             Log.Information("KYC component columns bootstrapped on AspNetUsers");
         }
         catch (Exception ex) { Log.Warning(ex, "Could not bootstrap KYC component columns"); }
     }
     catch (Exception ex) { Log.Warning(ex, "Could not bootstrap UserType column"); }
+
+    // Bootstrap consent_acceptances table (added by AddConsentAcceptance migration)
+    try
+    {
+        var identityCtx2 = scope.ServiceProvider.GetRequiredService<PayGuard.Identity.Infrastructure.IdentityDbContext>();
+        await identityCtx2.Database.ExecuteSqlRawAsync(@"CREATE TABLE IF NOT EXISTS identity.consent_acceptances (
+                ""Id"" uuid NOT NULL,
+                ""UserId"" uuid NOT NULL,
+                ""ContractVersion"" character varying(20) NOT NULL,
+                ""AcceptedAtUtc"" timestamp with time zone NOT NULL,
+                ""IpAddress"" character varying(50),
+                ""UserAgent"" character varying(500),
+                PRIMARY KEY (""Id""))");
+        Log.Information("consent_acceptances table bootstrapped on identity schema");
+    }
+    catch (Exception ex) { Log.Warning(ex, "Could not bootstrap consent_acceptances table"); }
 
     // Bootstrap Delivery/Return/Rider tables
     try
@@ -629,6 +712,7 @@ using (var scope = app.Services.CreateScope())
     try
     {
         var adminCtx = scope.ServiceProvider.GetRequiredService<PayGuard.Admin.Infrastructure.AdminDbContext>();
+        await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE SCHEMA IF NOT EXISTS admin");
         await adminCtx.Database.ExecuteSqlRawAsync(@"
             CREATE TABLE IF NOT EXISTS admin.audit_logs (
                 ""Id"" uuid NOT NULL, ""AdminId"" uuid NOT NULL, ""Action"" character varying(100) NOT NULL,

@@ -18,7 +18,8 @@ public static class DependencyInjection
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        services.AddDbContext<PaymentDbContext>(options =>
+        // Pooled: contexts are stateless (single options ctor) — see Identity DI note.
+        services.AddDbContextPool<PaymentDbContext>(options =>
             options.UseNpgsql(configuration.GetConnectionString("Default"),
                     o => o.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery))
                 .ConfigureWarnings(w => w.Ignore(

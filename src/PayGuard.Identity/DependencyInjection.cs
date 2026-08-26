@@ -7,6 +7,7 @@ using PayGuard.Identity.Domain;
 using PayGuard.Identity.Infrastructure;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using PayGuard.Shared.Abstractions;
+using PayGuard.Shared.Infrastructure;
 
 namespace PayGuard.Identity;
 
@@ -16,7 +17,9 @@ public static class DependencyInjection
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        services.AddDbContext<IdentityDbContext>(options =>
+        // Pooled: contexts are stateless (single options ctor) — reusing instances
+        // cuts allocation + connection churn under load (7 module contexts share one DB).
+        services.AddDbContextPool<IdentityDbContext>(options =>
             options.UseNpgsql(configuration.GetConnectionString("Default"),
                     o => o.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery))
                 .ConfigureWarnings(w => w.Ignore(
@@ -24,10 +27,13 @@ public static class DependencyInjection
 
         services.AddIdentity<ApplicationUser, IdentityRole<Guid>>(options =>
         {
-            // Password policy
-            options.Password.RequiredLength = 8;
+            // Password policy — strengthened for financial platform
+            options.Password.RequiredLength = 12;
             options.Password.RequireDigit = true;
             options.Password.RequireNonAlphanumeric = true;
+            options.Password.RequireLowercase = true;
+            options.Password.RequireUppercase = true;
+            options.Password.RequiredUniqueChars = 4;
 
             // Sign-in settings
             // Allow login without email confirmation — email/phone verification
@@ -51,25 +57,40 @@ public static class DependencyInjection
         services.AddScoped<OtpService>();
 
         // ── Email Services ────────────────────────────────────────────
-        // Primary: Mailgun — also registered as the default IEmailService for direct resolution
+        // Every provider is registered individually AND surfaced as
+        // IEnumerable<IEmailService> so the email adapter selector (registered at the
+        // composition root with configPrefix "email") can switch between them at runtime
+        // from the Admin → Adapters UI.
         services.AddHttpClient("MailgunEmail", client =>
         {
             client.Timeout = TimeSpan.FromSeconds(15);
         });
         services.AddSingleton<MailgunEmailService>();
-        services.AddSingleton<IEmailService>(sp => sp.GetRequiredService<MailgunEmailService>());
 
-        // Backup: SendGrid — added to IEnumerable<IEmailService> for adapter selector
+        // Backup: SendGrid
         services.AddHttpClient("SendGridEmail", client =>
         {
             client.Timeout = TimeSpan.FromSeconds(15);
         });
         services.AddSingleton<SendGridEmailService>();
-        services.TryAddSingleton<IEmailService>(sp => sp.GetRequiredService<SendGridEmailService>());
 
-        // Mock: MockEmailService — for dev/test, picked by adapter selector when enabled
+        // Mock: MockEmailService — logs instead of sending (dev/test)
         services.AddSingleton<MockEmailService>();
-        services.TryAddSingleton<IEmailService>(sp => sp.GetRequiredService<MockEmailService>());
+
+        // Mailpit: local SMTP capture (docker) for email testing — provider name "mailpit"
+        services.AddSingleton<MailpitEmailService>();
+
+        services.AddSingleton<IEnumerable<IEmailService>>(sp => new IEmailService[]
+        {
+            sp.GetRequiredService<MailgunEmailService>(),
+            sp.GetRequiredService<SendGridEmailService>(),
+            sp.GetRequiredService<MockEmailService>(),
+            sp.GetRequiredService<MailpitEmailService>(),
+        });
+
+        // Default IEmailService routes through the adapter selector (active provider),
+        // so switching to Mailpit for dev email testing takes effect immediately.
+        services.AddSingleton<IEmailService>(sp => new SelectorRoutingEmailService(sp));
 
         // ── SMS Services ──────────────────────────────────────────────
         // Primary: Termii — registered as default ISmsService
@@ -115,6 +136,9 @@ public static class DependencyInjection
 
         services.AddScoped<EmailTemplateService>();
         services.AddScoped<AuthService>();
+
+        // PII encryption service — encrypts NIN, BVN, bank account at rest
+        services.AddSingleton<PiiEncryptionService>();
 
         // Redis read-through session cache — stores session status with TTL,
         // checked on every authenticated request (~1ms) before falling back to DB.
