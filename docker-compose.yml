@@ -87,6 +87,9 @@ services:
       - ImmuDb__BaseUrl=http://immudb:8080
       - ImmuDb__Username=${IMMUDB_USER:-immudb}
       - ImmuDb__Password=${IMMUDB_PASSWORD:-immudb_dev}
+      # Dedicated audit database — must exist in immudb (created via /api/db/sqlexec,
+      # see scripts/verify-immudb-audit.sh). Without it, session/open returns 500.
+      - ImmuDb__Database=${IMMUDB_DATABASE:-audit_db}
       - ASTERISK__SPOOLDIRECTORY=/var/spool/asterisk/outgoing   # IVR lab: shared .call spool
       - ASTERISK__DEFAULTENDPOINT=rider-phone
     depends_on:
@@ -121,6 +124,8 @@ services:
       - ImmuDb__BaseUrl=http://immudb:8080
       - ImmuDb__Username=${IMMUDB_USER:-immudb}
       - ImmuDb__Password=${IMMUDB_PASSWORD:-immudb_dev}
+      # Same audit DB as admin-api so both apps' entries land in one tamper-proof store
+      - ImmuDb__Database=${IMMUDB_DATABASE:-audit_db}
       - MINIO__ENDPOINT=minio:9000
       - MINIO__ACCESSKEY=payguard
       - MINIO__SECRETKEY=payguard_dev

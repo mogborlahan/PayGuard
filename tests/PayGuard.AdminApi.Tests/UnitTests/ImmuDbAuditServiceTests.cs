@@ -63,8 +63,8 @@ public class ImmuDbAuditServiceTests : IDisposable
     {
         // Arrange: login → create table (both OK)
         _handler.QueueResponse(HttpMethod.Post, "/api/v2/authorization/session/open", HttpStatusCode.OK, """{"sessionID":"valid-session"}""");
-        _handler.QueueResponse(HttpMethod.Post, "/api/v2/sqlexec", HttpStatusCode.OK);
-        _handler.QueueResponse(HttpMethod.Post, "/api/v2/sqlexec", HttpStatusCode.OK); // INSERT
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/db/sqlexec", HttpStatusCode.OK);
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/db/sqlexec", HttpStatusCode.OK); // INSERT
 
         var service = CreateService();
 
@@ -73,7 +73,7 @@ public class ImmuDbAuditServiceTests : IDisposable
 
         // Assert
         Assert.Equal(1, _handler.Calls.Count(c => c.Path == "/api/v2/authorization/session/open" && c.Method == HttpMethod.Post));
-        Assert.Equal(2, _handler.Calls.Count(c => c.Path == "/api/v2/sqlexec" && c.Method == HttpMethod.Post));
+        Assert.Equal(2, _handler.Calls.Count(c => c.Path == "/api/v2/db/sqlexec" && c.Method == HttpMethod.Post));
         VerifyNoWarnings();
     }
 
@@ -84,11 +84,11 @@ public class ImmuDbAuditServiceTests : IDisposable
     {
         // Arrange: login OK → create table OK → INSERT gets 401 → re-login OK → retry succeeds
         _handler.QueueResponse(HttpMethod.Post, "/api/v2/authorization/session/open", HttpStatusCode.OK, """{"sessionID":"session-1"}""");
-        _handler.QueueResponse(HttpMethod.Post, "/api/v2/sqlexec", HttpStatusCode.OK); // CREATE TABLE
-        _handler.QueueResponse(HttpMethod.Post, "/api/v2/sqlexec", HttpStatusCode.Unauthorized); // INSERT gets 401
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/db/sqlexec", HttpStatusCode.OK); // CREATE TABLE
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/db/sqlexec", HttpStatusCode.Unauthorized); // INSERT gets 401
         _handler.QueueResponse(HttpMethod.Post, "/api/v2/authorization/session/open", HttpStatusCode.OK, """{"sessionID":"session-2"}"""); // re-login
-        _handler.QueueResponse(HttpMethod.Post, "/api/v2/sqlexec", HttpStatusCode.OK); // CREATE TABLE (retry)
-        _handler.QueueResponse(HttpMethod.Post, "/api/v2/sqlexec", HttpStatusCode.OK); // INSERT (retry)
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/db/sqlexec", HttpStatusCode.OK); // CREATE TABLE (retry)
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/db/sqlexec", HttpStatusCode.OK); // INSERT (retry)
 
         var service = CreateService();
 
@@ -97,7 +97,7 @@ public class ImmuDbAuditServiceTests : IDisposable
 
         // Assert: login called twice, exec called 4 times (create table x2 + INSERT x2)
         Assert.Equal(2, _handler.Calls.Count(c => c.Path == "/api/v2/authorization/session/open"));
-        var execCalls = _handler.Calls.Where(c => c.Path == "/api/v2/sqlexec").ToList();
+        var execCalls = _handler.Calls.Where(c => c.Path == "/api/v2/db/sqlexec").ToList();
         Assert.True(execCalls.Count >= 4, $"Expected at least 4 exec calls, got {execCalls.Count}");
         VerifyNoWarnings();
     }
@@ -123,8 +123,8 @@ public class ImmuDbAuditServiceTests : IDisposable
     {
         // Arrange: login OK → create table OK → INSERT 401 → re-login fails
         _handler.QueueResponse(HttpMethod.Post, "/api/v2/authorization/session/open", HttpStatusCode.OK, """{"sessionID":"session-1"}""");
-        _handler.QueueResponse(HttpMethod.Post, "/api/v2/sqlexec", HttpStatusCode.OK); // CREATE TABLE
-        _handler.QueueResponse(HttpMethod.Post, "/api/v2/sqlexec", HttpStatusCode.Unauthorized);
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/db/sqlexec", HttpStatusCode.OK); // CREATE TABLE
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/db/sqlexec", HttpStatusCode.Unauthorized);
         _handler.QueueResponse(HttpMethod.Post, "/api/v2/authorization/session/open", HttpStatusCode.ServiceUnavailable);
 
         var service = CreateService();
@@ -141,8 +141,8 @@ public class ImmuDbAuditServiceTests : IDisposable
     public async Task WriteAuditAsync_WithNullDetails_ShouldWriteWithoutError()
     {
         _handler.QueueResponse(HttpMethod.Post, "/api/v2/authorization/session/open", HttpStatusCode.OK, """{"sessionID":"session"}""");
-        _handler.QueueResponse(HttpMethod.Post, "/api/v2/sqlexec", HttpStatusCode.OK); // CREATE TABLE
-        _handler.QueueResponse(HttpMethod.Post, "/api/v2/sqlexec", HttpStatusCode.OK); // INSERT
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/db/sqlexec", HttpStatusCode.OK); // CREATE TABLE
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/db/sqlexec", HttpStatusCode.OK); // INSERT
 
         var service = CreateService();
 
@@ -158,10 +158,10 @@ public class ImmuDbAuditServiceTests : IDisposable
     {
         // Queue: login + CREATE TABLE, then 3 INSERTs
         _handler.QueueResponse(HttpMethod.Post, "/api/v2/authorization/session/open", HttpStatusCode.OK, """{"sessionID":"shared-session"}""");
-        _handler.QueueResponse(HttpMethod.Post, "/api/v2/sqlexec", HttpStatusCode.OK); // CREATE TABLE
-        _handler.QueueResponse(HttpMethod.Post, "/api/v2/sqlexec", HttpStatusCode.OK); // Insert 1
-        _handler.QueueResponse(HttpMethod.Post, "/api/v2/sqlexec", HttpStatusCode.OK); // Insert 2
-        _handler.QueueResponse(HttpMethod.Post, "/api/v2/sqlexec", HttpStatusCode.OK); // Insert 3
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/db/sqlexec", HttpStatusCode.OK); // CREATE TABLE
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/db/sqlexec", HttpStatusCode.OK); // Insert 1
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/db/sqlexec", HttpStatusCode.OK); // Insert 2
+        _handler.QueueResponse(HttpMethod.Post, "/api/v2/db/sqlexec", HttpStatusCode.OK); // Insert 3
 
         var service = CreateService();
 
@@ -177,7 +177,7 @@ public class ImmuDbAuditServiceTests : IDisposable
         // Only 1 login should have occurred
         Assert.Equal(1, _handler.Calls.Count(c => c.Path == "/api/v2/authorization/session/open"));
         // At least 4 exec calls (1 create table + 3 inserts)
-        Assert.True(_handler.Calls.Count(c => c.Path == "/api/v2/sqlexec") >= 4);
+        Assert.True(_handler.Calls.Count(c => c.Path == "/api/v2/db/sqlexec") >= 4);
     }
 
     // ── SanitizeSqlString Tests ───────────────────────────────────

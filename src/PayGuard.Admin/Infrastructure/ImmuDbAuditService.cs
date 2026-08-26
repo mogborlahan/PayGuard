@@ -10,7 +10,7 @@ namespace PayGuard.Admin.Infrastructure;
 /// <para>
 /// Uses the built-in immudb REST API (served by the web server on container port 8080):
 ///   POST {base}/api/v2/authorization/session/open  → { "sessionID": "..." }
-///   POST {base}/api/v2/sqlexec                     (header: sessionID) → execute SQL
+///   POST {base}/api/v2/db/sqlexec                  (header: sessionID) → execute SQL
 /// </para>
 /// <para>
 /// NOTE: the legacy `/v1/immurestproxy/*` paths belonged to immugw, a separate
@@ -64,7 +64,7 @@ public class ImmuDbAuditService : IDisposable
 
     /// <summary>
     /// Writes an immutable audit entry to immudb via REST API.
-    /// The /api/v2/sqlexec endpoint accepts raw SQL only (no parameterized queries).
+    /// The /api/v2/db/sqlexec endpoint accepts raw SQL only (no parameterized queries).
     /// Values are escaped per SQL conventions (single quote doubling) and validated
     /// to strip control characters. Fails gracefully — never throws (logs warning on error).
     /// Primary audit store is PostgreSQL; immudb is the tamper-proof secondary store.
@@ -114,7 +114,7 @@ public class ImmuDbAuditService : IDisposable
     /// <summary>Executes a SQL statement against immudb. Returns true on success.</summary>
     private async Task<bool> ExecSqlAsync(string sql)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"{_baseUrl}/api/v2/sqlexec")
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{_baseUrl}/api/v2/db/sqlexec")
         {
             Content = JsonContent.Create(new { sql })
         };
