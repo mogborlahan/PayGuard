@@ -240,7 +240,7 @@ public class PaymentLinkServiceTests
                         "An error occurred while saving the entity changes. See the inner exception for details.",
                         new Npgsql.PostgresException(
                             "23505: duplicate key value violates unique constraint \"IX_payment_links_Token\"",
-                            null, null, "23505"));
+                            "", "", "23505"));
                 }
                 captured = l;
             })
@@ -269,7 +269,8 @@ public class PaymentLinkServiceTests
                 "An error occurred while saving the entity changes. See the inner exception for details.",
                 new Npgsql.PostgresException(
                     "23505: duplicate key value violates unique constraint \"IX_payment_links_Token\"",
-                    null, null, "23505")));
+                    "", "", "23505")));
+
 
         // Act & Assert
         await Assert.ThrowsAsync<DbUpdateException>(() => _service.CreateLinkAsync(MakeCreateCommand()));

@@ -134,9 +134,9 @@ public class DeliveryServiceFixedTestCodesTests
 
         // 6+6 split regression — both fixed halves are exactly 6 digits and the
         // stored hash covers the full 12-digit code (111111 + 111111)
-        Assert.Equal(6, result.Value!.SellerPin.Length);
-        Assert.Equal(6, result.Value!.BuyerPin.Length);
-        Assert.Equal(6, saved.SellerPin!.Length);
+        Assert.Equal(6, result.Value!.SellerPin!.Length);
+        Assert.Equal(6, result.Value!.BuyerPin!.Length);
+        Assert.Equal(6, saved!.SellerPin!.Length);
         Assert.Equal(6, saved.BuyerPin!.Length);
         Assert.Equal(12, (result.Value.SellerPin + result.Value.BuyerPin).Length);
         Assert.Equal(64, saved.FullCodeHash!.Length);

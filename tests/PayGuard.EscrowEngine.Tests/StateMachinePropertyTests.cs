@@ -255,7 +255,7 @@ public class StateMachinePropertyTests
     /// <summary>
     /// An unknown/future status code must never silently surface as a valid
     /// headline (e.g. the statusCodeToState `_ -> Created` guard default) —
-    /// it should surface as "Status(<code>)" so a wrong label is impossible.
+    /// it should surface as "Status(&lt;code&gt;)" so a wrong label is impossible.
     /// </summary>
     [Property]
     public void UnknownStatusCode_NeverSurfacesAsValidHeadline(int statusCode)

@@ -510,7 +510,7 @@ public class EscrowServiceTests
 
         Assert.True(result.IsSuccess, result.Error);
         Assert.Equal(TransactionStatus.PayoutInitiated, txn.Status);
-        Assert.Equal("Refunded", result.Value.DisplayStatus);
+        Assert.Equal("Refunded", result.Value!.DisplayStatus);
     }
 
     [Fact]
@@ -525,7 +525,7 @@ public class EscrowServiceTests
         var result = await _escrowService.GetTransactionAsync(txn.Id);
 
         Assert.True(result.IsSuccess, result.Error);
-        Assert.Equal(TransactionStatus.PayoutInitiated.ToString(), result.Value.Status);
+        Assert.Equal(TransactionStatus.PayoutInitiated.ToString(), result.Value!.Status);
         Assert.Equal("Refunded", result.Value.DisplayStatus);
         // The buyer's detail screen shows the refund transfer reference
         Assert.Equal("TFR-REFUND-2", result.Value.PayoutTransferRef);
@@ -550,7 +550,7 @@ public class EscrowServiceTests
         var result = await _escrowService.GetTransactionAsync(txn.Id);
 
         Assert.True(result.IsSuccess, result.Error);
-        Assert.False(result.Value.IsTerminal);
+        Assert.False(result.Value!.IsTerminal);
         Assert.True(result.Value.CanCancel);
         Assert.False(result.Value.CanDispute);
         Assert.True(result.Value.CanDispatch);
@@ -568,7 +568,7 @@ public class EscrowServiceTests
         var result = await _escrowService.GetTransactionAsync(txn.Id);
 
         Assert.True(result.IsSuccess, result.Error);
-        Assert.False(result.Value.CanDispute);
+        Assert.False(result.Value!.CanDispute);
         Assert.False(result.Value.CanDispatch); // dispatch already done
     }
 
@@ -583,7 +583,7 @@ public class EscrowServiceTests
         var result = await _escrowService.GetTransactionAsync(txn.Id);
 
         Assert.True(result.IsSuccess, result.Error);
-        Assert.False(result.Value.IsTerminal);
+        Assert.False(result.Value!.IsTerminal);
         Assert.True(result.Value.CanDispute);
         Assert.True(result.Value.CanRelease);
         Assert.False(result.Value.CanCancel);
@@ -602,7 +602,7 @@ public class EscrowServiceTests
         var result = await _escrowService.GetTransactionAsync(txn.Id);
 
         Assert.True(result.IsSuccess, result.Error);
-        Assert.False(result.Value.IsTerminal);
+        Assert.False(result.Value!.IsTerminal);
         Assert.False(result.Value.CanDispute);
         Assert.False(result.Value.CanCancel);
     }
@@ -620,7 +620,7 @@ public class EscrowServiceTests
         var result = await _escrowService.GetTransactionAsync(txn.Id);
 
         Assert.True(result.IsSuccess, result.Error);
-        Assert.Equal(TransactionStatus.PayoutFailed.ToString(), result.Value.Status);
+        Assert.Equal(TransactionStatus.PayoutFailed.ToString(), result.Value!.Status);
         Assert.Equal("Refunded", result.Value.DisplayStatus);
         Assert.Equal("Insufficient funds", result.Value.PayoutFailedReason);
         Assert.Equal("TFR-REFUND-FAIL", result.Value.PayoutTransferRef);
@@ -638,7 +638,7 @@ public class EscrowServiceTests
         var result = await _escrowService.GetTransactionAsync(txn.Id);
 
         Assert.True(result.IsSuccess, result.Error);
-        Assert.Equal(TransactionStatus.PayoutInitiated.ToString(), result.Value.Status);
+        Assert.Equal(TransactionStatus.PayoutInitiated.ToString(), result.Value!.Status);
         Assert.Equal("Released", result.Value.DisplayStatus);
     }
 
