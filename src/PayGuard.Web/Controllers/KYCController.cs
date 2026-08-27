@@ -227,6 +227,11 @@ public class KYCController : BaseController
         user.NinVerified = true;
         user.NinVerificationRef = ninResult.VerificationReference;
 
+        // Backfill the user's name from the NIN verification result if it
+        // is still the registration placeholder ("User" / empty). This can
+        // happen when the vendor was unavailable during registration.
+        BackfillNameFromVendorResult(user, ninResult.FirstName, ninResult.LastName);
+
         await RecalculateTrustScoresAsync(user);
 
         // Check if all components are now complete
@@ -384,6 +389,9 @@ public class KYCController : BaseController
         user.NinVerified = true;
         user.NinVerificationRef = combinedResult.VerificationReference;
 
+        // Backfill the user's name from the NIN+Face verification result.
+        BackfillNameFromVendorResult(user, combinedResult.FirstName, combinedResult.LastName);
+
         // The contract threshold is a hard gate, not just a display hint.
         if (!combinedResult.FaceMatchConfidence.HasValue ||
             combinedResult.FaceMatchConfidence < AcceptanceUsageContract.FaceMatchMinimumPercent / 100d)
@@ -521,6 +529,10 @@ public class KYCController : BaseController
         user.BvnVerified = true;
         user.BvnVerificationRef = bvnResult.VerificationReference;
 
+        // Backfill the user's name from the BVN verification result if it
+        // is still the registration placeholder ("User" / empty).
+        BackfillNameFromVendorResult(user, bvnResult.FirstName, bvnResult.LastName);
+
         await RecalculateTrustScoresAsync(user);
 
         // Check if all components are now complete
@@ -594,18 +606,20 @@ public class KYCController : BaseController
                 userId, combinedResult.ErrorMessage);
             return BadRequest(new ErrorResponse(
                 combinedResult.ErrorMessage ?? "BVN+Face verification failed. Check the number and try again.", 400));
-        }
-
-        // Update user record with BVN verification
+        }        // Update user record with BVN verification
         user.BvnVerified = true;
         user.BvnVerificationRef = combinedResult.VerificationReference;
+
+        // Backfill the user's name from the combined BVN+Face result.
+        BackfillNameFromVendorResult(user, combinedResult.FirstName, combinedResult.LastName);
 
         // The contract threshold is a hard gate, not just a display hint.
         if (!combinedResult.FaceMatchConfidence.HasValue ||
             combinedResult.FaceMatchConfidence < AcceptanceUsageContract.FaceMatchMinimumPercent / 100d)
         {
             return BadRequest(new ErrorResponse(
-                $"Face match must meet the minimum {AcceptanceUsageContract.FaceMatchMinimumPercent}% threshold.", 400));
+                $"Face match must meet the minimum {AcceptanceUsageContract.FaceMatchMinimumPercent}% threshold.",
+                400));
         }
 
         user.FaceMatched = true;
@@ -683,6 +697,13 @@ public class KYCController : BaseController
         // comparison (not exact match) to handle middle names, initials, and
         // name ordering differences (e.g., "John Michael Smith" vs "John Smith").
         var resolvedAccountName = verification.AccountName?.Trim() ?? request.AccountName?.Trim();
+
+        // Safety net: if the user's name is still the registration placeholder
+        // ("User" / empty), backfill from the bank account verification result.
+        // This handles the case where the NIN vendor was unavailable during
+        // registration AND the user skipped NIN/BVN re-verification in the KYC flow.
+        BackfillNameFromVendorResult(user, resolvedAccountName);
+
         var userFullName = $"{user.FirstName} {user.LastName}".Trim();
 
         if (!string.IsNullOrWhiteSpace(resolvedAccountName) && !string.IsNullOrWhiteSpace(userFullName))
@@ -1006,6 +1027,42 @@ public class KYCController : BaseController
     {
         var result = await _kycService.GetPendingReviewsAsync();
         return Ok(result.Value ?? []);
+    }
+
+    /// <summary>
+    /// Backfills the user's FirstName/LastName from vendor verification results
+    /// when the name is still the registration placeholder ("User" / empty).
+    /// This prevents bank-account name mismatch errors when the NIN vendor was
+    /// unavailable during registration.
+    /// </summary>
+    private static void BackfillNameFromVendorResult(ApplicationUser user, string? vendorFirstName, string? vendorLastName)
+    {
+        // Only backfill if the name is still the registration placeholder
+        bool isPlaceholder = user.FirstName == "User" || string.IsNullOrWhiteSpace(user.FirstName);
+        if (!isPlaceholder) return;
+
+        if (!string.IsNullOrWhiteSpace(vendorFirstName))
+            user.FirstName = vendorFirstName;
+        if (!string.IsNullOrWhiteSpace(vendorLastName))
+            user.LastName = vendorLastName;
+    }
+
+    /// <summary>
+    /// Overload for bank account backfill: splits a single full name string
+    /// into first and last name components.
+    /// </summary>
+    private static void BackfillNameFromVendorResult(ApplicationUser user, string? resolvedFullName)
+    {
+        if (string.IsNullOrWhiteSpace(resolvedFullName)) return;
+
+        bool isPlaceholder = user.FirstName == "User" || string.IsNullOrWhiteSpace(user.FirstName);
+        if (!isPlaceholder) return;
+
+        var parts = resolvedFullName.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length >= 1)
+            user.FirstName = parts[0];
+        if (parts.Length >= 2)
+            user.LastName = string.Join(' ', parts[1..]); // remaining parts as last name
     }
 }
 
