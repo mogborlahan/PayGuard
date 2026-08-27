@@ -11,6 +11,7 @@ public class AdminDbContext : DbContext
     public DbSet<SystemConfigurationHistory> ConfigurationHistory => Set<SystemConfigurationHistory>();
     public DbSet<BreakGlassAccess> BreakGlassAccesses => Set<BreakGlassAccess>();
     public DbSet<ErrorEvent> ErrorEvents => Set<ErrorEvent>();
+    public DbSet<ImmutableAuditOutbox> ImmutableAuditOutbox => Set<ImmutableAuditOutbox>();
 
     public AdminDbContext(DbContextOptions<AdminDbContext> options) : base(options) { }
 
@@ -94,6 +95,19 @@ public class AdminDbContext : DbContext
             entity.HasIndex(b => b.Status);
             entity.HasIndex(b => b.RequestedBy);
             entity.HasIndex(b => b.ExpiresAt);
+        });
+
+        builder.Entity<ImmutableAuditOutbox>(entity =>
+        {
+            entity.ToTable("immutable_audit_outbox");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Action).HasMaxLength(100).IsRequired();
+            entity.Property(e => e.EntityType).HasMaxLength(50).IsRequired();
+            entity.Property(e => e.EntityId).HasMaxLength(100).IsRequired();
+            entity.Property(e => e.Details).HasMaxLength(2000);
+            entity.Property(e => e.LastError).HasMaxLength(2000);
+            entity.HasIndex(e => new { e.DeliveredAtUtc, e.NextAttemptAtUtc });
+            entity.HasIndex(e => e.AuditLogId).IsUnique();
         });
 
         builder.Entity<ErrorEvent>(entity =>

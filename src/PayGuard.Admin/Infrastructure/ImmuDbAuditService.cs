@@ -76,16 +76,28 @@ public class ImmuDbAuditService : IDisposable
         string entityId,
         string? details = null)
     {
+        await TryWriteAuditAsync(actorId, action, entityType, entityId, details);
+    }
+
+    /// <summary>Attempts one immutable audit delivery and returns whether immudb accepted it.</summary>
+    public async Task<bool> TryWriteAuditAsync(
+        Guid actorId,
+        string action,
+        string entityType,
+        string entityId,
+        string? details = null,
+        CancellationToken cancellationToken = default)
+    {
         try
         {
             if (!_initialized)
             {
                 await InitializeAsync();
-                if (!_initialized) return;
+                if (!_initialized) return false;
             }
 
-            if (await ExecSqlAsync(BuildInsertSql(actorId, action, entityType, entityId, details)))
-                return;
+            if (await ExecSqlAsync(BuildInsertSql(actorId, action, entityType, entityId, details), cancellationToken))
+                return true;
 
             // Session may have expired server-side — re-authenticate once and retry.
             _logger.LogInformation("immudb write rejected, re-authenticating session...");
@@ -96,23 +108,28 @@ public class ImmuDbAuditService : IDisposable
             if (!_initialized)
             {
                 _logger.LogWarning("immudb re-authentication failed, audit entry lost");
-                return;
+                return false;
             }
 
-            if (!await ExecSqlAsync(BuildInsertSql(actorId, action, entityType, entityId, details)))
-                _logger.LogWarning("immudb audit write retry failed — audit entry lost");
+            if (!await ExecSqlAsync(BuildInsertSql(actorId, action, entityType, entityId, details), cancellationToken))
+            {
+                _logger.LogWarning("immudb audit write retry failed");
+                return false;
+            }
+
+            return true;
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex,
-                "Failed to write immutable audit entry to immudb for {Action} on {EntityType}:{EntityId}. " +
-                "Operation logged to console only.",
+                "Failed to write immutable audit entry to immudb for {Action} on {EntityType}:{EntityId}",
                 action, entityType, entityId);
+            return false;
         }
     }
 
     /// <summary>Executes a SQL statement against immudb. Returns true on success.</summary>
-    private async Task<bool> ExecSqlAsync(string sql)
+    private async Task<bool> ExecSqlAsync(string sql, CancellationToken cancellationToken = default)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, $"{_baseUrl}/api/v2/db/sqlexec")
         {
@@ -120,7 +137,7 @@ public class ImmuDbAuditService : IDisposable
         };
         request.Headers.TryAddWithoutValidation("sessionID", _sessionId);
 
-        using var response = await _http.SendAsync(request);
+        using var response = await _http.SendAsync(request, cancellationToken);
         if (response.IsSuccessStatusCode)
             return true;
 

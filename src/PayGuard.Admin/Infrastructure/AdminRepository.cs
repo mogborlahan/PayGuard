@@ -64,8 +64,11 @@ public class AdminRepository
 
     public async Task AddAuditLogAsync(AuditLog log)
     {
+        await using var transaction = await _context.Database.BeginTransactionAsync();
         await _context.AuditLogs.AddAsync(log);
+        await _context.ImmutableAuditOutbox.AddAsync(new ImmutableAuditOutbox(log));
         await _context.SaveChangesAsync();
+        await transaction.CommitAsync();
     }
 
     /// <summary>

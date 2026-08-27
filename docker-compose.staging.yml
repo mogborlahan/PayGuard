@@ -99,6 +99,27 @@ services:
       - staging_immudb_data:/var/lib/immudb
     restart: unless-stopped
 
+  payguard-audit-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.audit-worker
+    container_name: payguard-staging-audit-worker
+    env_file:
+      - .env
+    environment:
+      - DOTNET_ENVIRONMENT=Staging
+      - CONNECTIONSTRINGS__DEFAULT=Host=postgres;Port=5432;Database=${POSTGRES_DB:-payguard};Username=${POSTGRES_USER:-payguard};Password=${POSTGRES_PASSWORD:-payguard_staging};Pooling=true
+      - ImmuDb__BaseUrl=http://immudb:8080
+      - ImmuDb__Username=${IMMUDB_USER:-immudb}
+      - ImmuDb__Password=${IMMUDB_PASSWORD:-payguard_staging}
+      - ImmuDb__Database=${IMMUDB_DATABASE:-audit_db}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      immudb:
+        condition: service_started
+    restart: unless-stopped
+
   payguard-api:
     build:
       context: .

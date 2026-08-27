@@ -32,7 +32,8 @@ public static class DependencyInjection
         services.AddScoped<ErrorEventsService>();
         // SINGLETON: the session token is cached per-instance, so scoped registration
         // would re-run session open + CREATE TABLE on every request.
-        services.AddSingleton<ImmuDbAuditService>();
+        // ImmuDbAuditService is hosted by the dedicated PayGuard.AuditWorker process.
+        // APIs only persist audit rows and enqueue immutable delivery work.
         services.AddScoped<AuditExportService>();
 
         // Register the AdapterConfigurationProvider as a singleton global service.

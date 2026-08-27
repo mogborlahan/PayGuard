@@ -105,6 +105,25 @@ services:
       - asterisk_spool:/var/spool/asterisk   # IVR lab: lets the admin "Test" button queue calls too
     restart: unless-stopped
 
+  payguard-audit-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.audit-worker
+    container_name: payguard-audit-worker
+    env_file:
+      - .env
+    environment:
+      - DOTNET_ENVIRONMENT=Development
+      - CONNECTIONSTRINGS__DEFAULT=Host=shared-postgres;Port=5432;Database=payguard;Username=payguard;Password=payguard_dev;Pooling=true
+      - ImmuDb__BaseUrl=http://immudb:8080
+      - ImmuDb__Username=${IMMUDB_USER:-immudb}
+      - ImmuDb__Password=${IMMUDB_PASSWORD:-immudb_dev}
+      - ImmuDb__Database=${IMMUDB_DATABASE:-audit_db}
+    depends_on:
+      immudb:
+        condition: service_started
+    restart: unless-stopped
+
   payguard-web:
     build:
       context: .

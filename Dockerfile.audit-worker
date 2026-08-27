@@ -1,0 +1,20 @@
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /src
+
+COPY Directory.Build.props Directory.Packages.props PayGuard.slnx ./
+COPY src/PayGuard.Shared/PayGuard.Shared.csproj src/PayGuard.Shared/
+COPY src/PayGuard.Admin/PayGuard.Admin.csproj src/PayGuard.Admin/
+COPY src/PayGuard.AuditWorker/PayGuard.AuditWorker.csproj src/PayGuard.AuditWorker/
+RUN dotnet restore src/PayGuard.AuditWorker/PayGuard.AuditWorker.csproj
+
+COPY src/PayGuard.Shared src/PayGuard.Shared
+COPY src/PayGuard.Admin src/PayGuard.Admin
+COPY src/PayGuard.AuditWorker src/PayGuard.AuditWorker
+RUN dotnet publish src/PayGuard.AuditWorker/PayGuard.AuditWorker.csproj -c Release -o /app --no-restore
+
+FROM mcr.microsoft.com/dotnet/runtime:10.0 AS runtime
+WORKDIR /app
+COPY --from=build /app .
+RUN useradd -r -s /bin/false payguard && chown -R payguard:payguard /app
+USER payguard
+ENTRYPOINT ["dotnet", "PayGuard.AuditWorker.dll"]

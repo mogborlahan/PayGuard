@@ -139,7 +139,6 @@ public class AuditLoggingMiddleware
         {
             using var scope = scopeFactory.CreateScope();
             var repository = scope.ServiceProvider.GetRequiredService<AdminRepository>();
-            var immudb = scope.ServiceProvider.GetRequiredService<ImmuDbAuditService>();
 
             // Mask PII before persisting to audit log — applied to action and entityId
             // as well as details, so identifiers (e.g. phone-number-keyed entity IDs)
@@ -159,8 +158,8 @@ public class AuditLoggingMiddleware
 
             await repository.AddAuditLogAsync(log);
 
-            // immudb immutable audit (secondary, tamper-proof)
-            _ = immudb.WriteAuditAsync(actorId, maskedAction, entityType, maskedEntityId, maskedDetails);
+            // The repository transaction durably enqueues immutable delivery work.
+            // A dedicated worker delivers it to immudb after this request completes.
         }
         catch (Exception ex)
         {

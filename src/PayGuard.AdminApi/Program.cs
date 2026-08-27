@@ -103,31 +103,40 @@ builder.Services.AddControllers(options =>
     options.Filters.Add<MustChangePasswordFilter>();
 });
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen(options =>
+if (!builder.Environment.IsProduction())
 {
-    options.SwaggerDoc("v1", new()
+    builder.Services.AddSwaggerGen(options =>
     {
-        Title = "PayGuard Admin API", Version = "v1",
-        Description = "Internal admin API for PayGuard escrow platform",
-        Contact = new() { Name = "PayGuard Admin", Email = "admin@payguard.com" }
+        options.SwaggerDoc("v1", new()
+        {
+            Title = "PayGuard Admin API", Version = "v1",
+            Description = "Internal admin API for PayGuard escrow platform",
+            Contact = new() { Name = "PayGuard Admin", Email = "admin@payguard.com" }
+        });
+        options.AddServer(new Microsoft.OpenApi.OpenApiServer { Url = "http://localhost:5002", Description = "Local development" });
+        options.AddSecurityDefinition("Bearer", new Microsoft.OpenApi.OpenApiSecurityScheme
+        {
+            Name = "Authorization", In = Microsoft.OpenApi.ParameterLocation.Header,
+            Type = Microsoft.OpenApi.SecuritySchemeType.Http, Scheme = "bearer",
+            BearerFormat = "JWT",
+            Description = "Enter your admin JWT token from /api/admin/auth/login"
+        });
+        options.AddSecurityRequirement(doc => new Microsoft.OpenApi.OpenApiSecurityRequirement
+        {
+            { new Microsoft.OpenApi.OpenApiSecuritySchemeReference("Bearer"), new List<string>() }
+        });
     });
-    options.AddServer(new Microsoft.OpenApi.OpenApiServer { Url = "http://localhost:5002", Description = "Local development" });
-    options.AddSecurityDefinition("Bearer", new Microsoft.OpenApi.OpenApiSecurityScheme
-    {
-        Name = "Authorization", In = Microsoft.OpenApi.ParameterLocation.Header,
-        Type = Microsoft.OpenApi.SecuritySchemeType.Http, Scheme = "bearer",
-        BearerFormat = "JWT",
-        Description = "Enter your admin JWT token from /api/admin/auth/login"
-    });
-    options.AddSecurityRequirement(doc => new Microsoft.OpenApi.OpenApiSecurityRequirement
-    {
-        { new Microsoft.OpenApi.OpenApiSecuritySchemeReference("Bearer"), new List<string>() }
-    });
-});
+}
 
-var jwtSecret = builder.Configuration["Jwt:Secret"]!;
-if (string.IsNullOrEmpty(jwtSecret) || jwtSecret.Length < 32)
-    Log.Warning("JWT Secret is missing or too short. Set Jwt:Secret in configuration.");
+var jwtSecret = builder.Configuration["Jwt:Secret"] ?? string.Empty;
+const string placeholderSecret = "replace-with-your-super-secret-key-at-least-32-characters";
+if (string.IsNullOrEmpty(jwtSecret) || jwtSecret.Length < 32 ||
+    string.Equals(jwtSecret, placeholderSecret, StringComparison.OrdinalIgnoreCase))
+{
+    Log.Fatal("JWT Secret is missing, too short, or still the placeholder value. Set a real secret before starting the Admin API.");
+    Log.CloseAndFlush();
+    Environment.Exit(1);
+}
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>

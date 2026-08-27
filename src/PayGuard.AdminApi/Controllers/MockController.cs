@@ -26,7 +26,6 @@ namespace PayGuard.AdminApi.Controllers;
 public class MockController : AdminBaseController
 {
     private readonly ConfigurationService _configService;
-    private readonly ImmuDbAuditService _immudb;
     private readonly AdminService _adminService;
     private readonly EscrowService _escrowService;
     private readonly DeliveryService _deliveryService;
@@ -37,7 +36,6 @@ public class MockController : AdminBaseController
 
     public MockController(
         ConfigurationService configService,
-        ImmuDbAuditService immudb,
         AdminService adminService,
         EscrowService escrowService,
         DeliveryService deliveryService,
@@ -47,7 +45,6 @@ public class MockController : AdminBaseController
         ILogger<MockController> logger)
     {
         _configService = configService;
-        _immudb = immudb;
         _adminService = adminService;
         _escrowService = escrowService;
         _deliveryService = deliveryService;
@@ -845,7 +842,7 @@ public class MockController : AdminBaseController
             adminId, action, entityType, entityId, details));
 
         // immudb immutable audit log (fire-and-forget, never blocks response)
-        _ = _immudb.WriteAuditAsync(adminId, action, entityType, entityId, details);
+        // Audit persistence enqueues immutable delivery work for the dedicated worker.
     }
 }
 

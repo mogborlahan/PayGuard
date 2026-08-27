@@ -46,6 +46,9 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      - name: Validate application JSON configuration
+        run: python3 scripts/validate-json-config.py
+
       # Guard: a malformed .slnx (e.g. missing quote) previously failed restore
       # with an opaque MSB4025 XML error. Fail fast with a clear message instead.
       - name: Validate solution files (XML well-formedness)
@@ -127,6 +130,9 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+
+      - name: Validate application JSON configuration
+        run: python3 scripts/validate-json-config.py
 
       # Guard: a malformed .slnx (e.g. missing quote) previously failed restore
       # with an opaque MSB4025 XML error. Fail fast with a clear message instead.

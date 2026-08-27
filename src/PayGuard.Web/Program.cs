@@ -248,7 +248,7 @@ builder.Services.AddHttpClient("VpnDetection", client =>
     client.DefaultRequestHeaders.Add("User-Agent", "PayGuard/1.0");
     client.Timeout = TimeSpan.FromSeconds(5);
 });
-builder.Services.AddHttpClient("ImmuDb", client => { client.Timeout = TimeSpan.FromSeconds(5); });
+
 // SignalR core services must ALWAYS be registered (hubs are mapped unconditionally).
 builder.Services.AddSignalR();
 

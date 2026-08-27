@@ -76,6 +76,28 @@ namespace PayGuard.Admin.Migrations
                     b.ToTable("approval_requests", "admin");
                 });
 
+            modelBuilder.Entity("PayGuard.Admin.Domain.ImmutableAuditOutbox", b =>
+                {
+                    b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
+                    b.Property<Guid>("ActorId").HasColumnType("uuid");
+                    b.Property<Guid>("AuditLogId").HasColumnType("uuid");
+                    b.Property<int>("AttemptCount").HasColumnType("integer");
+                    b.Property<string>("Action").IsRequired().HasMaxLength(100).HasColumnType("character varying(100)");
+                    b.Property<DateTime?>("ClaimedAtUtc").HasColumnType("timestamp with time zone");
+                    b.Property<DateTime>("CreatedAt").HasColumnType("timestamp with time zone");
+                    b.Property<string>("Details").HasMaxLength(2000).HasColumnType("character varying(2000)");
+                    b.Property<DateTime?>("DeliveredAtUtc").HasColumnType("timestamp with time zone");
+                    b.Property<string>("EntityId").IsRequired().HasMaxLength(100).HasColumnType("character varying(100)");
+                    b.Property<string>("EntityType").IsRequired().HasMaxLength(50).HasColumnType("character varying(50)");
+                    b.Property<string>("LastError").HasMaxLength(2000).HasColumnType("character varying(2000)");
+                    b.Property<DateTime>("NextAttemptAtUtc").HasColumnType("timestamp with time zone");
+                    b.Property<DateTime>("UpdatedAt").HasColumnType("timestamp with time zone");
+                    b.HasKey("Id");
+                    b.HasIndex("AuditLogId").IsUnique();
+                    b.HasIndex("DeliveredAtUtc", "NextAttemptAtUtc");
+                    b.ToTable("immutable_audit_outbox", "admin");
+                });
+
             modelBuilder.Entity("PayGuard.Admin.Domain.AuditLog", b =>
                 {
                     b.Property<Guid>("Id")

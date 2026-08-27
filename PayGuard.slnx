@@ -11,6 +11,7 @@
     <Project Path="src/PayGuard.Shared/PayGuard.Shared.csproj" />
     <Project Path="src/PayGuard.Web/PayGuard.Web.csproj" />
     <Project Path="src/PayGuard.AdminApi/PayGuard.AdminApi.csproj" />
+    <Project Path="src/PayGuard.AuditWorker/PayGuard.AuditWorker.csproj" />
   </Folder>
   <Folder Name="/src/FSharp/">
     <Project Path="src/FSharp/PayGuard.EscrowEngine/PayGuard.EscrowEngine.fsproj" />

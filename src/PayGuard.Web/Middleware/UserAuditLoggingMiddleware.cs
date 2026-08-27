@@ -92,20 +92,9 @@ public class UserAuditLoggingMiddleware
             var action = $"{method} {path}";
             var details = $"HTTP {statusCode} ({sw.ElapsedMilliseconds}ms)";
 
-            // Single scope for both PostgreSQL and Immudb writes
+            // The repository transaction durably enqueues immutable delivery work.
             using var scope = scopeFactory.CreateScope();
             await WriteAuditLogAsync(scope, actorId, action, entityType, entityId, details);
-
-            try
-            {
-                var immudb = scope.ServiceProvider.GetService<ImmuDbAuditService>();
-                if (immudb is not null)
-                    await immudb.WriteAuditAsync(actorId, action, entityType, entityId, details);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Failed to write user audit entry to immudb");
-            }
         }
     }
 

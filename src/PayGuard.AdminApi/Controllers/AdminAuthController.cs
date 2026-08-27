@@ -25,16 +25,13 @@ public class AdminAuthController : Controller
 {
     private readonly AuthService _authService;
     private readonly UserManager<ApplicationUser> _userManager;
-    private readonly ImmuDbAuditService _immudb;
 
     public AdminAuthController(
         AuthService authService,
-        UserManager<ApplicationUser> userManager,
-        ImmuDbAuditService immudb)
+        UserManager<ApplicationUser> userManager)
     {
         _authService = authService;
         _userManager = userManager;
-        _immudb = immudb;
     }
 
     [AllowAnonymous]
@@ -76,10 +73,7 @@ public class AdminAuthController : Controller
                 authResult.UserId, "AdminLogin", "Auth", "",
                 $"Admin login from {HttpContext.Connection.RemoteIpAddress}"));
 
-        // immudb immutable audit (fire-and-forget, never blocks response)
-        _ = _immudb.WriteAuditAsync(
-            authResult.UserId, "AdminLogin", "Auth", "",
-            $"Admin login from {HttpContext.Connection.RemoteIpAddress}");
+        // AdminService persists the audit row and enqueues immutable delivery work.
 
         return Ok(Map(authResult) with { MustChangePassword = user.MustChangePassword });
     }
@@ -168,8 +162,7 @@ public class AdminAuthController : Controller
             new PayGuard.Admin.Application.LogAdminActionCommand(
                 userId, "AdminChangePassword", "Auth", "", "Admin changed their own password"));
 
-        _ = _immudb.WriteAuditAsync(
-            userId, "AdminChangePassword", "Auth", "", "Admin changed their own password");
+        // AdminService persists the audit row and enqueues immutable delivery work.
 
         return Ok(new { message = "Password changed successfully. Please sign in again." });
     }

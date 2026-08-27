@@ -39,6 +39,25 @@ services:
       - immudb_data:/var/lib/immudb
     restart: unless-stopped
 
+  payguard-audit-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.audit-worker
+    container_name: payguard-audit-worker
+    env_file:
+      - .env
+    environment:
+      - DOTNET_ENVIRONMENT=Production
+      - CONNECTIONSTRINGS__DEFAULT=${CONNECTIONSTRINGS__DEFAULT}
+      - ImmuDb__BaseUrl=http://immudb:8080
+      - ImmuDb__Username=${IMMUDB_USER:-immudb}
+      - ImmuDb__Password=${IMMUDB_PASSWORD:?Set IMMUDB_PASSWORD in .env}
+      - ImmuDb__Database=${IMMUDB_DATABASE:-audit_db}
+    depends_on:
+      immudb:
+        condition: service_started
+    restart: unless-stopped
+
   payguard-api:
     build:
       context: .
