@@ -1,6 +1,5 @@
 # This file is for LOCAL DEVELOPMENT only.
-# Shared infra (postgres, redis, mailpit) lives in C:\docker\docker-compose.yml
-# and is reached via the external 'shared_infra' network.
+# All infrastructure (postgres, redis, mailpit) runs inside this compose stack.
 
 services:
   rabbitmq:
@@ -68,6 +67,54 @@ services:
       - IMMUDB_PORT=3322
     restart: unless-stopped
 
+  postgres:
+    image: postgres:16-alpine
+    container_name: payguard-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-payguard}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-payguard_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-payguard}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-payguard}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: payguard-redis
+    restart: unless-stopped
+    command: redis-server --requirepass ${REDIS_PASSWORD:-payguard_dev}
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-payguard_dev}", "--raw", "incr", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: payguard-mailpit
+    restart: unless-stopped
+    ports:
+      - "${MAILPIT_SMTP_PORT:-1025}:1025"   # SMTP sink
+      - "${MAILPIT_UI_PORT:-8025}:8025"     # Web UI
+    volumes:
+      - mailpit_data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:8025/readyz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
   payguard-admin-api:
     build:
       context: .
@@ -79,8 +126,8 @@ services:
       - .env
     environment:
       - ASPNETCORE_ENVIRONMENT=Development
-      - CONNECTIONSTRINGS__DEFAULT=Host=shared-postgres;Port=5432;Database=payguard;Username=payguard;Password=payguard_dev;Pooling=true
-      - CONNECTIONSTRINGS__REDIS=shared-redis:6379,password=payguard_dev,abortConnect=False
+      - CONNECTIONSTRINGS__DEFAULT=Host=postgres;Port=5432;Database=payguard;Username=payguard;Password=payguard_dev;Pooling=true
+      - CONNECTIONSTRINGS__REDIS=redis:6379,password=payguard_dev,abortConnect=False
       - CONNECTIONSTRINGS__RABBITMQ=amqp://payguard:payguard_dev@rabbitmq:5672
       # Immutable audit store — must point at the immudb SERVICE name (not localhost,
       # which inside a container is the API itself). REST API lives on the web port 8080.
@@ -93,6 +140,12 @@ services:
       - ASTERISK__SPOOLDIRECTORY=/var/spool/asterisk/outgoing   # IVR lab: shared .call spool
       - ASTERISK__DEFAULTENDPOINT=rider-phone
     depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
       immudb:
         condition: service_started
     healthcheck:
@@ -114,12 +167,15 @@ services:
       - .env
     environment:
       - DOTNET_ENVIRONMENT=Development
-      - CONNECTIONSTRINGS__DEFAULT=Host=shared-postgres;Port=5432;Database=payguard;Username=payguard;Password=payguard_dev;Pooling=true
+      - Database__ApplyMigrationsOnStartup=true
+      - CONNECTIONSTRINGS__DEFAULT=Host=postgres;Port=5432;Database=payguard;Username=payguard;Password=payguard_dev;Pooling=true
       - ImmuDb__BaseUrl=http://immudb:8080
       - ImmuDb__Username=${IMMUDB_USER:-immudb}
       - ImmuDb__Password=${IMMUDB_PASSWORD:-immudb_dev}
       - ImmuDb__Database=${IMMUDB_DATABASE:-audit_db}
     depends_on:
+      postgres:
+        condition: service_healthy
       immudb:
         condition: service_started
     restart: unless-stopped
@@ -136,8 +192,8 @@ services:
       - .env
     environment:
       - ASPNETCORE_ENVIRONMENT=Development
-      - CONNECTIONSTRINGS__DEFAULT=Host=shared-postgres;Port=5432;Database=payguard;Username=payguard;Password=payguard_dev;Pooling=true
-      - CONNECTIONSTRINGS__REDIS=shared-redis:6379,password=payguard_dev,abortConnect=False
+      - CONNECTIONSTRINGS__DEFAULT=Host=postgres;Port=5432;Database=payguard;Username=payguard;Password=payguard_dev;Pooling=true
+      - CONNECTIONSTRINGS__REDIS=redis:6379,password=payguard_dev,abortConnect=False
       - CONNECTIONSTRINGS__RABBITMQ=amqp://payguard:payguard_dev@rabbitmq:5672
       # Immutable audit store — must point at the immudb SERVICE name (not localhost).
       - ImmuDb__BaseUrl=http://immudb:8080
@@ -149,7 +205,7 @@ services:
       - MINIO__ACCESSKEY=payguard
       - MINIO__SECRETKEY=payguard_dev
       - MINIO__USESSL=false
-      - MAILPIT__HOST=shared-mailpit     # Shared dev email capture (SMTP 1025, UI http://localhost:8025)
+      - MAILPIT__HOST=mailpit     # Local dev email capture (SMTP 1025, UI http://localhost:8025)
       - MAILPIT__PORT=1025
       - ASTERISK__SPOOLDIRECTORY=/var/spool/asterisk/outgoing   # IVR lab: shared .call spool
       - ASTERISK__DEFAULTENDPOINT=rider-phone
@@ -161,6 +217,10 @@ services:
       - ASTERISK__ARI__PASSWORD=payguard_ari_dev
       - ASTERISK__ARI__APP=payguard
     depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
       rabbitmq:
         condition: service_healthy
       minio:
@@ -202,26 +262,25 @@ services:
     restart: unless-stopped
 
   # Adminer — lightweight browser-based database admin UI
-  # Open http://localhost:8888, select "PostgreSQL", server=shared-postgres, user=payguard, pass=payguard_dev, db=payguard
+  # Open http://localhost:8888, select "PostgreSQL", server=postgres, user=payguard, pass=payguard_dev, db=payguard
   adminer:
     image: adminer:latest
     container_name: payguard-adminer
     ports:
       - "8888:8080"
     environment:
-      ADMINER_DEFAULT_SERVER: shared-postgres
+      ADMINER_DEFAULT_SERVER: postgres
       ADMINER_DESIGN: dracula
     depends_on:
-      - payguard-web
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:
+  postgres_data:
+  redis_data:
+  mailpit_data:
   rabbitmq_data:
   minio_data:
   immudb_data:
   asterisk_spool:
-
-networks:
-  default:
-    name: shared_infra
-    external: true

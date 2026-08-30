@@ -1,5 +1,3 @@
-version: "3.9"
-
 # Production Docker Compose for PayGuard.
 # This compose file deploys ONLY the PayGuard API container — it does NOT
 # start local Postgres/Redis/RabbitMQ/MinIO because those are cloud-hosted
@@ -48,6 +46,7 @@ services:
       - .env
     environment:
       - DOTNET_ENVIRONMENT=Production
+      - Database__ApplyMigrationsOnStartup=false
       - CONNECTIONSTRINGS__DEFAULT=${CONNECTIONSTRINGS__DEFAULT}
       - ImmuDb__BaseUrl=http://immudb:8080
       - ImmuDb__Username=${IMMUDB_USER:-immudb}
