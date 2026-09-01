@@ -4,6 +4,32 @@
 
 ---
 
+## Session 2026-09-01 — Test-gate unblocking (SignalR crash + parallel flakes) + KYC validation toasts → notice modal
+
+### Completed this session
+
+- **Pre-push hook gate unblocked — no more `SKIP_PAYGUARD_VERIFY=1` bypass.**
+  - **Root-caused the SignalR test-host crash** that aborted the pre-push full `dotnet test PayGuard.slnx`: both `PayGuard.Web/Program.cs` and `PayGuard.AdminApi/Program.cs` called `Environment.Exit(1)` **unconditionally** when `Jwt:Secret` was missing/too-short/placeholder. When a `WebApplicationFactory` test host (e.g. `tests/PayGuard.SignalR.Tests`) boots from a working dir where the repo `.env` isn't resolved, `Jwt:Secret` is null → the process hard-exits mid-test → "active test run was aborted: Test host process crashed". `ProductionCredentialValidator.Validate` was NOT the culprit (it correctly returns `true` for non-Production).
+  - **Fix (`d1dcfa5`):** the JWT-secret fail-fast is now gated behind `builder.Environment.IsProduction()` — non-production logs a `Warning` and continues; production still hard-exits. Applied to both hosts (`PayGuard.Web/Program.cs:142-155`, `PayGuard.AdminApi/Program.cs:141-149`).
+  - **Root-caused the Web.Tests parallel flake** that intermittently blocked push (`SubmitDocument_WithAuth_ReturnsOk` → 503 `INTERNAL_ERROR` + `KycDocumentExpiryServiceTests` → `InvalidOperationException: A second operation was started on this context instance`). Both are EF InMemory DbContext races under xUnit's cross-class parallel execution: the single shared `CustomWebApplicationFactory` serves many concurrent HTTP requests (request timeout → middleware 503), and the expiry service's background worker contends with the test's polling loop on one shared context.
+  - **Fix (`f810b3e`):** disabled xUnit test-collection parallelization for `PayGuard.Web.Tests` via `tests/PayGuard.Web.Tests/AssemblyInfo.cs` (`[assembly: CollectionBehavior(DisableTestParallelization = true)]`). A suite sharing one `WebApplicationFactory` is fundamentally not safe to run collections in parallel; serializing makes the full gate deterministic without masking real regressions. Verified: Web.Tests 288 passed across 6 consecutive runs; full `dotnet test PayGuard.slnx` green (0 failed across 9 assemblies).
+  - **Pushed without the bypass** — the pre-push hook (restore → `dotnet build -p:TreatWarningsAsErrors=true` → `dotnet test PayGuard.slnx`) passed; `c8f1b6d..f810b3e` reached `origin/main`.
+
+- **KYC validation `Alert.alert`s → bottom-anchored notice modal (submodule `374d4f7`, parent `7c38a39`).** The remaining native toasts in `KycScreen.tsx` now render through the reusable bottom sheet, completing the earlier `babe20e` conversion: BVN consent → "Authorization required", BVN 11-digit → "Error", BVN API error, bank consent → "Authorization required", account 10-digit → "Error", bank API error. All use `type: 'error'`; the now-unused `Alert` import was removed. Typecheck + eslint clean (0 errors; only 2 pre-existing inline-style warnings on the disabled-button opacity).
+
+### Follow-ups (open)
+
+- **On-device verification (low priority, needs an Expo EAS/dev build):** confirm the Escrow FAB → KYC routing + the backend 403 gate end-to-end.
+- Carry-over open items from prior sessions (partial-migration table gaps, `AddVirtualAccounts` migration integrity, orphaned history row, Kobo decision, telephony credentials, run `scripts/validate-production-readiness.sh` on prod).
+
+### Commit refs
+- parent `d1dcfa5` — fix(build): stop hard-exiting test host on missing JWT secret in non-production
+- parent `f810b3e` — test(web): serialize Web.Tests to fix shared-factory parallel flakes
+- mobile `374d4f7` — fix(mobile): replace remaining KYC validation Alert.alert with notice modal
+- parent `7c38a39` — chore(mobile): bump submodule for KYC notice-modal conversion
+
+---
+
 ## Session 2026-09-01 — Escrow payment-link KYC gating + KYC toasts to bottom modals
 
 ### Completed this session
@@ -23,8 +49,8 @@
 ### Follow-ups
 
 - **Todo: verify Escrow FAB → KYC routing + backend 403 gate end-to-end on a device** (Expo EAS / dev build) once built.
-- **Todo: resolve pre-existing SignalR test-host crash** (`tests/PayGuard.SignalR.Tests`) so the pre-push hook can run the full `dotnet test PayGuard.slnx` again without the `SKIP_PAYGUARD_VERIFY=1` bypass.
-- **Todo: verify whether the OTHER validation `Alert.alert`s in `KycScreen.tsx`** (consent, BVN digits, account digits, API errors) should also be converted to the bottom notice for full UX consistency (currently out of scope).
+- **Todo: resolve pre-existing SignalR test-host crash** (`tests/PayGuard.SignalR.Tests`) so the pre-push hook can run the full `dotnet test PayGuard.slnx` again without the `SKIP_PAYGUARD_VERIFY=1` bypass. — ~~open~~ ✅ **DONE** (see top session: `d1dcfa5` + `f810b3e`; pushed without bypass).
+- **Todo: verify whether the OTHER validation `Alert.alert`s in `KycScreen.tsx`** (consent, BVN digits, account digits, API errors) should also be converted to the bottom notice for full UX consistency (currently out of scope). — ~~open~~ ✅ **DONE** (see top session: mobile `374d4f7`).
 
 ---
 
