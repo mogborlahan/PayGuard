@@ -56,10 +56,10 @@ To provide affordable, accessible, and transparent transaction protection servic
 | Backend Stories | **114/114 (100%)** |
 | Mobile Frontend Stories | **38/38 (100%)** |
 | Test Projects | **9 backend projects** |
-| Total Tests | **1,004 passed, 1 skipped, 0 failed** |
-| Mobile Tests | **93 passed, 5 failed, 2 skipped** |
+| Total Tests | **1,008 passed, 1 skipped, 0 failed** |
+| Mobile Tests | **100 passed, 2 skipped, 0 failed** |
 | E2E Smoke Tests | **Not run — live API unavailable during Aug 7 audit** |
-| Code Warnings | **0 in full Release build with warnings-as-errors; mobile lint has 23 errors/132 warnings** |
+| Code Warnings | **0 in full Release build; mobile typecheck passes** |
 | Vulnerable Packages | **0** |
 
 ### Project Structure

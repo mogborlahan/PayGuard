@@ -68,10 +68,14 @@ src/FSharp/PayGuard.Fraud/        → F# risk evaluation engine
 
 | Table | Description | Key Columns |
 |-------|-------------|-------------|
-| `audit_logs` | Admin action audit | `AdminId`, `Action`, `EntityType`, `EntityId`, `Details`, `CreatedAt` |
+| `audit_logs` | Admin action audit | `AdminId`, `Action`, `EntityType`, `EntityId`, `Details`, `CreatedAt`, `ActorType`, `PreviousHash`, `RecordHash` (hash-chaining for tamper detection) |
 | `system_configurations` | Key-value config store | `Key` (unique), `Value`, `Description`, `UpdatedAt`, `Version` |
-| `system_configuration_history` | Config change history | `SystemConfigurationId`, `OldValue`, `NewValue`, `ChangedBy`, `ApprovalStatus` |
+| `system_configuration_history` | Config change history | `Key`, `OldValueMasked`, `NewValueMasked`, `ChangedBy`, `ChangedAt`, `Reason`, `Action`, `NewVersion`, `ApprovalStatus` |
 | `approval_requests` | Pending approval queue | `RequestType`, `TransactionId`, `Amount`, `Status` |
+| `break_glass_access` | Break-glass access requests | `RequestedBy`, `Aspect`, `Reason`, `Status`, `ExpiresAt`, `IsDrill` |
+| `error_events` | Structured error/exception events | `Source`, `Category`, `Severity`, `Message`, `CorrelationId`, `IsResolved` |
+| `immutable_audit_outbox` | Durable immutable-audit queue (drained by the audit worker) | `AuditLogId`, `ActorId`, `Action`, `AttemptCount`, `NextAttemptAtUtc`, `ClaimedAtUtc`, `DeliveredAtUtc`, `LastError` |
+| `immutable_audit_worker_heartbeat` | Audit-worker health evidence | `Id` (identity-by-default), `LastSeenAtUtc`, `ProcessedCount`, `DeliveredCount`, `FailedCount`, `LastError` |
 
 ### 2.5 Other Schemas
 
@@ -361,12 +365,15 @@ Runtime-switchable multi-provider pattern via `IAdapterSelector<T>`:
 | `ConfigChangeListenerService` | Real-time | Listen for Redis pub/sub config changes |
 | `TransactionEventConsumer` | Real-time | Consume and process RabbitMQ events |
 | `TransactionCancelledLinkConsumer` | Real-time | On `transaction.cancelled`, cancel the linked payment link (covers background auto-cancels that bypass the controller) |
+| `ImmutableAuditOutboxWorker` (dedicated `payguard-audit-worker` process) | Continuous (5s idle poll) | Polls `admin.immutable_audit_outbox` (`FOR UPDATE SKIP LOCKED`, ≤50 rows/batch, stale-claim + retry backoff), writes immutable audit entries to immudb, and maintains an `admin.immutable_audit_worker_heartbeat` row (`LastSeenAtUtc` + processed/delivered/failed counters). Opts into applying `AdminDbContext` migrations at startup when `Database__ApplyMigrationsOnStartup=true` |
 
 ### 8.1 On-Demand Infrastructure Services
 
 | Service | Description |
 |---------|-------------|
 | `EscrowRuleOverrideService` | Admin-overridable state transitions checked before all 12 F# engine transition methods |
+
+The immutable audit pipeline is split between the API (`PayGuard.Web` / `PayGuard.AdminApi`), which enqueue immutable audit rows into `admin.immutable_audit_outbox`, and the dedicated `payguard-audit-worker` process, which drains that outbox into immudb. This removes fire-and-forget writes from the request path and provides durable delivery state plus a heartbeat for operations monitoring.
 
 ---
 

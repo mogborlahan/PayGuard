@@ -105,3 +105,10 @@
 - ✅ Post-deploy credential rotation — `scripts/rotate-credentials.sh`
 - ✅ Message-writing enforcement — `scripts/lint-error-messages.py` + `ErrorCatalogMessageWritingTests`
 - ✅ (Session 7.5 recap) Verifiable audit export + retention — `AuditExportService`, `GET /audit-logs/export|verify-chain|retention`, PII masking in `action`/`entityId`, append-only enforcement tests, `scripts/refresh-staging.sh`
+
+### Session 9 — Durable immutable-audit outbox + dedicated worker (Sep 1, 2026)
+- ✅ Immutable-audit delivery is now a durable PostgreSQL outbox (`admin.immutable_audit_outbox`) drained by a dedicated `payguard-audit-worker` process (Fire-and-forget removed from the request path).
+- ✅ Worker uses `FOR UPDATE SKIP LOCKED` claiming (≤50/batch), stale-claim recovery, retry backoff, and per-row delivery state (`ClaimedAtUtc`/`DeliveredAtUtc`/`LastError`, `AttemptCount`).
+- ✅ Durable delivery/health evidence — `admin.immutable_audit_worker_heartbeat` row (`LastSeenAtUtc`, `ProcessedCount`, `DeliveredCount`, `FailedCount`) plus `WorkerMetrics` for operational monitoring.
+- ✅ Admin schema fully migration-aligned: `AddImmutableAuditOutbox`, `AddImmutableAuditWorkerHeartbeat`, and the idempotent `AddP2AdminSchema` migration (adds `RecordHash`/`PreviousHash`/`ActorType` to `audit_logs`, `break_glass_access`, `error_events`, heartbeat identity) — verified in the running Compose stack 2026-09-01.
+- ✅ Verification scripts shipped: `scripts/verify-audit-outbox.sql`, `scripts/verify-audit-worker-claims.sql`; production-config gate `scripts/validate-production-config.py` + one-shot migration `scripts/apply-migrations.sh`.

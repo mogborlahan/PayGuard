@@ -368,12 +368,6 @@ builder.Services.AddSingleton<IAdapterSelector<IEmailService>>(sp =>
         });
 });
 
-builder.Services.AddAuthentication(options =>
-{
-    options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
-    options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
-});
-
 var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())
@@ -746,15 +740,15 @@ using (var scope = app.Services.CreateScope())
 
         await adminCtx.Database.ExecuteSqlRawAsync(@"
             CREATE TABLE IF NOT EXISTS admin.system_configuration_history (
-                ""Id"" uuid NOT NULL, ""SystemConfigurationId"" uuid NOT NULL,
-                ""Key"" character varying(100) NOT NULL, ""OldValue"" text, ""NewValue"" text NOT NULL,
-                ""ChangedBy"" uuid NOT NULL, ""ChangeReason"" character varying(500),
+                ""Id"" uuid NOT NULL, ""Key"" character varying(100) NOT NULL,
+                ""OldValueMasked"" character varying(2000), ""NewValueMasked"" character varying(2000),
+                ""ChangedBy"" uuid NOT NULL, ""ChangedAt"" timestamp with time zone NOT NULL,
+                ""Reason"" character varying(1000) NOT NULL, ""Action"" character varying(50) NOT NULL,
+                ""NewVersion"" integer NOT NULL,
                 ""ApprovalStatus"" integer NOT NULL DEFAULT 0, ""ApprovedBy"" uuid, ""ApprovedAt"" timestamp with time zone,
-                ""CreatedAt"" timestamp with time zone NOT NULL,
-                PRIMARY KEY (""Id""),
-                CONSTRAINT FK_config_history_configs_SystemConfigurationId FOREIGN KEY (""SystemConfigurationId"") REFERENCES admin.system_configurations(""Id"") ON DELETE CASCADE)");
+                PRIMARY KEY (""Id""))");
         await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_system_configuration_history_Key ON admin.system_configuration_history (""Key"")");
-        await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_system_configuration_history_CreatedAt ON admin.system_configuration_history (""CreatedAt"")");
+        await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_system_configuration_history_ChangedAt ON admin.system_configuration_history (""ChangedAt"")");
         await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_system_configuration_history_ApprovalStatus ON admin.system_configuration_history (""ApprovalStatus"")");
 
         await adminCtx.Database.ExecuteSqlRawAsync(@"
@@ -805,6 +799,26 @@ using (var scope = app.Services.CreateScope())
         await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_error_events_CreatedAt ON admin.error_events (""CreatedAt"")");
         await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_error_events_IsResolved ON admin.error_events (""IsResolved"")");
         await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_error_events_CorrelationId ON admin.error_events (""CorrelationId"")");
+
+        // Immutable audit outbox + worker heartbeat (mirrors AddImmutableAuditOutbox / AddImmutableAuditWorkerHeartbeat migrations)
+        await adminCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE TABLE IF NOT EXISTS admin.immutable_audit_outbox (
+                ""Id"" uuid NOT NULL, ""AuditLogId"" uuid NOT NULL, ""ActorId"" uuid NOT NULL,
+                ""Action"" character varying(100) NOT NULL, ""EntityType"" character varying(50) NOT NULL,
+                ""EntityId"" character varying(100) NOT NULL, ""Details"" character varying(2000),
+                ""AttemptCount"" integer NOT NULL, ""NextAttemptAtUtc"" timestamp with time zone NOT NULL,
+                ""ClaimedAtUtc"" timestamp with time zone, ""DeliveredAtUtc"" timestamp with time zone,
+                ""LastError"" character varying(2000), ""CreatedAt"" timestamp with time zone NOT NULL,
+                ""UpdatedAt"" timestamp with time zone NOT NULL,
+                PRIMARY KEY (""Id""))");
+        await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE UNIQUE INDEX IF NOT EXISTS IX_immutable_audit_outbox_AuditLogId ON admin.immutable_audit_outbox (""AuditLogId"")");
+        await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_immutable_audit_outbox_DeliveredAtUtc_NextAttemptAtUtc ON admin.immutable_audit_outbox (""DeliveredAtUtc"", ""NextAttemptAtUtc"")");
+        await adminCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE TABLE IF NOT EXISTS admin.immutable_audit_worker_heartbeat (
+                ""Id"" integer NOT NULL, ""LastSeenAtUtc"" timestamp with time zone NOT NULL,
+                ""ProcessedCount"" bigint NOT NULL, ""DeliveredCount"" bigint NOT NULL,
+                ""FailedCount"" bigint NOT NULL, ""LastError"" character varying(2000),
+                PRIMARY KEY (""Id""))");
         Log.Information("Admin tables bootstrapped");
     }
     catch (Exception ex) { Log.Warning(ex, "Could not bootstrap admin tables"); }

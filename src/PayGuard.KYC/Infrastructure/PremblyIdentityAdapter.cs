@@ -586,7 +586,10 @@ public class PremblyIdentityAdapter : IIdentityVendorAdapter
             AccountName: p.FullName(),
             BankCode: bankCode,
             VerificationReference: $"MOCK-BANK-{Guid.NewGuid():N}"[..20],
-            ErrorMessage: null);
+            ErrorMessage: null)
+        {
+            IsMock = true,
+        };
     }
 
     public async Task<BankAccountVerificationResult> VerifyBankAccountAsync(string accountNumber, string bankCode, CancellationToken ct = default)

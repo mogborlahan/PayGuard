@@ -175,16 +175,22 @@ public static class DependencyInjection
             return factory.CreateConnectionAsync()
                 .GetAwaiter().GetResult();
         });
-        // Primary event bus: RabbitMQ
-        services.AddSingleton<IEventBus, RabbitMqEventBus>();
-
-        // Backup event bus: InMemoryEventBus (for development or when RabbitMQ is down)
-        services.AddSingleton<InMemoryEventBus>();
-        services.TryAddSingleton<IEventBus>(sp => sp.GetRequiredService<InMemoryEventBus>());
-
-        // Mock event bus (for testing — logs events but does not publish)
-        services.AddSingleton<MockEventBus>();
-        services.TryAddSingleton<IEventBus>(sp => sp.GetRequiredService<MockEventBus>());
+        // RabbitMQ is the only production event transport. The in-memory and mock buses
+        // are intentionally not registered here; tests replace IEventBus explicitly.
+        var eventBusMode = configuration["EventBus:Mode"] ?? "rabbitmq";
+        if (!eventBusMode.Equals("rabbitmq", StringComparison.OrdinalIgnoreCase))
+        {
+            services.AddSingleton<IEventBus>(sp =>
+                eventBusMode.Equals("mock", StringComparison.OrdinalIgnoreCase)
+                    ? sp.GetRequiredService<MockEventBus>()
+                    : sp.GetRequiredService<InMemoryEventBus>());
+            services.AddSingleton<InMemoryEventBus>();
+            services.AddSingleton<MockEventBus>();
+        }
+        else
+        {
+            services.AddSingleton<IEventBus, RabbitMqEventBus>();
+        }
 
         // Background services
         services.AddHostedService<TransactionAutoCancelService>();

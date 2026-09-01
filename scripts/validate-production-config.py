@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+import os
+import sys
+
+errors = []
+def required(name):
+    value = os.getenv(name, "").strip()
+    if not value or value.lower().startswith(("your_", "test_", "change", "path/to")):
+        errors.append(f"{name} must contain a real production value")
+
+for key in (
+    "ConnectionStrings__Default",
+    "ConnectionStrings__Redis",
+    "ConnectionStrings__RabbitMQ",
+    "Jwt__Secret",
+    "Paystack__SecretKey",
+    "Prembly__SecretKey",
+    "PiiEncryption__Key",
+    "IMMUDB_PASSWORD",
+):
+    required(key)
+
+if os.getenv("PiiEncryption__Key", "").strip() and len(os.getenv("PiiEncryption__Key", "").strip()) != 64:
+    errors.append("PiiEncryption__Key must be exactly 64 hex characters")
+
+if os.getenv("EventBus__Mode", "rabbitmq").lower() != "rabbitmq":
+    errors.append("EventBus__Mode must be rabbitmq in production")
+
+if os.getenv("Database__ApplyMigrationsOnStartup", "false").lower() == "true":
+    errors.append("Database__ApplyMigrationsOnStartup must be false for API production deployments")
+
+if errors:
+    print("Production configuration validation failed:")
+    print("\n".join(f"- {error}" for error in errors))
+    sys.exit(1)
+
+print("Production configuration validation passed")

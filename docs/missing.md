@@ -221,7 +221,7 @@
 | Mobile app screens | ✅ **Exists** | React Native screens in `src/PayGuard.Mobile/src/screens/`. Documented in SYSTEM_AS_BUILT.md |
 | Admin app | ✅ **Exists** | Single-page HTML/JS app in `src/PayGuard.AdminApi/wwwroot/admin/` |
 | Background jobs | ✅ **Exists** | SYSTEM_AS_BUILT.md §8 — 12+ background jobs with schedule and description |
-| Testing strategy | ✅ **Exists, with current failures documented** | 1,004 backend tests passed and 1 skipped in the latest full run; mobile has 5 Jest failures and 23 ESLint errors. E2E smoke tests were not live-verified. See `PROJECT_HEALTH_AUDIT.md` and `SYSTEM_AS_BUILT.md` §12 |
+| Testing strategy | ✅ **Exists, with current failures documented** | 1,008 backend tests passed and 1 skipped in the latest full run; mobile has 100 Jest tests passing and 2 skipped. Live E2E smoke tests remain deployment-dependent. See `PROJECT_HEALTH_AUDIT.md` and `SYSTEM_AS_BUILT.md` §12 |
 | Security practices | ✅ **Exists** | SYSTEM_AS_BUILT.md §11 — 11 security practices documented |
 | Known gaps & TODOs | ✅ **Exists** | SYSTEM_AS_BUILT.md §14 — comprehensive gap list with file references |
 

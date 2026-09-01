@@ -38,11 +38,11 @@ public class TransactionEventConsumerTests
         await consumer.StartAsync(CancellationToken.None);
         await Task.Delay(200);
 
+        await consumer.StopAsync(CancellationToken.None);
+
         _connection.Verify(c => c.CreateChannelAsync(
             It.IsAny<CreateChannelOptions?>(), It.IsAny<CancellationToken>()),
             Times.AtLeast(2));
-
-        await consumer.StopAsync(CancellationToken.None);
     }
 
     [Fact]

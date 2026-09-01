@@ -130,7 +130,10 @@ public class MockIdentityAdapter : IIdentityVendorAdapter
             AccountName: p.FullName(),
             BankCode: bankCode,
             VerificationReference: $"MOCK-BANK-{Guid.NewGuid():N}",
-            ErrorMessage: null));
+            ErrorMessage: null)
+        {
+            IsMock = true,
+        });
     }
 
     public Task<bool> CheckHealthAsync(CancellationToken ct = default)

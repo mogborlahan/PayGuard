@@ -4,6 +4,38 @@
 
 ---
 
+## 2026-09-01 — Docker Stack Bring-Up & Infrastructure Repairs
+
+**Goal:** Get the complete `docker compose up --build` stack running healthily end-to-end (APIs, audit worker, Asterisk, dependencies) and fix the crashing audit-worker and adminer containers.
+
+### Session 11: Docker DNS/IPv6 Fixes, Audit Worker Migration Crash & Adminer IPv6 Bind
+
+**Issues found & resolved:**
+
+1. **Docker image pulls failed with `no such host`** for `mcr.microsoft.com` and `docker.io` in Docker Desktop on Windows/WSL2.
+   - Root cause: `~/.docker/daemon.json` hardcoded `"dns": ["1.1.1.1","8.8.8.8"]` — `1.1.1.1` is unreachable on the local network and times out. Docker Desktop also rewrites this to `"DnsServer": "8.8.8.8"` in `settings-store.json` on restart.
+   - **Fix:** `~/.docker/daemon.json` → `"dns": ["8.8.8.8"]` (backup: `~/.docker/daemon.json.bak`).
+   - Remaining `no such host` on `docker.io` was DNS resolution preferring IPv6 AAAA records while WSL2 had no IPv6 route. **Fix:** added `C:\Users\gbola\.wslconfig` with `[wsl2] kernelCommandLine = ipv6.disable=1`, then restarted Docker Desktop + WSL.
+   - **Verified:** `mcr.microsoft.com/dotnet/(aspnet|sdk|runtime):10.0` and `andrius/asterisk:latest` pull success; `docker compose build` produced all 4 app images; `docker compose up -d` brought the full stack up.
+
+2. **`payguard-audit-worker` crash-looping (exit 139)** — `MigrateAsync()` threw `PendingModelChangesWarning` ("model has pending changes").
+   - Root cause chain: `PayGuard.AdminApi/Program.cs` admin-schema bootstrap aborted at `CREATE INDEX ... IX_system_configuration_history_CreatedAt` (`42703 column "CreatedAt" does not exist`). The bootstrap's `system_configuration_history` DDL was stale (used `SystemConfigurationId`/`OldValue`/`NewValue`/`ChangeReason`/`CreatedAt`, none of which the model has) and the migration-created table already lacked `CreatedAt`. Everything after that failure — most importantly `break_glass_access` and `error_events` — was never created, leaving the model out of sync with the DB and the worker validation on startup.
+   - **Fixes:**
+     - `src/PayGuard.AdminApi/Program.cs` — corrected `system_configuration_history` bootstrap to the real model shape (`OldValueMasked`/`NewValueMasked`/`ChangedBy`/`ChangedAt`/`Reason`/`Action`/`NewVersion`) and the index from `CreatedAt` → `ChangedAt`; added `immutable_audit_outbox` + `immutable_audit_worker_heartbeat` tables to the idempotent bootstrap.
+     - Replaced the scratch probe migration with a real `20260901115036_AddP2AdminSchema` migration (`src/PayGuard.Admin/Migrations/`), with a fully idempotent `Up()` (all `IF NOT EXISTS` raw SQL + a DO-block that makes the heartbeat `Id` identity-by-default only if not already).
+     - Recorded `20260827130000_AddImmutableAuditOutbox` and `20260827140000_AddImmutableAuditWorkerHeartbeat` in `public."__EFMigrationsHistory"` because those tables already existed on the local DB (matching the migrations byte-for-byte).
+   - **Verified:** `Admin tables bootstrapped` logged; all 8 `admin` tables now exist; migration history complete; heartbeat row `Id=1` refreshing (`LastSeenAtUtc` current, counts incrementing) — worker stable, outbox poll loop running (`FOR UPDATE SKIP LOCKED LIMIT 50`).
+
+3. **`payguard-adminer` crash-looping (Restarting)** — PHP built-in server was binding `[::]:8080` (IPv6) and failed with `getaddrinfo for :: failed: Name has no usable address` after IPv6 was disabled on WSL2.
+   - **Fix:** `docker-compose.yml` adminer `command: ["php", "-S", "0.0.0.0:8080", "-t", "/var/www/html"]` — binds IPv4 explicitly.
+   - **Verified:** Adminer serves HTTP 200 on `http://localhost:8888`.
+
+### Latest Local Verification (2026-09-01)
+
+Full `docker compose ps` (all healthy/Up): `payguard-web` (:5001, healthy), `payguard-admin-api` (:5002, healthy), `payguard-audit-worker` (Up, heartbeating), `payguard-asterisk` (healthy), `payguard-postgres`, `payguard-redis`, `payguard-rabbitmq`, `payguard-minio`, `payguard-mailpit`, `payguard-immudb`, `payguard-immuguard`, `payguard-adminer` (Up, HTTP 200 on :8888). Remaining work: third-party staging flows (Paystack, Prembly, telephony).
+
+---
+
 ## 2026-08-24 — Full End-to-End Testing & Bug Fixes
 
 ### Session 1: Docker Setup & Initial Testing
@@ -57,7 +89,7 @@
     - Seeded email adapter configs into `system_configurations` with `mailpit` as active.
     - **Verified:** Triggered registration — Mailpit captured the OTP email (Subject: [PayGuard] otp email) at http://localhost:8025.
 
-### Session 5: Mock Profiles, DB Cleanup & KYC Fixes
+### Historical Session 5: Mock Profiles, DB Cleanup & KYC Fixes
 
 **Goal:** Delete all seeded data, fix bank account name mismatch, create consistent mock profiles.
 
@@ -102,7 +134,7 @@
 
 ### Session 8: Full End-to-End Verification
 
-**Goal:** Run complete verification of all fixes across registration, KYC, mock flow, and name mismatch.
+**Historical goal:** Run verification of registration, KYC, mock flow, and name mismatch fixes. Current verification is tracked in `docs/PROJECT_REMEDIATION_PLAN.md`.
 
 **Test results:**
 
@@ -151,7 +183,7 @@
 
 **Goal:** Fix mobile app crashing at launch due to incorrect API URL.
 
-**Root cause:** The Dev Tunnel URL (`https://zrm0cckl-5105.uks1.devtunnels.ms`) was configured but the tunnel was down. The committed `network.ts` hardcodes `10.0.2.2:5001` on Android and doesn't read `.env`.
+**Root cause:** Historical note: the Dev Tunnel URL was configured but the tunnel was down at that time. The committed `network.ts` hardcodes `10.0.2.2:5001` on Android and doesn't read `.env`.
 
 **Fix:**
 - `src/PayGuard.Mobile/.env` — Set `EXPO_PUBLIC_API_BASE_URL=http://10.0.2.2:5001` (Android emulator → host backend)

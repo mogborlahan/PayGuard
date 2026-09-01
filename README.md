@@ -4,7 +4,7 @@
 
 PayGuard enables individuals and businesses to buy and sell online with confidence. Funds are held in escrow and only released when both parties confirm satisfaction — *"Pay First Without Risk."*
 
-> **Current Status (August 7, 2026):** Backend Release build and full .NET test matrix are locally verified (1,004 passed, 1 skipped, 0 failed). Mobile TypeScript passes, but mobile Jest has 5 failures and ESLint has 23 errors/132 warnings; live infrastructure and external connectivity were not verified. See [`docs/PROJECT_HEALTH_AUDIT.md`](docs/PROJECT_HEALTH_AUDIT.md).
+> **Current Status (September 1, 2026):** Backend Release build and full .NET test matrix are locally verified (1,008 passed, 1 skipped, 0 failed). Mobile TypeScript and Jest pass (100 passed, 2 skipped). The full `docker compose up --build` stack runs and is verified healthy — `payguard-web` (:5001), `payguard-admin-api` (:5002), `payguard-audit-worker`, `payguard-asterisk`, and the shared dependency containers (`postgres`, `redis`, `rabbitmq`, `minio`, `immudb`/`immuguard`, `mailpit`, `adminer`). The earlier audit-worker and adminer crash-loops are fixed. Third-party staging flows (Paystack, Prembly, real telephony) remain deployment-dependent.
 
 ---
 
@@ -270,11 +270,18 @@ copy .env.example .env
 docker compose up -d
 ```
 
-This starts:
+This starts the full project stack:
 - **PostgreSQL 16** on port `5432` (`payguard` / `payguard_dev`)
 - **Redis 7** on port `6379` (password: `payguard_dev`)
 - **RabbitMQ** on port `5672` (AMQP) + `15672` (Management UI)
 - **MinIO** on port `9000` (S3 API) + `9001` (Console)
+- **immudb** on port `3322` (immutable audit store) + web console on `8082` (with `immuguard` sidecar monitoring)
+- **Mailpit** on port `8025` (captured email UI) + `1025` (SMTP)
+- **Asterisk** on port `5060` (SIP) — telephony lab for OTP calls / IVR
+- **Adminer** on port `8888` (browser-based PostgreSQL admin)
+- **payguard-web** (User API) on port `5001` (`5105` in-container, Dev Tunnel target)
+- **payguard-admin-api** (Admin API) on port `5002`
+- **payguard-audit-worker** — durable immutable-audit outbox poller (`FOR UPDATE SKIP LOCKED`, ≤50 rows/batch) that writes to immudb and maintains an `admin.immutable_audit_worker_heartbeat` row
 
 Verify all services are healthy:
 
@@ -282,7 +289,9 @@ Verify all services are healthy:
 docker compose ps
 ```
 
-All services should show `healthy` status.
+All services should show `healthy` status (the audit worker and adminer report `Up`).
+
+> **Build from source the first time:** `docker compose build` (or `docker compose up --build`) compiles the API images with SDK `mcr.microsoft.com/dotnet/sdk:10.0`. On Windows/WSL2, image pulls can fail with `no such host` for a DNS/IPv6 reason — see §8.2 of [`docs/PAYGARD_SETUP_AND_OPS.md`](docs/PAYGARD_SETUP_AND_OPS.md).
 
 ### 3. Apply Database Migrations
 
@@ -291,6 +300,10 @@ dotnet ef database update --project src/PayGuard.Web
 ```
 
 This creates all 8 PostgreSQL schemas with EF Core migrations.
+
+> **Startup migrations are off by default in production.** The APIs only migrate when `Database__ApplyMigrationsOnStartup=true` (set for the local Compose `payguard-audit-worker`, which owns the admin-schema migrations). Production runs a one-shot migration job instead — see `scripts/apply-migrations.sh` and §7 of [`docs/PAYGARD_SETUP_AND_OPS.md`](docs/PAYGARD_SETUP_AND_OPS.md).
+>
+> The `AdminDbContext` migration chain is: `InitialCreate` → `AddConfigGovernance` → `AddImmutableAuditOutbox` → `AddImmutableAuditWorkerHeartbeat` → `AddP2AdminSchema` (admin audit/hash-chaining/break-glass/error-events schema alignment).
 
 ### 4. Build & Run
 
@@ -317,12 +330,15 @@ The Admin API starts on `http://localhost:5002`.
 
 Open your browser and navigate to:
 
-- **Swagger UI:** [http://localhost:5000/swagger](http://localhost:5000/swagger)
-- **Health Check:** [http://localhost:5000/api/health](http://localhost:5000/api/health)
+- **Swagger UI:** [http://localhost:5001/swagger](http://localhost:5001/swagger)
+- **Health Check:** [http://localhost:5001/api/health](http://localhost:5001/api/health)
 - **Admin Health:** [http://localhost:5002/api/health/ready](http://localhost:5002/api/health/ready)
-- **Readiness:** [http://localhost:5000/api/health/ready](http://localhost:5000/api/health/ready)
+- **Readiness:** [http://localhost:5001/api/health/ready](http://localhost:5001/api/health/ready)
 - **RabbitMQ Dashboard:** [http://localhost:15672](http://localhost:15672) (credentials: `payguard` / `payguard_dev`)
 - **MinIO Console:** [http://localhost:9001](http://localhost:9001) (credentials: `payguard` / `payguard_dev`)
+- **Adminer:** [http://localhost:8888](http://localhost:8888) (PostgreSQL · server `postgres` · `payguard` / `payguard_dev`)
+- **Mailpit:** [http://localhost:8025](http://localhost:8025) (captured OTP/email) — SMTP on `1025`
+- **immudb console:** [http://localhost:8082](http://localhost:8082) (immutable audit store web UI)
 
 ### 6. Run Tests
 
@@ -394,13 +410,13 @@ Complete API documentation is available in [`docs/PAYGARD_COMPLETE_REFERENCE.md`
 
 | Module | Base Path | Endpoints | Auth |
 |--------|-----------|-----------|------|
-| Auth | `/api/auth` | 15 (register, login, refresh, verify-email, verify-phone, forgot-password, reset-password, send-voice-otp, step-up initiate/verify, logout-all, profile) | None / JWT |
-| Transactions | `/api/transactions` | 10 (CRUD, fund, deliver, confirm, release, cancel, dispute, auto-release, events) | JWT |
-| Payments | `/api/payments` | 7 (initialize, verify, get, receipt, virtual-account assign/get/deactivate) | JWT |
+| Auth | `/api/v1/auth` | 15 (register, login, refresh, verify-email, verify-phone, forgot-password, reset-password, send-voice-otp, step-up initiate/verify, logout-all, profile) | None / JWT |
+| Transactions | `/api/v1/escrow` | 10 (CRUD, fund, deliver, confirm, release, cancel, dispute, auto-release, events) | JWT |
+| Payments | `/api/v1/payments` | 7 (initialize, verify, get, receipt, virtual-account assign/get/deactivate) | JWT |
 | Payment Links | `/api/v1/payment-links` | 9 (create, get, redeem, list, analytics, fee-preview, cancel, extend, dashboard) | JWT / None |
-| KYC | `/api/kyc` | 7 (submit, list, status, resubmit, review, pending, documents) | JWT / Admin |
-| Disputes | `/api/dispute` | 12 (open, list, get, evidence, messages, resolve, dismiss, pending, by-transaction) | JWT / Admin |
-| Notifications | `/api/notifications` | 8 (list, unread-count, mark-read, preferences, digest, devices register/unregister) | JWT |
+| KYC | `/api/v1/kyc` | 7 (submit, list, status, resubmit, review, pending, documents) | JWT / Admin |
+| Disputes | `/api/v1/dispute` | 12 (open, list, get, evidence, messages, resolve, dismiss, pending, by-transaction) | JWT / Admin |
+| Notifications | `/api/v1/notifications` | 8 (list, unread-count, mark-read, preferences, digest, devices register/unregister) | JWT |
 | Admin | `/api/admin` | 32+ (dashboard, users, transactions, KYC, disputes, payments, config, notifications) | Admin |
 | Health | `/api/health` | 2 (basic, ready checks) | None |
 | Webhook | `/api/payments/webhook` | 1 (Paystack webhook) | HMAC-SHA256 |
@@ -426,11 +442,11 @@ Complete API documentation is available in [`docs/PAYGARD_COMPLETE_REFERENCE.md`
 | Policy | Limit | Applied To |
 |--------|-------|------------|
 | Global | 200 requests/minute | All authenticated endpoints |
-| Auth | 10 requests/minute | `/api/auth/*` |
-| AuthRegister | 3 requests/minute | `/api/auth/register` |
-| AuthLogin | 5 requests/minute | `/api/auth/login` |
-| AuthForgotPassword | 3 requests/minute | `/api/auth/forgot-password` |
-| AuthResetPassword | 3 requests/minute | `/api/auth/reset-password` |
+| Auth | 10 requests/minute | `/api/v1/auth/*` |
+| AuthRegister | 3 requests/minute | `/api/v1/auth/register` |
+| AuthLogin | 5 requests/minute | `/api/v1/auth/login` |
+| AuthForgotPassword | 3 requests/minute | `/api/v1/auth/forgot-password` |
+| AuthResetPassword | 3 requests/minute | `/api/v1/auth/reset-password` |
 | Admin | 300 requests/minute | `/api/admin/*` |
 | PayLink | 20 requests/minute | Payment link creation + redemption |
 | Webhook | 60 requests/minute | Paystack webhook handler |
@@ -468,14 +484,14 @@ cd src/PayGuard.Mobile
 # Install dependencies
 npm install
 
-# Start the Metro bundler
-npx react-native start
+# Start Expo/Metro
+npx expo start
 
-# Run on Android (requires Android emulator or device)
-npx react-native run-android
+# Run the Android development build
+npm run android
 
-# Run on iOS (requires macOS + Xcode)
-npx react-native run-ios
+# Open the Expo development server for iOS/Expo Go
+npx expo start --ios
 ```
 
 ### Architecture
@@ -531,9 +547,9 @@ src/PayGuard.Mobile/
 
 1. Start infrastructure: `docker compose up -d`
 2. Start User API: `dotnet run --project src/PayGuard.Web`
-3. Start mobile app: `npx react-native start` + `npx react-native run-android`
+3. Start mobile app: `npx expo start` + `npm run android`
 
-The mobile app connects to the backend through a persistent Microsoft Dev Tunnel (`https://zrm0cckl-5105.uks1.devtunnels.ms`, forwarding to the API on port 5105) — the same HTTPS URL is used on Android emulators, iOS devices, and physical devices.
+The mobile app uses `EXPO_PUBLIC_API_BASE_URL` when set. For local Android emulators the default is `http://10.0.2.2:5001`; use the current HTTPS Dev Tunnel or staging URL for physical devices and remote testing.
 
 ### Testing
 
@@ -544,7 +560,7 @@ npm test -- --runInBand
 npm run lint
 ```
 
-Latest audit result: TypeScript passes; Jest has 93 passed, 5 failed, and 2 skipped tests; ESLint has 23 errors and 132 warnings. See [`docs/PROJECT_HEALTH_AUDIT.md`](docs/PROJECT_HEALTH_AUDIT.md).
+Latest audit result: TypeScript passes; Jest has 100 passed and 2 skipped tests. See [`docs/PROJECT_HEALTH_AUDIT.md`](docs/PROJECT_HEALTH_AUDIT.md) for deployment-dependent checks.
 
 The test suite covers: AuthContext (admin blocking, login/register flows, session restore), ToastContext (toast display/dismiss/timing), SignalRService (hub connections, events, reconnect), and App-level integration tests.
 
@@ -563,7 +579,7 @@ The test suite covers: AuthContext (admin blocking, login/register flows, sessio
 | PayGuard.Dispute.Tests | **47** | Dispute lifecycle + auto-escalation (6) |
 | PayGuard.Payments.Tests | **89** | Payment links (CRUD, expiry, analytics, fee preview, contract fields), virtual accounts, webhooks, receipts |
 | PayGuard.Web.Tests | **248** | Controller integration tests (40), repository tests (42), SignalR hubs, trust score, webhook, auth attributes |
-| **Total** | **1,004 backend tests passed + 1 skipped** | Across 9 backend test projects in latest full Release run; mobile is tracked separately |
+| **Total** | **1,008 backend tests passed + 1 skipped** | Across 9 backend test projects in latest full Release run; mobile is tracked separately |
 
 ### Running Tests
 

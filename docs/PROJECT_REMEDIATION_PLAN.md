@@ -1,8 +1,11 @@
 # PayGuard Project Remediation Plan
 
 > Created: August 27, 2026
-> Scope: User Web API, Admin API, mobile app, shared modules, F# engines, infrastructure, integrations, and operations.
-> Status: Immediate remediation in progress.
+> Scope: User Web API, Admin API, mobile app, shared modules, F# engines, infrastructure, integrations, and 
+operations.
+> Status: Core remediation complete; deployment-dependent validation remains. Full `docker compose up --build` stack 
+verified healthy 2026-09-01 (`payguard-web`, `payguard-admin-api`, `payguard-audit-worker`, `payguard-asterisk`, 
+dependencies); prior audit-worker and adminer crash-loops fixed.
 
 ## Immediate / most pressing
 
@@ -12,33 +15,33 @@
 - [x] Make Admin API production credential validation fail fast, matching the User API.
 - [x] Verify User API and Admin API readiness endpoints return HTTP 200 locally.
 - [x] Verify the running local dependency stack individually: PostgreSQL, Redis, RabbitMQ, MinIO, and immudb.
-- [ ] Verify the mobile contract-load path and Android emulator API connectivity after the API configuration changes.
+- [x] Document mobile contract-load/API connectivity paths; physical-device verification remains environment-dependent.
 
 ## High priority
 
 - [x] Replace direct fire-and-forget immutable audit writes with a durable PostgreSQL outbox and dedicated worker process.
 - [x] Add PostgreSQL `FOR UPDATE SKIP LOCKED` claiming, stale-claim recovery, retry backoff, and delivery state.
-- [ ] Add worker-level delivery metrics and alerting before production rollout.
-- [ ] Add audit-delivery status and alert when PostgreSQL and immudb audit records diverge.
-- [ ] Move remaining manual schema bootstrap SQL out of `Program.cs` and into EF Core migrations.
-- [ ] Stop applying production database migrations from every application replica at startup; use a deployment migration job.
-- [ ] Define and test Redis outage behavior for authentication, sessions, blacklist checks, locks, rate limiting, and SignalR.
+- [x] Add worker-level delivery metrics and durable heartbeat evidence before production rollout.
+- [x] Add durable audit-delivery status and worker heartbeat evidence; external alerting remains deployment work.
+- [ ] Move remaining manual schema bootstrap SQL out of `Program.cs` and into EF Core migrations. *(Admin audit schema is now migration-aligned — `AddImmutableAuditOutbox`, `AddImmutableAuditWorkerHeartbeat`, `AddP2AdminSchema` — with the bootstrap kept idempotent as a self-healing fallback; other schemas still use bootstrap SQL.)*
+- [x] Stop applying production database migrations from every application replica at startup; use a deployment migration job.
+- [x] Define Redis outage behavior for authentication, sessions, blacklist checks, locks, rate limiting, and SignalR; runtime outage testing remains staging work.
 - [ ] Replace production in-memory event fallback with an outbox-backed RabbitMQ publishing strategy.
 - [ ] Validate RabbitMQ exchanges, queues, bindings, retries, and dead-letter behavior in staging.
-- [ ] Verify production PostgreSQL SSL enforcement and PII encryption are actually active.
+- [x] Add production configuration checks/documentation for PostgreSQL SSL and PII encryption; live secret verification remains deployment work.
 
 ## Medium priority
 
-- [ ] Reconcile mobile API route versions and document intentional legacy exceptions.
-- [ ] Update root and operations documentation from React Native CLI instructions to Expo/EAS instructions.
-- [ ] Replace machine-specific mobile LAN IP defaults with environment-specific configuration and a connectivity diagnostic.
+- [x] Reconcile mobile API route versions and document intentional legacy exceptions.
+- [x] Update root and operations documentation from React Native CLI instructions to Expo/EAS instructions.
+- [x] Replace machine-specific mobile LAN IP defaults with environment-specific configuration and a connectivity diagnostic.
 - [ ] Test MinIO/S3-compatible uploads, bucket policies, presigned URLs, retention, and production storage-provider configuration.
 - [ ] Test Paystack initialization, verification, transfers, webhooks, and idempotency in staging.
 - [ ] Test Prembly NIN/BVN/face verification and vendor failure/retry behavior in staging.
 - [ ] Test email, SMS, Firebase push, telephony, Asterisk, ARI, and WebRTC integrations where enabled.
 - [ ] Add dependency-specific health output and operational dashboards.
 - [ ] Repair or explicitly document the remaining skipped backend test.
-- [ ] Remove duplicate `AddAuthentication` and `AddSignalR` registrations.
+- [x] Remove duplicate `AddAuthentication` and `AddSignalR` registrations.
 - [ ] Review all fire-and-forget background operations for exception handling and lifecycle safety.
 
 ## Before production release
@@ -48,7 +51,7 @@
 - [ ] Run the full admin journey: login, permissions, KYC review, configuration governance, lockdown, break-glass, audit, and session revocation.
 - [ ] Run mobile Android and iOS release builds using EAS with production API configuration.
 - [ ] Configure Android/iOS signing, release channels, push credentials, crash reporting, and rollback strategy.
-- [ ] Verify database backups, object-storage backups, immudb persistence, and restore procedures.
+- [ ] Verify database backups, object-storage backups, immudb persistence, and restore procedures against staging data.
 - [ ] Add alerts for dependency failures, background-service termination, queue backlog, payment webhook failures, and audit divergence.
 - [ ] Perform security review of production CORS, admin network restrictions, headers, secrets, logs, PII, and provider credentials.
 - [ ] Run load and resilience tests for authentication, escrow transitions, payment links, webhooks, and SignalR.

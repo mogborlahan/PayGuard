@@ -12,6 +12,7 @@ public class AdminDbContext : DbContext
     public DbSet<BreakGlassAccess> BreakGlassAccesses => Set<BreakGlassAccess>();
     public DbSet<ErrorEvent> ErrorEvents => Set<ErrorEvent>();
     public DbSet<ImmutableAuditOutbox> ImmutableAuditOutbox => Set<ImmutableAuditOutbox>();
+    public DbSet<ImmutableAuditWorkerHeartbeat> ImmutableAuditWorkerHeartbeats => Set<ImmutableAuditWorkerHeartbeat>();
 
     public AdminDbContext(DbContextOptions<AdminDbContext> options) : base(options) { }
 
@@ -108,6 +109,13 @@ public class AdminDbContext : DbContext
             entity.Property(e => e.LastError).HasMaxLength(2000);
             entity.HasIndex(e => new { e.DeliveredAtUtc, e.NextAttemptAtUtc });
             entity.HasIndex(e => e.AuditLogId).IsUnique();
+        });
+
+        builder.Entity<ImmutableAuditWorkerHeartbeat>(entity =>
+        {
+            entity.ToTable("immutable_audit_worker_heartbeat");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.LastError).HasMaxLength(2000);
         });
 
         builder.Entity<ErrorEvent>(entity =>

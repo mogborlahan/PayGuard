@@ -84,8 +84,13 @@ dotnet run --project src/PayGuard.AdminApi
 | Redis | `localhost:6379` | `docker compose up -d` |
 | RabbitMQ | `localhost:5672` / `15672` | `docker compose up -d` |
 | MinIO | `localhost:9000` / `9001` | `docker compose up -d` |
-| PayGuard.Web (User API) | `localhost:5001` | `dotnet run --project src/PayGuard.Web` |
-| PayGuard.AdminApi | `localhost:5002` | `dotnet run --project src/PayGuard.AdminApi` |
+| immudb (+ console) | `localhost:3322` / `8082` | `docker compose up -d` |
+| Mailpit | `localhost:8025` (SMTP `1025`) | `docker compose up -d` |
+| Asterisk | `localhost:5060` (SIP) | `docker compose up -d` |
+| Adminer | `localhost:8888` | `docker compose up -d` |
+| PayGuard.Web (User API) | `localhost:5001` | `docker compose up -d` *or* `dotnet run --project src/PayGuard.Web` |
+| PayGuard.AdminApi | `localhost:5002` | `docker compose up -d` *or* `dotnet run --project src/PayGuard.AdminApi` |
+| PayGuard.AuditWorker | — (background) | `docker compose up -d` — polls `admin.immutable_audit_outbox` and writes immutable audit entries to immudb; keeps an `admin.immutable_audit_worker_heartbeat` row |
 
 ---
 
@@ -260,12 +265,12 @@ npm install
 npx react-native-asset
 
 # Start Metro bundler (keep this terminal open)
-npx react-native start
+npx expo start
 
 # In another terminal, run the app:
-npx react-native run-android   # for Android
+npm run android   # for Android
 # or
-npx react-native run-ios       # for iOS (macOS only)
+npx expo start --ios       # for iOS (macOS only)
 ```
 
 ### 5.2 Java 17+ JDK Installation
@@ -436,6 +441,8 @@ dotnet ef migrations add MigrationName --project src/PayGuard.Payments --context
 dotnet ef migrations remove --project src/PayGuard.Payments --context PaymentDbContext
 ```
 
+**Production:** APIs do **not** migrate at startup. Run a one-shot migration job before rolling the APIs, then verify its exit code (`scripts/apply-migrations.sh`, or run `PayGuard.AuditWorker` with `Database__ApplyMigrationsOnStartup=true` once). Never enable startup migrations on multiple replicas. The Compose `payguard-audit-worker` applies the `AdminDbContext` migrations at startup (local dev); the admin-schema chain is `InitialCreate` → `AddConfigGovernance` → `AddImmutableAuditOutbox` → `AddImmutableAuditWorkerHeartbeat` → `AddP2AdminSchema`. See `scripts/verify-audit-outbox.sql` and `scripts/verify-audit-worker-claims.sql` for read-only verification of the audit pipeline.
+
 ### Clean Build
 
 ```bash
@@ -461,6 +468,28 @@ docker info                              # Check Docker is running
 docker compose up -d --force-recreate    # Rebuild containers
 docker compose logs postgres             # Check logs
 ```
+
+**Image pulls fail with `no such host` for `mcr.microsoft.com` / `docker.io` (Docker Desktop on Windows/WSL2):**
+This is a DNS/IPv6 problem, not a network outage. Two parts:
+
+1. A custom resolver (`1.1.1.1`) in `~/.docker/daemon.json` can block pulls on networks where Cloudflare DNS is unreachable. Set `"dns": ["8.8.8.8"]` (back up `daemon.json` first). Docker Desktop re-applies `"DnsServer": "8.8.8.8"` in `settings-store.json` on restart — that part is expected.
+2. Even with a working resolver, pulls can still report `no such host` because Docker resolves AAAA (IPv6) records first while the WSL2 VM has no IPv6 route. Fix by disabling IPv6 in WSL2:
+   ```ini
+   # C:\Users\<you>\.wslconfig
+   [wsl2]
+   kernelCommandLine = ipv6.disable=1
+   ```
+   Then restart Docker Desktop (and WSL: `wsl --shutdown`).
+
+**Adminer crashes with `Failed to listen on [::]:8080 (reason: ... Name has no usable address):`**
+The `adminer:latest` image binds IPv6 (`php -S [::]:8080`) by default, which fails when IPv6 is disabled (see above). Override the command in `docker-compose.yml` to bind IPv4:
+```yaml
+adminer:
+  command: ["php", "-S", "0.0.0.0:8080", "-t", "/var/www/html"]
+```
+
+**Audit worker crash-looping with `PendingModelChangesWarning`:**
+Means the `AdminDbContext` model has changes with no corresponding migration (a misaligned manual bootstrap can also silently skip tables this way). Create/align the migration (`dotnet ef migrations add ... --context AdminDbContext`), and if bootstrap-created objects already exist in the DB, make the migration's DDL idempotent (`IF NOT EXISTS`) and record already-applied migration IDs in `public."__EFMigrationsHistory"`.
 
 ### 8.3 Database Connection Error
 
@@ -524,7 +553,7 @@ docker compose exec redis redis-cli PING
 
 **TLS "bad_record_mac" errors:** Try different network, disable VPN, or use offline mode: `./gradlew assembleDebug --offline`.
 
-**Metro bundler won't start:** `npx react-native start --reset-cache`
+**Metro bundler won't start:** `npx expo start --reset-cache`
 
 **Android emulator not showing:** `emulator -list-avds` then `emulator -avd Pixel_6_API_34`
 

@@ -1,6 +1,6 @@
 # PayGuard — Project Documentation and Completion Discovery
 
-Generated: 2026-06-29  
+Generated: 2026-08-28  
 Repository: `/c/source/repos/PayGuard`  
 Primary plan file: `SPRINT_PLAN.md`
 
@@ -8,7 +8,7 @@ Primary plan file: `SPRINT_PLAN.md`
 
 PayGuard is a modular-monolith transaction protection platform for Nigerian online commerce. The codebase implements authentication, escrow transactions (with an F# state machine), Paystack payment initialization/verification, KYC review, dispute management, notification storage, and admin reporting.
 
-The project is approximately **65% complete**. Sprint 1 (Foundation & Core Infrastructure) is at **9 of 14 stories complete** — the following hardening work has been done:
+The project is actively implemented across the core backend and mobile flows; remaining production-readiness items are tracked in `docs/PROJECT_REMEDIATION_PLAN.md`. Sprint 1 (Foundation & Core Infrastructure) is at **9 of 14 stories complete** — the following hardening work has been done:
 
 - ✅ **Central Package Management (CPM)** — `Directory.Packages.props` with 18 centralized package versions
 - ✅ **Config-driven CORS** — Production-safe origin restrictions with dev fallback
@@ -113,7 +113,7 @@ All 8 controllers (Auth, Transactions, Payments, KYC, Disputes, Notifications, A
 | JWT Tokens | System.IdentityModel.Tokens.Jwt | 8.18.0 |
 | Package Mgmt | Central Package Management (CPM) | Via `Directory.Packages.props` |
 
-### Infrastructure (Docker Compose — 4 services)
+### Infrastructure (Docker Compose — services)
 
 | Service | Image | Port(s) | Auth |
 |---------|-------|---------|------|
@@ -121,6 +121,14 @@ All 8 controllers (Auth, Transactions, Payments, KYC, Disputes, Notifications, A
 | Redis | redis:7-alpine | 6379 | password: payguard_dev |
 | RabbitMQ | rabbitmq:3-management-alpine | 5672 (AMQP), 15672 (MGMT) | payguard / payguard_dev |
 | MinIO | minio/minio:latest | 9000 (API), 9001 (Console) | payguard / payguard_dev |
+| immudb | codenotary/immudb:latest | 3322 (API), 8082 (console) | immudb / immudb_dev |
+| immuguard | codenotary/immuguard:latest | shares immudb netns | — |
+| Mailpit | axllent/mailpit:latest | 1025 (SMTP), 8025 (UI) | — |
+| Asterisk | andrius/asterisk (derived) | 5060 (SIP) + RTP | — |
+| Adminer | adminer:latest | 8888 (IPv4 bind override) | payguard / payguard_dev |
+| payguard-web | Dockerfile | 5001 (host) / 5105 (in-container) | — |
+| payguard-admin-api | Dockerfile.admin-api | 5002 | — |
+| payguard-audit-worker | Dockerfile.audit-worker | — | immutable-audit outbox poller → immudb; heartbeat row |
 
 ### Test Framework
 
@@ -195,13 +203,13 @@ All 18 NuGet package versions are centralized in `Directory.Packages.props`:
 | **KYC** | 55% Complete | Document submission, admin review, status aggregation | ❌ No file upload endpoint, ❌ trust score not automated |
 | **Dispute** | 80% Complete | Full lifecycle: open, evidence, escalate, resolve, dismiss | ❌ No escrow integration, ❌ no notification triggers |
 | **Notifications** | 50% Complete | Storage, read tracking, pagination | ❌ SendToChannel() only logs, ❌ no real delivery |
-| **Admin** | 60% Complete | Dashboard, audit logs, config, user/transaction management, host restriction middleware | ❌ No auto-audit middleware |
+| **Admin** | 75% Complete | Dashboard, audit logs, config, user/transaction management, host restriction middleware, immutable-audit outbox + dedicated worker (heartbeat) | ❌ No auto-audit middleware |
 | **Fraud (F#)** | 0% Integrated | Scoring engine exists (0-100 scale, 4 levels) | ❌ Not referenced by any project |
 | **EscrowEngine (F#)** | 90% Complete | Full state machine, 8 transitions, 9 passing tests | ❌ Library.fs placeholder not removed |
 
 ## API Endpoint Reference
 
-### Auth (`/api/auth`) — 5 endpoints
+### Auth (`/api/v1/auth`) — current route family
 | Method | Route | Auth | Status |
 |--------|-------|------|--------|
 | POST | `/register` | None | ✅ |
@@ -210,7 +218,7 @@ All 18 NuGet package versions are centralized in `Directory.Packages.props`:
 | POST | `/verify-email` | None | ✅ |
 | POST | `/verify-phone` | None | ✅ |
 
-### Transactions (`/api/transactions`) — 10 endpoints
+### Transactions (`/api/v1/escrow`) — current route family
 | Method | Route | Auth | Status |
 |--------|-------|------|--------|
 | POST | `/` | JWT | ✅ |
@@ -231,7 +239,7 @@ All 18 NuGet package versions are centralized in `Directory.Packages.props`:
 | POST | `/verify` | JWT | ✅ |
 | GET | `/{transactionId}` | JWT | ✅ |
 
-### KYC (`/api/kyc`) — 5 endpoints
+### KYC (`/api/v1/kyc`) — current route family
 | Method | Route | Auth | Status |
 |--------|-------|------|--------|
 | POST | `/documents` | JWT | ✅ |
@@ -252,7 +260,7 @@ All 18 NuGet package versions are centralized in `Directory.Packages.props`:
 | POST | `/{id}/dismiss` | Admin | ✅ |
 | GET | `/pending` | Admin | ✅ |
 
-### Notifications (`/api/notifications`) — 3 endpoints
+### Notifications (`/api/v1/notifications`) — current route family
 | Method | Route | Auth | Status |
 |--------|-------|------|--------|
 | GET | `/` | JWT | ✅ |
@@ -294,11 +302,11 @@ applyTransitionByCode(int statusCode, string transitionName, decimal amount, Gui
 | KYC | `kyc` | kyc_documents |
 | Dispute | `dispute` | disputes, dispute_evidence |
 | Notifications | `notifications` | notifications |
-| Admin | `admin` | audit_logs, system_configurations |
+| Admin | `admin` | audit_logs, system_configurations, system_configuration_history, approval_requests, break_glass_access, error_events, immutable_audit_outbox, immutable_audit_worker_heartbeat |
 
-Note: SQL migration at `database/migrations/001_initial_schema.sql` is scaffold-only. Full schema is managed through EF Core `OnModelCreating()`.
+Note: SQL migration at `database/migrations/001_initial_schema.sql` is scaffold-only. Full schema is managed through EF Core `OnModelCreating()` + versioned migrations. The admin-schema migration chain is `InitialCreate` → `AddConfigGovernance` → `AddImmutableAuditOutbox` → `AddImmutableAuditWorkerHeartbeat` → `AddP2AdminSchema` (idempotent).
 
-## Test Coverage (14 tests total)
+## Historical Test Coverage (initial scaffold)
 
 ### PayGuard.Shared.Tests (6 tests)
 - Money: Add (currency match/mismatch), Subtract, constructor rejects negative
@@ -327,7 +335,7 @@ The F# fraud scoring engine at `src/FSharp/PayGuard.Fraud/` has:
 
 **Critical:** `PayGuard.Fraud.fsproj` is not referenced by any project.
 
-## Sprint Completion Status
+## Historical Sprint Completion Status
 
 ### Sprint 1: Foundation & Core Infrastructure (9/14 complete)
 | # | Story | Status |
@@ -362,7 +370,11 @@ The F# fraud scoring engine at `src/FSharp/PayGuard.Fraud/` has:
 
 ### Overall: ~65% complete (87 backend + 38 frontend stories, 376 story points)
 
-## Critical Remaining Gaps
+## Historical Gaps (superseded)
+
+For current gaps, use `docs/PROJECT_REMEDIATION_PLAN.md`.
+
+
 
 1. **OTP delivery** — Email, SMS, voice OTPs not actually sent
 2. **Paystack webhook** — No async payment confirmation

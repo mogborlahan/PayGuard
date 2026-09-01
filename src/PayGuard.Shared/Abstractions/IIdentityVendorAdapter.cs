@@ -138,4 +138,12 @@ public record BankAccountVerificationResult(
     string? AccountName,
     string? BankCode,
     string? VerificationReference,
-    string? ErrorMessage);
+    string? ErrorMessage)
+{
+    /// <summary>
+    /// True when this result came from a simulated/mock vendor rather than a real
+    /// bank-account lookup. Callers should not enforce real-money identity-name
+    /// matching against fabricated mock profiles.
+    /// </summary>
+    public bool IsMock { get; init; }
+}

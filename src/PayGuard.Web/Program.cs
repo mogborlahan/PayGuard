@@ -247,20 +247,14 @@ builder.Services.AddHttpClient("VpnDetection", client =>
     client.BaseAddress = new Uri("https://ipapi.co");
     client.DefaultRequestHeaders.Add("User-Agent", "PayGuard/1.0");
     client.Timeout = TimeSpan.FromSeconds(5);
-});
-
-// SignalR core services must ALWAYS be registered (hubs are mapped unconditionally).
-builder.Services.AddSignalR();
-
-// SignalR Redis backplane — required for horizontal scale. Without it, clients
-// connected to replica A never receive events pushed from replica B.
-// Enabled in Staging/Production only: dev/test environments have no shared Redis
-// reachable from the test host, and a single dev instance doesn't need it.
+});// SignalR core services must ALWAYS be registered (hubs are mapped unconditionally).
+// Add the Redis backplane only for staging/production horizontal scale.
+var signalRBuilder = builder.Services.AddSignalR();
 var signalRRedis = builder.Configuration.GetConnectionString("Redis");
 if (!string.IsNullOrEmpty(signalRRedis)
     && (builder.Environment.IsProduction() || builder.Environment.IsStaging()))
 {
-    builder.Services.AddSignalR().AddStackExchangeRedis(signalRRedis!);
+    signalRBuilder.AddStackExchangeRedis(signalRRedis!);
 }
 else if (builder.Environment.IsProduction() || builder.Environment.IsStaging())
 {
@@ -368,12 +362,6 @@ builder.Services.AddHostedService<WebSessionRevocationListener>();
 // (call-log result/duration + cost). No-op unless Asterisk:Ari:Enabled=true.
 builder.Services.AddHostedService<AsteriskAriMonitor>();
 
-builder.Services.AddAuthentication(options =>
-{
-    options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
-    options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
-});
-
 // Adapter selectors (read-only for user-facing API)
 builder.Services.AddScoped<IAdapterSelector<IPaymentProviderAdapter>>(sp =>
 {
@@ -424,19 +412,21 @@ builder.Services.AddSingleton<IAdapterSelector<IEmailService>>(sp =>
 
 var app = builder.Build();
 
-// ── EF Core migrations: baseline pre-existing schema + auto-apply pending migrations ──
-// Runs before the manual bootstrap so a fresh database is fully created by migrations
-// (the bootstrap's IF NOT EXISTS statements then become safe no-ops), while a long-lived
-// database gets its out-of-band-applied migrations baselined instead of crashing.
-try
+// Database migrations are controlled by deployment. Keep startup non-destructive by
+// default; set DATABASE_MIGRATE_ON_STARTUP=true only for local/dev environments.
+if (builder.Configuration.GetValue<bool>("Database:ApplyMigrationsOnStartup"))
 {
-    var migrationLogger = app.Services.GetRequiredService<ILoggerFactory>()
-        .CreateLogger("PayGuard.Migrations");
-    await DatabaseMigrationService.ReconcileAndMigrateAsync(app.Services, migrationLogger);
-}
-catch (Exception ex)
-{
-    Log.Warning(ex, "Startup EF migration reconciliation failed (non-fatal)");
+    try
+    {
+        var migrationLogger = app.Services.GetRequiredService<ILoggerFactory>()
+            .CreateLogger("PayGuard.Migrations");
+        await DatabaseMigrationService.ReconcileAndMigrateAsync(app.Services, migrationLogger);
+    }
+    catch (Exception ex)
+    {
+        Log.Error(ex, "Startup EF migration reconciliation failed");
+        throw;
+    }
 }
 
 using (var scope = app.Services.CreateScope())

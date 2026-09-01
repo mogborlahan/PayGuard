@@ -266,6 +266,7 @@ services:
   adminer:
     image: adminer:latest
     container_name: payguard-adminer
+    command: ["php", "-S", "0.0.0.0:8080", "-t", "/var/www/html"]
     ports:
       - "8888:8080"
     environment:

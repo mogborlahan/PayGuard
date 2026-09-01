@@ -696,7 +696,12 @@ public class KYCController : BaseController
         // the name on the user's verified BVN/NIN record. We use a word-overlap
         // comparison (not exact match) to handle middle names, initials, and
         // name ordering differences (e.g., "John Michael Smith" vs "John Smith").
-        var resolvedAccountName = verification.AccountName?.Trim() ?? request.AccountName?.Trim();
+        // This rule is only meaningful against a REAL bank-account lookup. Simulated
+        // (mock) vendors fabricate the account name from the account number, so we
+        // skip the strict match there and trust the user-provided account name.
+        var resolvedAccountName = verification.IsMock
+            ? request.AccountName?.Trim()
+            : (verification.AccountName?.Trim() ?? request.AccountName?.Trim());
 
         // Safety net: if the user's name is still the registration placeholder
         // ("User" / empty), backfill from the bank account verification result.
@@ -706,7 +711,8 @@ public class KYCController : BaseController
 
         var userFullName = $"{user.FirstName} {user.LastName}".Trim();
 
-        if (!string.IsNullOrWhiteSpace(resolvedAccountName) && !string.IsNullOrWhiteSpace(userFullName))
+        if (!verification.IsMock &&
+            !string.IsNullOrWhiteSpace(resolvedAccountName) && !string.IsNullOrWhiteSpace(userFullName))
         {
             // Split both names into words and check word overlap
             var bankWords = resolvedAccountName
