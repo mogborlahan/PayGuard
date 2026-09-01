@@ -136,12 +136,14 @@ public class PaymentLinksController : BaseController
     {
         var userId = GetUserId();
 
-        // Verify seller has completed KYC and has an EscrowID — unverified sellers cannot create payment links
+        // Verify seller has completed KYC and has an EscrowID — unverified sellers cannot create payment links.
+        // Uses the derived component check (BVN verified + payout bank account) so a self-healed Verified
+        // seller is never wrongly blocked by a lagging stored status, matching RedeemLink/GetLink.
         var seller = await _userManager.FindByIdAsync(userId.ToString());
         if (seller is null)
             return BadRequest(new ErrorResponse("Seller account not found", 400));
 
-        if (seller.KYCStatus != Shared.Enums.KYCStatus.Verified)
+        if (!seller.HasCompleteKycComponents)
             return BadRequest(new ErrorResponse(
                 "You must complete KYC verification before generating payment links. Visit your dashboard to start verification.", 400));
 
@@ -164,7 +166,7 @@ public class PaymentLinksController : BaseController
         if (buyer is null)
             return BadRequest(new ErrorResponse("Buyer not found. Please double-check the Escrow ID.", 400));
 
-        if (buyer.KYCStatus != Shared.Enums.KYCStatus.Verified)
+        if (!buyer.HasCompleteKycComponents)
             return BadRequest(new ErrorResponse("Buyer has not completed identity verification", 400));
 
         var command = new CreatePaymentLinkCommand(

@@ -4,6 +4,24 @@
 
 ---
 
+## Session 2026-09-01 — Fix 400 on escrow-link generation (derived KYC gate in CreateLink)
+
+### Completed this session
+
+- **`POST /api/v1/payment-links` returned 400 "You must complete KYC verification before generating payment links" for genuinely-complete-KYC sellers.**
+  - **Root cause:** `PaymentLinksController.CreateLink` gated on the **raw stored** `seller.KYCStatus != Verified` (and the same for the buyer at the buyer-lock check). Every other gate in the codebase (`GetLink`, `RedeemLink`, `KYCController`, `AuthService`) already uses the derived `ApplicationUser.HasCompleteKycComponents` (BVN verified + payout bank supplied) to avoid rejecting self-healed Verified users whose stored status enum lags. `CreateLink` was the one call site that missed the migration, so a seller who completed KYC after component-based completion got blocked with a 400 instead of getting their link created.
+  - **Fix:** `CreateLink` now uses `seller.HasCompleteKycComponents` and `buyer.HasCompleteKycComponents`, mirroring `RedeemLink`/`GetLink` (with the same self-heal comment). The KYC-lag path can no longer produce a spurious 400.
+  - **Test fixtures aligned:** `IntegrationTestBase.EnsureUserAsync` now seeds `BvnVerified = true` + `BankAccountNumber` when `kycStatus == Verified`, so integration fixtures reflect *genuine* complete-KYC users (the derived gate's contract). This fixed 4 integration tests (`CreateLink_AsSeller_CreatesLink`, `DeclineLink_*`) that seeded `KYCStatus.Verified` without the component flags and previously depended on the raw-status-only check.
+  - **Verification:** `PaymentLinksControllerIntegrationTests` 27/27 · touched controller/transactions/KYC tests 45/45 · full Web.Tests 288 passed / 1 pre-existing skip · `PayGuard.Web` builds clean under `TreatWarningsAsErrors` (0/0). (Only build blocker currently is transient `NU1900` from a nuget.org outage during the package-vulnerability audit — not code.)
+
+### Follow-ups (open)
+- (unrelated, carry-over) On-device verification of Escrow FAB → KYC routing + backend 403 (low priority, needs an Expo build).
+
+### Commit refs
+- (this session's commit below)
+
+---
+
 ## Session 2026-09-01 — Test-gate unblocking (SignalR crash + parallel flakes) + KYC validation toasts → notice modal
 
 ### Completed this session

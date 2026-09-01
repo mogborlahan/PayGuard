@@ -199,6 +199,15 @@ public abstract class IntegrationTestBase : IClassFixture<CustomWebApplicationFa
             CreatedAt = DateTime.UtcNow.AddDays(-60),
             TrustScore = 70
         };
+        // A KYCStatus.Verified fixture must be a *genuine* complete KYC user: the derived
+        // HasCompleteKycComponents gate (BVN verified + payout bank account) is the single
+        // source of truth the controllers now enforce, so the row needs the component flags,
+        // not just the stored status enum (which can be set without the components).
+        if (kycStatus == KYCStatus.Verified)
+        {
+            user.BvnVerified = true;
+            user.BankAccountNumber = "0123456789";
+        }
         var result = await userManager.CreateAsync(user, "Test@1234567");
         if (!result.Succeeded)
             throw new InvalidOperationException(
