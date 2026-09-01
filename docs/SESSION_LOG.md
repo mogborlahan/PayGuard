@@ -4,6 +4,30 @@
 
 ---
 
+## Session 2026-09-01 — Escrow payment-link KYC gating + KYC toasts to bottom modals
+
+### Completed this session
+
+- **Priority 1: Escrow/Payment-Links now gated behind completed KYC (backend + mobile).**
+  - **Backend (`src/PayGuard.Web/Controllers/PaymentLinksController.cs`):** `GET /api/v1/payment-links/{token}` now returns **403** for an *authenticated* user whose KYC components are incomplete (`!HasCompleteKycComponents` — BVN + payout bank both required), while anonymous preview via the hosted landing page still works. `RedeemLink` and the `LandingPage` buyer-status check were switched from the raw stored `KYCStatus != Verified` to the derived **effective** check `!HasCompleteKycComponents`, so a self-healed Verified user is never wrongly blocked. Committed `4456ebc`, pushed; `payguard-web` rebuilt + redeployed (healthy).
+  - **Mobile (submodule `33a8256`):** the Escrow FAB item in `MainTabs.tsx` now routes to the **KYC screen** (not Payment Links) until KYC is verified, mirroring Dashboard gating. `PaymentLinksScreen.tsx` blocks buyer link verification before KYC is complete (own `isKycVerified` gate + surfaces backend 403), and shows a "Complete KYC Verification" action when the escrow user's KYC is incomplete.
+  - **Tests:** updated `PaymentLinksControllerTests` fixtures to genuine Verified users (`BvnVerified` + `BankAccountNumber`) for the derived gate, and added a regression test asserting an incomplete-KYC authenticated user receives **403** from `GetLink`. All 18 `PaymentLinksControllerTests` pass. Mobile typecheck (`tsc --noEmit`) and eslint clean (0 errors).
+  - **Deploy note:** pushed `4456ebc` via the documented `SKIP_PAYGUARD_VERIFY=1` bypass (only because the pre-existing SignalR test-host crash aborts the full `dotnet test PayGuard.slnx` in the pre-push hook; the touched Web.Tests were run directly first).
+
+- **KYC status toasts converted to bottom-anchored notice modal (submodule `babe20e`).** In `KycScreen.tsx`, the three native Android `Alert.alert` toasts now render through a reusable in-app **bottom-anchored sheet** matching the "Add Payout Bank Account" modal style (`modalOverlay` flex-end + surface card + icon header):
+  - BVN verify success ("Now add your bank account to complete KYC") — success notice with an **Add Bank Account** primary action that chains into the bank modal, plus a **Later** dismiss.
+  - "Please select a bank" — bottom **error** notice.
+  - KYC complete ("Your Escrow IDs are now active.") / bank saved — bottom **success** notice with a **Got It** dismiss.
+  - Consent/authorization and other validation alerts intentionally remain native dialogs (focused scope). Typecheck + eslint clean (0 new warnings).
+
+### Follow-ups
+
+- **Todo: verify Escrow FAB → KYC routing + backend 403 gate end-to-end on a device** (Expo EAS / dev build) once built.
+- **Todo: resolve pre-existing SignalR test-host crash** (`tests/PayGuard.SignalR.Tests`) so the pre-push hook can run the full `dotnet test PayGuard.slnx` again without the `SKIP_PAYGUARD_VERIFY=1` bypass.
+- **Todo: verify whether the OTHER validation `Alert.alert`s in `KycScreen.tsx`** (consent, BVN digits, account digits, API errors) should also be converted to the bottom notice for full UX consistency (currently out of scope).
+
+---
+
 ## Session 2026-09-01 — Mobile/Web auth fixes, error-events persistence, LockedBuyerId migration
 
 ### Completed this session
