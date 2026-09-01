@@ -99,6 +99,8 @@ public class PaymentLinksControllerTests
         {
             Id = SellerUserId,
             KYCStatus = Shared.Enums.KYCStatus.Verified,
+            BvnVerified = true,
+            BankAccountNumber = "0123456789",
             EscrowId = sellerEscrowId,
             FirstName = "Test",
             LastName = "Seller"
@@ -107,6 +109,8 @@ public class PaymentLinksControllerTests
         {
             Id = BuyerUserId,
             KYCStatus = Shared.Enums.KYCStatus.Verified,
+            BvnVerified = true,
+            BankAccountNumber = "9876543210",
             EscrowId = buyerEscrowId,
             BuyerEscrowId = buyerEscrowId,
             FirstName = "Test",
@@ -241,6 +245,38 @@ public class PaymentLinksControllerTests
         var notFound = Assert.IsType<NotFoundObjectResult>(response);
         var error = Assert.IsType<ErrorResponse>(notFound.Value);
         Assert.Contains("Payment link not found", error.Error);
+    }
+
+    [Fact]
+    public async Task GetLink_WhenAuthenticatedUserHasIncompleteKyc_ReturnsForbidden()
+    {
+        // Arrange — an authenticated user whose KYC components are incomplete
+        // (no payout bank account) must NOT be able to verify a payment link.
+        const string incompleteUserId = "00000000-0000-0000-0000-0000000000aa";
+        var incompleteBuyer = new ApplicationUser
+        {
+            Id = Guid.Parse(incompleteUserId),
+            KYCStatus = Shared.Enums.KYCStatus.Pending,
+            BvnVerified = true,
+            FirstName = "Incomplete",
+            LastName = "Buyer"
+        };
+        _userManager.Setup(m => m.FindByIdAsync(incompleteUserId))
+            .ReturnsAsync(incompleteBuyer);
+        SetupUser(Guid.Parse(incompleteUserId), "Buyer");
+
+        _paymentLinkService.Setup(s => s.GetLinkAsync("valid-token"))
+            .ReturnsAsync(Result.Success(MakeLinkResult()));
+
+        // Act
+        var response = await _controller.GetLink("valid-token");
+
+        // Assert — denied before the link is even fetched
+        var statusCode = Assert.IsType<ObjectResult>(response);
+        Assert.Equal(403, statusCode.StatusCode);
+        var error = Assert.IsType<ErrorResponse>(statusCode.Value);
+        Assert.Contains("KYC verification", error.Error);
+        _paymentLinkService.Verify(s => s.GetLinkAsync(It.IsAny<string>()), Times.Never);
     }
 
     // ── RedeemLink ─────────────────────────────────────────────────────────

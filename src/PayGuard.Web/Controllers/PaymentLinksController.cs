@@ -197,6 +197,23 @@ public class PaymentLinksController : BaseController
     [ProducesResponseType(typeof(ErrorResponse), 404)]
     public async Task<IActionResult> GetLink(string token)
     {
+        // KYC gate for the verify step (buyer inspects a link via GET /payment-links/{token}
+        // before accepting). Anonymous browsers may still preview the hosted landing page
+        // (pay/{token}), but an AUTHENTICATED user who has not completed KYC must not verify
+        // payment links. Uses the derived component check (BVN + payout bank) so a self-healed
+        // Verified user is never wrongly blocked.
+        if (User.Identity?.IsAuthenticated == true)
+        {
+            var currentUserId = GetUserId();
+            var currentUser = await _userManager.FindByIdAsync(currentUserId.ToString());
+            if (currentUser is null)
+                return Unauthorized(new ErrorResponse("Authenticated account not found", 401));
+
+            if (!currentUser.HasCompleteKycComponents)
+                return StatusCode(403, new ErrorResponse(
+                    "Complete your KYC verification before you can accept payment links.", 403));
+        }
+
         var result = await _paymentLinkService.GetLinkAsync(token);
         if (result.IsFailure)
             return NotFound(new ErrorResponse(result.Error!, 404));
@@ -220,12 +237,14 @@ public class PaymentLinksController : BaseController
     {
         var buyerId = GetUserId();
 
-        // Verify the buyer has completed KYC and has an EscrowID
+        // Verify the buyer has completed KYC and has an EscrowID.
+        // Uses the derived component check (BVN verified + payout bank account) so a
+        // self-healed Verified user is never wrongly blocked by a lagging stored status.
         var buyer = await _userManager.FindByIdAsync(buyerId.ToString());
         if (buyer is null)
             return BadRequest(new ErrorResponse("Buyer account not found", 400));
 
-        if (buyer.KYCStatus != Shared.Enums.KYCStatus.Verified)
+        if (!buyer.HasCompleteKycComponents)
             return BadRequest(new ErrorResponse(
                 "You must complete KYC verification before you can redeem payment links.", 400));
 
@@ -467,7 +486,7 @@ public class PaymentLinksController : BaseController
         if (userId.HasValue)
         {
             var buyer = await _userManager.FindByIdAsync(userId.Value.ToString());
-            if (buyer is null || buyer.KYCStatus != Shared.Enums.KYCStatus.Verified)
+            if (buyer is null || !buyer.HasCompleteKycComponents)
             {
                 return View("PaymentLinkError", new ErrorResponse(
                     "Your account needs to complete identity verification before accessing this link", 403));
