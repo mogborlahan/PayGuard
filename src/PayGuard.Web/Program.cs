@@ -141,17 +141,17 @@ if (!builder.Environment.IsProduction())
 
 var jwtSecret = builder.Configuration["Jwt:Secret"]!;
 const string placeholderSecret = "replace-with-your-super-secret-key-at-least-32-characters";
-if (string.IsNullOrEmpty(jwtSecret) || jwtSecret.Length < 32)
+var invalidJwtSecret = string.IsNullOrEmpty(jwtSecret) || jwtSecret.Length < 32 ||
+    string.Equals(jwtSecret, placeholderSecret, StringComparison.OrdinalIgnoreCase);
+if (invalidJwtSecret)
 {
-    Log.Fatal("JWT Secret is missing or too short. Authentication will fail. Exiting.");
-    Log.CloseAndFlush();
-    Environment.Exit(1);
-}
-if (string.Equals(jwtSecret, placeholderSecret, StringComparison.OrdinalIgnoreCase))
-{
-    Log.Fatal("JWT Secret is still the placeholder value. Set a real secret in .env (Jwt__Secret). Exiting.");
-    Log.CloseAndFlush();
-    Environment.Exit(1);
+    if (builder.Environment.IsProduction())
+    {
+        Log.Fatal("JWT Secret is missing or too short. Authentication will fail. Exiting.");
+        Log.CloseAndFlush();
+        Environment.Exit(1);
+    }
+    Log.Warning("JWT Secret is missing, too short, or the placeholder value. Authentication will fail until a real secret is configured (e.g. Jwt__Secret in .env).");
 }
 
 var paystackSecretKey = builder.Configuration["Paystack:SecretKey"];
