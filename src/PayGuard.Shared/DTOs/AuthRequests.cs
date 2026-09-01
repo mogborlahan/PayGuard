@@ -20,7 +20,8 @@ public record SetupCredentialsRequest(
     [Required, StringLength(128, MinimumLength = 8), RegularExpression(@"^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)(?=.*[^\da-zA-Z]).*$", ErrorMessage = "Password must contain at least one uppercase letter, one lowercase letter, one digit, and one special character")]
     string Password,
     [Required, StringLength(20, MinimumLength = 3), RegularExpression(@"^[a-z0-9_-]{3,20}$", ErrorMessage = "Username must be 3-20 characters (letters, digits, underscore, hyphen)")]
-    string Username);
+    string Username,
+    string? DeviceId = null);
 
 public record LoginRequest(
     [Required] string Login,

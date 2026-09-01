@@ -69,13 +69,32 @@ function renderLoading() {
 // ── API ───────────────────────────────────────────────
 async function apiRequest(method, url, body = null) {
     const headers = { 'Content-Type': 'application/json' };
-    if (state.token) headers['Authorization'] = `Bearer ${state.token}`;
+    // Capture the token this specific request is sent with, so a 401 from a stale
+    // in-flight request cannot wipe out a token that was refreshed mid-flight.
+    const sentToken = state.token ? state.token : null;
+    if (sentToken) headers['Authorization'] = `Bearer ${sentToken}`;
 
     const res = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : null });
     if (res.status === 403) {
         const text = await res.text();
         try { const err = JSON.parse(text); toast(err.message || 'Forbidden', 'error'); }
         catch { toast('Access denied from external IP', 'error'); }
+        return null;
+    }
+    if (res.status === 401) {
+        // A 401 means the token used for THIS request is invalid, expired, or its
+        // backing session was terminated (revocation, password change, legacy jti,
+        // or forced re-login). Only treat it as a session expiry if that token is
+        // STILL the current one — a 401 from an old request that raced a successful
+        // re-login must not clobber the fresh login (which both toasts in sequence).
+        if (state.token && sentToken && state.token === sentToken) {
+            state.token = null;
+            sessionStorage.removeItem('pg_admin_token');
+            if (state.view !== 'login') {
+                renderLogin();
+                toast('Session expired or revoked — please sign in again.', 'error');
+            }
+        }
         return null;
     }
     if (!res.ok) {

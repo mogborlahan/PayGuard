@@ -34,7 +34,8 @@ public record SetPhoneCommand(
 public record SetupCredentialsCommand(
     string RegistrationToken,
     string Username,
-    string Password);
+    string Password,
+    string? DeviceId = null);
 
 // ── Login (username OR email) ───────────────────────────────────
 public record LoginCommand(

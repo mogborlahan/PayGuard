@@ -86,7 +86,7 @@
 |---|------|----------|-------------|
 | 9 | ~~Fallback state awareness~~ | ✅ DONE | DependencyHealthMonitor tracks last-known-good, latency, fallback status |
 | 10 | ~~Admin dashboard degraded view~~ | ✅ DONE | GET /dashboard/degraded-dependencies endpoint + admin.js view |
-| 11 | **Error events data model** | P2 | ✅ **DONE** — `ErrorEventsService`, `error_events` table, `ErrorEvent` entity, `/admin#errorevents` |
+| 11 | **Error events data model** | P2 | ✅ **DONE** — `ErrorEventsService`, `error_events` table, `ErrorEvent` entity, `/admin#errorevents`. Since **2026-09-01** the table persists **every** logged `Error`/`Fatal` event (Serilog `ErrorEventSink` + `ErrorEventPersistWorker` background drain), not just unhandled HTTP middleware exceptions — see `src/PayGuard.Admin/Infrastructure/Logging/`. |
 | 12 | ~~Failure injection testing~~ | ✅ DONE | DependencyHealthMonitorTests.cs — 10 test cases covering all failure modes |
 | 13 | **Message-writing enforcement** | P2 | ✅ **DONE Aug 1, 2026** — `scripts/lint-error-messages.py` (catalog + `ErrorResponse` literal scan) + `ErrorCatalogMessageWritingTests` asserting every entry pairs what-happened with what-to-do-next |
 | 14 | ~~AdminApi middleware sentinel consistency~~ | ✅ DONE | Both middlewares now use ErrorCatalog.GetCodeForException() directly

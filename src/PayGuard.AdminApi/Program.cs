@@ -1,6 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
+using System.Collections.Concurrent;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
@@ -22,7 +23,9 @@ using PayGuard.Shared.Enums;
 using PayGuard.Shared.Abstractions;
 using PayGuard.Shared.Middleware;
 using PayGuard.Admin.Application;
+using PayGuard.Admin.Domain;
 using PayGuard.Admin.Infrastructure;
+using PayGuard.Admin.Infrastructure.Logging;
 using PayGuard.AdminApi.Authorization;
 using PayGuard.AdminApi.Controllers;
 using PayGuard.AdminApi.Hubs;
@@ -42,11 +45,18 @@ if (envFile is not null)
     DotNetEnv.Env.Load(envFile);
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Shared queue for the error-events pipeline. The sink captures Error/Fatal log events here
+// during the app's lifetime; ErrorEventPersistWorker (registered below, same queue) writes them
+// to the admin error_events table so the admin Error Events dashboard shows every logged error.
+var errorEventQueue = new ConcurrentQueue<ErrorLogEntry>();
+
 var loggerConfiguration = new LoggerConfiguration()
     .ReadFrom.Configuration(builder.Configuration)
     .Enrich.FromLogContext()
     .Enrich.WithProperty("Application", "PayGuard.AdminApi")
-    .Enrich.WithProperty("Environment", builder.Environment.EnvironmentName);
+    .Enrich.WithProperty("Environment", builder.Environment.EnvironmentName)
+    .WriteTo.Sink(new ErrorEventSink(errorEventQueue, ErrorSource.AdminApi));
 var seqUrl = builder.Configuration["Seq:ServerUrl"];
 if (!string.IsNullOrEmpty(seqUrl))
 {
@@ -154,9 +164,20 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             OnTokenValidated = async context =>
             {
                 var jti = context.Principal?.FindFirst(JwtRegisteredClaimNames.Jti)?.Value;
-                if (string.IsNullOrEmpty(jti)) { context.Fail("Token missing required jti claim"); return; }
+                if (string.IsNullOrEmpty(jti))
+                {
+                    var warningLogger = context.HttpContext.RequestServices.GetRequiredService<ILogger<Program>>();
+                    warningLogger.LogWarning("PG_AUTHREJECT jwt={ReqPath} reason=missing-or-mapped-jti claims={Claims}",
+                        context.HttpContext.Request.Path, string.Join(",", context.Principal?.Claims.Select(c => c.Type) ?? Enumerable.Empty<string>()));
+                    context.Fail("Token missing required jti claim"); return;
+                }
                 var blacklistService = context.HttpContext.RequestServices.GetRequiredService<ITokenBlacklistService>();
-                if (await blacklistService.IsJwtBlacklistedAsync(jti)) { context.Fail("Token has been revoked"); return; }
+                if (await blacklistService.IsJwtBlacklistedAsync(jti))
+                {
+                    var jwtLogger = context.HttpContext.RequestServices.GetRequiredService<ILogger<Program>>();
+                    jwtLogger.LogWarning("PG_AUTHREJECT jti={Jti} reason=jwt-blacklisted", jti);
+                    context.Fail("Token has been revoked"); return;
+                }
                 // The JwtBearer handler's default inbound claim map renames "sub" to
                 // ClaimTypes.NameIdentifier, so the raw "sub" claim is absent here.
                 // Reading both keeps the user-blacklist + session checks live — without
@@ -166,14 +187,25 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 if (!string.IsNullOrEmpty(subClaim) && Guid.TryParse(subClaim, out var userId))
                 {
                     if (await blacklistService.IsUserBlacklistedAsync(userId))
+                    {
+                        var ublLogger = context.HttpContext.RequestServices.GetRequiredService<ILogger<Program>>();
+                        ublLogger.LogWarning("PG_AUTHREJECT user={UserId} jti={Jti} reason=user-blacklisted", userId, jti);
                         context.Fail("User tokens have been revoked. Please log in again.");
+                    }
                     try
                     {
                         var sessionCache = context.HttpContext.RequestServices
                             .GetRequiredService<PayGuard.Identity.Infrastructure.RedisSessionCacheService>();
                         var sessionEntry = await sessionCache.GetSessionByJtiAsync(jti);
+                        var logger = context.HttpContext.RequestServices.GetRequiredService<ILogger<Program>>();
                         if (sessionEntry is null || !sessionEntry.IsValid)
+                        {
+                            logger.LogWarning("PG_AUTHREJECT user={UserId} jti={Jti} status={Status} reason={Reason}",
+                                userId, jti,
+                                sessionEntry?.Status ?? "NO_ENTRY",
+                                sessionEntry is null ? "session-not-found" : "session-invalid");
                             context.Fail("Session has been terminated. Please log in again.");
+                        }
                     }
                     catch (Exception ex)
                     {
@@ -181,6 +213,12 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                         logger.LogWarning(ex, "Session validation skipped (non-critical)");
                     }
                 }
+            },
+            OnAuthenticationFailed = async context =>
+            {
+                var logger = context.HttpContext.RequestServices.GetRequiredService<ILogger<Program>>();
+                logger.LogWarning("PG_CRYPTOFAIL path={Path} error={Error}",
+                    context.HttpContext.Request.Path, context.Exception?.Message);
             }
         };
     });
@@ -270,11 +308,23 @@ builder.Services.AddHealthChecks()
 
 builder.Services.AddEscrowModule(builder.Configuration);
 builder.Services.AddIdentityModule(builder.Configuration);
+// AddIdentity registers the Identity.Application cookie scheme and, unless
+// re-asserted, makes it the DEFAULT scheme — so [Authorize] endpoints would
+// challenge with cookies and ignore the Bearer JWT the admin app sends (a 401
+// on every authenticated request). Re-assert JWT Bearer as the default AFTER
+// Identity is registered to restore token-based auth for admin endpoints.
+builder.Services.AddAuthentication(options =>
+{
+    options.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
+    options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+    options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
+});
 builder.Services.AddKYCModule(builder.Configuration);
 builder.Services.AddDisputeModule(builder.Configuration);
 builder.Services.AddAdminModule(builder.Configuration);
 builder.Services.AddPaymentsModule(builder.Configuration);
 builder.Services.AddNotificationsModule(builder.Configuration);
+builder.Services.AddErrorEventPersisting(errorEventQueue);
 builder.Services.AddScoped<DashboardService>();
 builder.Services.AddScoped<UserSessionAdminService>();
 builder.Services.AddScoped<TrustScoreEventService>();

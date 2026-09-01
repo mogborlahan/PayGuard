@@ -110,7 +110,7 @@ public class AuthController : BaseController
     public async Task<IActionResult> SetupCredentials([FromBody] SetupCredentialsRequest request)
     {
         var result = await _authService.SetupCredentialsAsync(
-            new SetupCredentialsCommand(request.RegistrationToken, request.Username, request.Password));
+            new SetupCredentialsCommand(request.RegistrationToken, request.Username, request.Password, request.DeviceId));
 
         if (result.IsFailure)
             return BadRequest(new ErrorResponse(result.Error!, 400));

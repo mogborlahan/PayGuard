@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -5,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using PayGuard.Admin.Application;
 using PayGuard.Admin.Domain;
 using PayGuard.Admin.Infrastructure;
+using PayGuard.Admin.Infrastructure.Logging;
 using PayGuard.Shared.Abstractions;
 
 namespace PayGuard.Admin;
@@ -55,5 +57,23 @@ public static class DependencyInjection
         });
 
         return services;
+    }
+
+    /// <summary>
+    /// Registers a singleton error-event queue and the <see cref="ErrorEventPersistWorker"/> background
+    /// service that drains it into the admin error_events table. Hosts create the queue up front, attach
+    /// an <see cref="ErrorEventSink"/> to their Serilog configuration with that same queue, then pass it
+    /// here so worker and sink share one instance.
+    /// </summary>
+    public static ConcurrentQueue<ErrorLogEntry> AddErrorEventPersisting(
+        this IServiceCollection services,
+        ConcurrentQueue<ErrorLogEntry> queue)
+    {
+        services.AddSingleton(queue);
+        services.AddHostedService(sp => new ErrorEventPersistWorker(
+            queue,
+            sp.GetRequiredService<IServiceScopeFactory>(),
+            sp.GetRequiredService<ILogger<ErrorEventPersistWorker>>()));
+        return queue;
     }
 }

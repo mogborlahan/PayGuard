@@ -1,6 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
+using System.Collections.Concurrent;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
@@ -10,6 +11,8 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using PayGuard.Admin;
+using PayGuard.Admin.Domain;
+using PayGuard.Admin.Infrastructure.Logging;
 using PayGuard.Dispute;
 using PayGuard.Escrow;
 using PayGuard.Escrow.Services;
@@ -39,11 +42,18 @@ if (envFile is not null)
     DotNetEnv.Env.Load(envFile);
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Shared queue for the error-events pipeline. The sink captures Error/Fatal log events here
+// during the app's lifetime; ErrorEventPersistWorker (registered below, same queue) writes them
+// to the admin error_events table so the admin Error Events dashboard shows every logged error.
+var errorEventQueue = new ConcurrentQueue<ErrorLogEntry>();
+
 var loggerConfiguration = new LoggerConfiguration()
     .ReadFrom.Configuration(builder.Configuration)
     .Enrich.FromLogContext()
     .Enrich.WithProperty("Application", "PayGuard")
-    .Enrich.WithProperty("Environment", builder.Environment.EnvironmentName);
+    .Enrich.WithProperty("Environment", builder.Environment.EnvironmentName)
+    .WriteTo.Sink(new ErrorEventSink(errorEventQueue, ErrorSource.WebApi));
 var seqUrl = builder.Configuration["Seq:ServerUrl"];
 if (!string.IsNullOrEmpty(seqUrl))
 {
@@ -346,6 +356,17 @@ builder.Services.AddHealthChecks()
 
 builder.Services.AddEscrowModule(builder.Configuration);
 builder.Services.AddIdentityModule(builder.Configuration);
+// AddIdentity registers the Identity.Application cookie scheme and, unless re-asserted,
+// makes it the DEFAULT scheme — so [Authorize] endpoints (e.g. /api/v1/kyc/verify-bvn)
+// would challenge with cookies and ignore the Bearer JWT the mobile app sends, yielding 401
+// on every authenticated request. Re-assert JWT Bearer as the default AFTER Identity is
+// registered to restore token-based auth for web/mobile API endpoints.
+builder.Services.AddAuthentication(options =>
+{
+    options.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
+    options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+    options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
+});
 builder.Services.AddHostedService<TrustScoreCalculationService>();
 builder.Services.AddHostedService<KycDocumentExpiryService>();
 builder.Services.AddHostedService<PayGuard.Identity.Infrastructure.SessionExpiryService>();
@@ -356,6 +377,7 @@ builder.Services.AddDisputeModule(builder.Configuration);
 builder.Services.AddAdminModule(builder.Configuration);
 builder.Services.AddPaymentsModule(builder.Configuration);
 builder.Services.AddNotificationsModule(builder.Configuration);
+builder.Services.AddErrorEventPersisting(errorEventQueue);
 builder.Services.AddSingleton<UserConnectionTracker>();
 builder.Services.AddHostedService<WebSessionRevocationListener>();
 // Asterisk ARI monitor — replays lab call hangups into the IVR webhook pipeline

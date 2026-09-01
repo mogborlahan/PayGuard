@@ -698,7 +698,7 @@ See `API.md` for the complete reference of all endpoints, request/response schem
 | # | Bug | Root Cause | Fix |
 |---|-----|-----------|-----|
 | 1 | Login always fails | `RequireConfirmedEmail = true` causes `CanSignInAsync` to return `NotAllowed` | Set `RequireConfirmed*` to `false` |
-| 2 | All `[Authorize]` endpoints return 401 | `AddIdentity()` overrides JWT Bearer scheme | Re-register JWT Bearer after module registrations |
+| 2 | All `[Authorize]` endpoints return 401 | `AddIdentity()` registers the `Identity.Application` cookie scheme and overrides the JWT Bearer default | Re-register JWT Bearer (`DefaultScheme`/`Authenticate`/`Challenge`) after `AddIdentityModule` on **both** `PayGuard.Web` and `PayGuard.AdminApi` **(fixed 2026-09-01)** |
 | 3 | Password regex rejects valid passwords | Zero-length lookahead matches | Added `.*$` to force consuming match |
 | 4 | Device registration 500 | Stale migration record | `CREATE TABLE IF NOT EXISTS` on startup |
 

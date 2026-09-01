@@ -4,6 +4,32 @@
 
 ---
 
+## Session 2026-09-01 — Mobile/Web auth fixes, error-events persistence, LockedBuyerId migration
+
+### Completed this session
+
+- **Auth scheme override bug (AdminApi + Web) fixed** — `AddIdentity` (via `AddIdentityModule`) registers the `Identity.Application` cookie scheme and, unless re-asserted, makes it the **DEFAULT** scheme. That means every `[Authorize]` endpoint challenges with cookies and ignores the Bearer JWT the client sends (a 401 on every authenticated request). Both hosts now re-assert JWT Bearer defaults **after** `AddIdentityModule` (`builder.Services.AddAuthentication(... DefaultScheme/Authenticate/Challenge = JwtBearer)`). Verified: admin dashboard/SLA/trends and Web `POST /api/v1/kyc/verify-bvn` now challenge correctly with `WWW-Authenticate: Bearer`. Files: `PayGuard.AdminApi/Program.cs:308-328`, `PayGuard.Web/Program.cs:358-368`.
+
+- **Registration auto-login fixed** — `SetupCredentialsAsync` (`src/PayGuard.Identity/Infrastructure/AuthService.cs`) issues a JWT + refresh token but never created a session, so `OnTokenValidated` rejected the fresh token ("session not found") and the app fell back to manual login. It now clears any stale user-level blacklist and calls `CreateSessionAsync` (mirroring `LoginAsync`) so the issued token is valid immediately. Added a `DeviceId` passthrough (`SetupCredentialsCommand`, `SetupCredentialsRequest`, `AuthController`) for correct session device labeling on mobile. All 179 `PayGuard.Identity.Tests` pass.
+
+- **Error Events now persist EVERY logged error (not just unhandled middleware exceptions)** — new Serilog `ErrorEventSink` captures every `Error`/`Fatal` log event into an in-memory queue; a new `ErrorEventPersistWorker` background service drains it into `admin.error_events` every 2s (batch ≤ 200). Recursion-guarded: the worker writes via `AdminRepository.PersistErrorEvents` directly (no re-entrant logging) and requeues on failure at `Warning` level only. New files under `src/PayGuard.Admin/Infrastructure/Logging/`: `ErrorEventSink.cs`, `ErrorEventPersistWorker.cs`, `ErrorLogEntry.cs`, `ErrorCategoryMapper.cs`; `AdminRepository.PersistErrorEvents` + truncation (`Message` 2000, `ExceptionType` 200, `CorrelationId` 64); wired into both `PayGuard.Web` (`ErrorSource.WebApi`) and `PayGuard.AdminApi` (`ErrorSource.AdminApi`). Added `Serilog 4.3.1` to `Directory.Packages.props` + `PayGuard.Admin.csproj`. Verified `admin.error_events` went 0 → 6 (3 AdminApi + 3 Web).
+
+- **`LockedBuyerId` schema bug fixed** — the column existed in the entity/snapshot but no migration ever created it; queries threw `42703: column p.LockedBuyerId does not exist`. Removed it from the snapshot to let EF detect the delta, regenerated migration `20260901145814_AddPaymentLinkLockedBuyerId` (adds nullable `payments.payment_links.LockedBuyerId uuid NULL` + `IX_payment_links_LockedBuyerId`), applied it, rebuilt/redeployed `payguard-web` + `payguard-admin-api` (both healthy). Payment-links queries now include/select `LockedBuyerId`.
+
+- **Admin SPA 401 race hardening** — `apiRequest` now captures the token each request is *sent with*; a 401 from a stale in-flight request can no longer wipe out a token that was refreshed mid-flight (only clears session state if the 401's token is STILL the current one).
+
+- **AdminApi auth diagnostics** — JWT validation failures now emit structured `PG_AUTHREJECT` (missing/blacklisted jti, user-blacklisted, session-not-found/invalid) and `PG_CRYPTOFAIL` warnings with the request path and reason, making 401 root-causes visible in Seq/logs.
+
+### Follow-ups (open)
+- End-to-end registration auto-login still needs a live NIN/email/phone OTP run to confirm on-device (the backend fix is in and unit-tested; the OTP providers aren't drivable from CI).
+- From the product backlog (next implementations after this commit): (1) gate payment-link verification/redeem behind completed KYC — clicking **Escrow** in the hamburger menu currently routes users straight into payment links where they can verify links before KYC is complete (P1); (2) replace Android-style toast messages (KYC complete, "please select a bank", escrow activation, etc.) with bottom-anchored modal dialogs matching the existing "add payout bank account" modal styling.
+- Carry-over open items from prior sessions (partial-migration table gaps, `AddVirtualAccounts` migration integrity, orphaned history row, Kobo decision, telephony credentials).
+
+### Commit refs
+- (pending — this session's commit below)
+
+---
+
 ## Session 2026-08-03 — Shared platform-fee reason formatter (refactor)
 
 ### Completed this session

@@ -346,6 +346,39 @@ public class AdminRepository
         await _context.SaveChangesAsync();
     }
 
+    /// <summary>
+    /// Persists a batch of captured error-log entries (from the Serilog error sink) in a single
+    /// insert. Writes through the repository directly so persistence emits no log events of its own.
+    /// </summary>
+    public async Task PersistErrorEvents(IEnumerable<PayGuard.Admin.Infrastructure.Logging.ErrorLogEntry> entries, CancellationToken cancellationToken = default)
+    {
+        var events = entries
+            .Select(e => new ErrorEvent(
+                e.Source,
+                e.Category,
+                e.Severity,
+                Truncate(e.Message, 2000) ?? string.Empty,
+                Truncate(e.ExceptionType, 200),
+                e.StackTrace,
+                Truncate(e.CorrelationId, 64),
+                null,
+                null,
+                null))
+            .ToList();
+
+        if (events.Count == 0)
+            return;
+
+        await _context.ErrorEvents.AddRangeAsync(events, cancellationToken);
+        await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    private static string? Truncate(string? value, int maxLength)
+    {
+        if (string.IsNullOrEmpty(value)) return value;
+        return value.Length <= maxLength ? value : value[..maxLength];
+    }
+
     public async Task<IReadOnlyList<ErrorEvent>> GetErrorEventsAsync(
         int skip, int take,
         ErrorSeverity? minSeverity = null,

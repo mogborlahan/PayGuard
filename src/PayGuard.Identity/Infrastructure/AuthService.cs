@@ -391,6 +391,15 @@ public class AuthService
         await db.StringSetAsync($"refresh:{refreshToken}", user.Id.ToString(), TimeSpan.FromDays(7));
         await db.SetAddAsync($"user_tokens:{user.Id}", refreshToken);
 
+        // A fresh registration finalization must not be rejected by a stale user-level blacklist.
+        await _tokenBlacklist.ClearUserBlacklistAsync(user.Id);
+
+        // Create a session so the just-issued token is immediately valid (auto-login after
+        // registration). Without this the JWT's jti has no session row and OnTokenValidated
+        // rejects it, leaving the user to log in manually. Mirrors LoginAsync's behaviour.
+        await CreateSessionAsync(user.Id, accessToken, refreshToken,
+            command.DeviceId ?? null, user.Email!, "Buyer");
+
         // Clean up registration token
         await db.KeyDeleteAsync($"reg_token:{command.RegistrationToken}");
 
