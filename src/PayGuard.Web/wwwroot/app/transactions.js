@@ -202,7 +202,6 @@ async function showTransactionDetail(id) {
     );
     // DTMF code entry — only for the buyer's delivery code (seller's dispatch code
     // is handled by the inline Dispatch Code card above)
-    const canMockDtmf = delivery && delivery.status === 'DeliveryCallInProgress' && isBuyer;
     const canStillWait = t.status === 'InProgress' && isBuyer && delivery && delivery.status === 'InTransit';
     const canConfirmReturn = ret && ret.status === 'ReturnDispatchSubmitted' && isSeller;
     const canSubmitReturn = ret && ret.status === 'ReturnRequired' && isBuyer;
@@ -370,14 +369,13 @@ async function showTransactionDetail(id) {
         // The capability flags are already false for Refunded/payout states, but the
         // delivery/return-record shortcuts are transaction-status-independent, so this
         // guard removes every action surface.
-        (!isRefunded && (canFund||canDispatch||canRiderIsHere||canReAnnounceCode||canMockDtmf||canStillWait||canRelease||canCancel||canDispute||canSubmitReturn||canConfirmReturn||canDisputeReturn ?
+        (!isRefunded && (canFund||canDispatch||canRiderIsHere||canReAnnounceCode||canStillWait||canRelease||canCancel||canDispute||canSubmitReturn||canConfirmReturn||canDisputeReturn ?
             '<div class="modal-section"><div class="modal-section-title">Actions</div>'+
             '<div class="btn-group">'+
                 (canFund ? '<button class="btn btn-sm btn-primary" onclick="fundTransaction(\''+id+'\')"> Fund Escrow</button>' : '')+
                 (canDispatch ? '<button class="btn btn-sm btn-success" onclick="showDispatchForm(\''+id+'\')"> Place Handoff Call</button>' : '')+
                 (canRiderIsHere ? '<button class="btn btn-sm btn-primary" onclick="riderIsHere(\''+id+'\')"> 1. Rider Arrived</button>' : '')+
                 (canReAnnounceCode ? '<button class="btn btn-sm btn-outline" onclick="reAnnounceRiderCode(\''+id+'\')"> Re-send rider code</button>' : '')+
-                (canMockDtmf ? '<button class="btn btn-sm btn-outline" onclick="showMockDtmfForm(\''+id+'\')"> 1. Enter Dispatch Code</button>' : '')+
 
                 (canStillWait ? '<button class="btn btn-sm btn-outline" onclick="pingStillWaiting(\''+id+'\')"> Still Waiting</button>' : '')+
                 (canRelease ? '<button class="btn btn-sm btn-info" onclick="releaseFunds(\''+id+'\')"> Release Funds</button>' : '')+
@@ -946,60 +944,6 @@ async function reAnnounceRiderCode(id) {
     }
 }
 
-async function showMockDtmfForm(id) {
-    clearFieldErrors();
-    openModal(460,
-        '<h3> Enter Code</h3>'+
-        '<p style="color:var(--text-muted);margin-bottom:16px">'+
-            'The handoff call announces your 6-digit dispatch code. Enter it to verify — once '+
-            'verified, a “Dispatch” button appears to send the item in transit (two-step flow). '+
-            'In production the digits are verified over the live call; in development the mock '+
-            'gateway simulates the call.'+
-        '</p>'+
-        '<div class="form-group"><label>Call SID</label>'+
-        '<input id="dtmfCallSid" required placeholder="e.g., mock-call-dispatch-xxx">'+
-        '<div class="help-text">Use the callSid returned by the handoff-call button above.</div>'+
-        '<div class="field-error" id="FE_dtmfCallSid"></div></div>'+
-        '<div class="form-group"><label>Code (6 digits)</label>'+
-        '<input id="dtmfDigits" type="text" maxlength="6" pattern="[0-9]{6}" inputmode="numeric" '+
-        'style="font-size:24px;letter-spacing:8px;text-align:center;font-family:monospace" placeholder="123456">'+
-        '<div class="help-text">The 6 digits announced on the call (fixed 111111 in mock mode).</div>'+
-        '<div class="field-error" id="FE_dtmfDigits"></div></div>'+
-        '<div class="form-group"><label>Call Leg</label>'+
-        '<select id="dtmfLeg"><option value="dispatch">Dispatch (seller 6-digit code)</option>'+
-        '<option value="delivery">Delivery (buyer 6-digit code)</option></select></div>'+
-        '<div class="modal-actions">'+
-            '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'+
-            '<button class="btn btn-primary" onclick="submitMockDtmf(\''+id+'\')"> Verify Code</button></div>'
-    );
-}
-
-async function submitMockDtmf(id) {
-    clearFieldErrors();
-    const callSid = $('dtmfCallSid')?.value?.trim();
-    const dtmfDigits = $('dtmfDigits')?.value?.trim();
-    const isDispatchLeg = $('dtmfLeg')?.value === 'dispatch';
-
-    if (!callSid) { toast('Call SID is required', 'warning'); return; }
-    if (!dtmfDigits || dtmfDigits.length !== 6 || !/^[0-9]{6}$/.test(dtmfDigits)) {
-        toast('Please enter a valid 6-digit code', 'warning');
-        return;
-    }
-
-    toast('Sending DTMF digits...', 'info');
-    const res = await apiPost('/delivery/mock-enter-dtmf', {
-        callSid, dtmfDigits, isDispatchLeg
-    });
-    if (res) {
-        if (res.isMatch) {
-            toast('Code verified! ' + (isDispatchLeg ? 'Tap “Dispatch” to send the item in transit.' : 'Tap “Package Received” to complete the delivery.'), 'success');
-        } else {
-            toast(res.message || (res.isDeliveryLocked ? 'Delivery locked.' : 'Invalid code.'), 'warning');
-        }
-        showTransactionDetail(id);
-    }
-}
-
 // ── Dispatch Code Verification (seller, auto-confirm) ─────────────
 async function verifyAndConfirmDispatch(id) {
     const codeInput = $('dispatchCodeInput');
@@ -1235,7 +1179,6 @@ Object.assign(window, {
     showDispatchForm, toggleDispatchFields, submitDispatch,
     showConfirmDeliveryPinForm, verifyDeliveryCode, confirmDeliveryByPin, confirmDispatch,
     triggerDispatchCall, riderIsHere, reAnnounceRiderCode,
-    showMockDtmfForm, submitMockDtmf,
     verifyAndConfirmDispatch, resendDispatchCall,
     verifyAndConfirmDelivery, resendRiderCode,
     pingStillWaiting,
