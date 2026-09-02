@@ -374,7 +374,7 @@ async function showTransactionDetail(id) {
             '<div class="modal-section"><div class="modal-section-title">Actions</div>'+
             '<div class="btn-group">'+
                 (canFund ? '<button class="btn btn-sm btn-primary" onclick="fundTransaction(\''+id+'\')"> Fund Escrow</button>' : '')+
-                (canDispatch ? '<button class="btn btn-sm btn-success" onclick="showDispatchForm(\''+id+'\')"> Submit Dispatch</button>' : '')+
+                (canDispatch ? '<button class="btn btn-sm btn-success" onclick="showDispatchForm(\''+id+'\')"> Place Handoff Call</button>' : '')+
                 (canRiderIsHere ? '<button class="btn btn-sm btn-primary" onclick="riderIsHere(\''+id+'\')"> 1. Rider Arrived</button>' : '')+
                 (canReAnnounceCode ? '<button class="btn btn-sm btn-outline" onclick="reAnnounceRiderCode(\''+id+'\')"> Re-send rider code</button>' : '')+
                 (canMockDtmf ? '<button class="btn btn-sm btn-outline" onclick="showMockDtmfForm(\''+id+'\')"> 1. Enter Dispatch Code</button>' : '')+
@@ -768,7 +768,7 @@ async function showDispatchForm(id) {
 
     clearFieldErrors();
     openModal(580,
-        '<h3> Submit Dispatch Details</h3>'+
+        '<h3> Place Handoff Call</h3>'+
         '<div class="alert alert-info" style="margin-bottom:16px">'+
             'Dispatch for: <strong>'+esc(t.reference||shortId(t.id))+'</strong> — '+formatMoney(sellerPayout(t))+'</div>'+
         '<div class="form-group"><label>Dispatch Type</label>'+
@@ -803,7 +803,7 @@ async function showDispatchForm(id) {
             'I understand and accept the risk of dispatching without formal tracking.</label></div>'+
         '<div class="modal-actions">'+
             '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'+
-            '<button class="btn btn-success" id="dispSubmitBtn" onclick="submitDispatch(\''+id+'\')"> Submit Dispatch</button></div>'
+            '<button class="btn btn-success" id="dispSubmitBtn" onclick="submitDispatch(\''+id+'\')"> Place Handoff Call</button></div>'
     );
     toggleDispatchFields();
 }
@@ -854,7 +854,7 @@ async function submitDispatch(id) {
     if (!photoUrl && dispatchType !== 'FormalCourier') { toast('Handoff photo is required for this dispatch type', 'warning'); return; }
     if ((dispatchType === 'InformalRider' || dispatchType === 'BusPark') && !ack) { toast('Please read and confirm the informal dispatch warning before submitting', 'warning'); return; }
 
-    toast('Submitting dispatch...', 'info');
+    toast('Placing handoff call...', 'info');
     const res = await apiPost('/delivery/'+id+'/submit-dispatch', {
         dispatchType, riderOrBusName: riderName, riderOrBusPhone: riderPhone,
         pickupStationName: stationName, pickupStationAddress: stationAddr,
@@ -862,7 +862,7 @@ async function submitDispatch(id) {
         handoffPhotoUrl: photoUrl, informalAcknowledged: ack
     });
     if (res) {
-        toast('Dispatch submitted! Calling rider with dispatch code...', 'success');
+        toast('Handoff call placed! The rider will call you back with the dispatch code.', 'success');
         closeModal();
         // Auto-trigger the dispatch call
         const callRes = await apiPost('/delivery/'+id+'/trigger-dispatch-call');
