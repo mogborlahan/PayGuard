@@ -179,11 +179,6 @@ async function showTransactionDetail(id) {
     ]);
 
     const canDispatch = (t.canDispatch !== undefined ? t.canDispatch : t.status === 'Funded') && isSeller && (!delivery || delivery.status === 'AwaitingDispatch');
-    const canTriggerDispatch = delivery && delivery.status === 'DispatchPinIssued' && isSeller;
-    // Two-step flow — step 2 for the seller: the dispatch code was verified (delivery is
-    // DispatchConfirmed), so reveal the "Dispatch" button that completes the dispatch and
-    // moves the item to InTransit. Entering the correct code alone never ships the item.
-    const canConfirmDispatch = delivery && delivery.status === 'DispatchConfirmed' && isSeller;
     // Two-step flow — step 1 for the buyer: the rider has arrived and announced the
     // buyer's 6-digit code, so the buyer can enter it to verify (moves to DeliveryConfirmed).
     const canVerifyDeliveryCode = t.status === 'InProgress' && isBuyer && delivery && delivery.status === 'RiderArrived';
@@ -201,10 +196,13 @@ async function showTransactionDetail(id) {
     // (announced on the handoff call) and only the BUYER enters the delivery code
     // (announced to the rider on arrival). The backend gates verification the same
     // way, so showing the form to the other party would just burn attempt counters.
-    const canMockDtmf = delivery && (
-        (delivery.status === 'DispatchCallInProgress' && isSeller) ||
-        (delivery.status === 'DeliveryCallInProgress' && isBuyer)
+    // Dispatch Code card: shown to seller after dispatch submitted (before dispatch confirmed)
+    const canShowDispatchCode = isSeller && delivery && (
+        delivery.status === 'DispatchPinIssued' || delivery.status === 'DispatchCallInProgress'
     );
+    // DTMF code entry — only for the buyer's delivery code (seller's dispatch code
+    // is handled by the inline Dispatch Code card above)
+    const canMockDtmf = delivery && delivery.status === 'DeliveryCallInProgress' && isBuyer;
     const canStillWait = t.status === 'InProgress' && isBuyer && delivery && delivery.status === 'InTransit';
     const canConfirmReturn = ret && ret.status === 'ReturnDispatchSubmitted' && isSeller;
     const canSubmitReturn = ret && ret.status === 'ReturnRequired' && isBuyer;
@@ -302,6 +300,27 @@ async function showTransactionDetail(id) {
             ((ret && ret.faultParty && ret.faultParty !== 'None' && ret.status && ret.status !== 'None') ? '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('refresh')+'<div class="stat-label">Return</div></div><div class="stat-value" style="padding:0;font-size:14px">'+statusBadge(ret.status)+'</div><div class="stat-sub">'+(ret.faultParty?'Fault: '+esc(ret.faultParty):'')+'</div></div>' : '')+
         '</div>' : '')+
 
+        // Dispatch Code Card (seller, after dispatch submitted)
+        (canShowDispatchCode ?
+        '<div class="modal-section" id="dispatchCodeSection">'+
+            '<div class="modal-section-title" style="color:var(--accent)">Dispatch Code</div>'+
+            '<div id="dispatchCallPlacing" style="display:flex;align-items:center;gap:8px;padding:8px 0;color:var(--accent);font-size:13px;font-weight:500">'+
+                '<span class="spinner-sm"></span> Calling rider with dispatch code...</div>'+
+            '<div id="dispatchCallReady" style="display:none;color:var(--text-muted);font-size:13px;margin-bottom:12px">'+
+                'Enter the 6-digit code the rider read to you from the dispatch call.</div>'+
+            '<div class="form-group"><label style="font-size:13px">Dispatch Code (6 digits)</label>'+
+            '<input id="dispatchCodeInput" type="text" maxlength="6" pattern="[0-9]{6}" inputmode="numeric" '+
+            'style="font-size:24px;letter-spacing:8px;text-align:center;font-family:monospace" placeholder="000000" autocomplete="off">'+
+            '</div>'+
+            '<div style="display:flex;gap:12px;margin-top:12px">'+
+                '<button class="btn btn-sm btn-primary" id="verifyDispatchCodeBtn" onclick="verifyAndConfirmDispatch(\''+id+'\')"> Verify Code</button>'+
+                '<button class="btn btn-sm btn-outline" onclick="closeModal()">Cancel</button>'+
+            '</div>'+
+            '<div style="text-align:center;margin-top:12px">'+
+                '<a href="#" style="font-size:13px;color:var(--accent)" onclick="resendDispatchCall(\''+id+'\');return false">Re-send dispatch call to rider</a>'+
+            '</div>'+
+        '</div>' : '')+
+
         // Timeline
         '<div class="modal-section"><div class="modal-section-title">Timeline</div>'+
         buildTimelineHtml(t, delivery) +
@@ -317,13 +336,11 @@ async function showTransactionDetail(id) {
         // The capability flags are already false for Refunded/payout states, but the
         // delivery/return-record shortcuts are transaction-status-independent, so this
         // guard removes every action surface.
-        (!isRefunded && (canFund||canDispatch||canTriggerDispatch||canConfirmDispatch||canVerifyDeliveryCode||canConfirmDelivery||canRiderIsHere||canReAnnounceCode||canMockDtmf||canStillWait||canRelease||canCancel||canDispute||canSubmitReturn||canConfirmReturn||canDisputeReturn ?
+        (!isRefunded && (canFund||canDispatch||canVerifyDeliveryCode||canConfirmDelivery||canRiderIsHere||canReAnnounceCode||canMockDtmf||canStillWait||canRelease||canCancel||canDispute||canSubmitReturn||canConfirmReturn||canDisputeReturn ?
             '<div class="modal-section"><div class="modal-section-title">Actions</div>'+
             '<div class="btn-group">'+
                 (canFund ? '<button class="btn btn-sm btn-primary" onclick="fundTransaction(\''+id+'\')"> Fund Escrow</button>' : '')+
                 (canDispatch ? '<button class="btn btn-sm btn-success" onclick="showDispatchForm(\''+id+'\')"> Submit Dispatch</button>' : '')+
-                (canTriggerDispatch ? '<button class="btn btn-sm btn-primary" title="Calls the rider/bus and announces your 6-digit dispatch code" onclick="triggerDispatchCall(\''+id+'\')"> 1. Initiate Handoff Call</button>' : '')+
-                (canConfirmDispatch ? '<button class="btn btn-sm btn-success" title="The dispatch code was verified — complete the dispatch and send the item in transit" onclick="confirmDispatch(\''+id+'\')"> 2. Dispatch</button>' : '')+
                 (canRiderIsHere ? '<button class="btn btn-sm btn-primary" onclick="riderIsHere(\''+id+'\')"> 1. Rider Arrived</button>' : '')+
                 (canReAnnounceCode ? '<button class="btn btn-sm btn-outline" onclick="reAnnounceRiderCode(\''+id+'\')"> Re-send rider code</button>' : '')+
                 (canMockDtmf ? '<button class="btn btn-sm btn-outline" onclick="showMockDtmfForm(\''+id+'\')"> 1. Enter Dispatch Code</button>' : '')+
@@ -338,7 +355,17 @@ async function showTransactionDetail(id) {
                 (canDisputeReturn ? '<button class="btn btn-sm btn-danger" onclick="disputeReturnCondition(\''+id+'\')"> Dispute Item Condition</button>' : '')+
             '</div></div>' : ''))+
 
-        '<div class="modal-actions"><button class="btn btn-outline" onclick="closeModal()">Close</button></div>'
+        '<div class="modal-actions"><button class="btn btn-outline" onclick="closeModal()">Close</button></div>'+
+        // Auto-trigger dispatch call when the dispatch code section is visible
+        (canShowDispatchCode ? '<script>setTimeout(async function(){'+
+            'var p=document.getElementById("dispatchCallPlacing");'+
+            'var r=document.getElementById("dispatchCallReady");'+
+            'if(p)p.style.display="flex";'+
+            'try{await apiPost("/delivery/'+id+'/trigger-dispatch-call");}catch(e){}'+
+            'if(p)p.style.display="none";'+
+            'if(r)r.style.display="block";'+
+            'var i=document.getElementById("dispatchCodeInput");if(i)i.focus();'+
+        '},100)<\/script>' : '')
     );
 }
 
@@ -801,7 +828,13 @@ async function submitDispatch(id) {
         formalCourierName: courierName, formalCourierTrackingCode: trackingCode,
         handoffPhotoUrl: photoUrl, informalAcknowledged: ack
     });
-    if (res) { toast('Dispatch submitted! PIN sent to buyer.', 'success'); closeModal(); showTransactionDetail(id); }
+    if (res) {
+        toast('Dispatch submitted! Calling rider with dispatch code...', 'success');
+        closeModal();
+        // Auto-trigger the dispatch call
+        const callRes = await apiPost('/delivery/'+id+'/trigger-dispatch-call');
+        showTransactionDetail(id);
+    }
 }
 
 // ── Delivery PIN Confirmation ──────────────────────────────────────
@@ -932,6 +965,53 @@ async function submitMockDtmf(id) {
         }
         showTransactionDetail(id);
     }
+}
+
+// ── Dispatch Code Verification (seller, auto-confirm) ─────────────
+async function verifyAndConfirmDispatch(id) {
+    const codeInput = $('dispatchCodeInput');
+    const code = codeInput?.value?.trim();
+    if (!code || code.length !== 6 || !/^[0-9]{6}$/.test(code)) {
+        toast('Please enter a valid 6-digit dispatch code', 'warning');
+        return;
+    }
+    const btn = $('verifyDispatchCodeBtn');
+    if (btn) { btn.disabled = true; btn.textContent = ' Verifying...'; }
+    try {
+        // First verify the code via the DTMF endpoint (dispatch leg, no callSid needed)
+        const res = await apiPost('/delivery/mock-enter-dtmf', {
+            callSid: '', dtmfDigits: code, isDispatchLeg: true
+        });
+        if (res?.isMatch) {
+            // Code verified — auto-confirm dispatch
+            const confirmRes = await apiPost('/delivery/'+id+'/confirm-dispatch');
+            if (confirmRes) {
+                toast('Dispatch complete! Item is now in transit.', 'success');
+                closeModal();
+                showTransactionDetail(id);
+            }
+        } else {
+            toast(res?.message || 'Invalid dispatch code.', 'warning');
+        }
+    } catch (e) {
+        toast('Code verification failed: ' + (e.message || 'Unknown error'), 'warning');
+    }
+    if (btn) { btn.disabled = false; btn.textContent = ' Verify Code'; }
+}
+
+async function resendDispatchCall(id) {
+    const placing = $('dispatchCallPlacing');
+    const ready = $('dispatchCallReady');
+    if (placing) placing.style.display = 'flex';
+    if (ready) ready.style.display = 'none';
+    try {
+        await apiPost('/delivery/'+id+'/trigger-dispatch-call');
+        toast('Rider called again with the dispatch code.', 'success');
+    } catch (e) {
+        toast('Re-call failed: ' + (e.message || 'Unknown error'), 'warning');
+    }
+    if (placing) placing.style.display = 'none';
+    if (ready) ready.style.display = 'block';
 }
 
 async function pingStillWaiting(id) {
@@ -1085,6 +1165,7 @@ Object.assign(window, {
     showConfirmDeliveryPinForm, verifyDeliveryCode, confirmDeliveryByPin, confirmDispatch,
     triggerDispatchCall, riderIsHere, reAnnounceRiderCode,
     showMockDtmfForm, submitMockDtmf,
+    verifyAndConfirmDispatch, resendDispatchCall,
     pingStillWaiting,
     updateDispatchSubmitState, setDispatchTypeFromSelect,
     showReturnDispatchForm, submitReturnDispatch,
