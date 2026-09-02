@@ -7,9 +7,10 @@ async function loadDashboard() {
     const main = $('mainContent');
     const isBuyer = state.activeRole === 'Buyer';
     try {
-        const [transactions, profile] = await Promise.all([
+        const [transactions, profile, analyticsData] = await Promise.all([
             apiGet('/escrow'),
             apiGet('/auth/profile').catch(function() { return null; }),
+            state.activeRole === 'Seller' ? apiGet('/payment-links/analytics').catch(function() { return null; }) : Promise.resolve(null),
         ]);
 
         // Refresh profile state so the KYC status card / escrow IDs always
@@ -31,12 +32,12 @@ async function loadDashboard() {
             ? t.isTerminal
             : terminalStatuses.includes(t.status) || terminalStatuses.includes(t.displayStatus) || payoutStatuses.includes(t.status);
         const activeTxns = txns.filter(t => !isTerminalTxn(t));
-    // Active Escrow Value = funds actually held in escrow with licensed partners
-    // (funded/in-progress/delivered/disputed only) — never pre-funding statuses,
-    // mirroring the mobile dashboard's hero metric.
+    // Active escrow value = seller payout (amount minus 1% platform fee).
+    // The platform charges 1% on the escrow amount as seller fee, so the actual
+    // payout to the seller is 99% of the escrow amount.
     const fundsInEscrow = txns
         .filter(t => ['Funded','InProgress','Delivered','Disputed'].includes(t.status))
-        .reduce((s,t)=>s+Number(t.amount||0), 0);
+        .reduce((s,t)=>s+Math.round(Number(t.amount||0)*0.99), 0);
     // Pending Escrow Value = created-but-unfunded escrows (awaiting the buyer's deposit).
     const pendingEscrow = txns
         .filter(t => ['Created','AwaitingFunding'].includes(t.status))
@@ -93,6 +94,12 @@ async function loadDashboard() {
 
 
 
+    (!isBuyer && analyticsData ? '<div class="stats-grid" style="grid-template-columns:repeat(4,1fr);margin-bottom:20px">'+
+        '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('payment-links')+'<div class="stat-label">Total</div></div><div class="stat-value blue">'+analyticsData.totalLinks+'</div><div class="stat-sub">All payment links</div></div>'+
+        '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('check-circle')+'<div class="stat-label">Active</div></div><div class="stat-value green">'+analyticsData.activeLinks+'</div><div class="stat-sub">Currently live links</div></div>'+
+        '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('trending-up')+'<div class="stat-label">Conversion</div></div><div class="stat-value">'+formatPercent(analyticsData.conversionRate)+'</div><div class="stat-sub">Redeemed / total</div></div>'+
+        '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('dollar-sign')+'<div class="stat-label">Volume</div></div><div class="stat-value purple">'+formatMoney(analyticsData.totalVolume)+'</div><div class="stat-sub">Total escrow value</div></div></div>' : '')+
+
     (isBuyer ? 
     '<div class="quick-actions">'+
         '<div class="quick-action" onclick="showPaymentLinkVerification()">'+
@@ -106,9 +113,6 @@ async function loadDashboard() {
             '<div><div class="qa-label">Complete KYC</div><div class="qa-desc">Verify your identity</div></div></div>'+
     '</div>' :
     '<div class="quick-actions">'+
-        '<div class="quick-action" onclick="switchView(\'payment-links\')">'+
-            '<div class="qa-icon purple">'+icons['payment-links']+'</div>'+
-            '<div><div class="qa-label">'+'New Escrow</div><div class="qa-desc">Create a payment link</div></div></div>'+
         '<div class="quick-action" onclick="switchView(\'transactions\')">'+
             '<div class="qa-icon green">'+icons.transactions+'</div>'+
             '<div><div class="qa-label">Transactions</div><div class="qa-desc">View your escrows</div></div></div>'+
