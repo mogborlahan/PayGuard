@@ -241,7 +241,10 @@ public class EscrowService
                 command.Amount,
                 command.Currency,
                 command.Description,
-                command.TimelineDays);
+                command.TimelineDays,
+                command.DeliveryFee,
+                command.SellerFeeBps,
+                command.EscrowAmount);
 
             await _repository.AddAsync(transaction);
 
@@ -1468,6 +1471,9 @@ public class EscrowService
         {
             BuyerId = t.BuyerId,
             SellerId = t.SellerId,
+            DeliveryFee = t.DeliveryFee,
+            SellerFeeBps = t.SellerFeeBps,
+            EscrowAmount = t.EscrowAmount,
             DisplayStatus = displayStatus,
             IsTerminal = IsTerminal(t.Status),
             CanCancel = caps.CanCancel,
@@ -1508,7 +1514,8 @@ public class EscrowService
             t.BuyerId, t.SellerId, t.CreatedAt,
             t.FundedAt, t.DeliveredAt, t.ReleasedAt,
             t.CancelledAt, t.RefundedAt, t.DisputeId,
-            eventResults)
+            eventResults,
+            t.DeliveryFee, t.SellerFeeBps, t.EscrowAmount)
         {
             DisplayStatus = displayStatus,
             PayoutTransferRef = t.PayoutTransferRef,

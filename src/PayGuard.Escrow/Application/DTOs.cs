@@ -6,7 +6,10 @@ public record CreateTransactionCommand(
     decimal Amount,
     string Currency,
     string Description,
-    int TimelineDays);
+    int TimelineDays,
+    decimal DeliveryFee = 0,
+    int SellerFeeBps = 100,
+    decimal EscrowAmount = 0);
 
 public record ReassignBuyerCommand(
     Guid TransactionId,
@@ -100,6 +103,14 @@ public record TransactionResult(
     public string? DeliveryStatus { get; init; }
     public string? RiderName { get; init; }
     public string? RiderPhone { get; init; }
+
+    // ── Fee fields (from payment link at creation time) ──────────────
+    /// <summary>Delivery fee charged to the buyer (no platform fee applied).</summary>
+    public decimal DeliveryFee { get; init; }
+    /// <summary>Seller platform fee in basis points (100 = 1%).</summary>
+    public int SellerFeeBps { get; init; } = 100;
+    /// <summary>Escrow amount (item value) — excludes delivery fee and fees.</summary>
+    public decimal EscrowAmount { get; init; }
 };
 
 public record TransactionDetailResult(
@@ -119,7 +130,10 @@ public record TransactionDetailResult(
     DateTime? CancelledAt,
     DateTime? RefundedAt,
     Guid? DisputeId,
-    IReadOnlyList<EventResult> Events)
+    IReadOnlyList<EventResult> Events,
+    decimal DeliveryFee = 0,
+    int SellerFeeBps = 100,
+    decimal EscrowAmount = 0)
 {
     // User info — populated by controller after fetching from Identity
     public string? SellerName { get; init; }
@@ -169,6 +183,7 @@ public record TransactionDetailResult(
     public string? DeliveryStatus { get; init; }
     public string? RiderName { get; init; }
     public string? RiderPhone { get; init; }
+
 };
 
 public record EventResult(

@@ -32,12 +32,17 @@ async function loadDashboard() {
             ? t.isTerminal
             : terminalStatuses.includes(t.status) || terminalStatuses.includes(t.displayStatus) || payoutStatuses.includes(t.status);
         const activeTxns = txns.filter(t => !isTerminalTxn(t));
-    // Active escrow value = seller payout (amount minus 1% platform fee).
-    // The platform charges 1% on the escrow amount as seller fee, so the actual
-    // payout to the seller is 99% of the escrow amount.
+    // Active escrow value = seller payout (exact).
+    // SellerPayout = (EscrowAmount * (1 - SellerFeeBps/10000)) + DeliveryFee
+    // When EscrowAmount is not set (legacy transactions), fall back to Amount.
     const fundsInEscrow = txns
         .filter(t => ['Funded','InProgress','Delivered','Disputed'].includes(t.status))
-        .reduce((s,t)=>s+Math.round(Number(t.amount||0)*0.99), 0);
+        .reduce((s,t) => {
+            const escrowAmt = t.escrowAmount || t.amount || 0;
+            const feeBps = t.sellerFeeBps ?? 100;
+            const delivery = t.deliveryFee || 0;
+            return s + Math.round((escrowAmt * (1 - feeBps / 10000)) + delivery);
+        }, 0);
     // Pending Escrow Value = created-but-unfunded escrows (awaiting the buyer's deposit).
     const pendingEscrow = txns
         .filter(t => ['Created','AwaitingFunding'].includes(t.status))

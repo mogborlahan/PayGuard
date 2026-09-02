@@ -481,7 +481,8 @@ public class PaymentLinkService
         l.CreatedAt, l.ExpiresAt,
         l.BuyerUserId, l.TransactionId, l.PaidAt,
         ImageUrls: l.ImageUrls.Count > 0 ? l.ImageUrls : null,
-        DeliveryFee: l.DeliveryFee);
+        DeliveryFee: l.DeliveryFee,
+        SellerFeeBps: l.SellerFeeBps);
 
     private static PaymentLinkListItemResult MapListItem(PaymentLink l) => new(
         l.Id, l.Description, l.Category, l.TotalPrice, l.EscrowAmount, l.Currency,

@@ -738,6 +738,15 @@ namespace PayGuard.Escrow.Migrations
                     b.Property<DateTime?>("RefundedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<decimal>("DeliveryFee")
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<int>("SellerFeeBps")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("EscrowAmount")
+                        .HasColumnType("numeric(18,2)");
+
                     b.Property<DateTime?>("ReleasedAt")
                         .HasColumnType("timestamp with time zone");
 

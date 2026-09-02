@@ -52,7 +52,9 @@ public record PaymentLinkResult(
     // Product images (data URLs or URLs)
     IReadOnlyList<string>? ImageUrls = null,
     // Delivery fee (exempt from 1% platform fee)
-    decimal DeliveryFee = 0);
+    decimal DeliveryFee = 0,
+    // Seller platform fee in basis points (100 = 1%)
+    int SellerFeeBps = 100);
 
 public record PaymentLinkAnalyticsResult(
     int TotalLinks,

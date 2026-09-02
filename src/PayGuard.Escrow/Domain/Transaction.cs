@@ -27,6 +27,14 @@ public class Transaction : BaseEntity
     public DateTime? PayoutSettledAt { get; private set; }
     public string? PayoutFailedReason { get; private set; }
 
+    // ── Fee fields (from payment link at creation time) ──────────────
+    /// <summary>Delivery fee charged to the buyer (no platform fee applied).</summary>
+    public decimal DeliveryFee { get; private set; }
+    /// <summary>Seller platform fee in basis points (100 = 1%).</summary>
+    public int SellerFeeBps { get; private set; }
+    /// <summary>Escrow amount (item value) — excludes delivery fee and fees.</summary>
+    public decimal EscrowAmount { get; private set; }
+
     // ── Buyer Lock & Public ID Hardening (§2.3) ─────────────────────
     /// <summary>
     /// The internal account ID of the buyer locked at link-creation time.
@@ -51,7 +59,10 @@ public class Transaction : BaseEntity
         decimal amount,
         string currency,
         string description,
-        int timelineDays)
+        int timelineDays,
+        decimal deliveryFee = 0,
+        int sellerFeeBps = 100,
+        decimal escrowAmount = 0)
     {
         Reference = GenerateReference();
         BuyerId = buyerId;
@@ -60,6 +71,9 @@ public class Transaction : BaseEntity
         Currency = currency;
         Description = description;
         TimelineDays = timelineDays;
+        DeliveryFee = deliveryFee;
+        SellerFeeBps = sellerFeeBps;
+        EscrowAmount = escrowAmount > 0 ? escrowAmount : amount;
         Status = TransactionStatus.AwaitingFunding;
 
         // Lock the buyer at creation time (§2.1 step 4)

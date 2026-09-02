@@ -291,7 +291,10 @@ public class PaymentLinksController : BaseController
             Description: $"[{linkData.Category}] {linkData.Description} — {linkData.DetailedDescription}",
             TimelineDays: linkData.InspectionWindowHours > 0
                 ? Math.Max(1, linkData.InspectionWindowHours / 24)
-                : 7);
+                : 7,
+            DeliveryFee: linkData.DeliveryFee,
+            SellerFeeBps: linkData.SellerFeeBps,
+            EscrowAmount: linkData.EscrowAmount);
 
         var txnResult = await _escrowService.CreateTransactionAsync(createCmd);
         if (txnResult.IsFailure)
