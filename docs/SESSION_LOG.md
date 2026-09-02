@@ -4,6 +4,21 @@
 
 ---
 
+## Session 2026-09-02 — Mobile: route ALL alerts through shared bottom-modal notice
+
+### Completed this session
+- **Native `Alert.alert` boxes removed across the mobile app.** Every alert now renders in the app's own **bottom-anchored modal** (shared `NoticeProvider` / `useNotice`, replacing the previous per-screen/ inline notice and the native toasts that showed raw backend error codes).
+  - **Friendly error copy:** real failures default to **"Something is not right, please retry"** (no more error codes/`e.response.data.error` leaking into the UI); success/info/validation keep descriptive copy.
+  - **Large broken-item SVG:** the error modal shows a sizable `BrokenBox` icon added to `icons.tsx`.
+  - Converted files: `EscrowCreationScreen`, `CreatePaymentLinkScreen`, `PaymentLinksScreen`, `PaymentScreen`, `ProfileScreen`, `TransactionDetailScreen`, `DisputeDetailScreen`, `NotificationsScreen`, `KycScreen` (its inline notice retired in favor of the shared provider), plus `App.tsx` wiring.
+  - New: `src/context/NoticeContext.tsx` (api: `success`/`error`/`info`/`confirm`/`close`).
+  - **Verification:** mobile `tsc --noEmit` clean; `eslint` 0 errors (102 pre-existing style warnings; the 15 new lint errors introduced by the refactor were resolved).
+  - Commit: submodule `95ba394` (pushed `518a8ce..95ba394` to `PayGuard-NG/PayGuard-Mobile`).
+
+### Follow-ups (carried forward)
+- **On-device verification (Escrow FAB → KYC routing + backend 403 gate)** — needs an Expo EAS/dev build; see the "How to verify" walkthrough in the session thread. This is the only remaining (low-priority) item from the earlier carry-over.
+
+---
 ## Session 2026-09-01 — Fix 400 on escrow-link generation (derived KYC gate in CreateLink)
 
 ### Completed this session
