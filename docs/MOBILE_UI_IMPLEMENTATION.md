@@ -4,6 +4,15 @@
 > **Total:** 59 TypeScript/TSX files, ~3,542 lines
 > **Purpose:** Complete reference for re-implementing the React Native mobile app (PayGuard.Mobile) if lost or corrupted.
 
+> **Last Updated:** September 2, 2026
+> **Recent Changes (v0.0.4):**
+> - Dashboard quick actions: compact tiles, centered text, smaller icons
+> - Seller quick actions: removed 'New Escrow', 3-tile layout
+> - Escrow analytics cards (Total, Active, Conversion, Volume) on seller dashboard
+> - Active escrow value now shows seller payout (amount × 0.99)
+> - Trust Profile modal converted to bottom-sheet with clear CTA button
+> - Buyer delivery CTA: 'Rider Arrived' button on active transactions
+
 ---
 
 ## File: .eslintrc.js
