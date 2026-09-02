@@ -324,6 +324,37 @@ async function showTransactionDetail(id) {
             '</div>'+
         '</div>' : '')+
 
+        // Delivery Code Card (buyer, rider arrived)
+        (isBuyer && delivery && delivery.status === 'RiderArrived' ?
+        '<div class="modal-section dispatch-code-pulse" style="margin-bottom:16px;border-radius:12px;padding:20px">'+
+            '<div class="modal-section-title" style="color:#22c55e;margin-bottom:8px">Delivery Code</div>'+
+            '<div style="color:var(--text-muted);font-size:13px;margin-bottom:12px">'+
+                'Enter the 6-digit code the rider read out to you in person.</div>'+
+            (delivery.buyerPin ? '<div style="display:flex;align-items:center;gap:8px;background:var(--bg-secondary);border-radius:8px;padding:10px 12px;margin-bottom:12px">'+
+                '<span style="font-size:12px;color:var(--text-muted)">Expected code:</span>'+
+                '<span style="font-size:18px;font-weight:700;color:#22c55e;font-family:monospace;letter-spacing:4px">'+esc(delivery.buyerPin)+'</span></div>' : '')+
+            '<div class="form-group"><label style="font-size:13px">Delivery Code (6 digits)</label>'+
+            '<input id="deliveryCodeInput" type="text" maxlength="6" pattern="[0-9]{6}" inputmode="numeric" '+
+            'style="font-size:24px;letter-spacing:8px;text-align:center;font-family:monospace" placeholder="000000" autocomplete="off">'+
+            '</div>'+
+            '<div style="display:flex;gap:12px;margin-top:12px">'+
+                '<button class="btn btn-sm btn-primary" id="verifyDeliveryCodeBtn" onclick="verifyAndConfirmDelivery(\''+id+'\')"> Verify Code</button>'+
+                '<button class="btn btn-sm btn-outline" onclick="closeModal()">Cancel</button>'+
+            '</div>'+
+            '<div style="text-align:center;margin-top:12px">'+
+                '<a href="#" style="font-size:13px;color:#22c55e" onclick="resendRiderCode(\''+id+'\');return false">Re-send rider code</a>'+
+            '</div>'+
+        '</div>' : '')+
+
+        // Package Received (buyer, code verified)
+        (isBuyer && delivery && delivery.status === 'DeliveryConfirmed' ?
+        '<div class="modal-section" style="margin-bottom:16px;border-radius:12px;padding:20px;border:2px solid #22c55e">'+
+            '<div class="modal-section-title" style="color:#22c55e;margin-bottom:8px">Package Received</div>'+
+            '<div style="color:var(--text-muted);font-size:13px;margin-bottom:12px">'+
+                'Delivery code verified! Tap below to confirm receipt and release funds.</div>'+
+            '<button class="btn btn-sm btn-success" onclick="confirmDeliveryByPin(\''+id+'\')"> Package Received</button>'+
+        '</div>' : '')+
+
         // Timeline
         '<div class="modal-section"><div class="modal-section-title">Timeline</div>'+
         buildTimelineHtml(t, delivery) +
@@ -339,7 +370,7 @@ async function showTransactionDetail(id) {
         // The capability flags are already false for Refunded/payout states, but the
         // delivery/return-record shortcuts are transaction-status-independent, so this
         // guard removes every action surface.
-        (!isRefunded && (canFund||canDispatch||canVerifyDeliveryCode||canConfirmDelivery||canRiderIsHere||canReAnnounceCode||canMockDtmf||canStillWait||canRelease||canCancel||canDispute||canSubmitReturn||canConfirmReturn||canDisputeReturn ?
+        (!isRefunded && (canFund||canDispatch||canRiderIsHere||canReAnnounceCode||canMockDtmf||canStillWait||canRelease||canCancel||canDispute||canSubmitReturn||canConfirmReturn||canDisputeReturn ?
             '<div class="modal-section"><div class="modal-section-title">Actions</div>'+
             '<div class="btn-group">'+
                 (canFund ? '<button class="btn btn-sm btn-primary" onclick="fundTransaction(\''+id+'\')"> Fund Escrow</button>' : '')+
@@ -347,8 +378,7 @@ async function showTransactionDetail(id) {
                 (canRiderIsHere ? '<button class="btn btn-sm btn-primary" onclick="riderIsHere(\''+id+'\')"> 1. Rider Arrived</button>' : '')+
                 (canReAnnounceCode ? '<button class="btn btn-sm btn-outline" onclick="reAnnounceRiderCode(\''+id+'\')"> Re-send rider code</button>' : '')+
                 (canMockDtmf ? '<button class="btn btn-sm btn-outline" onclick="showMockDtmfForm(\''+id+'\')"> 1. Enter Dispatch Code</button>' : '')+
-                (canVerifyDeliveryCode ? '<button class="btn btn-sm btn-outline" onclick="showConfirmDeliveryPinForm(\''+id+'\')"> 1. Enter Delivery Code</button>' : '')+
-                (canConfirmDelivery ? '<button class="btn btn-sm btn-success" title="The delivery code was verified — confirm receipt and release the escrow" onclick="confirmDeliveryByPin(\''+id+'\')"> 2. Package Received</button>' : '')+
+
                 (canStillWait ? '<button class="btn btn-sm btn-outline" onclick="pingStillWaiting(\''+id+'\')"> Still Waiting</button>' : '')+
                 (canRelease ? '<button class="btn btn-sm btn-info" onclick="releaseFunds(\''+id+'\')"> Release Funds</button>' : '')+
                 (canCancel ? '<button class="btn btn-sm btn-warning" onclick="cancelTransaction(\''+id+'\')"> Cancel</button>' : '')+
@@ -1017,6 +1047,41 @@ async function resendDispatchCall(id) {
     if (ready) ready.style.display = 'block';
 }
 
+// ── Delivery Code Verification (buyer, auto-confirm) ──────────────
+async function verifyAndConfirmDelivery(id) {
+    const codeInput = $('deliveryCodeInput');
+    const code = codeInput?.value?.trim();
+    if (!code || code.length !== 6 || !/^[0-9]{6}$/.test(code)) {
+        toast('Please enter a valid 6-digit delivery code', 'warning');
+        return;
+    }
+    const btn = $('verifyDeliveryCodeBtn');
+    if (btn) { btn.disabled = true; btn.textContent = ' Verifying...'; }
+    try {
+        const res = await apiPost('/delivery/'+id+'/verify-delivery-code', { code });
+        if (res?.isMatch) {
+            toast('Code verified! Tap "Package Received" to complete the delivery.', 'success');
+            closeModal();
+            showTransactionDetail(id);
+        } else {
+            toast(res?.message || 'Invalid delivery code.', 'warning');
+        }
+    } catch (e) {
+        toast('Code verification failed: ' + (e.message || 'Unknown error'), 'warning');
+    }
+    if (btn) { btn.disabled = false; btn.textContent = ' Verify Code'; }
+}
+
+async function resendRiderCode(id) {
+    toast('Re-calling the rider with your delivery code...', 'info');
+    try {
+        await apiPost('/delivery/'+id+'/re-announce-rider-code');
+        toast('Rider called again with the delivery code.', 'success');
+    } catch (e) {
+        toast('Re-call failed: ' + (e.message || 'Unknown error'), 'warning');
+    }
+}
+
 async function pingStillWaiting(id) {
     toast('Sending still-waiting ping...', 'info');
     const res = await apiPost('/delivery/'+id+'/still-waiting');
@@ -1169,6 +1234,7 @@ Object.assign(window, {
     triggerDispatchCall, riderIsHere, reAnnounceRiderCode,
     showMockDtmfForm, submitMockDtmf,
     verifyAndConfirmDispatch, resendDispatchCall,
+    verifyAndConfirmDelivery, resendRiderCode,
     pingStillWaiting,
     updateDispatchSubmitState, setDispatchTypeFromSelect,
     showReturnDispatchForm, submitReturnDispatch,
