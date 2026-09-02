@@ -37,12 +37,7 @@ async function loadDashboard() {
     // When EscrowAmount is not set (legacy transactions), fall back to Amount.
     const fundsInEscrow = txns
         .filter(t => ['Funded','InProgress','Delivered','Disputed'].includes(t.status))
-        .reduce((s,t) => {
-            const escrowAmt = t.escrowAmount || t.amount || 0;
-            const feeBps = t.sellerFeeBps ?? 100;
-            const delivery = t.deliveryFee || 0;
-            return s + Math.round((escrowAmt * (1 - feeBps / 10000)) + delivery);
-        }, 0);
+        .reduce((s,t) => s + sellerPayout(t), 0);
     // Pending Escrow Value = created-but-unfunded escrows (awaiting the buyer's deposit).
     const pendingEscrow = txns
         .filter(t => ['Created','AwaitingFunding'].includes(t.status))
@@ -150,7 +145,7 @@ async function loadDashboard() {
             '<td>'+statusBadge(t.displayStatus || t.status)+deliveryHint+
                 '<div class="dash-txn-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+p+'">'+
                     '<div class="dash-txn-progress-fill'+(p>=100?' dash-txn-progress-fill-full':'')+'" style="width:'+p+'%"></div></div></td>'+
-            '<td class="dash-txn-amount">'+formatMoney(t.amount)+'</td></tr>';
+            '<td class="dash-txn-amount">'+formatMoney(isBuyerOfTxn ? t.amount : sellerPayout(t))+'</td></tr>';
         }).join('')+
         (activeTxns.length>5?'<tr class="dash-txn-row"><td colspan="5" style="text-align:center;color:var(--accent);cursor:pointer" onclick="event.stopPropagation();switchView(\'transactions\')">View all '+activeTxns.length+' active transactions</td></tr>':'')+
         '</tbody></table>'+

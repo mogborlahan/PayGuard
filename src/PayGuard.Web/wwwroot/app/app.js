@@ -113,6 +113,14 @@ function shortId(id) { return id ? id.substring(0,8)+'...' : '-'; }
 function sameUser(a, b) {
     return !!a && !!b && String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
 }
+// Exact seller payout: (EscrowAmount × (1 − SellerFeeBps/10000)) + DeliveryFee.
+// Delivery fee is exempt from the platform fee. No approximations.
+function sellerPayout(t) {
+    var escrowAmt = t.escrowAmount || t.amount || 0;
+    var feeBps = t.sellerFeeBps != null ? t.sellerFeeBps : 100;
+    var delivery = t.deliveryFee || 0;
+    return Math.round((escrowAmt * (1 - feeBps / 10000)) + delivery);
+}
 function formatDate(d) { return d ? new Date(d).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) : '-'; }
 function formatDateTime(d) { return d ? new Date(d).toLocaleString('en-US',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}) : '-'; }
 function formatMoney(amount,currency='NGN') {

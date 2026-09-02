@@ -71,7 +71,7 @@ async function loadTransactions() {
                 return '<tr>'+
                     '<td class="cell-mono">'+esc(t.reference||shortId(t.id))+'</td>'+
                     '<td class="dash-txn-item"><span class="dash-txn-name">'+esc(parsed.shortText||shortId(t.id))+'</span></td>'+
-                    '<td><strong>'+formatMoney(t.amount)+'</strong></td>'+
+                    '<td><strong>'+formatMoney(isBuyer ? t.amount : sellerPayout(t))+'</strong></td>'+
                     '<td>'+statusBadge(t.displayStatus || (t.status === 'InProgress' ? 'Dispatched' : t.status))+'</td>'+
                     '<td class="cell-mono" style="font-size:12px;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+
                         (t.riderName ? esc(t.riderName) + (t.riderPhone ? '<br><span style="font-size:11px;color:var(--text-muted)">'+esc(t.riderPhone)+'</span>' : '') : '<span style="color:var(--text-muted)">—</span>')+
@@ -279,7 +279,7 @@ async function showTransactionDetail(id) {
     openModal(640,
         // Redesigned header with stat cards (Amount, Status, Reference)
         '<div class="stats-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:16px">'+
-            '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('dollar-sign')+'<div class="stat-label">Amount</div></div><div class="stat-value blue">'+formatMoney(t.amount)+'</div><div class="stat-sub">'+(t.currency||'NGN')+'</div></div>'+
+            '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('dollar-sign')+'<div class="stat-label">Amount</div></div><div class="stat-value blue">'+formatMoney(isBuyer ? t.amount : sellerPayout(t))+'</div><div class="stat-sub">'+(t.currency||'NGN')+'</div></div>'+
             '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('flag')+'<div class="stat-label">Status</div></div><div class="stat-value" style="padding:0">'+statusBadge(displayStatus)+'</div><div class="stat-sub">Transaction status</div></div>'+
             '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('transactions')+'<div class="stat-label">Reference</div></div><div class="stat-value cell-mono" style="font-size:14px">'+esc(t.reference||shortId(t.id))+'</div><div class="stat-sub">Created '+formatDate(t.createdAt)+'</div></div>'+
         '</div>'+
@@ -364,7 +364,7 @@ function buildTimelineHtml(t, delivery) {
             descUpcoming: 'The buyer deposits the full amount into escrow. Once confirmed, the seller can proceed with dispatch.',
             getDetailCompleted: function(evt) {
                 return '<div class="tl-detail-row"><span class="tl-detail-label">Funded by:</span><span class="tl-detail-value">'+esc(t.buyerName||t.buyerUsername||'Buyer')+'</span></div>'+
-                    '<div class="tl-detail-row"><span class="tl-detail-label">Amount:</span><span class="tl-detail-value">'+formatMoney(t.amount)+'</span></div>';
+                    '<div class="tl-detail-row"><span class="tl-detail-label">Amount:</span><span class="tl-detail-value">'+formatMoney(isBuyer ? t.amount : sellerPayout(t))+'</span></div>';
             },
             getDescActiveExtra: function() { return ''; }
         },
@@ -665,7 +665,7 @@ async function showDisputeForm(id) {
         '</div>'+
         '<div class="modal-section"><div class="modal-section-title">Transaction Details</div>'+
         '<table class="detail-table" style="margin-bottom:16px">'+
-            '<tr><td class="dt-label">Amount</td><td class="dt-value">'+formatMoney(t.amount)+'</td></tr>'+
+            '<tr><td class="dt-label">Amount</td><td class="dt-value">'+formatMoney(isBuyer ? t.amount : sellerPayout(t))+'</td></tr>'+
             '<tr><td class="dt-label">Description</td><td class="dt-value">'+(function(){ var dp=parseDescription(t.description); return (dp.category?'<span style="font-size:11px;color:var(--text-muted);display:block">'+esc(dp.category)+'</span>':'')+'<span>'+esc(dp.text)+'</span>'; })()+'</td></tr>'+
             '<tr><td class="dt-label">Status</td><td class="dt-value">'+statusBadge(t.status)+'</td></tr>'+
             '<tr><td class="dt-label">Counterparty</td><td class="dt-value">'+otherName+'</td></tr>'+
@@ -710,7 +710,7 @@ async function showDispatchForm(id) {
     openModal(580,
         '<h3> Submit Dispatch Details</h3>'+
         '<div class="alert alert-info" style="margin-bottom:16px">'+
-            'Dispatch for: <strong>'+esc(t.reference||shortId(t.id))+'</strong> — '+formatMoney(t.amount)+'</div>'+
+            'Dispatch for: <strong>'+esc(t.reference||shortId(t.id))+'</strong> — '+formatMoney(sellerPayout(t))+'</div>'+
         '<div class="form-group"><label>Dispatch Type</label>'+
         '<select id="dispType" onchange="toggleDispatchFields()">'+
             '<option value="InformalRider">Informal Rider (okada/keke)</option>'+
