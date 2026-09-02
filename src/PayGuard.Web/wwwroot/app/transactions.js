@@ -302,12 +302,15 @@ async function showTransactionDetail(id) {
 
         // Dispatch Code Card (seller, after dispatch submitted)
         (canShowDispatchCode ?
-        '<div class="modal-section" id="dispatchCodeSection">'+
-            '<div class="modal-section-title" style="color:var(--accent)">Dispatch Code</div>'+
+        '<div class="modal-section dispatch-code-pulse" id="dispatchCodeSection" style="margin-bottom:16px;border-radius:12px;padding:20px">'+
+            '<div class="modal-section-title" style="color:var(--accent);margin-bottom:8px">Dispatch Code</div>'+
             '<div id="dispatchCallPlacing" style="display:flex;align-items:center;gap:8px;padding:8px 0;color:var(--accent);font-size:13px;font-weight:500">'+
                 '<span class="spinner-sm"></span> Calling rider with dispatch code...</div>'+
             '<div id="dispatchCallReady" style="display:none;color:var(--text-muted);font-size:13px;margin-bottom:12px">'+
                 'Enter the 6-digit code the rider read to you from the dispatch call.</div>'+
+            (delivery && delivery.sellerPin ? '<div style="display:flex;align-items:center;gap:8px;background:var(--bg-secondary);border-radius:8px;padding:10px 12px;margin-bottom:12px">'+
+                '<span style="font-size:12px;color:var(--text-muted)">Expected code:</span>'+
+                '<span style="font-size:18px;font-weight:700;color:var(--accent);font-family:monospace;letter-spacing:4px">'+esc(delivery.sellerPin)+'</span></div>' : '')+
             '<div class="form-group"><label style="font-size:13px">Dispatch Code (6 digits)</label>'+
             '<input id="dispatchCodeInput" type="text" maxlength="6" pattern="[0-9]{6}" inputmode="numeric" '+
             'style="font-size:24px;letter-spacing:8px;text-align:center;font-family:monospace" placeholder="000000" autocomplete="off">'+

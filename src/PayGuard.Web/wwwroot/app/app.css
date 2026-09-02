@@ -2100,6 +2100,16 @@ tr:hover td {
     flex-shrink: 0;
 }
 
+/* ── Dispatch Code Card Pulse ─────────────── */
+.dispatch-code-pulse {
+    border: 2px solid var(--theme-accent);
+    animation: dispatchPulse 2.4s ease-in-out infinite;
+}
+@keyframes dispatchPulse {
+    0%, 100% { border-color: rgba(99, 102, 241, 0.3); }
+    50% { border-color: rgba(99, 102, 241, 1); }
+}
+
 /* ── Empty State ────────────────────────── */
 .empty-state {
     text-align: center;
