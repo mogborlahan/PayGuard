@@ -315,7 +315,7 @@ async function showTransactionDetail(id) {
             'style="font-size:24px;letter-spacing:8px;text-align:center;font-family:monospace" placeholder="000000" autocomplete="off">'+
             '</div>'+
             '<div style="display:flex;gap:12px;margin-top:12px">'+
-                '<button class="btn btn-sm btn-primary" id="verifyDispatchCodeBtn" onclick="verifyAndConfirmDispatch(\''+id+'\')"> Verify Code</button>'+
+                '<button class="btn btn-sm btn-primary" id="verifyDispatchCodeBtn" onclick="verifyAndConfirmDispatch(\''+id+'\')"> Verify & Dispatch</button>'+
                 '<button class="btn btn-sm btn-outline" onclick="closeModal()">Cancel</button>'+
             '</div>'+
             '<div style="text-align:center;margin-top:12px">'+
@@ -973,7 +973,7 @@ async function verifyAndConfirmDispatch(id) {
     } catch (e) {
         toast('Code verification failed: ' + (e.message || 'Unknown error'), 'warning');
     }
-    if (btn) { btn.disabled = false; btn.textContent = ' Verify Code'; }
+    if (btn) { btn.disabled = false; btn.textContent = ' Verify & Dispatch'; }
 }
 
 async function resendDispatchCall(id) {
