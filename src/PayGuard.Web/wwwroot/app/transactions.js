@@ -1060,7 +1060,10 @@ async function verifyAndConfirmDelivery(id) {
     try {
         const res = await apiPost('/delivery/'+id+'/verify-delivery-code', { code });
         if (res?.isMatch) {
-            toast('Code verified! Tap "Package Received" to complete the delivery.', 'success');
+            // Code verified — auto-confirm delivery to complete the handoff (matching
+            // the seller's dispatch-code flow which auto-confirms after verification).
+            await apiPost('/delivery/'+id+'/confirm-delivery', { pin: '' });
+            toast('Delivery confirmed! Funds will be released to the seller.', 'success');
             closeModal();
             showTransactionDetail(id);
         } else {
