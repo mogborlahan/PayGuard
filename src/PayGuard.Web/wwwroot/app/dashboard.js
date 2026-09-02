@@ -129,21 +129,20 @@ async function loadDashboard() {
             var itemText = esc(dp.shortText||shortId(t.id));
             var sellerName = esc(t.sellerName || t.sellerUsername || shortId(t.sellerId));
             var p = progressFor(t.status);
+            var isBuyerOfTxn = sameUser(t.buyerId, state.user?.id);
+            var deliveryHint = '';
+            if (isBuyerOfTxn) {
+                if (t.deliveryStatus === 'InTransit' && !t.canConfirmDelivery) {
+                    deliveryHint = '<div class="dash-txn-hint" style="margin-top:4px">Rider on the way — tap to acknowledge arrival</div>';
+                } else if (t.canConfirmDelivery) {
+                    deliveryHint = '<div class="dash-txn-hint" style="margin-top:4px">Rider here — enter delivery code</div>';
+                }
+            }
             return '<tr class="dash-txn-row" onclick="showTransactionDetail(\''+t.id+'\')">'+
             '<td class="dash-txn-item"><span class="dash-txn-name">'+itemText+'</span></td>'+
             '<td style="font-size:13px;color:var(--text)">'+sellerName+'</td>'+
             '<td style="font-size:12px;color:var(--text-muted)">'+formatDate(t.createdAt)+'</td>'+
-            '<td>'+statusBadge(t.displayStatus || t.status)+
-                // 'Rider is Here' hint — ONLY for transactions where the viewer is the
-                // buyer: the dashboard lists both sides of the user's activity (their
-                // purchases AND their sales), so a seller-side InTransit transaction
-                // must never show buyer actions ("tap to acknowledge arrival", "enter
-                // delivery code") even if the role pill is currently set to Buyer.
-                // sameUser is case-insensitive (JWT GUID casing can differ from the DTO).
-                ((t.deliveryStatus === 'InTransit' && !t.canConfirmDelivery && sameUser(t.buyerId, state.user?.id)) ?
-                    '<div class="dash-txn-hint" style="margin-top:4px">Rider on the way — tap to acknowledge arrival</div>' : '')+
-                ((t.canConfirmDelivery && sameUser(t.buyerId, state.user?.id)) ?
-                    '<div class="dash-txn-hint" style="margin-top:4px">Rider here — enter delivery code</div>' : '')+
+            '<td>'+statusBadge(t.displayStatus || t.status)+deliveryHint+
                 '<div class="dash-txn-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+p+'">'+
                     '<div class="dash-txn-progress-fill'+(p>=100?' dash-txn-progress-fill-full':'')+'" style="width:'+p+'%"></div></div></td>'+
             '<td class="dash-txn-amount">'+formatMoney(t.amount)+'</td></tr>';
