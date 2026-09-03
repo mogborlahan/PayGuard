@@ -584,6 +584,7 @@ let trendChartInstance = null;
 let trendChartInitialized = false;
 let usersChartInstance = null;
 let errorTrendChartInstance = null;
+let dashboardErrorTrendChartInstance = null;
 
 async function loadTrendChart(days, btn) {
     // Update active tab styling
@@ -816,6 +817,20 @@ async function loadDashboard() {
                 </div>
                 <div class="stat-sub" style="margin-top:8px;text-align:center">New user signups over time</div>
             </div>
+            <div class="chart-container" style="grid-column:1 / -1">
+                <div class="chart-header">
+                    <h3>Error Trends by Source</h3>
+                    <div class="chart-tabs">
+                        <button class="chart-tab active" data-dedays="7" onclick="loadDashboardErrorTrendChart(7, this)">7d</button>
+                        <button class="chart-tab" data-dedays="30" onclick="loadDashboardErrorTrendChart(30, this)">30d</button>
+                        <button class="chart-tab" data-dedays="90" onclick="loadDashboardErrorTrendChart(90, this)">90d</button>
+                    </div>
+                </div>
+                <div class="chart-canvas-wrapper">
+                    <canvas id="dashboardErrorTrendChart"></canvas>
+                </div>
+                <div class="stat-sub" style="margin-top:8px;text-align:center">Error events per day, stacked by source (Mobile / Web / Admin / Other)</div>
+            </div>
         </div>` : ''}
         <div class="section-header" style="margin-top:8px"><h2>SLA Status</h2></div>
         <div class="stats-grid">
@@ -862,6 +877,8 @@ async function loadDashboard() {
                 if (firstTab) loadTrendChart(7, firstTab);
                 const userFirstTab = document.querySelector('.chart-tab[data-udays="7"]');
                 if (userFirstTab) loadUsersChart(7, userFirstTab);
+                const errorFirstTab = document.querySelector('.chart-tab[data-dedays="7"]');
+                if (errorFirstTab) loadDashboardErrorTrendChart(7, errorFirstTab);
             }, 200);
         }
 
@@ -873,6 +890,8 @@ async function loadDashboard() {
             if (activeDays) loadTrendChart(parseInt(activeDays.dataset.days), activeDays);
             const activeUserDays = document.querySelector('.chart-tab.active[data-udays]');
             if (activeUserDays) loadUsersChart(parseInt(activeUserDays.dataset.udays), activeUserDays);
+            const activeErrDays = document.querySelector('.chart-tab.active[data-dedays]');
+            if (activeErrDays) loadDashboardErrorTrendChart(parseInt(activeErrDays.dataset.dedays), activeErrDays);
         }, 30000);
 }
 
@@ -2940,6 +2959,70 @@ function drawErrorTrendChart() {
                     ticks: { color: '#8899b4', font: { size: 10 } }
                 },
                 y: {
+                    beginAtZero: true,
+                    grid: { color: 'rgba(255,255,255,0.04)' },
+                    ticks: { color: '#8899b4', font: { size: 10 } }
+                }
+            }
+        }
+    });
+}
+
+// Daily error events per source on the dashboard (stacked bars: Mobile / Web / Admin / Other).
+async function loadDashboardErrorTrendChart(days, btn) {
+    if (btn) {
+        document.querySelectorAll('.chart-tab[data-dedays]').forEach(t => t.classList.remove('active'));
+        btn.classList.add('active');
+    }
+
+    const trends = await apiGet('/error-events/trends?days=' + days);
+    if (!trends || !trends.dailyTrends || trends.dailyTrends.length === 0) return;
+
+    const labels = trends.dailyTrends.map(d => new Date(d.date).toLocaleDateString('en-GB', {day:'numeric', month:'short'}));
+    const canvas = document.getElementById('dashboardErrorTrendChart');
+    if (!canvas) return;
+
+    if (dashboardErrorTrendChartInstance) dashboardErrorTrendChartInstance.destroy();
+
+    const sources = [
+        { label: 'Mobile', key: 'mobileCount', color: 'rgba(54, 162, 235, 0.8)' },
+        { label: 'Web', key: 'webCount', color: 'rgba(75, 192, 192, 0.8)' },
+        { label: 'Admin', key: 'adminCount', color: 'rgba(153, 102, 255, 0.8)' },
+        { label: 'Other', key: 'otherCount', color: 'rgba(136, 153, 180, 0.8)' }
+    ];
+
+    const ctx = canvas.getContext('2d');
+    dashboardErrorTrendChartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels,
+            datasets: sources.map(s => ({
+                label: s.label,
+                data: trends.dailyTrends.map(d => d[s.key] || 0),
+                backgroundColor: s.color,
+                borderColor: s.color,
+                borderWidth: 1,
+                borderRadius: 2
+            }))
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: {
+                    display: true,
+                    position: 'top',
+                    labels: { color: '#8899b4', font: { size: 10 }, boxWidth: 12, padding: 8 }
+                }
+            },
+            scales: {
+                x: {
+                    stacked: true,
+                    grid: { color: 'rgba(255,255,255,0.04)' },
+                    ticks: { color: '#8899b4', font: { size: 10 } }
+                },
+                y: {
+                    stacked: true,
                     beginAtZero: true,
                     grid: { color: 'rgba(255,255,255,0.04)' },
                     ticks: { color: '#8899b4', font: { size: 10 } }

@@ -4,6 +4,26 @@
 
 ---
 
+## Session 2026-09-03 (cont. 5) — Dashboard: Error Trends by Source chart
+
+### Completed this session
+- **Added a daily error-trend chart to the admin Dashboard** (previously the per-source error trend only existed inside the Error Events view). The dashboard now shows a full-width **"Error Trends by Source"** stacked-bar chart under the Transaction/New-User charts: each day's error events stacked by source (Mobile / Web / Admin / Other), with 7d / 30d / 90d tabs.
+- Reuses the existing `GET /error-events/trends?days=N` payload (already returns per-source daily counts — `mobileCount`/`webCount`/`adminCount`/`otherCount`); no backend change needed. Same source colors as the Error Events chart.
+- Wired into the dashboard's auto-load and 30s silent auto-refresh (new `data-dedays` tabs + `dashboardErrorTrendChart` canvas + `loadDashboardErrorTrendChart()`).
+- Verified: live endpoint returns per-source daily data (today: 66 events — mobile 4 / web 44 / admin 18); `node --check` clean; rebuilt + redeployed `payguard-admin-api`; served admin.js contains the new code (12 refs), API healthy. Chart.js 4.4.7 loaded globally on the admin page.
+
+### Follow-ups (open)
+1. **Kobo migration** — awaiting product decision (see `KOBO_MONEY_MIGRATION_DECISION.md`).
+2. **Telephony credentials** — set `AfricaTalking__ApiKey` / `Twilio__AuthToken` in prod `.env`.
+3. **Run `scripts/validate-production-readiness.sh`** on the real prod env before cutover.
+4. **Consider the same startup-reconcile for `payguard-admin-api`** (it currently relies on bootstrap SQL + web's reconcile owning the Admin schema; a dedicated reconcile would make it self-sufficient if deployed standalone).
+5. **Visual QA the new dashboard chart in a real browser** (log in as admin → Dashboard → confirm the stacked bars render and the 7d/30d/90d tabs switch).
+
+### Commit refs
+- this commit — dashboard Error Trends by Source stacked-bar chart
+
+---
+
 ## Session 2026-09-03 (cont. 4) — Runtime migration application wired up (startup reconcile)
 
 ### Completed this session
