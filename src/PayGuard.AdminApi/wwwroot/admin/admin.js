@@ -758,7 +758,7 @@ async function loadDashboard() {
                 <div class="stat-value red" style="cursor:pointer" onclick="openErrorEvents('', 'Open')" title="View open error events">${errorTrends ? (errorTrends.unresolvedCount ?? 0) : '\u2014'}</div>
                 <div class="stat-sub" style="cursor:pointer" onclick="openErrorEvents('', 'Open')" title="View open error events">${errorTrends ? 'of ' + (errorTrends.totalErrors ?? 0) + ' events · last 30d' : 'No trend data'}</div>
                 ${typeof Chart !== 'undefined' && errorTrends && errorTrends.dailyTrends && errorTrends.dailyTrends.length > 1
-                    ? '<div class="sparkline-wrap" title="Daily error events over the last 30 days"><canvas id="errorSparkline"></canvas></div>'
+                    ? '<div class="sparkline-wrap" title="Daily error events over the last 14 days"><canvas id="errorSparkline"></canvas></div>'
                     : ''}
             </div>
             <div class="stat-card dash-redesigned-card">
@@ -2998,18 +2998,28 @@ function drawErrorTrendChart() {
 }
 
 // Mini area chart of daily error-event volume drawn inside the dashboard stat card.
+// Shows only the last 14 calendar days so recent spikes stand out (a 30-day view would
+// compress them against older bursts). Zero-event days are naturally absent from the
+// trends payload, so the line only has points for days that actually logged errors.
 function drawErrorSparkline(dailyTrends) {
     const canvas = document.getElementById('errorSparkline');
     if (!canvas) return;
+
+    const cutoff = new Date();
+    cutoff.setUTCHours(0, 0, 0, 0);
+    cutoff.setUTCDate(cutoff.getUTCDate() - 13); // inclusive: last 14 calendar days
+    const points = (dailyTrends || []).filter(d => new Date(d.date).getTime() >= cutoff.getTime());
+    if (points.length < 2) return; // not enough recent activity to draw
+
     if (errorSparklineInstance) errorSparklineInstance.destroy();
     const ctx = canvas.getContext('2d');
     errorSparklineInstance = new Chart(ctx, {
         type: 'line',
         data: {
-            labels: dailyTrends.map(() => ''),
+            labels: points.map(() => ''),
             datasets: [{
                 label: 'Errors',
-                data: dailyTrends.map(d => d.totalCount || 0),
+                data: points.map(d => d.totalCount || 0),
                 borderColor: '#FF5A5A',
                 backgroundColor: 'rgba(255, 59, 48, 0.15)',
                 fill: true,

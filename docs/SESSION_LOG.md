@@ -4,6 +4,25 @@
 
 ---
 
+## Session 2026-09-03 (cont. 7) — Sparkline narrowed to last 14 days
+
+### Completed this session
+- **Unresolved-errors sparkline now plots the last 14 calendar days only** (previously the full 30-day payload), so recent spikes aren't compressed against older bursts. Implemented client-side: `drawErrorSparkline` filters the existing 30d `dailyTrends` payload to points on/after today−13 (UTC), guards on <2 points, and the card tooltip now reads "last 14 days". The stat value stays 30d (`of X events · last 30d`).
+- Verified: `node --check` clean; rebuilt + redeployed `payguard-admin-api`; served file contains the change; API healthy.
+
+### Follow-ups (open)
+1. **Kobo migration** — awaiting product decision (see `KOBO_MONEY_MIGRATION_DECISION.md`).
+2. **Telephony credentials** — set `AfricaTalking__ApiKey` / `Twilio__AuthToken` in prod `.env`.
+3. **Run `scripts/validate-production-readiness.sh`** on the real prod env before cutover.
+4. **Consider the same startup-reconcile for `payguard-admin-api`**.
+5. **Visual QA the dashboard cards/charts in a real browser**.
+6. **Chart-segment drill-down** — make the dashboard Error Trends by Source bars clickable per day/source into a date-filtered Error Events list (backend list already accepts `fromDate`/`toDate`; needs UI wiring).
+
+### Commit refs
+- this commit — sparkline 14-day window
+
+---
+
 ## Session 2026-09-03 (cont. 6) — Dashboard: Unresolved Errors stat card + sparkline
 
 ### Completed this session
