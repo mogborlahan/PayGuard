@@ -354,6 +354,13 @@ async function showTransactionDetail(id) {
             '<button class="btn btn-sm btn-success" onclick="confirmDeliveryByPin(\''+id+'\')"> Package Received</button>'+
         '</div>' : '')+
 
+        // Rider Arrived (buyer, above Timeline — matches mobile placement)
+        (canRiderIsHere ?
+        '<div class="modal-section" style="margin-bottom:16px">'+
+            '<button class="btn btn-sm btn-primary" onclick="riderIsHere(\''+id+'\')"> Rider Arrived</button>'+
+            (canStillWait ? '<button class="btn btn-sm btn-outline" style="margin-left:8px" onclick="pingStillWaiting(\''+id+'\')"> Still Waiting</button>' : '')+
+        '</div>' : '')+
+
         // Timeline
         '<div class="modal-section"><div class="modal-section-title">Timeline</div>'+
         buildTimelineHtml(t, delivery) +
@@ -374,10 +381,7 @@ async function showTransactionDetail(id) {
             '<div class="btn-group">'+
                 (canFund ? '<button class="btn btn-sm btn-primary" onclick="fundTransaction(\''+id+'\')"> Fund Escrow</button>' : '')+
                 (canDispatch ? '<button class="btn btn-sm btn-success" onclick="showDispatchForm(\''+id+'\')"> Place Handoff Call</button>' : '')+
-                (canRiderIsHere ? '<button class="btn btn-sm btn-primary" onclick="riderIsHere(\''+id+'\')"> 1. Rider Arrived</button>' : '')+
                 (canReAnnounceCode ? '<button class="btn btn-sm btn-outline" onclick="reAnnounceRiderCode(\''+id+'\')"> Re-send rider code</button>' : '')+
-
-                (canStillWait ? '<button class="btn btn-sm btn-outline" onclick="pingStillWaiting(\''+id+'\')"> Still Waiting</button>' : '')+
                 (canRelease ? '<button class="btn btn-sm btn-info" onclick="releaseFunds(\''+id+'\')"> Release Funds</button>' : '')+
                 (canCancel ? '<button class="btn btn-sm btn-warning" onclick="cancelTransaction(\''+id+'\')"> Cancel</button>' : '')+
                 (canDispute ? '<button class="btn btn-sm btn-danger" onclick="showDisputeForm(\''+id+'\')"> Open Dispute</button>' : '')+
