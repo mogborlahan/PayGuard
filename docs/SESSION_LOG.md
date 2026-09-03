@@ -4,6 +4,27 @@
 
 ---
 
+## Session 2026-09-03 (cont. 6) — Dashboard: Unresolved Errors stat card + sparkline
+
+### Completed this session
+- **Added an "Unresolved Errors" stat card to the dashboard header** (stats grid, right after Active Disputes) showing `unresolvedCount` from the 30-day error-trends payload with the sub-label "of X events · last 30d".
+- **Sparkline** — a small red area chart inside the card plots daily error-event volume over the last 30 days (`/error-events/trends?days=30` `dailyTrends` totals); axes/legend/tooltips hidden, drawn with the already-global Chart.js.
+- **Drill-down** — clicking the card (icon, value, or sub) jumps to the Error Events view pre-filtered to **status = Open** via new `openErrorEvents(source, status)` helper; the view's existing Clear button resets the filter. This partially covers the earlier "clickable chart" idea (chart-segment → day/source drill-down still open).
+- Verified: `node --check` clean; rebuilt + redeployed `payguard-admin-api`; served admin.js/admin.css contain the new code (11 + 2 refs), API healthy.
+
+### Follow-ups (open)
+1. **Kobo migration** — awaiting product decision (see `KOBO_MONEY_MIGRATION_DECISION.md`).
+2. **Telephony credentials** — set `AfricaTalking__ApiKey` / `Twilio__AuthToken` in prod `.env`.
+3. **Run `scripts/validate-production-readiness.sh`** on the real prod env before cutover.
+4. **Consider the same startup-reconcile for `payguard-admin-api`** (it currently relies on bootstrap SQL + web's reconcile owning the Admin schema; a dedicated reconcile would make it self-sufficient if deployed standalone).
+5. **Visual QA the dashboard cards/charts in a real browser** (log in as admin → Dashboard → confirm the Unresolved Errors card, sparkline, stacked bars render and the drill-down + tabs work).
+6. **Chart-segment drill-down** — make the dashboard Error Trends by Source bars clickable per day/source into a date-filtered Error Events list (needs a `from`/`to` list filter).
+
+### Commit refs
+- this commit — Unresolved Errors stat card + sparkline + Open-status drill-down
+
+---
+
 ## Session 2026-09-03 (cont. 5) — Dashboard: Error Trends by Source chart
 
 ### Completed this session

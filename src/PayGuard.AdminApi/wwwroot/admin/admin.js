@@ -402,6 +402,20 @@ function setStatusFilter(status) {
     refreshView();  // view-agnostic: works for both transactions and sessions
 }
 
+// Opens the Error Events view pre-filtered by source/status (dashboard drill-down).
+// Mirrors switchView('errorevents') but carries the filters into the load.
+function openErrorEvents(source, status) {
+    state.view = 'errorevents';
+    state.page = 1;
+    state.search = '';
+    state.source = source || '';
+    state.status = status || '';
+    state.statusFilter = '';
+    clearAutoRefresh();
+    renderSidebar();
+    loadErrorEvents();
+}
+
 function refreshView() {
     switch (state.view) {
         case 'dashboard': loadDashboard(); break;
@@ -585,6 +599,7 @@ let trendChartInitialized = false;
 let usersChartInstance = null;
 let errorTrendChartInstance = null;
 let dashboardErrorTrendChartInstance = null;
+let errorSparklineInstance = null;
 
 async function loadTrendChart(days, btn) {
     // Update active tab styling
@@ -703,9 +718,10 @@ async function loadDashboard() {
     const main = document.getElementById('mainContent');
     main.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
 
-    const [metrics, sla] = await Promise.all([
+    const [metrics, sla, errorTrends] = await Promise.all([
         apiGet('/dashboard'),
         apiGet('/dashboard/sla'),
+        apiGet('/error-events/trends?days=30'),
     ]);
 
     if (!metrics) { main.innerHTML = '<p>Failed to load dashboard</p>'; return; }
@@ -736,6 +752,14 @@ async function loadDashboard() {
                 <div class="dash-card-header">${statIcon('<path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/>', 'red')}<span class="stat-label">Active Disputes</span></div>
                 <div class="stat-value red">${metrics.activeDisputes}</div>
                 <div class="stat-sub">Open & under review</div>
+            </div>
+            <div class="stat-card dash-redesigned-card">
+                <div class="dash-card-header" style="cursor:pointer" onclick="openErrorEvents('', 'Open')" title="View open error events">${statIcon('<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>', 'red')}<span class="stat-label">Unresolved Errors</span></div>
+                <div class="stat-value red" style="cursor:pointer" onclick="openErrorEvents('', 'Open')" title="View open error events">${errorTrends ? (errorTrends.unresolvedCount ?? 0) : '\u2014'}</div>
+                <div class="stat-sub" style="cursor:pointer" onclick="openErrorEvents('', 'Open')" title="View open error events">${errorTrends ? 'of ' + (errorTrends.totalErrors ?? 0) + ' events · last 30d' : 'No trend data'}</div>
+                ${typeof Chart !== 'undefined' && errorTrends && errorTrends.dailyTrends && errorTrends.dailyTrends.length > 1
+                    ? '<div class="sparkline-wrap" title="Daily error events over the last 30 days"><canvas id="errorSparkline"></canvas></div>'
+                    : ''}
             </div>
             <div class="stat-card dash-redesigned-card">
                 <div class="dash-card-header" style="cursor:pointer" onclick="switchView('kyc')">${statIcon('<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>', 'yellow')}<span class="stat-label">Pending KYC</span></div>
@@ -868,6 +892,11 @@ async function loadDashboard() {
 
         // Load degraded dependencies
         loadDegradedDependencies();
+
+        // Draw the unresolved-errors sparkline (daily error volume, last 30 days)
+        if (typeof Chart !== 'undefined' && errorTrends && errorTrends.dailyTrends && errorTrends.dailyTrends.length > 1) {
+            drawErrorSparkline(errorTrends.dailyTrends);
+        }
 
         // Auto-load trend chart on first dashboard load
         if (typeof Chart !== 'undefined' && !trendChartInitialized) {
@@ -2964,6 +2993,37 @@ function drawErrorTrendChart() {
                     ticks: { color: '#8899b4', font: { size: 10 } }
                 }
             }
+        }
+    });
+}
+
+// Mini area chart of daily error-event volume drawn inside the dashboard stat card.
+function drawErrorSparkline(dailyTrends) {
+    const canvas = document.getElementById('errorSparkline');
+    if (!canvas) return;
+    if (errorSparklineInstance) errorSparklineInstance.destroy();
+    const ctx = canvas.getContext('2d');
+    errorSparklineInstance = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: dailyTrends.map(() => ''),
+            datasets: [{
+                label: 'Errors',
+                data: dailyTrends.map(d => d.totalCount || 0),
+                borderColor: '#FF5A5A',
+                backgroundColor: 'rgba(255, 59, 48, 0.15)',
+                fill: true,
+                tension: 0.35,
+                pointRadius: 0,
+                borderWidth: 1.5
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: false,
+            plugins: { legend: { display: false }, tooltip: { enabled: false } },
+            scales: { x: { display: false }, y: { display: false, beginAtZero: true } }
         }
     });
 }

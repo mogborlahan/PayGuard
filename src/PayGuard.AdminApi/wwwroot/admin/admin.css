@@ -895,6 +895,18 @@ body {
     height: 100% !important;
 }
 
+/* Dashboard stat-card sparkline (unresolved errors trend) */
+.sparkline-wrap {
+    position: relative;
+    height: 34px;
+    margin-top: 10px;
+}
+
+.sparkline-wrap canvas {
+    width: 100% !important;
+    height: 100% !important;
+}
+
 /* ── Table ──────────────────────────────── */
 .table-container {
     overflow-x: auto;
