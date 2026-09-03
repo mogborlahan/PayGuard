@@ -192,6 +192,9 @@ services:
       - .env
     environment:
       - ASPNETCORE_ENVIRONMENT=Development
+      # Apply pending EF migrations at startup (reconcile + baseline; see DatabaseMigrationService)
+      # so schema drift cannot recur on container rebuilds.
+      - Database__ApplyMigrationsOnStartup=true
       - CONNECTIONSTRINGS__DEFAULT=Host=postgres;Port=5432;Database=payguard;Username=payguard;Password=payguard_dev;Pooling=true
       - CONNECTIONSTRINGS__REDIS=redis:6379,password=payguard_dev,abortConnect=False
       - CONNECTIONSTRINGS__RABBITMQ=amqp://payguard:payguard_dev@rabbitmq:5672

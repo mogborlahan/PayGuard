@@ -467,6 +467,9 @@ using (var scope = app.Services.CreateScope())
     try
     {
         var identityCtx2 = scope.ServiceProvider.GetRequiredService<PayGuard.Identity.Infrastructure.IdentityDbContext>();
+        // Mirrors the exact schema of the AddConsentAcceptance migration (20260807011436):
+        // EF-named PK/FK constraints and the migration's indexes, so the web startup
+        // migration reconciler can baseline this table instead of leaving it pending.
         await identityCtx2.Database.ExecuteSqlRawAsync(@"CREATE TABLE IF NOT EXISTS identity.consent_acceptances (
                 ""Id"" uuid NOT NULL,
                 ""UserId"" uuid NOT NULL,
@@ -474,7 +477,12 @@ using (var scope = app.Services.CreateScope())
                 ""AcceptedAtUtc"" timestamp with time zone NOT NULL,
                 ""IpAddress"" character varying(50),
                 ""UserAgent"" character varying(500),
-                PRIMARY KEY (""Id""))");
+                CONSTRAINT ""PK_consent_acceptances"" PRIMARY KEY (""Id""),
+                CONSTRAINT ""FK_consent_acceptances_AspNetUsers_UserId"" FOREIGN KEY (""UserId"")
+                    REFERENCES identity.""AspNetUsers"" (""Id"") ON DELETE CASCADE)");
+        await identityCtx2.Database.ExecuteSqlRawAsync("CREATE INDEX IF NOT EXISTS \"IX_consent_acceptances_AcceptedAtUtc\" ON identity.consent_acceptances (\"AcceptedAtUtc\")");
+        await identityCtx2.Database.ExecuteSqlRawAsync("CREATE INDEX IF NOT EXISTS \"IX_consent_acceptances_ContractVersion\" ON identity.consent_acceptances (\"ContractVersion\")");
+        await identityCtx2.Database.ExecuteSqlRawAsync("CREATE INDEX IF NOT EXISTS \"IX_consent_acceptances_UserId\" ON identity.consent_acceptances (\"UserId\")");
         Log.Information("consent_acceptances table bootstrapped on identity schema");
     }
     catch (Exception ex) { Log.Warning(ex, "Could not bootstrap consent_acceptances table"); }

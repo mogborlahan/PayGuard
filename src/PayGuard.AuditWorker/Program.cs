@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Data;
 using Microsoft.EntityFrameworkCore;
 using PayGuard.Admin;
 using PayGuard.Admin.Domain;
@@ -36,7 +37,33 @@ if (builder.Configuration.GetValue<bool>("Database:ApplyMigrationsOnStartup"))
 {
     using var scope = host.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AdminDbContext>();
-    await db.Database.MigrateAsync();
+
+    // Same Postgres advisory-lock key the web startup reconciler uses, so a fresh-DB
+    // first boot can't race web (or another worker instance) applying AdminDbContext
+    // migrations concurrently.
+    var connection = db.Database.GetDbConnection();
+    var openedHere = connection.State != ConnectionState.Open;
+    if (openedHere)
+        await connection.OpenAsync();
+    try
+    {
+        await using (var cmd = connection.CreateCommand())
+        {
+            cmd.CommandText = "SELECT pg_advisory_lock(72420910)";
+            await cmd.ExecuteNonQueryAsync();
+        }
+        await db.Database.MigrateAsync();
+    }
+    finally
+    {
+        await using (var cmd = connection.CreateCommand())
+        {
+            cmd.CommandText = "SELECT pg_advisory_unlock(72420910)";
+            await cmd.ExecuteNonQueryAsync();
+        }
+        if (openedHere)
+            await connection.CloseAsync();
+    }
 }
 
 await host.RunAsync();
