@@ -73,7 +73,11 @@ async function loadPaymentLinks() {
         : '<div class="table-container"><table><thead><tr><th>Description</th><th>Category</th><th>Amount</th><th>Status</th><th>Views</th><th>Created</th><th></th></tr></thead><tbody>'+
         items.map(l => '<tr><td>'+(function(){ var dp=parseDescription(l.description); return (dp.category?'<span style="font-size:10px;color:var(--text-dim);display:block">'+esc(dp.category)+'</span>':'')+'<span>'+esc(trunc(dp.text,30))+'</span>'; })()+'</td>'+
             '<td><span class="badge badge-blue">'+esc(l.category||'-')+'</span></td>'+
-            '<td><strong>'+formatMoney(l.escrowAmount||l.totalPrice/1.01)+'</strong></td>'+
+            // The seller sees their PAYOUT for each link, not the full escrow
+            // value: (escrowAmount - platform fee) + delivery fee. The backend
+            // computes SellerPayout per link; fall back to the old value for
+            // stale cached payloads that predate the field.
+            '<td><strong>'+formatMoney(l.sellerPayout != null ? l.sellerPayout : (l.escrowAmount||l.totalPrice/1.01))+'</strong></td>'+
             '<td>'+statusBadge(l.status)+'</td>'+
             '<td>'+(l.viewCount||0)+'</td>'+
             '<td>'+formatDate(l.createdAt)+'</td>'+

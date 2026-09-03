@@ -4,6 +4,31 @@
 
 ---
 
+## Session 2026-09-03 (cont. 8) — Mobile dashboard/escrow UX batch (7 items)
+
+### Completed this session
+1. **Escrow link value shows the seller's PAYOUT, not the full escrow value** — the seller's escrow-links list now displays `sellerPayout` (= (escrowAmount − platform fee) + delivery fee) instead of `totalPrice`/`escrowAmount`, in both the mobile `PaymentLinksScreen` and the web `escrow.js` links table (fallback kept for stale payloads).
+2. **Hide button for the Active Escrow Value** on the mobile dashboard hero card — Eye/EyeOff toggle masks the amount (••••••••••).
+3. **Conversion-rate bug (5000%)** — the backend already returns `conversionRate` as a 0–100 percentage; mobile (`DashboardScreen` analytics + `PaymentLinksScreen`) multiplied by 100 AGAIN. Removed the double-multiply in both; web was already correct via `formatPercent`.
+4. **Escrow Analytics merged + scrollable** — "Total Links" + "Active" merged into one card (sub-label "X active now"); the analytics section is now a horizontal scroll strip (Total Links+Active / Conversion / Volume) instead of a squeezed 2×2 grid.
+5. **Stale dashboard after dispatch** — the dashboard (and Transactions list) now reload on focus (`navigation.addListener('focus')`, optional-chained for tests), so after the seller dispatches on the detail screen the Active Transactions row updates to **Dispatched** (no lingering "Start Delivery") without a manual pull-to-refresh.
+6. **Stale seller view after buyer confirms delivery** — same focus-reload fix: the seller's dashboard now reflects **Delivered** once the buyer confirms receipt.
+7. **"Release Payment" no longer routes to the "Details & Delivery" page** — the dashboard CTA fetches the fresh transaction, confirms the item is **Delivered with no open dispute** (Disputed/UnderReview → warning toast + jump to Disputes; not-yet-Delivered → info + refresh), then opens an **in-place release modal** (settlement reference + step-up password) that calls `escrowApi.release` directly. Backend stays the authority (F# machine rejects release while a dispute is open).
+- **Tests** — new `DashboardReleaseAndAnalytics.test.tsx` (4 tests: conversion-as-is, merged analytics card, release modal opens without navigating, disputed release blocked); fixed the pre-existing `DashboardRoleMixing` failure (mock missing `getAnalytics`). Full mobile suite: 125 passed / 2 skipped (live-network), previously 7 failing. `tsc --noEmit` clean; web `node --check` clean.
+
+### Follow-ups (open)
+1. **Kobo migration** — awaiting product decision (see `KOBO_MONEY_MIGRATION_DECISION.md`).
+2. **Telephony credentials** — set `AfricaTalking__ApiKey` / `Twilio__AuthToken` in prod `.env`.
+3. **Run `scripts/validate-production-readiness.sh`** on the real prod env before cutover.
+4. **Consider the same startup-reconcile for `payguard-admin-api`**.
+5. **Visual QA the dashboard cards/charts in a real browser**.
+6. **Chart-segment drill-down** — make the dashboard Error Trends by Source bars clickable per day/source into a date-filtered Error Events list (backend list already accepts `fromDate`/`toDate`; needs UI wiring).
+
+### Commit refs
+- this commit — mobile dashboard/escrow UX batch (payout display, hide toggle, conversion fix, analytics merge, focus reload, in-place release)
+
+---
+
 ## Session 2026-09-03 (cont. 7) — Sparkline narrowed to last 14 days
 
 ### Completed this session
