@@ -33,6 +33,8 @@ public class EscrowDbContext : DbContext
             entity.Property(t => t.Reference).HasMaxLength(20).IsRequired();
             entity.HasIndex(t => t.Reference).IsUnique();
             entity.Property(t => t.Amount).HasPrecision(18, 2).IsRequired();
+            entity.Property(t => t.DeliveryFee).HasPrecision(18, 2).IsRequired();
+            entity.Property(t => t.EscrowAmount).HasPrecision(18, 2).IsRequired();
             entity.Property(t => t.Currency).HasMaxLength(3).IsRequired();
             entity.Property(t => t.Description).HasMaxLength(500).IsRequired();
             entity.Property(t => t.Status).HasConversion<int>().IsRequired();

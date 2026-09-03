@@ -32,6 +32,11 @@ public static class DependencyInjection
         services.AddScoped<IKillSwitchCheck, KillSwitchCheck>();
         services.AddScoped<BreakGlassService>();
         services.AddScoped<ErrorEventsService>();
+        // Immutable error-event store backed by immudb — the store the admin Error Events
+        // section reads from. Registered here so every host (Web, AdminApi) that adds the
+        // admin module gets the same immudb-backed error store wired into its error pipeline.
+        services.AddHttpClient("ImmuDb", client => client.Timeout = TimeSpan.FromSeconds(5));
+        services.AddSingleton<ImmuDbErrorEventStore>();
         // SINGLETON: the session token is cached per-instance, so scoped registration
         // would re-run session open + CREATE TABLE on every request.
         // ImmuDbAuditService is hosted by the dedicated PayGuard.AuditWorker process.

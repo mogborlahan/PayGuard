@@ -321,6 +321,8 @@ builder.Services.AddRateLimiter(options =>
     options.AddSlidingWindowLimiter("DtmfMock", opt => { opt.PermitLimit = 30; opt.Window = TimeSpan.FromMinutes(1); opt.SegmentsPerWindow = 4; opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
     options.AddSlidingWindowLimiter("Admin", opt => { opt.PermitLimit = 300; opt.Window = TimeSpan.FromMinutes(1); opt.SegmentsPerWindow = 4; opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
     options.AddSlidingWindowLimiter("PayLink", opt => { opt.PermitLimit = 20; opt.Window = TimeSpan.FromMinutes(1); opt.SegmentsPerWindow = 4; opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
+    // Client error reports (mobile) — bounded so a crashed/flaky device can't flood the error pipeline.
+    options.AddSlidingWindowLimiter("ErrorReport", opt => { opt.PermitLimit = 30; opt.Window = TimeSpan.FromMinutes(1); opt.SegmentsPerWindow = 4; opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
     options.AddSlidingWindowLimiter("BuyerIdLookup", opt => { opt.PermitLimit = 30; opt.Window = TimeSpan.FromMinutes(1); opt.SegmentsPerWindow = 4; opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
 });
 

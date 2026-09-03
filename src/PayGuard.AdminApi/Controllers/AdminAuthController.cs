@@ -45,7 +45,16 @@ public class AdminAuthController : Controller
         var result = await _authService.LoginAsync(new LoginCommand(request.Login, request.Password));
 
         if (result.IsFailure)
-            return Unauthorized(new ErrorResponse("Invalid email or password.", 401));
+        {
+            // Surface the real reason (e.g. "Too many login attempts…") so the UI
+            // isn't a silent bounce back to the login page. Keep credential
+            // failures generic for security, but pass through operational
+            // messages like the Redis-backed lockout.
+            var message = result.Error?.Contains("Too many login attempts", StringComparison.OrdinalIgnoreCase) == true
+                ? result.Error
+                : "Invalid email or password.";
+            return Unauthorized(new ErrorResponse(message, 401));
+        }
 
         var authResult = result.Value!;
 

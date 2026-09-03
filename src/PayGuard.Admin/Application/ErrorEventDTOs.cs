@@ -3,6 +3,14 @@ using PayGuard.Admin.Domain;
 namespace PayGuard.Admin.Application;
 
 /// <summary>
+/// Paginated error-event listing: the current page's items plus the total number of
+/// events matching the filters (across all pages) so the UI can paginate correctly.
+/// </summary>
+public record ErrorEventListResult(
+    IReadOnlyList<ErrorEventResult> Items,
+    int TotalCount);
+
+/// <summary>
 /// Result returned when listing error events.
 /// </summary>
 public record ErrorEventResult(
@@ -18,7 +26,9 @@ public record ErrorEventResult(
     bool IsResolved,
     DateTime CreatedAt,
     DateTime? ResolvedAt,
-    Guid? ResolvedBy);
+    Guid? ResolvedBy,
+    string Status,
+    string? ResolutionNote);
 
 /// <summary>
 /// Full detail for a single error event, including the stack trace (list view omits it
@@ -38,17 +48,25 @@ public record ErrorEventDetailResult(
     bool IsResolved,
     DateTime CreatedAt,
     DateTime? ResolvedAt,
-    Guid? ResolvedBy);
+    Guid? ResolvedBy,
+    string Status,
+    string? ResolutionNote);
 
 /// <summary>
 /// Trend data point for the error events dashboard chart.
+/// Severity counts plus a per-source breakdown (Mobile vs Web vs Admin, everything
+/// else grouped as Other) so the chart can be viewed either by severity or by source.
 /// </summary>
 public record ErrorTrendPoint(
     DateTime Date,
     int TotalCount,
     int CriticalCount,
     int ErrorCount,
-    int WarningCount);
+    int WarningCount,
+    int MobileCount,
+    int WebCount,
+    int AdminCount,
+    int OtherCount);
 
 /// <summary>
 /// Category breakdown for error trends.
@@ -65,4 +83,4 @@ public record ErrorTrendsResult(
     IReadOnlyList<ErrorTrendPoint> DailyTrends,
     IReadOnlyList<ErrorCategoryBreakdown> CategoryBreakdown,
     int TotalErrors,
-    int UnresolvedCount);
+    int UnresolvedCount);

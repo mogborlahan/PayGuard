@@ -349,28 +349,33 @@ public class AdminRepository
     /// <summary>
     /// Persists a batch of captured error-log entries (from the Serilog error sink) in a single
     /// insert. Writes through the repository directly so persistence emits no log events of its own.
+    /// Returns the persisted entities (with their GUIDs) so callers can mirror them into the
+    /// immutable store with matching identifiers.
+    /// Messages are normalized to a single line and truncated with a trailing "..." so the
+    /// admin Error Events list always shows compact one-liners.
     /// </summary>
-    public async Task PersistErrorEvents(IEnumerable<PayGuard.Admin.Infrastructure.Logging.ErrorLogEntry> entries, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<ErrorEvent>> PersistErrorEvents(IEnumerable<PayGuard.Admin.Infrastructure.Logging.ErrorLogEntry> entries, CancellationToken cancellationToken = default)
     {
         var events = entries
             .Select(e => new ErrorEvent(
                 e.Source,
                 e.Category,
                 e.Severity,
-                Truncate(e.Message, 2000) ?? string.Empty,
+                PayGuard.Admin.Infrastructure.ImmuDbErrorEventStore.NormalizeMessage(e.Message),
                 Truncate(e.ExceptionType, 200),
                 e.StackTrace,
                 Truncate(e.CorrelationId, 64),
+                e.UserId,
                 null,
-                null,
-                null))
+                e.Metadata))
             .ToList();
 
         if (events.Count == 0)
-            return;
+            return events;
 
         await _context.ErrorEvents.AddRangeAsync(events, cancellationToken);
         await _context.SaveChangesAsync(cancellationToken);
+        return events;
     }
 
     private static string? Truncate(string? value, int maxLength)
@@ -379,17 +384,16 @@ public class AdminRepository
         return value.Length <= maxLength ? value : value[..maxLength];
     }
 
-    public async Task<IReadOnlyList<ErrorEvent>> GetErrorEventsAsync(
-        int skip, int take,
+    private static IQueryable<ErrorEvent> ApplyErrorEventFilters(
+        IQueryable<ErrorEvent> query,
         ErrorSeverity? minSeverity = null,
         ErrorSource? source = null,
         ErrorCategory? category = null,
         bool? unresolvedOnly = null,
         DateTime? fromDate = null,
-        DateTime? toDate = null)
+        DateTime? toDate = null,
+        bool? fixedOnly = null)
     {
-        IQueryable<ErrorEvent> query = _context.ErrorEvents;
-
         if (minSeverity.HasValue)
             query = query.Where(e => e.Severity >= minSeverity.Value);
 
@@ -402,18 +406,59 @@ public class AdminRepository
         if (unresolvedOnly == true)
             query = query.Where(e => !e.IsResolved);
 
+        if (fixedOnly == true)
+            query = query.Where(e => e.IsResolved);
+        else if (fixedOnly == false)
+            query = query.Where(e => !e.IsResolved);
+
         if (fromDate.HasValue)
             query = query.Where(e => e.CreatedAt >= fromDate.Value);
 
         if (toDate.HasValue)
             query = query.Where(e => e.CreatedAt <= toDate.Value);
 
+        return query;
+    }
+
+    public async Task<IReadOnlyList<ErrorEvent>> GetErrorEventsAsync(
+        int skip, int take,
+        ErrorSeverity? minSeverity = null,
+        ErrorSource? source = null,
+        ErrorCategory? category = null,
+        bool? unresolvedOnly = null,
+        DateTime? fromDate = null,
+        DateTime? toDate = null,
+        bool? fixedOnly = null)
+    {
+        var query = ApplyErrorEventFilters(
+            _context.ErrorEvents, minSeverity, source, category,
+            unresolvedOnly, fromDate, toDate, fixedOnly);
+
         return await query
-            .OrderByDescending(e => e.Severity)
-            .ThenByDescending(e => e.CreatedAt)
+            .OrderByDescending(e => e.CreatedAt)
             .Skip(skip)
             .Take(take)
             .ToListAsync();
+    }
+
+    /// <summary>
+    /// Counts error events matching the same filters as <see cref="GetErrorEventsAsync"/>
+    /// (all pages), so list endpoints can report an accurate total for pagination.
+    /// </summary>
+    public async Task<int> GetErrorEventTotalCountAsync(
+        ErrorSeverity? minSeverity = null,
+        ErrorSource? source = null,
+        ErrorCategory? category = null,
+        bool? unresolvedOnly = null,
+        DateTime? fromDate = null,
+        DateTime? toDate = null,
+        bool? fixedOnly = null)
+    {
+        var query = ApplyErrorEventFilters(
+            _context.ErrorEvents, minSeverity, source, category,
+            unresolvedOnly, fromDate, toDate, fixedOnly);
+
+        return await query.CountAsync();
     }
 
     public async Task<int> GetErrorEventCountAsync(

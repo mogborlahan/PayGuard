@@ -125,13 +125,24 @@ public class ErrorEvent : BaseEntity
     }
 
     /// <summary>
-    /// Marks this error event as resolved/acknowledged by an admin.
+    /// Marks this error event as resolved/fixed by an admin (the confirmer of the fix).
     /// </summary>
     public void Resolve(Guid resolvedBy)
     {
         IsResolved = true;
         ResolvedBy = resolvedBy;
         ResolvedAt = DateTime.UtcNow;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Reopens a fixed error event (status back to Open).
+    /// </summary>
+    public void Reopen()
+    {
+        IsResolved = false;
+        ResolvedBy = null;
+        ResolvedAt = null;
         UpdatedAt = DateTime.UtcNow;
     }
 }

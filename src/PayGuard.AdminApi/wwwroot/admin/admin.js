@@ -5,7 +5,9 @@ let state = {
     page: 1,
     pageSize: 20,
     search: '',
+    source: '',
     statusFilter: '',
+    status: '',
     data: null,
     totalCount: 0,
     user: null,
@@ -31,6 +33,7 @@ function clearAutoRefresh() {
 const API_BASE = '/api/v1/admin';
 const AUTH_API = '/api/v1/admin/auth';
 let toastContainer = null;
+let lastAuthError = null; // Server-provided reason for the last failed auth call
 
 // ── Init ──────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', () => {
@@ -82,6 +85,10 @@ async function apiRequest(method, url, body = null) {
         return null;
     }
     if (res.status === 401) {
+        // Capture the server-provided reason (lockout, bad credentials, expired
+        // session) so the login page can surface it instead of a generic message.
+        try { const err = await res.clone().json(); lastAuthError = err.message || err.error || null; }
+        catch { lastAuthError = null; }
         // A 401 means the token used for THIS request is invalid, expired, or its
         // backing session was terminated (revocation, password change, legacy jti,
         // or forced re-login). Only treat it as a session expiry if that token is
@@ -204,6 +211,7 @@ function renderLogin() {
         errorEl.style.display = 'none';
 
         renderLoading();
+        lastAuthError = null;
         const res = await authPost('/login', { login: email, password });
         if (res) {
             state.token = res.accessToken;
@@ -217,7 +225,9 @@ function renderLogin() {
                 toast('Logged in successfully', 'success');
             }
         } else {
-            errorEl.textContent = 'Invalid credentials or not authorized';
+            // Show the server-provided reason (e.g. a temporary lockout) when
+            // available instead of a generic message.
+            errorEl.textContent = lastAuthError || 'Invalid credentials or not authorized';
             errorEl.style.display = 'block';
             renderLogin();
         }
@@ -322,7 +332,9 @@ function switchView(view) {
     state.view = view;
     state.page = 1;
     state.search = '';
+    state.source = '';
     state.statusFilter = '';
+    state.status = '';
     // Clear any auto-refresh timers when switching views
     clearAutoRefresh();
     renderSidebar();
@@ -2814,66 +2826,104 @@ async function loadUsersChart(days, btn) {
     });
 }
 
+// Cached trend payload + view state so the severity/source toggle can redraw without a refetch.
+let lastErrorTrendPayload = null;
+let errorTrendDays = 7;
+let errorTrendMode = 'severity';
+
 async function loadErrorTrendChart(days, btn) {
     if (btn) {
         document.querySelectorAll('.chart-tab[data-edays]').forEach(t => t.classList.remove('active'));
         btn.classList.add('active');
     }
+    errorTrendDays = days;
 
     const trends = await apiGet('/error-events/trends?days=' + days);
     if (!trends || !trends.dailyTrends || trends.dailyTrends.length === 0) return;
+    lastErrorTrendPayload = trends;
+    drawErrorTrendChart();
+}
+
+// Switches the Error Trends chart between "by severity" and "by source" (Mobile vs Web vs Admin).
+function setErrorTrendMode(mode, btn) {
+    errorTrendMode = mode;
+    document.querySelectorAll('.chart-tab[data-emode]').forEach(t => t.classList.remove('active'));
+    if (btn) btn.classList.add('active');
+    if (lastErrorTrendPayload) drawErrorTrendChart();
+}
+
+function drawErrorTrendChart() {
+    const trends = lastErrorTrendPayload;
+    if (!trends || !trends.dailyTrends || trends.dailyTrends.length === 0) return;
 
     const labels = trends.dailyTrends.map(d => new Date(d.date).toLocaleDateString('en-GB', {day:'numeric', month:'short'}));
-    const critical = trends.dailyTrends.map(d => d.criticalCount);
-    const errors = trends.dailyTrends.map(d => d.errorCount);
-    const warnings = trends.dailyTrends.map(d => d.warningCount);
-
     const canvas = document.getElementById('errorTrendChart');
     if (!canvas) return;
 
     if (errorTrendChartInstance) errorTrendChartInstance.destroy();
 
+    let datasets;
+    if (errorTrendMode === 'source') {
+        // Per-source breakdown: Mobile / Web (Web API) / Admin (Admin API), rest grouped as Other.
+        const sources = [
+            { label: 'Mobile', key: 'mobileCount', borderColor: '#36A2EB', backgroundColor: 'rgba(54, 162, 235, 0.10)' },
+            { label: 'Web', key: 'webCount', borderColor: '#4BC0C0', backgroundColor: 'rgba(75, 192, 192, 0.10)' },
+            { label: 'Admin', key: 'adminCount', borderColor: '#9966FF', backgroundColor: 'rgba(153, 102, 255, 0.10)' },
+            { label: 'Other', key: 'otherCount', borderColor: '#8899b4', backgroundColor: 'rgba(136, 153, 180, 0.10)' }
+        ];
+        datasets = sources.map(s => ({
+            label: s.label,
+            data: trends.dailyTrends.map(d => d[s.key] || 0),
+            borderColor: s.borderColor,
+            backgroundColor: s.backgroundColor,
+            fill: true,
+            tension: 0.3,
+            pointRadius: 3,
+            pointHoverRadius: 5,
+            borderWidth: 2
+        }));
+    } else {
+        datasets = [
+            {
+                label: 'Critical',
+                data: trends.dailyTrends.map(d => d.criticalCount),
+                borderColor: '#FF3B30',
+                backgroundColor: 'rgba(255, 59, 48, 0.08)',
+                fill: true,
+                tension: 0.3,
+                pointRadius: 3,
+                pointHoverRadius: 5,
+                borderWidth: 2
+            },
+            {
+                label: 'Error',
+                data: trends.dailyTrends.map(d => d.errorCount),
+                borderColor: '#F5A623',
+                backgroundColor: 'rgba(245, 166, 35, 0.08)',
+                fill: true,
+                tension: 0.3,
+                pointRadius: 3,
+                pointHoverRadius: 5,
+                borderWidth: 2
+            },
+            {
+                label: 'Warning',
+                data: trends.dailyTrends.map(d => d.warningCount),
+                borderColor: '#8899b4',
+                backgroundColor: 'rgba(136, 153, 180, 0.08)',
+                fill: true,
+                tension: 0.3,
+                pointRadius: 3,
+                pointHoverRadius: 5,
+                borderWidth: 2
+            }
+        ];
+    }
+
     const ctx = canvas.getContext('2d');
     errorTrendChartInstance = new Chart(ctx, {
         type: 'line',
-        data: {
-            labels,
-            datasets: [
-                {
-                    label: 'Critical',
-                    data: critical,
-                    borderColor: '#FF3B30',
-                    backgroundColor: 'rgba(255, 59, 48, 0.08)',
-                    fill: true,
-                    tension: 0.3,
-                    pointRadius: 3,
-                    pointHoverRadius: 5,
-                    borderWidth: 2,
-                },
-                {
-                    label: 'Error',
-                    data: errors,
-                    borderColor: '#F5A623',
-                    backgroundColor: 'rgba(245, 166, 35, 0.08)',
-                    fill: true,
-                    tension: 0.3,
-                    pointRadius: 3,
-                    pointHoverRadius: 5,
-                    borderWidth: 2,
-                },
-                {
-                    label: 'Warning',
-                    data: warnings,
-                    borderColor: '#8899b4',
-                    backgroundColor: 'rgba(136, 153, 180, 0.08)',
-                    fill: true,
-                    tension: 0.3,
-                    pointRadius: 3,
-                    pointHoverRadius: 5,
-                    borderWidth: 2,
-                }
-            ]
-        },
+        data: { labels, datasets },
         options: {
             responsive: true,
             maintainAspectRatio: false,
@@ -3058,9 +3108,11 @@ async function loadErrorEvents() {
 
     const filterParam = '?page=' + state.page + '&pageSize=' + state.pageSize;
     const searchParam = state.search ? '&severity=' + encodeURIComponent(state.search) : '';
+    const sourceParam = state.source ? '&source=' + encodeURIComponent(state.source) : '';
+    const statusParam = state.status ? '&status=' + encodeURIComponent(state.status) : '';
 
     const [eventsRes, trendsRes] = await Promise.all([
-        apiGet('/error-events' + filterParam + searchParam),
+        apiGet('/error-events' + filterParam + searchParam + sourceParam + statusParam),
         apiGet('/error-events/trends?days=30'),
     ]);
 
@@ -3079,17 +3131,19 @@ async function loadErrorEvents() {
     var unresolvedCount = 0;
     const rows = items.map(function(e) {
         if (!e.isResolved) unresolvedCount++;
+        const status = e.status || (e.isResolved ? 'Fixed' : 'Open');
         return '<tr>' +
             '<td>' + sevBadge(e.severity) + '</td>' +
             '<td>' + escapeHtml(e.source) + '</td>' +
             '<td>' + escapeHtml(e.category) + '</td>' +
-            '<td style="max-width:300px;overflow:hidden;text-overflow:ellipsis">' + escapeHtml(e.message) + '</td>' +
+            // One-liner: anything longer than the column width ends with "..." (CSS ellipsis).
+            '<td style="max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + escapeHtml(e.message) + '">' + escapeHtml(e.message) + '</td>' +
             '<td>' + (e.correlationId ? '<code style="font-size:10px">' + escapeHtml(e.correlationId.substring(0, 12)) + '...</code>' : '-') + '</td>' +
             '<td>' + new Date(e.createdAt).toLocaleString() + '</td>' +
             '<td>' +
-            (e.isResolved
-                ? '<span class="badge badge-green">Resolved</span>'
-                : '<button class="btn btn-sm btn-outline" onclick="resolveErrorEvent(\'' + e.id + '\')">Acknowledge</button>') +
+            (status === 'Fixed'
+                ? '<span class="badge badge-green" title="' + (e.resolutionNote ? escapeHtml(e.resolutionNote) : 'Fix confirmed') + '">Fixed</span>'
+                : '<button class="btn btn-sm btn-outline" onclick="markErrorFixed(\'' + e.id + '\')">Mark as Fixed</button>') +
             '</td>' +
             '<td>' +
             '<button class="btn btn-sm btn-outline action-btn" title="View event details" aria-label="View event details" onclick="showErrorEventDetail(\'' + e.id + '\')">' +
@@ -3138,6 +3192,9 @@ async function loadErrorEvents() {
                     <button class="chart-tab active" data-edays="7" onclick="loadErrorTrendChart(7, this)">7d</button>
                     <button class="chart-tab" data-edays="30" onclick="loadErrorTrendChart(30, this)">30d</button>
                     <button class="chart-tab" data-edays="90" onclick="loadErrorTrendChart(90, this)">90d</button>
+                    <span class="chart-tab-sep"></span>
+                    <button class="chart-tab active" data-emode="severity" onclick="setErrorTrendMode('severity', this)">Severity</button>
+                    <button class="chart-tab" data-emode="source" onclick="setErrorTrendMode('source', this)">By Source</button>
                 </div>
             </div>
             <div class="chart-canvas-wrapper">
@@ -3153,6 +3210,19 @@ async function loadErrorEvents() {
                 <option value="Warning">Warning</option>
                 <option value="Info">Info</option>
             </select>
+            <select id="sourceFilter" class="form-select" style="width:auto;margin-right:8px">
+                <option value="">All Sources</option>
+                <option value="Mobile">Mobile</option>
+                <option value="WebApi">Web API</option>
+                <option value="AdminApi">Admin API</option>
+                <option value="BackgroundService">Background</option>
+                <option value="FSharpEngine">F# Engine</option>
+            </select>
+            <select id="statusFilter" class="form-select" style="width:auto;margin-right:8px">
+                <option value="">All Statuses</option>
+                <option value="Open">Open</option>
+                <option value="Fixed">Fixed</option>
+            </select>
             <button class="btn btn-sm btn-primary" onclick="applyErrorFilter()">Filter</button>
             <button class="btn btn-sm btn-outline" onclick="clearErrorFilter()">Clear</button>
         </div>
@@ -3163,6 +3233,14 @@ async function loadErrorEvents() {
             </table>
         </div>
         ${renderPagination()}`;
+
+    // Restore the active filter selections (view re-renders keep them).
+    const restoredSeverity = document.getElementById('severityFilter');
+    if (restoredSeverity) restoredSeverity.value = state.search || '';
+    const restoredSource = document.getElementById('sourceFilter');
+    if (restoredSource) restoredSource.value = state.source || '';
+    const restoredStatus = document.getElementById('statusFilter');
+    if (restoredStatus) restoredStatus.value = state.status || '';
 
     // Auto-load error trend chart on initial view
     if (typeof Chart !== 'undefined' && trends && trends.dailyTrends && trends.dailyTrends.length > 1) {
@@ -3177,7 +3255,9 @@ async function loadErrorEvents() {
     errorEventsRefreshInterval = setInterval(() => {
         const filterParam = '?page=' + state.page + '&pageSize=' + state.pageSize;
         const searchParam = state.search ? '&severity=' + encodeURIComponent(state.search) : '';
-        apiGet('/error-events' + filterParam + searchParam).then(eventsRes => {
+        const sourceParam = state.source ? '&source=' + encodeURIComponent(state.source) : '';
+        const statusParam = state.status ? '&status=' + encodeURIComponent(state.status) : '';
+        apiGet('/error-events' + filterParam + searchParam + sourceParam + statusParam).then(eventsRes => {
             if (!eventsRes || !eventsRes.items) return;
             // Update only the table body and pagination without full re-render
             const newTotalCount = eventsRes.totalCount || 0;
@@ -3191,21 +3271,34 @@ async function loadErrorEvents() {
 
 function applyErrorFilter() {
     state.search = document.getElementById('severityFilter').value;
+    state.source = document.getElementById('sourceFilter') ? document.getElementById('sourceFilter').value : '';
+    state.status = document.getElementById('statusFilter') ? document.getElementById('statusFilter').value : '';
     state.page = 1;
     loadErrorEvents();
 }
 
 function clearErrorFilter() {
     state.search = '';
+    state.source = '';
+    state.status = '';
     state.page = 1;
     document.getElementById('severityFilter').value = '';
+    const sourceEl = document.getElementById('sourceFilter');
+    if (sourceEl) sourceEl.value = '';
+    const statusEl = document.getElementById('statusFilter');
+    if (statusEl) statusEl.value = '';
     loadErrorEvents();
 }
 
-async function resolveErrorEvent(id) {
-    var res = await apiPost('/error-events/' + id + '/resolve');
+// Marks an error event as Fixed. "Fixed" is only appended when the fix is confirmed —
+// the confirming admin and an optional note are recorded in the immutable store.
+async function markErrorFixed(id) {
+    var note = window.prompt('Confirm the fix — optionally add a resolution note:');
+    if (note === null) return; // cancelled
+
+    var res = await apiPost('/error-events/' + id + '/status', { status: 'Fixed', note: note.trim() || null });
     if (res) {
-        toast('Error event acknowledged', 'success');
+        toast('Error event marked as fixed', 'success');
         loadErrorEvents();
     }
 }
@@ -3241,7 +3334,8 @@ async function showErrorEventDetail(id) {
             fieldRow('Correlation ID', e.correlationId, true) +
             fieldRow('User ID', e.userId, true) +
             fieldRow('Occurred At', e.createdAt ? new Date(e.createdAt).toLocaleString() : null) +
-            fieldRow('Status', e.isResolved ? 'Resolved' : 'Unresolved / Acknowledged') +
+            fieldRow('Status', e.status || (e.isResolved ? 'Fixed' : 'Open')) +
+            fieldRow('Resolution Note', e.resolutionNote) +
             fieldRow('Resolved At', e.resolvedAt ? new Date(e.resolvedAt).toLocaleString() : null) +
             fieldRow('Resolved By', e.resolvedBy) +
             (e.stackTrace ? '<div style="padding:8px 0;border-bottom:1px solid var(--border)">' +
@@ -3297,7 +3391,8 @@ function copyErrorEventDetail(id) {
         'HTTP Status: ' + (event.httpStatusCode || '-'),
         'User ID: ' + (event.userId || '-'),
         'Occurred At: ' + (event.createdAt ? new Date(event.createdAt).toLocaleString() : '-'),
-        'Status: ' + (event.isResolved ? 'Resolved' : 'Unresolved'),
+        'Status: ' + (event.status || (event.isResolved ? 'Fixed' : 'Open')),
+        'Resolution Note: ' + (event.resolutionNote || '-'),
         'Resolved At: ' + (event.resolvedAt ? new Date(event.resolvedAt).toLocaleString() : '-'),
         'Resolved By: ' + (event.resolvedBy || '-')
     ];

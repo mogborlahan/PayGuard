@@ -65,7 +65,14 @@ public sealed class ErrorEventPersistWorker : BackgroundService
             using (var scope = _scopeFactory.CreateScope())
             {
                 var repository = scope.ServiceProvider.GetRequiredService<AdminRepository>();
-                repository.PersistErrorEvents(entries, cancellationToken).GetAwaiter().GetResult();
+                var persisted = repository.PersistErrorEvents(entries, cancellationToken).GetAwaiter().GetResult();
+
+                // Mirror the same events (same GUIDs) into the immutable immudb store —
+                // the admin Error Events section reads from it. Best-effort: the store
+                // never throws and logs at Warning, so an immudb outage can't loop this
+                // worker or roll back the PostgreSQL write.
+                var immudbStore = scope.ServiceProvider.GetRequiredService<ImmuDbErrorEventStore>();
+                immudbStore.AppendBatchAsync(persisted, cancellationToken).GetAwaiter().GetResult();
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

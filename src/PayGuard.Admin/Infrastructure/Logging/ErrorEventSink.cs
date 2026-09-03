@@ -31,7 +31,7 @@ public sealed class ErrorEventSink : ILogEventSink
         if (logEvent.Level < LogEventLevel.Error)
             return;
 
-        var message = logEvent.RenderMessage().Trim();
+        var message = ImmuDbErrorEventStore.NormalizeMessage(logEvent.RenderMessage());
         if (string.IsNullOrWhiteSpace(message))
             return;
 

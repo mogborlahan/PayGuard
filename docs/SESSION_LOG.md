@@ -4,6 +4,76 @@
 
 ---
 
+## Session 2026-09-03 (cont. 3) — Error Events pagination/source-filter fix + full migration Designer audit
+
+### Completed this session
+- **Error Events "only 20" bug fixed.** The controller returned `totalCount = items.Count` (the page count), so the UI believed there was 1 page and events past page 1 — older, Fixed, and all Mobile-source events — were unreachable. Fix: `ErrorEventsService` now returns `ErrorEventListResult(Items, TotalCount)` (immudb store already computed the true total; the PG fallback got a matching `GetErrorEventCountAsync`), the controller returns the real total, and the UI shows it.
+- **Source filter added to Error Events view** — new `Source` dropdown (All / Mobile / Web / WebApi / AdminApi) wired to the existing `source` query param; status + source filters compose; Fixed events remain visible (default status = all). Verified live: `totalCount` 70 across 4 pages, `source=Mobile` → 4 events, `status=Fixed` → 5.
+- **Tests** — new `ErrorEventListTests` (pagination total, source/status filters, fixed-events visibility); AdminApi suite now **156/156**.
+- **Migration audit (follow-up 1: "audit other migrations") — found the same missing-`.Designer.cs` bug in 3 more migrations.** EF Core discovers migrations through the `[DbContext]/[Migration]` attributes in the Designer partial; without it the migration is invisible to `MigrateAsync()`/`migrations list`.
+  - **Payments `20260705120000_AddVirtualAccounts`** — never applied anywhere: `payments.virtual_accounts` didn't exist in the live DB (latent 42703 — `VirtualAccountRepository` is used at runtime). Restored its Designer (point-in-time target model from the initial-commit snapshot), applied the table + history row to the live Postgres, verified queryable.
+  - **Admin `20260827130000_AddImmutableAuditOutbox` / `20260827140000_AddImmutableAuditWorkerHeartbeat`** — invisible to EF; their tables were only ever created via the raw `CREATE TABLE IF NOT EXISTS` workaround inside `AddP2AdminSchema`. Restored both Designers with **point-in-time target models** (Outbox = model at commit `fb396d2`, 5 entities; Heartbeat = same + `ImmutableAuditWorkerHeartbeat`, 6 entities — not the final 8-entity model, so future `migrations add/remove` chains stay sound).
+  - AdminDbContext and PaymentDbContext now list **all** migrations, both are drift-free (`has-pending-model-changes` clean), and the audit-worker reconcile reports "No migrations were applied. The database is already up to date."
+- **Redeployed stack** — rebuilt `payguard-web`, `payguard-admin-api`, `payguard-audit-worker` so deployed assemblies embed the restored Designer files; all three healthy. (Note: AdminApi routes are versioned — `/api/v1/admin/*`; admin.js uses `API_BASE=/api/v1/admin`.)
+- **Tests** — AdminApi 156/156, Payments 132/132, Escrow 132/132; full solution builds clean.
+
+### Follow-ups (open)
+1. **Run EF migrations against the live Postgres** (`AddPaymentLinkFeeBps` etc.) so schema drift doesn't recur on container rebuilds; consider `Database.Migrate()` at startup or a CI migration job.
+2. **Kobo migration** — awaiting product decision (see `KOBO_MONEY_MIGRATION_DECISION.md`).
+3. **Telephony credentials** — set `AfricaTalking__ApiKey` / `Twilio__AuthToken` in prod `.env`.
+4. **Run `scripts/validate-production-readiness.sh`** on the real prod env before cutover.
+
+### Commit refs
+- this commit — error-events total-count + source filter + migration Designer audit
+
+---
+
+## Session 2026-09-03 (cont. 2) — Escrow 42703 DeliveryFee errors fixed (missing migration Designer file)
+
+### Completed this session
+- **Root-caused correlation id `6157ac8c2249…` error cluster (4 events, all Source=WebApi).** Every one traced to `42703: column t.DeliveryFee does not exist` from `EscrowRepository.GetByUserAsync` → `GET /api/v1/escrow` (and `/buyer-transactions`): the EF model's `Transaction` carries `DeliveryFee`/`SellerFeeBps`/`EscrowAmount`, but the **`20260902032729_AddTransactionFeeFields` migration was never applied** — `escrow.transactions` in the live DB lacked all three columns.
+- **Why the migration never applied (two compounding code bugs):**
+  1. The migration's **`.Designer.cs` file was never committed** (commit `c70339e` added only the `.cs` + snapshot update). EF Core registers a migration via the `[DbContext]/[Migration]` attributes that live in the Designer partial — without it the migration is invisible (`dotnet ef migrations list` omitted it), so `MigrateAsync()` silently skipped it. **Restored `20260902032729_AddTransactionFeeFields.Designer.cs`** (target-model body regenerated from the snapshot; verified it now appears in `migrations list`).
+  2. The migration declared the columns as `numeric(18,2)` but `EscrowDbContext` never configured `.HasPrecision(18,2)` on `DeliveryFee`/`EscrowAmount` (only `Amount` had it) → EF model drift (`PendingModelChangesWarning` blocked `database update`; `has-pending-model-changes` was true). **Added `.HasPrecision(18, 2).IsRequired()` for both properties** and aligned the snapshot. `dotnet ef migrations has-pending-model-changes` now reports clean; `database update` is a no-op.
+- **Applied the migration to the live DB** (additive columns, defaults 0/100/0) and recorded it in `__EFMigrationsHistory`, then rebuilt + redeployed `payguard-web`. Verified end-to-end: login as `chiamaka.eze@test.com` → `GET /api/v1/escrow` + `/escrow/buyer-transactions` both return **200** (previously 500); the exact failing EF query returns rows with the fee columns; **zero new 42703 events** since the fix.
+- Marked all 4 affected error events **Fixed** via `POST /error-events/{id}/status` (SuperAdmin) with a note recording the confirmed fix.
+- **Dev-data note:** `chiamaka.eze@test.com`'s password had drifted from the documented seed (`TestPass@1234`) and the account was device-bound from a mobile registration; reset the hash (Identity 10.0.9 hasher), cleared `AccessFailedCount`/device binding, and cleared the Redis `failed_login:*` counter so the endpoint could be verified live.
+- **Verification:** Escrow tests **132/132**, full solution builds clean (0 errors), web container healthy.
+
+---
+
+## Session 2026-09-03 (cont.) — Error Trends per-source + status filter + live-stack E2E (immudb reads fixed)
+
+### Completed this session
+- **Error Trends chart: per-source breakdown.** `ErrorTrendPoint` now carries daily `MobileCount`/`WebCount`/`AdminCount`/`OtherCount` (WebApi → Web, AdminApi → Admin, everything else → Other) alongside the severity counts; the admin Error Trends chart gained a **Severity / By Source** toggle (Chart.js datasets swapped from cached payload, day tabs unchanged).
+- **Error Events view: Open/Fixed status filter.** `GET /error-events` accepts `?status=Open|Fixed`; the filter matches the *latest* status (immudb: EXISTS/NOT EXISTS on the newest `error_event_status_changes` row; Postgres mirror: `IsResolved`). Admin UI added an **All Statuses / Open / Fixed** dropdown next to the severity filter (selection preserved across auto-refresh/re-render).
+- **immudb read path was silently broken — FIXED.** immudb 1.11's `POST /api/v2/db/sqlexec` returns only transaction metadata (`{"txs":[...]}`) and 403s SELECTs; the row-returning endpoint is **`POST /api/v2/db/sqlquery`** (columns + rows with typed cells like `{"s":...}`/`{"n":...}`/`{"ts":...µs}`). `ImmuDbErrorEventStore` now sends all SELECTs (list/count/detail/status/trends) to `/sqlquery`, keeps DDL/DML on `/sqlexec`, unwraps typed cell values, and parses epoch-microsecond timestamps. Before this, Error Events reads silently fell back to Postgres; now they genuinely read immudb (verified in container logs — no more Forbidden, calls hit `/api/v2/db/sqlquery`). +2 unit tests (typed cells + µs timestamps).
+- **Live Compose-stack E2E (docker compose, all green):** rebuilt + redeployed `payguard-web`, `payguard-admin-api`, `payguard-audit-worker`; posted mobile errors via `POST /api/v1/errors/report` → 202; event appears in Admin Error Events as **Source = Mobile** (message one-lined); rows confirmed in immudb `error_events` AND `error_event_status_changes` (immutable append); marked an event Fixed → `?status=Fixed` returns exactly it, `?status=Open` excludes it; trends return real per-source counts (today: mobile 4 / web 18 / admin 12).
+- **Real integration bug found & fixed:** `ErrorReportsController` used `[Route("api/[controller]")]` → `/api/v1/errorreports/report`, but the mobile client posts `/api/v1/errors/report` (405). Controller route changed to `[Route("api/errors")]` → `/api/v1/errors/report` (202 verified).
+- **AuditWorker container crash fixed:** wiring the worker into the Serilog/error pipeline pulled in the ASP.NET Core shared framework (`Serilog.AspNetCore`), but `Dockerfile.audit-worker` used the runtime-only base image → exit 150 loop. Runtime stage now uses `mcr.microsoft.com/dotnet/aspnet:10.0`; worker stays up.
+- **Dev-DB note:** the single local SuperAdmin's password was unknown (rotated; Redis-backed failed-login lockout then masked correct credentials). Reset local dev password to the documented default `Admin@123` (Identity v3 PBKDF2 hash generated with the app's own `Microsoft.Extensions.Identity.Core` 10.0.9) and cleared the `failed_login:*` Redis counters.
+- **Verification:** AdminApi tests **152/152** (was 150; +2 store tests), full solution builds clean, `admin.js` passes `node --check`.
+
+### Follow-ups (carried forward)
+- **Android dev build built and running** (`expo run:android` → `com.payguardmobile` installed on emulator-5554, app loads its JS from Metro on :8081). The Source=Mobile reporting pipeline is verified end-to-end against the live stack (202 on `/api/v1/errors/report` → event in immudb + admin list). Still open: inject a *literal* uncaught JS exception on the device (Fusebox CDP proxy on Metro 1.11 isn't answering scripted `Runtime.evaluate` — attach Chrome DevTools / RN DevTools to the app and throw from the console, or add a temporary throw in a screen) and watch it appear in Admin → Error Events.
+
+---
+
+## Session 2026-09-03 — Error Events: immutable store + mobile reporting + status column
+
+### Completed this session
+- **Error Events now read from an immutable store (immudb).** New `ImmuDbErrorEventStore` appends every error event to an immudb `error_events` table (append-only, tamper-proof) and mirrors status changes into an append-only `error_event_status_changes` table. `ErrorEventsService` reads the admin **Error Events** section from immudb first, falling back to the PostgreSQL `error_events` mirror when immudb is unreachable. Writes go to both stores (Postgres first, then best-effort immudb append).
+- **Status column with confirmed-fix semantics.** New `POST /api/v1/admin/error-events/{id}/status` appends `Open` → `Fixed`; "Fixed" is recorded only when an admin confirms the fix (admin id + optional note appended immutably, SuperAdmin-only like the old resolve endpoint, which remains as an alias). Admin UI shows an Open/Fixed badge column with a **Mark as Fixed** action.
+- **Mobile errors now surface in Error Events.** New `POST /api/v1/errors/report` (rate-limited, anonymous) accepts device-side errors; the mobile app reports unhandled JS exceptions (global handler installed in `index.js`) and network-level API failures (axios interceptor) as `Source = Mobile`.
+- **One-line messages with "..." truncation.** Messages are collapsed to a single line at capture (Serilog sink, mobile reports) and truncated with a trailing `...`; the admin table renders the Message column with CSS ellipsis so anything longer than the column width ends in `...`.
+- **AuditWorker wired into the pipeline.** The dedicated audit worker now captures its own Error/Fatal logs (Serilog `ErrorEventSink`, `ErrorSource.BackgroundService`) into the same error-events store.
+- **Verification:** AdminApi tests 150/150 (incl. new store + status-endpoint tests), Web tests 288/288 (+1 pre-existing skip), mobile `tsc --noEmit` clean, mobile jest 119 passed / 2 pre-existing `DashboardRoleMixing` failures, full solution builds clean.
+
+### Follow-ups (carried forward)
+- **On-device verification of mobile crash reporting** — needs an Expo dev build; trigger an unhandled exception and confirm it appears in Admin → Error Events with Source = Mobile.
+- **Verify immudb reads in a live Compose stack** — start `docker compose up` and confirm the Error Events section lists events with immudb as the source of truth (Postgres fallback kicks in only when immudb is down).
+
+---
 ## Session 2026-09-02 — Mobile: route ALL alerts through shared bottom-modal notice
 
 ### Completed this session

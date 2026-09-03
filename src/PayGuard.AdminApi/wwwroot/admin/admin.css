@@ -851,6 +851,15 @@ body {
 .chart-tabs {
     display: flex;
     gap: 4px;
+    align-items: center;
+}
+
+.chart-tab-sep {
+    width: 1px;
+    height: 16px;
+    background: var(--border);
+    margin: 0 8px;
+    flex: 0 0 auto;
 }
 
 .chart-tab {

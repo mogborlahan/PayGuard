@@ -102,3 +102,12 @@ public record SetKybVerifiedRequest(
 public record InviteAdminRequest(
     [Required, EmailAddress, StringLength(200)] string Email,
     [Required, StringLength(50)] string Role);
+
+/// <summary>
+/// Appends a status change to an error event. "Fixed" may only be set when the
+/// error's fix has been confirmed — the authenticated admin is recorded as the
+/// confirmer, and the change is appended to the immutable store.
+/// </summary>
+public record ErrorEventStatusRequest(
+    [Required, RegularExpression(@"^(Open|Fixed)$", ErrorMessage = "Status must be Open or Fixed")] string Status,
+    [StringLength(500)] string? Note = null);

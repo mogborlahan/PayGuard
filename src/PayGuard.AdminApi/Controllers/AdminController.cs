@@ -1566,11 +1566,16 @@ public class AdminController : AdminBaseController
         [FromQuery] string? category = null,
         [FromQuery] bool? unresolvedOnly = null,
         [FromQuery] DateTime? fromDate = null,
-        [FromQuery] DateTime? toDate = null)
+        [FromQuery] DateTime? toDate = null,
+        [FromQuery] string? status = null)
     {
         var service = HttpContext.RequestServices.GetRequiredService<ErrorEventsService>();
-        var result = await service.GetErrorEventsAsync(page, pageSize, severity, source, category, unresolvedOnly, fromDate, toDate);
-        return Ok(new { items = result.Value ?? [], totalCount = (result.Value ?? []).Count });
+        var result = await service.GetErrorEventsAsync(page, pageSize, severity, source, category, unresolvedOnly, fromDate, toDate, status);
+        if (result.IsFailure || result.Value is null)
+            return Ok(new { items = Array.Empty<ErrorEventResult>(), totalCount = 0 });
+        // totalCount is the number of events matching the filters across ALL pages,
+        // so the admin UI can paginate through every event (incl. Fixed/older ones).
+        return Ok(new { items = result.Value.Items, totalCount = result.Value.TotalCount });
     }
 
     [HttpGet("error-events/{id:guid}")]
@@ -1594,6 +1599,34 @@ public class AdminController : AdminBaseController
         var service = HttpContext.RequestServices.GetRequiredService<ErrorEventsService>();
         var result = await service.GetErrorTrendsAsync(days);
         return Ok(result);
+    }
+
+    /// <summary>
+    /// Appends a status change to an error event (Open → Fixed). The status column is
+    /// append-only: "Fixed" is recorded in the immutable store only when an admin
+    /// confirms the fix, with the confirming admin's id and an optional note.
+    /// </summary>
+    [HttpPost("error-events/{id:guid}/status")]
+    [Authorize(Policy = Permissions.SystemConfigEdit)]
+    [ProducesResponseType(typeof(ErrorEventResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    [ProducesResponseType(typeof(ErrorResponse), 404)]
+    public async Task<IActionResult> SetErrorEventStatus(Guid id, [FromBody] ErrorEventStatusRequest request)
+    {
+        var adminId = GetUserId();
+        var service = HttpContext.RequestServices.GetRequiredService<ErrorEventsService>();
+        var result = await service.SetErrorStatusAsync(id, request.Status, adminId, request.Note);
+        if (result.IsFailure)
+        {
+            var notFound = result.Error?.StartsWith("Error event", StringComparison.OrdinalIgnoreCase) ?? false;
+            return notFound
+                ? NotFound(new ErrorResponse(result.Error!, 404))
+                : BadRequest(new ErrorResponse(result.Error!, 400));
+        }
+
+        await LogAsync(adminId, "SetErrorEventStatus", "ErrorEvent", id.ToString(),
+            $"Error event status set to {request.Status}" + (string.IsNullOrWhiteSpace(request.Note) ? "" : $": {request.Note}"));
+        return Ok(result.Value);
     }
 
     [HttpPost("error-events/{id:guid}/resolve")]

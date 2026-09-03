@@ -30,7 +30,7 @@ public abstract class IntegrationTestBase : IClassFixture<CustomWebApplicationFa
         });
     }
 
-    private HttpClient CreateAuthenticatedClient(Guid userId, string role)
+    protected HttpClient CreateAuthenticatedClient(Guid userId, string role)
     {
         var client = Factory.CreateClient(new WebApplicationFactoryClientOptions
         {

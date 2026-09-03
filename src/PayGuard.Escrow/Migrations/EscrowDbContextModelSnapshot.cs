@@ -702,6 +702,10 @@ namespace PayGuard.Escrow.Migrations
                     b.Property<DateTime?>("DeliveredAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<decimal>("DeliveryFee")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasMaxLength(500)
@@ -709,6 +713,10 @@ namespace PayGuard.Escrow.Migrations
 
                     b.Property<Guid?>("DisputeId")
                         .HasColumnType("uuid");
+
+                    b.Property<decimal>("EscrowAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
 
                     b.Property<DateTime?>("FundedAt")
                         .HasColumnType("timestamp with time zone");
@@ -738,17 +746,11 @@ namespace PayGuard.Escrow.Migrations
                     b.Property<DateTime?>("RefundedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<decimal>("DeliveryFee")
-                        .HasColumnType("numeric(18,2)");
+                    b.Property<DateTime?>("ReleasedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("SellerFeeBps")
                         .HasColumnType("integer");
-
-                    b.Property<decimal>("EscrowAmount")
-                        .HasColumnType("numeric(18,2)");
-
-                    b.Property<DateTime?>("ReleasedAt")
-                        .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("SellerId")
                         .HasColumnType("uuid");

@@ -12,7 +12,7 @@ COPY src/PayGuard.Admin src/PayGuard.Admin
 COPY src/PayGuard.AuditWorker src/PayGuard.AuditWorker
 RUN dotnet publish src/PayGuard.AuditWorker/PayGuard.AuditWorker.csproj -c Release -o /app --no-restore
 
-FROM mcr.microsoft.com/dotnet/runtime:10.0 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 COPY --from=build /app .
 RUN useradd -r -s /bin/false payguard && chown -R payguard:payguard /app

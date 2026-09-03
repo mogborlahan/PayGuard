@@ -18,4 +18,10 @@ public sealed record ErrorLogEntry(
 {
     /// <summary>UTC instant the event was produced.</summary>
     public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
+
+    /// <summary>The affected user id (client-reported events only).</summary>
+    public Guid? UserId { get; init; }
+
+    /// <summary>Additional metadata as JSON (client-reported events only).</summary>
+    public string? Metadata { get; init; }
 }
