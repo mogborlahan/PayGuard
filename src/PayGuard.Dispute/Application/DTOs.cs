@@ -45,7 +45,9 @@ public record DisputeResult(
     string? Resolution,
     string? AdminNotes,
     IReadOnlyList<DisputeEvidenceResult> Evidence,
-    IReadOnlyList<DisputeMessageResult> Messages);
+    IReadOnlyList<DisputeMessageResult> Messages,
+    string? Severity = null,
+    string? FaultParty = null);
 
 public record DisputeEvidenceResult(
     Guid Id,

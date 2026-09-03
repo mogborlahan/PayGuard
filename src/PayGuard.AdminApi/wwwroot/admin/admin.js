@@ -1468,74 +1468,408 @@ async function rejectKyc(id) {
 }
 
 // ── Disputes ──────────────────────────────────────────
+// Mediation workspace: the admin sees the full dispute (reason, escrow context,
+// evidence, conversation) and can reply in the thread, escalate, resolve with a
+// decision + fault party + severity, or dismiss. Resolved/dismissed disputes stay
+// reachable via the status filter.
+const DISPUTE_STATUS_META = {
+    Open: { label: 'Open', color: 'red' },
+    UnderReview: { label: 'Under Review', color: 'yellow' },
+    Resolved: { label: 'Resolved', color: 'green' },
+    Dismissed: { label: 'Dismissed', color: 'gray' }
+};
+
+const DISPUTE_SEVERITY_LABELS = {
+    MinorQualityComplaint: 'Minor quality complaint',
+    ItemNotAsDescribed: 'Item not as described',
+    NonDeliveryConfirmed: 'Non-delivery confirmed',
+    ConfirmedFraud: 'Confirmed fraud'
+};
+
+const DISPUTE_FAULT_LABELS = {
+    SellerFault: 'Seller at fault',
+    BuyerRemorse: 'Buyer at fault (remorse)',
+    Indeterminate: 'Indeterminate / no fault'
+};
+
+function disputeStatusBadge(status) {
+    const meta = DISPUTE_STATUS_META[status] || { label: status || 'Unknown', color: 'gray' };
+    return `<span class="badge badge-${meta.color}">${meta.label}</span>`;
+}
+
+function disputeSeverityLabel(s) { return DISPUTE_SEVERITY_LABELS[s] || s || '-'; }
+function disputeFaultLabel(f) { return DISPUTE_FAULT_LABELS[f] || f || '-'; }
+
+function disputeAge(d) {
+    if (!d) return '-';
+    const days = Math.floor((Date.now() - new Date(d).getTime()) / 86400000);
+    if (days <= 0) {
+        const hours = Math.max(0, Math.floor((Date.now() - new Date(d).getTime()) / 3600000));
+        return hours < 1 ? 'just now' : `${hours}h ago`;
+    }
+    return `${days}d ago`;
+}
+
 async function loadDisputes() {
     const main = document.getElementById('mainContent');
     main.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
 
-    const disputes = await apiGet('/disputes/pending');
+    const filter = state.disputeStatusFilter || 'Open,UnderReview';
+    const statusParam = (filter === 'All') ? '' : `?status=${encodeURIComponent(filter)}`;
+    const disputes = await apiGet(`/disputes${statusParam}`);
     if (!disputes) { main.innerHTML = '<p>Failed to load disputes</p>'; return; }
 
+    const filterOptions = [
+        { value: 'Open,UnderReview', label: 'Open + Under Review' },
+        { value: 'Open', label: 'Open' },
+        { value: 'UnderReview', label: 'Under Review' },
+        { value: 'Resolved', label: 'Resolved' },
+        { value: 'Dismissed', label: 'Dismissed' },
+        { value: 'All', label: 'All statuses' }
+    ];
+
+    const filterBar = `
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px;padding:12px 14px;background:var(--bg-alt);border-radius:10px;">
+            <span style="font-size:12px;color:var(--text-muted);font-weight:600;text-transform:uppercase;letter-spacing:0.4px">Status</span>
+            <select id="disputeStatusFilter" onchange="applyDisputeFilter()" style="padding:7px 10px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--bg);color:var(--text);">
+                ${filterOptions.map(o => `<option value="${o.value}" ${filter === o.value ? 'selected' : ''}>${o.label}</option>`).join('')}
+            </select>
+            <span class="text-muted" style="font-size:12px">${disputes.length} dispute${disputes.length === 1 ? '' : 's'}</span>
+        </div>`;
+
     if (disputes.length === 0) {
-        main.innerHTML = '<div class="section-header"><h2>Disputes</h2></div><p class="text-muted">No pending disputes</p>';
+        main.innerHTML = `<div class="section-header"><h2>Disputes</h2></div>${filterBar}<p class="text-muted">No disputes match this filter</p>`;
         return;
     }
 
-    const rows = disputes.map(d => `
-        <tr>
-            <td>${d.id}</td>
-            <td><span class="badge badge-${d.status === 'Open' ? 'red' : 'yellow'}">${d.status}</span></td>
-            <td>${escapeHtml(d.reason || '')}</td>
-            <td>${d.createdAt ? new Date(d.createdAt).toLocaleDateString() : '-'}</td>
-            <td>
-                <button class="btn btn-sm btn-outline" onclick="showDispute('${d.id}')">View</button>
-                <button class="btn btn-sm btn-primary" onclick="resolveDispute('${d.id}')">Resolve</button>
-                <button class="btn btn-sm btn-danger" onclick="dismissDispute('${d.id}')">Dismiss</button>
+    const rows = disputes.map(d => {
+        const active = d.status === 'Open' || d.status === 'UnderReview';
+        const reason = (d.reason || '').replace(/\s+/g, ' ').trim();
+        const truncated = reason.length > 90 ? reason.slice(0, 90) + '…' : reason;
+        return `
+        <tr style="cursor:pointer" onclick="openDisputeWorkspace('${d.id}')" title="Open mediation workspace">
+            <td style="white-space:nowrap"><code style="font-size:11px">${escapeHtml(d.transactionReference)}</code></td>
+            <td>${disputeStatusBadge(d.status)}</td>
+            <td style="max-width:320px"><span title="${escapeHtml(reason)}">${escapeHtml(truncated) || '<em class="text-muted">No reason provided</em>'}</span></td>
+            <td style="white-space:nowrap">${escapeHtml(d.openedByName || shortId(d.openedBy))}${d.openedByEmail ? `<br><span class="text-muted" style="font-size:11px">${escapeHtml(d.openedByEmail)}</span>` : ''}</td>
+            <td style="white-space:nowrap" title="${d.createdAt ? new Date(d.createdAt).toLocaleString() : ''}">${disputeAge(d.createdAt)}</td>
+            <td style="white-space:nowrap">
+                <button class="btn btn-sm ${active ? 'btn-primary' : 'btn-outline'}" onclick="event.stopPropagation();openDisputeWorkspace('${d.id}')">${active ? 'Mediate' : 'View'}</button>
             </td>
-        </tr>`).join('');
+        </tr>`;
+    }).join('');
 
     main.innerHTML = `
-        <div class="section-header"><h2>Disputes</h2></div>
+        <div class="section-header"><h2>Disputes</h2>
+            <p class="section-subtitle">Review the escrow, evidence and conversation, then mediate — resolve with a fault decision or dismiss.</p>
+        </div>
+        ${filterBar}
         <div class="table-container">
             <table>
-                <thead><tr><th>ID</th><th>Status</th><th>Reason</th><th>Date</th><th>Actions</th></tr></thead>
+                <thead><tr><th>Transaction</th><th>Status</th><th>Reason</th><th>Opened By</th><th>Age</th><th>Actions</th></tr></thead>
                 <tbody>${rows}</tbody>
             </table>
         </div>`;
 }
 
-async function resolveDispute(id) {
-    const resolution = prompt('Resolution notes:');
-    if (!resolution) return;
-    await apiPost(`/disputes/${id}/resolve`, { resolution, adminNotes: resolution });
-    toast('Dispute resolved', 'success');
+function applyDisputeFilter() {
+    state.disputeStatusFilter = document.getElementById('disputeStatusFilter')?.value || 'Open,UnderReview';
     loadDisputes();
 }
 
-async function dismissDispute(id) {
-    const reason = prompt('Dismissal reason:');
-    if (!reason) return;
-    await apiPost(`/disputes/${id}/dismiss`, { reason, adminNotes: reason });
-    toast('Dispute dismissed', 'success');
-    loadDisputes();
+function shortId(id) { return id ? String(id).slice(0, 8) : '-'; }
+
+// ── Dispute mediation workspace ──────────────────────
+async function openDisputeWorkspace(id) {
+    if (document.getElementById('disputeWorkspaceModal')) return;
+
+    const modal = document.createElement('div');
+    modal.className = 'modal-overlay';
+    modal.id = 'disputeWorkspaceModal';
+    modal.innerHTML = `
+        <div class="modal" style="width:980px;max-width:97vw;max-height:94vh;padding:0;display:flex;flex-direction:column;overflow:hidden">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 22px;border-bottom:1px solid var(--border)">
+                <div style="display:flex;align-items:center;gap:10px">
+                    <h3 style="margin:0">Dispute Mediation</h3>
+                    <span id="disputeWsStatus"></span>
+                </div>
+                <button class="close-btn" onclick="this.closest('.modal-overlay').remove()" title="Close">×</button>
+            </div>
+            <div id="disputeWorkspaceBody" style="flex:1;overflow-y:auto;padding:20px 22px"><div class="loading"><div class="spinner"></div></div></div>
+        </div>`;
+    document.body.appendChild(modal);
+    modal.addEventListener('click', e => { if (e.target === modal) modal.remove(); });
+    await refreshDisputeWorkspace(id);
 }
 
-async function showDispute(id) {
+async function refreshDisputeWorkspace(id) {
     const d = await apiGet(`/disputes/${id}`);
-    if (!d) return;
+    const statusEl = document.getElementById('disputeWsStatus');
+    const body = document.getElementById('disputeWorkspaceBody');
+    if (!d || !body) {
+        if (body) body.innerHTML = '<p>Failed to load dispute</p>';
+        return;
+    }
+    if (statusEl) statusEl.innerHTML = disputeStatusBadge(d.status);
+    body.innerHTML = renderDisputeWorkspace(d);
+}
+
+function wsSection(title, inner) {
+    return `<div style="margin-bottom:18px">` +
+        `<div style="font-size:10px;font-weight:700;color:var(--text-dim);text-transform:uppercase;letter-spacing:0.6px;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border)">${title}</div>` +
+        inner + `</div>`;
+}
+
+function wsFieldRow(label, valueHtml) {
+    if (valueHtml === null || valueHtml === undefined || valueHtml === '') return '';
+    return `<div style="display:flex;gap:14px;padding:5px 0;font-size:13px">` +
+        `<div style="flex:0 0 140px;color:var(--text-muted);font-weight:600">${label}</div>` +
+        `<div style="flex:1;word-break:break-word">${valueHtml}</div></div>`;
+}
+
+function renderDisputeWorkspace(d) {
+    const txn = d.transaction;
+    const active = d.status === 'Open' || d.status === 'UnderReview';
+    const terminal = d.status === 'Resolved' || d.status === 'Dismissed';
+
+    // ── header summary ──
+    let html = `<div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:4px">` +
+        `<div style="flex:1;min-width:220px">` +
+        `<div style="font-size:15px;font-weight:700;margin-bottom:2px">${escapeHtml(d.transactionReference)} <span style="font-weight:500;color:var(--text-muted)">· dispute ${shortId(d.id)}</span></div>` +
+        `<div class="text-muted" style="font-size:12px">Opened ${new Date(d.createdAt).toLocaleString()} by <strong>${escapeHtml(d.openedByName || shortId(d.openedBy))}</strong>${d.openedByEmail ? ` (${escapeHtml(d.openedByEmail)})` : ''} · ${disputeAge(d.createdAt)}</div>` +
+        `</div>` +
+        (active ? `<div style="display:flex;gap:8px;align-items:flex-start">` +
+            (d.status === 'Open' ? `<button class="btn btn-sm btn-warning" onclick="openEscalateDisputeModal('${d.id}')">Escalate</button>` : '') +
+            `<button class="btn btn-sm btn-primary" onclick="openResolveDisputeModal('${d.id}')">Resolve</button>` +
+            `<button class="btn btn-sm btn-danger" onclick="openDismissDisputeModal('${d.id}')">Dismiss</button>` +
+            `</div>` : '') +
+        `</div>`;
+
+    // ── outcome (resolved/dismissed) ──
+    if (terminal) {
+        html += `<div style="padding:12px 14px;border-radius:10px;background:${d.status === 'Resolved' ? 'rgba(16,185,129,0.08)' : 'rgba(148,163,184,0.08)'};border:1px solid var(--border);margin:10px 0 18px">` +
+            `<div style="font-weight:700;font-size:13px;margin-bottom:6px">${d.status === 'Resolved' ? 'Resolution' : 'Dismissal'}</div>` +
+            wsFieldRow('Decision', escapeHtml(d.resolution)) +
+            (d.severity ? wsFieldRow('Severity', escapeHtml(disputeSeverityLabel(d.severity))) : '') +
+            (d.faultParty ? wsFieldRow('Fault', escapeHtml(disputeFaultLabel(d.faultParty))) : '') +
+            wsFieldRow('Resolved by', `${escapeHtml(d.resolvedByName || shortId(d.resolvedBy || ''))} · ${d.resolvedAt ? new Date(d.resolvedAt).toLocaleString() : ''}`) +
+            wsFieldRow('Admin notes', escapeHtml(d.adminNotes)) +
+            `</div>`;
+    }
+
+    // ── dispute details ──
+    const disputeDetail = wsFieldRow('Reason', `<span style="white-space:pre-wrap">${escapeHtml(d.reason) || '<em class="text-muted">No reason provided</em>'}</span>`) +
+        wsFieldRow('Dispute ID', `<code style="font-size:11px">${d.id}</code>`) +
+        wsFieldRow('Transaction ID', `<code style="font-size:11px">${d.transactionId}</code>`);
+    html += wsSection('Dispute', disputeDetail);
+
+    // ── transaction context ──
+    if (txn) {
+        const partyCard = (role, party) => `<div style="flex:1;min-width:200px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--bg-card)">` +
+            `<div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-dim);margin-bottom:6px">${role}</div>` +
+            `<div style="font-weight:600;font-size:13px">${escapeHtml(party.name || shortId(party.id))}</div>` +
+            `<div class="text-muted" style="font-size:12px">${escapeHtml(party.email || '')}</div>` +
+            `<code style="font-size:10px">${party.id}</code></div>`;
+
+        const txnRows = wsFieldRow('Item', `<span style="white-space:pre-wrap">${escapeHtml(txn.description) || '-'}</span>`) +
+            wsFieldRow('Escrow amount', `<strong>${money(txn.escrowAmount || txn.amount)}</strong> ${escapeHtml(txn.currency || 'NGN')}`) +
+            wsFieldRow('Delivery fee', money(txn.deliveryFee)) +
+            wsFieldRow('Transaction status', `<code>${escapeHtml(txn.status)}</code>${txn.displayStatus && txn.displayStatus !== txn.status ? ` <span class="text-muted">(shown as ${escapeHtml(txn.displayStatus)})</span>` : ''}`) +
+            wsFieldRow('Created', new Date(txn.createdAt).toLocaleString()) +
+            (txn.fundedAt ? wsFieldRow('Funded', new Date(txn.fundedAt).toLocaleString()) : '') +
+            (txn.deliveredAt ? wsFieldRow('Delivered', new Date(txn.deliveredAt).toLocaleString()) : '');
+
+        html += wsSection('Transaction',
+            `<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px">` +
+            partyCard('Buyer', { id: txn.buyerId, name: txn.buyerName, email: txn.buyerEmail }) +
+            partyCard('Seller', { id: txn.sellerId, name: txn.sellerName, email: txn.sellerEmail }) +
+            `</div>` + txnRows);
+    } else {
+        html += wsSection('Transaction', `<p class="text-muted" style="font-size:13px">Transaction context unavailable for dispute ${escapeHtml(d.transactionReference)}</p>`);
+    }
+
+    // ── evidence ──
+    const evidence = (d.evidence || []);
+    html += wsSection(`Evidence (${evidence.length})`,
+        evidence.length === 0
+            ? `<p class="text-muted" style="font-size:13px">No evidence has been submitted. Ask the parties to upload proof in the conversation below.</p>`
+            : evidence.map(ev => `<div style="display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;margin-bottom:6px;background:var(--bg-card)">` +
+                `<div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:500">${escapeHtml(ev.description || 'Evidence file')}</div>` +
+                `<div class="text-muted" style="font-size:11px">Uploaded ${ev.uploadedAt ? new Date(ev.uploadedAt).toLocaleString() : '-'} · ${shortId(ev.id)}</div></div>` +
+                `<a class="btn btn-sm btn-outline" href="${escapeHtml(ev.fileUrl)}" target="_blank" rel="noopener noreferrer">Open file</a>` +
+                `</div>`).join(''));
+
+    // ── conversation ──
+    const messages = (d.messages || []);
+    const thread = messages.length === 0
+        ? `<p class="text-muted" style="font-size:13px">No messages yet.</p>`
+        : messages.map(m => {
+            const admin = m.isAdminMessage;
+            return `<div style="display:flex;margin-bottom:8px">` +
+                `<div style="max-width:86%;padding:9px 12px;border-radius:12px;background:${admin ? 'rgba(59,130,246,0.10)' : 'var(--bg-card)'};border:1px solid var(--border)">` +
+                `<div style="font-size:11px;margin-bottom:3px">` +
+                `<span style="font-weight:700;color:${admin ? 'var(--accent, #4f8ef7)' : 'var(--text)'}">${admin ? '🛡 PayGuard Admin' : escapeHtml(m.senderName || shortId(m.senderId))}</span>` +
+                `<span class="text-muted" style="margin-left:8px">${m.createdAt ? new Date(m.createdAt).toLocaleString() : ''}</span></div>` +
+                `<div style="font-size:13px;white-space:pre-wrap;word-break:break-word">${escapeHtml(m.message)}</div>` +
+                `</div></div>`;
+        }).join('');
+
+    const composer = active
+        ? `<div style="display:flex;gap:10px;align-items:flex-end;margin-top:10px">` +
+            `<textarea id="disputeReplyText" rows="2" placeholder="Message the buyer and seller — they can reply from their app..." style="flex:1;padding:9px 11px;border:1px solid var(--border);border-radius:10px;font-size:13px;background:var(--bg);color:var(--text);resize:vertical"></textarea>` +
+            `<button class="btn btn-primary" onclick="sendDisputeMessage('${d.id}')">Send</button>` +
+            `</div>`
+        : `<p class="text-muted" style="font-size:12px;margin-top:8px">Conversation closed — no messages can be added to a ${d.status.toLowerCase()} dispute.</p>`;
+
+    html += wsSection(`Conversation (${messages.length})`, `<div id="disputeThread">${thread}</div>` + composer);
+    return html;
+}
+
+async function sendDisputeMessage(id) {
+    const box = document.getElementById('disputeReplyText');
+    const msg = (box?.value || '').trim();
+    if (!msg) { toast('Type a message first', 'warning'); return; }
+    // The AdminApi binds these positional-record DTOs case-sensitively, so payload keys must be PascalCase.
+    const res = await apiPost(`/disputes/${id}/messages`, { Message: msg });
+    if (res) { toast('Message sent to the parties', 'success'); await refreshDisputeWorkspace(id); }
+}
+
+// ── Resolve modal ────────────────────────────────────
+function openResolveDisputeModal(id) {
     const modal = document.createElement('div');
     modal.className = 'modal-overlay';
     modal.innerHTML = `
-        <div class="modal">
-            <h3>Dispute Details</h3>
-            <p><strong>Status:</strong> ${d.status}</p>
-            <p><strong>Reason:</strong> ${escapeHtml(d.reason || 'N/A')}</p>
-            <p><strong>Created:</strong> ${d.createdAt ? new Date(d.createdAt).toLocaleString() : '-'}</p>
+        <div class="modal" style="width:600px">
+            <h3>Resolve Dispute</h3>
+            <p class="text-muted" style="font-size:13px;margin:-6px 0 16px;text-align:center">Record your decision — the fault ruling feeds the parties' trust scores.</p>
+            <div class="form-group">
+                <label>Resolution decision</label>
+                <textarea id="resolveResolution" rows="3" placeholder="e.g. Funds released to the seller — delivery was confirmed and no defect was proven..." style="width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--bg);color:var(--text);resize:vertical"></textarea>
+            </div>
+            <div class="form-group" style="margin-top:12px">
+                <label>Fault party</label>
+                <select id="resolveFault" style="width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--bg);color:var(--text)">
+                    <option value="0">Seller at fault</option>
+                    <option value="1">Buyer at fault (remorse)</option>
+                    <option value="2">Indeterminate / no fault</option>
+                </select>
+            </div>
+            <div class="form-group" style="margin-top:12px">
+                <label>Severity</label>
+                <select id="resolveSeverity" style="width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--bg);color:var(--text)">
+                    <option value="0">Minor quality complaint</option>
+                    <option value="1">Item not as described</option>
+                    <option value="2">Non-delivery confirmed</option>
+                    <option value="3">Confirmed fraud</option>
+                </select>
+            </div>
+            <div class="form-group" style="margin-top:12px">
+                <label>Admin notes (visible to both parties)</label>
+                <textarea id="resolveNotes" rows="2" placeholder="Optional context for the parties..." style="width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--bg);color:var(--text);resize:vertical"></textarea>
+            </div>
             <div class="modal-actions">
-                <button class="btn btn-outline" onclick="this.closest('.modal-overlay').remove()">Close</button>
+                <button class="btn btn-outline" onclick="this.closest('.modal-overlay').remove()">Cancel</button>
+                <button class="btn btn-primary" onclick="submitResolveDispute('${id}')">Resolve dispute</button>
             </div>
         </div>`;
     document.body.appendChild(modal);
     modal.addEventListener('click', e => { if (e.target === modal) modal.remove(); });
+}
+
+async function submitResolveDispute(id) {
+    const resolution = (document.getElementById('resolveResolution')?.value || '').trim();
+    if (!resolution) { toast('Describe the resolution decision first', 'warning'); return; }
+    // AdminApi binds these positional-record DTOs case-sensitively — payload keys must be PascalCase.
+    // AdminApi binds these positional-record DTOs case-sensitively with enums as numbers.
+    const payload = {
+        Resolution: resolution,
+        FaultParty: parseInt(document.getElementById('resolveFault')?.value || '2', 10),
+        Severity: parseInt(document.getElementById('resolveSeverity')?.value || '0', 10),
+        AdminNotes: (document.getElementById('resolveNotes')?.value || '').trim() || null
+    };
+    const res = await apiPost(`/disputes/${id}/resolve`, payload);
+    if (!res) return;
+    toast('Dispute resolved', 'success');
+    document.querySelector('.modal-overlay')?.remove();
+    await refreshDisputeWorkspace(id);
+    loadDisputes();
+}
+
+// ── Dismiss modal ────────────────────────────────────
+function openDismissDisputeModal(id) {
+    const modal = document.createElement('div');
+    modal.className = 'modal-overlay';
+    modal.innerHTML = `
+        <div class="modal" style="width:540px">
+            <h3>Dismiss Dispute</h3>
+            <p class="text-muted" style="font-size:13px;margin:-6px 0 16px;text-align:center">Dismissing closes the dispute without assigning fault to either party.</p>
+            <div class="form-group">
+                <label>Dismissal reason</label>
+                <textarea id="dismissReason" rows="2" placeholder="e.g. Buyer and seller reached a private agreement and requested closure..." style="width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--bg);color:var(--text);resize:vertical"></textarea>
+            </div>
+            <div class="form-group" style="margin-top:12px">
+                <label>Admin notes</label>
+                <textarea id="dismissNotes" rows="2" placeholder="Optional context..." style="width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--bg);color:var(--text);resize:vertical"></textarea>
+            </div>
+            <div class="modal-actions">
+                <button class="btn btn-outline" onclick="this.closest('.modal-overlay').remove()">Cancel</button>
+                <button class="btn btn-danger" onclick="submitDismissDispute('${id}')">Dismiss dispute</button>
+            </div>
+        </div>`;
+    document.body.appendChild(modal);
+    modal.addEventListener('click', e => { if (e.target === modal) modal.remove(); });
+}
+
+async function submitDismissDispute(id) {
+    const reason = (document.getElementById('dismissReason')?.value || '').trim();
+    if (!reason) { toast('Enter a dismissal reason first', 'warning'); return; }
+    // AdminApi binds these positional-record DTOs case-sensitively — payload keys must be PascalCase.
+    const res = await apiPost(`/disputes/${id}/dismiss`, {
+        Reason: reason,
+        AdminNotes: (document.getElementById('dismissNotes')?.value || '').trim() || null
+    });
+    if (!res) return;
+    toast('Dispute dismissed', 'success');
+    document.querySelector('.modal-overlay')?.remove();
+    await refreshDisputeWorkspace(id);
+    loadDisputes();
+}
+
+// ── Escalate modal ───────────────────────────────────
+function openEscalateDisputeModal(id) {
+    const modal = document.createElement('div');
+    modal.className = 'modal-overlay';
+    modal.innerHTML = `
+        <div class="modal" style="width:520px">
+            <h3>Escalate Dispute</h3>
+            <p class="text-muted" style="font-size:13px;margin:-6px 0 16px;text-align:center">Move this dispute to Under Review for a higher review level.</p>
+            <div class="form-group">
+                <label>Escalation notes</label>
+                <textarea id="escalateNotes" rows="3" placeholder="Why is this being escalated?" style="width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--bg);color:var(--text);resize:vertical"></textarea>
+            </div>
+            <div class="modal-actions">
+                <button class="btn btn-outline" onclick="this.closest('.modal-overlay').remove()">Cancel</button>
+                <button class="btn btn-warning" onclick="submitEscalateDispute('${id}')">Escalate dispute</button>
+            </div>
+        </div>`;
+    document.body.appendChild(modal);
+    modal.addEventListener('click', e => { if (e.target === modal) modal.remove(); });
+}
+
+async function submitEscalateDispute(id) {
+    const notes = (document.getElementById('escalateNotes')?.value || '').trim() || null;
+    // AdminApi binds these positional-record DTOs case-sensitively — payload keys must be PascalCase.
+    const res = await apiPost(`/disputes/${id}/escalate`, { Notes: notes });
+    if (!res) return;
+    toast('Dispute escalated to Under Review', 'success');
+    document.querySelector('.modal-overlay')?.remove();
+    await refreshDisputeWorkspace(id);
+    loadDisputes();
+}
+
+function money(n) {
+    const v = Number(n || 0);
+    return '₦' + v.toLocaleString(undefined, { maximumFractionDigits: 2 });
 }
 
 // ── Payments ──────────────────────────────────────────

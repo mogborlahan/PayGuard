@@ -239,5 +239,7 @@ public class DisputeService
         d.Evidence.Select(e => new DisputeEvidenceResult(
             e.Id, e.UploadedBy, e.FileUrl, e.Description, e.CreatedAt)).ToList(),
         d.Messages.Select(m => new DisputeMessageResult(
-            m.Id, m.SenderId, m.Message, m.IsAdminMessage, m.CreatedAt)).ToList());
+            m.Id, m.SenderId, m.Message, m.IsAdminMessage, m.CreatedAt)).ToList(),
+        d.Severity?.ToString(),
+        d.FaultParty?.ToString());
 }

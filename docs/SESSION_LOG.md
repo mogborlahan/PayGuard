@@ -407,3 +407,18 @@
 1. Seller test account password was reset for verification — now `PayGuard.Seller@2026` (device-bound to `d_mtlifjon_cejnrlls5ftp`).
 ### Commit refs
 - parent: this commit — dispute visibility fix · mobile: commit in submodule
+
+
+### Session 2026-09-03 — Admin dispute mediation workspace
+### Completed this session
+- The Admin SPA Disputes section had no mediation capability: a bare list, a `prompt()` Resolve with no decision inputs, and no transaction/evidence/conversation context. Worse, those actions silently never worked — AdminApi binds positional-record DTOs case-sensitively with numeric enums, so the old camelCase payloads 400'd.
+- AdminApi `DisputesController` rewritten: `GET /disputes` (status-filtered, enriched rows w/ escrow reference + opener name), `GET /disputes/{id}` (full detail: reason, escrow context — item, amounts, buyer/seller names/emails — evidence, message thread, resolver names), `POST /disputes/{id}/messages` (admin → parties, `IsAdminMessage: true`), keeping escalate/resolve/dismiss.
+- Shared `DisputeResult` now carries `Severity` + `FaultParty` so outcomes display everywhere (mobile dispute detail can show them too).
+- Admin SPA: full mediation workspace modal — dispute summary, outcome panel, transaction + party cards, evidence with open-file links, conversation thread with admin composer, and structured Resolve (decision + fault party + severity + notes), Dismiss (reason + notes), Escalate (notes) forms. Status filter keeps Resolved/Dismissed reachable.
+- Mobile: buyer's Open-dispute action now collects a reason (sent in the dispute payload) instead of posting no body → admins get a real reason instead of the generic fallback.
+- Verified live: enriched list/detail, admin message visible to the seller via the app API (isAdminMessage → Admin bubble in the mobile dispute screen), full resolve round-trip on a throwaway dispute (numeric enum binding) then cleaned up.
+### Follow-ups (open)
+1. Resolving a dispute only records the decision + notifies; the escrow fund disposition (release-to-seller / refund-buyer) is the separate txn-level flow — consider wiring "resolved in favor of X" into the escrow flip + payout.
+2. Buyer-side evidence upload UI (web/mobile) — the module supports evidence upload but no party-facing UI surfaces it yet, so admin often mediates with no proof.
+### Commit refs
+- parent: this commit — admin dispute mediation · mobile: commit in submodule
