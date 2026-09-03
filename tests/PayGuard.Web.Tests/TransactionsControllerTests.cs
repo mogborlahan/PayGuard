@@ -8,6 +8,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moq;
+using PayGuard.Dispute.Infrastructure;
 using PayGuard.Identity.Domain;
 using PayGuard.Escrow.Application;
 using PayGuard.Escrow.Infrastructure;
@@ -75,6 +76,7 @@ public class TransactionsControllerTests
             _hubContext.Object,
             CreateUserManagerMock().Object,
             paymentLinkService.Object,
+            CreateDisputeServiceMock(),
             Mock.Of<ILogger<TransactionsController>>());
 
         // Set the user principal with an admin user ID claim
@@ -146,6 +148,29 @@ public class TransactionsControllerTests
             new IdentityErrorDescriber(),
             Mock.Of<IServiceProvider>(),
             Mock.Of<ILogger<UserManager<ApplicationUser>>>());
+    }
+
+    /// <summary>
+    /// Creates a mocked DisputeService. These controller tests exercise escrow
+    /// actions only, so the dispute dependency just needs to be constructible.
+    /// </summary>
+    private static DisputeService CreateDisputeServiceMock()
+    {
+        var disputeCtx = new DisputeDbContext(new DbContextOptionsBuilder<DisputeDbContext>().Options);
+        var disputeRepo = new DisputeRepository(disputeCtx);
+        var notifCtx = new NotificationDbContext(new DbContextOptionsBuilder<NotificationDbContext>().Options);
+        var notifPrefRepo = new NotificationPreferenceRepository(notifCtx);
+        var deviceTokenRepo = new DeviceTokenRepository(notifCtx);
+        var pushService = new FirebasePushService(
+            Microsoft.Extensions.Options.Options.Create(new FirebaseOptions()),
+            deviceTokenRepo,
+            Mock.Of<ILogger<FirebasePushService>>());
+        var notifService = new NotificationService(
+            new NotificationRepository(notifCtx), notifPrefRepo, pushService,
+            Mock.Of<ILogger<NotificationService>>());
+        return new Mock<DisputeService>(
+            disputeRepo, notifService, Mock.Of<IDistributedLockService>(),
+            Mock.Of<ILogger<DisputeService>>()).Object;
     }
 
     /// <summary>

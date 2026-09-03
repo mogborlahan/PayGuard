@@ -395,10 +395,15 @@
 ---
 
 
-### Session YYYY-MM-DD — <short title>
+### Session 2026-09-03 — Dispute visibility fix (split-brain dispute paths)
 ### Completed this session
-- ...
+- Root cause: two disconnected dispute paths — escrow `POST /escrow/{id}/dispute` (mobile + web) flipped the transaction to Disputed but never created the `dispute.disputes` row the Admin API and seller mobile Disputes screen read; the Dispute-module path created the row but never flipped the transaction. `GetByUserAsync` also only returned disputes the user *opened*, hiding buyer-opened disputes from the seller.
+- Escrow dispute path now creates the Dispute record with the same disputeId + reason already stamped on the transaction (explicit-id ctor + optional DisputeId on OpenDisputeCommand).
+- `DisputeController.List` now returns disputes on the user's transactions (any party), not just ones they opened; module `Open` now also flips the transaction to Disputed.
+- SignalR live-refresh: server publishes `TransactionUpdated` to per-transaction group AND `user:{buyerId}`/`user:{sellerId}` groups (skips empty GUIDs); mobile client now subscribes to the correct event name and joins its user group, so the seller dashboard + transactions list reload instantly when the buyer disputes from another device.
+- Backfilled the missing dispute row for the live Disputed transaction PG-2609032007-A0TVVZ (matching DisputeId + reason + opened-by buyer).
+- Verified end-to-end through the live deployed API as the seller: `GET /api/v1/dispute` now returns the buyer-opened dispute; `GET /api/v1/escrow` shows `status/displayStatus = Disputed` with `canRelease = false` (Release Payment disappears); Admin API (5002) shows the dispute. All .NET suites green (288 Web + Dispute + Escrow + SignalR); mobile 125 passed / 2 skipped.
 ### Follow-ups (open)
-1. ...
+1. Seller test account password was reset for verification — now `PayGuard.Seller@2026` (device-bound to `d_mtlifjon_cejnrlls5ftp`).
 ### Commit refs
-- parent: `...` · mobile: `...`
+- parent: this commit — dispute visibility fix · mobile: commit in submodule

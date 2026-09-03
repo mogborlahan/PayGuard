@@ -39,7 +39,12 @@ public class DisputeService
         if (existing.Any(d => d.Status == DisputeStatus.Open || d.Status == DisputeStatus.UnderReview))
             return Result.Failure<DisputeResult>("An active dispute already exists for this transaction");
 
-        var dispute = new Dispute(command.TransactionId, command.OpenedBy, command.Reason);
+        // When the escrow module opened the dispute first it stamps the id on the
+        // transaction; reuse it so transaction.DisputeId points at this record
+        // (admin resolution + seller/mobile dispute lists depend on that link).
+        var dispute = command.DisputeId.HasValue
+            ? new Dispute(command.DisputeId.Value, command.TransactionId, command.OpenedBy, command.Reason)
+            : new Dispute(command.TransactionId, command.OpenedBy, command.Reason);
         await _repository.AddAsync(dispute);
 
         await NotifyAsync(command.OpenedBy, "dispute.opened",
@@ -68,6 +73,18 @@ public class DisputeService
     public async Task<Result<IReadOnlyList<DisputeResult>>> GetDisputesByTransactionAsync(Guid transactionId)
     {
         var disputes = await _repository.GetByTransactionAsync(transactionId);
+        return Result.Success<IReadOnlyList<DisputeResult>>(
+            disputes.Select(Map).ToList());
+    }
+
+    /// <summary>
+    /// Returns disputes for any of the given transactions. Used by the dispute list
+    /// endpoint so a seller sees buyer-opened disputes on their transactions, not
+    /// just disputes they opened themselves.
+    /// </summary>
+    public async Task<Result<IReadOnlyList<DisputeResult>>> GetDisputesByTransactionsAsync(IReadOnlyList<Guid> transactionIds)
+    {
+        var disputes = await _repository.GetByTransactionIdsAsync(transactionIds);
         return Result.Success<IReadOnlyList<DisputeResult>>(
             disputes.Select(Map).ToList());
     }

@@ -37,6 +37,19 @@ public class DisputeRepository
             .OrderByDescending(d => d.CreatedAt)
             .ToListAsync();
 
+    public async Task<IReadOnlyList<Dispute>> GetByTransactionIdsAsync(IReadOnlyList<Guid> transactionIds)
+    {
+        if (transactionIds.Count == 0)
+            return Array.Empty<Dispute>();
+
+        return await _context.Disputes
+            .Include(d => d.Evidence)
+            .Include(d => d.Messages)
+            .Where(d => transactionIds.Contains(d.TransactionId))
+            .OrderByDescending(d => d.CreatedAt)
+            .ToListAsync();
+    }
+
     public virtual async Task<IReadOnlyList<Dispute>> GetByStatusAsync(DisputeStatus status) =>
         await _context.Disputes
             .Include(d => d.Evidence)

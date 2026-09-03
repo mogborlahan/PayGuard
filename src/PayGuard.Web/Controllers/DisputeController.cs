@@ -27,6 +27,7 @@ public class DisputeController : BaseController
     private readonly EscrowService _escrowService;
     private readonly MinioObjectStorageService _storageService;
     private readonly IConfiguration _configuration;
+    private readonly ILogger<DisputeController> _logger;
     private static readonly string[] AllowedContentTypes = ["image/jpeg", "image/png", "image/webp", "application/pdf", "text/plain"];
     private const long MaxFileSize = 10 * 1024 * 1024; // 10 MB
 
@@ -34,12 +35,14 @@ public class DisputeController : BaseController
         DisputeService disputeService,
         EscrowService escrowService,
         MinioObjectStorageService storageService,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        ILogger<DisputeController> logger)
     {
         _disputeService = disputeService;
         _escrowService = escrowService;
         _storageService = storageService;
         _configuration = configuration;
+        _logger = logger;
     }
 
     [HttpPost("{transactionId:guid}")]
@@ -55,6 +58,23 @@ public class DisputeController : BaseController
         if (result.IsFailure)
             return BadRequest(new ErrorResponse(result.Error!, 400));
 
+        // Keep the escrow transaction in sync: a dispute record without a Disputed
+        // transaction leaves the seller's dashboard stuck on Delivered/Release.
+        // Best-effort — the record is authoritative for the dispute lifecycle.
+        try
+        {
+            var flip = await _escrowService.DisputeTransactionAsync(
+                new DisputeTransactionCommand(transactionId, userId, result.Value!.Id));
+            if (flip.IsFailure)
+                _logger.LogWarning(
+                    "Dispute {DisputeId} opened but transaction {TxnId} not flipped: {Error}",
+                    result.Value.Id, transactionId, flip.Error);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to flip transaction {TxnId} after opening dispute", transactionId);
+        }
+
         return Ok(result.Value);
     }
 
@@ -65,8 +85,25 @@ public class DisputeController : BaseController
         var userId = GetUserId();
         try
         {
-            var result = await _disputeService.GetDisputesByUserAsync(userId);
-            return Ok(result.Value ?? Array.Empty<DisputeResult>());
+            // Disputes I opened, plus disputes on transactions I'm a party to
+            // (a seller must see a buyer-opened dispute on their escrow).
+            var opened = await _disputeService.GetDisputesByUserAsync(userId);
+            var txns = await _escrowService.GetUserTransactionsAsync(userId);
+            var txnIds = txns.IsSuccess && txns.Value is not null
+                ? txns.Value.Select(t => t.Id).ToList()
+                : [];
+            var onMyTxns = await _disputeService.GetDisputesByTransactionsAsync(txnIds);
+
+            var merged = new List<DisputeResult>();
+            if (opened.IsSuccess && opened.Value is not null) merged.AddRange(opened.Value);
+            if (onMyTxns.IsSuccess && onMyTxns.Value is not null) merged.AddRange(onMyTxns.Value);
+
+            var distinct = merged
+                .GroupBy(d => d.Id)
+                .Select(g => g.First())
+                .OrderByDescending(d => d.CreatedAt)
+                .ToList();
+            return Ok(distinct);
         }
         catch (Exception)
         {

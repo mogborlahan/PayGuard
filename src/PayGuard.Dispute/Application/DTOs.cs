@@ -5,7 +5,8 @@ namespace PayGuard.Dispute.Application;
 public record OpenDisputeCommand(
     Guid TransactionId,
     Guid OpenedBy,
-    string Reason);
+    string Reason,
+    Guid? DisputeId = null);
 
 public record AddEvidenceCommand(
     Guid DisputeId,

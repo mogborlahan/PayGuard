@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
+using PayGuard.Dispute.Application;
+using PayGuard.Dispute.Infrastructure;
 using PayGuard.Escrow.Application;
 using PayGuard.Escrow.Domain;
 using PayGuard.Escrow.Infrastructure;
@@ -30,6 +32,7 @@ public class TransactionsController : BaseController
     private readonly IHubContext<TransactionHub> _hubContext;
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly PaymentLinkService _paymentLinkService;
+    private readonly DisputeService _disputeService;
     private readonly ILogger<TransactionsController> _logger;
 
     public TransactionsController(
@@ -37,12 +40,14 @@ public class TransactionsController : BaseController
         IHubContext<TransactionHub> hubContext,
         UserManager<ApplicationUser> userManager,
         PaymentLinkService paymentLinkService,
+        DisputeService disputeService,
         ILogger<TransactionsController> logger)
     {
         _escrowService = escrowService;
         _hubContext = hubContext;
         _userManager = userManager;
         _paymentLinkService = paymentLinkService;
+        _disputeService = disputeService;
         _logger = logger;
     }
 
@@ -285,7 +290,7 @@ public class TransactionsController : BaseController
     [RequireStepUp]
     [ProducesResponseType(typeof(TransactionResult), 200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
-    public async Task<IActionResult> Dispute(Guid id)
+    public async Task<IActionResult> Dispute(Guid id, [FromBody] OpenDisputeRequest? request = null)
     {
         var userId = GetUserId();
         var disputeId = Guid.NewGuid();
@@ -294,6 +299,26 @@ public class TransactionsController : BaseController
 
         if (result.IsFailure)
             return BadRequest(new ErrorResponse(result.Error!, 400));
+
+        // Persist the supporting Dispute record in the Dispute module (same id already
+        // stamped on the transaction). The admin API and the seller/mobile dispute
+        // lists read this table — without the record a Disputed transaction never
+        // appears there. Best-effort: dispute resolution remains driven by the
+        // transaction state machine, so a record failure is logged, not fatal.
+        try
+        {
+            var reason = request?.Reason ?? "Dispute opened by the buyer";
+            var openResult = await _disputeService.OpenDisputeAsync(
+                new OpenDisputeCommand(id, userId, reason, disputeId));
+            if (openResult.IsFailure)
+                _logger.LogWarning(
+                    "Failed to persist dispute record for txn {TxnId}: {Error}",
+                    id, openResult.Error);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to persist dispute record for txn {TxnId}", id);
+        }
 
         await NotifyTransactionUpdate(id.ToString(), "disputed", result.Value!);
         return Ok(result.Value);
@@ -357,7 +382,28 @@ public class TransactionsController : BaseController
 
     private async Task NotifyTransactionUpdate(string transactionId, string eventType, object data)
     {
+        var payload = new { transactionId, eventType, data };
+
+        // Per-transaction group (joined by the detail screen for live updates).
         await _hubContext.Clients.Group($"transaction:{transactionId}")
-            .SendAsync("TransactionUpdated", new { transactionId, eventType, data });
+            .SendAsync("TransactionUpdated", payload);
+
+        // Also push to the buyer/seller user groups so list/dashboard screens (which
+        // never join per-transaction groups) live-refresh — e.g. the seller's
+        // dashboard must flip a transaction to Disputed the moment the buyer opens
+        // a dispute on their own device.
+        if (data is TransactionResult txn)
+        {
+            if (txn.BuyerId != Guid.Empty)
+            {
+                await _hubContext.Clients.Group($"user:{txn.BuyerId}")
+                    .SendAsync("TransactionUpdated", payload);
+            }
+            if (txn.SellerId != Guid.Empty)
+            {
+                await _hubContext.Clients.Group($"user:{txn.SellerId}")
+                    .SendAsync("TransactionUpdated", payload);
+            }
+        }
     }
 }

@@ -40,6 +40,21 @@ public class Dispute : BaseEntity
         Status = DisputeStatus.Open;
     }
 
+    /// <summary>
+    /// Creates a dispute with an explicit id. Used when the escrow module opens a
+    /// dispute first (stamping the id on the transaction) and then persists the
+    /// supporting Dispute record here, so the transaction's DisputeId always points
+    /// at a real row in the Dispute module (admin + seller lists read this table).
+    /// </summary>
+    public Dispute(Guid id, Guid transactionId, Guid openedBy, string reason)
+        : base(id)
+    {
+        TransactionId = transactionId;
+        OpenedBy = openedBy;
+        Reason = reason;
+        Status = DisputeStatus.Open;
+    }
+
     public void AddEvidence(Guid uploadedBy, string fileUrl, string? description = null)
     {
         if (Status is DisputeStatus.Resolved or DisputeStatus.Dismissed)
