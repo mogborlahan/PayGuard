@@ -25,33 +25,24 @@ async function loadProfilePage() {
     // yet (fresh login before profile/kyc fetch). If any known non-verified status is
     // present (Incomplete/NotSubmitted/Pending/Rejected), don't show stale cached IDs.
     const kycVerified = kycStatusStr === 'Verified'
-        || (!kycStatusStr && (!!u.escrowId || !!u.buyerEscrowId));
+        || (!kycStatusStr && !!u.escrowId);
+    // One escrow identity per user (spec §2.1) — same identity in buyer & seller roles.
     const hasEscrow = kycVerified && !!u.escrowId;
-    const hasBuyerEscrow = kycVerified && !!u.buyerEscrowId;
-    const formattedSellerEscrow = hasEscrow ? u.escrowId.replace(/^(.{4})(.{4})(.)$/, '$1-$2-$3') : '-';
-    const formattedBuyerEscrow = hasBuyerEscrow ? u.buyerEscrowId.replace(/^(.{4})(.{4})(.)$/, '$1-$2-$3') : '-';
+    const formattedEscrowId = hasEscrow ? u.escrowId.replace(/^(.{4})(.{4})(.)$/, '$1-$2-$3') : '-';
 
     // §Contact/Support: rendered with defaults immediately (non-blocking),
     // then updated async with values from the backend (Support:Email / Support:Url config)
     const support = getSupportInfoSync();
 
-    var activeRole = state.activeRole || 'Buyer';
-    var isBuyerView = activeRole === 'Buyer';
-    var displayId = isBuyerView ? formattedBuyerEscrow : formattedSellerEscrow;
-    var displayLabel = isBuyerView ? 'Buyer EscrowID' : 'Seller EscrowID';
-    var hasDisplayEscrow = isBuyerView ? hasBuyerEscrow : hasEscrow;
-
-    const escrowSectionHtml = hasDisplayEscrow
+    const escrowSectionHtml = hasEscrow
         ? '<div style="display:flex;flex-direction:column;gap:12px">'+
             '<div style="display:flex;align-items:center;justify-content:space-between">'+
-                '<div><div style="font-size:11px;font-weight:600;color:var(--text-muted)">'+esc(displayLabel)+'</div>'+
-                '<div style="font-size:18px;font-weight:700;font-family:monospace;letter-spacing:2px">'+esc(displayId)+'</div></div>'+
-                '<div class="btn-group"><button class="btn btn-sm btn-primary" onclick="copyEscrowId(\''+esc(displayId)+'\')"> Copy</button>'+
-                (isBuyerView ? '<button class="btn btn-sm btn-outline" onclick="rotateEscrowId()" style="color:var(--warning)"> Rotate</button>' : '')+'</div></div>'+
+                '<div><div style="font-size:11px;font-weight:600;color:var(--text-muted)">Escrow ID</div>'+
+                '<div style="font-size:18px;font-weight:700;font-family:monospace;letter-spacing:2px">'+esc(formattedEscrowId)+'</div></div>'+
+                '<div class="btn-group"><button class="btn btn-sm btn-primary" onclick="copyEscrowId(\''+esc(formattedEscrowId)+'\')"> Copy</button>'+
+                '<button class="btn btn-sm btn-outline" onclick="rotateEscrowId()" style="color:var(--warning)"> Rotate</button></div></div>'+
             '<div style="font-size:11px;color:var(--text-muted);margin-top:4px">'+
-                (isBuyerView
-                    ? 'Your Buyer Escrow ID can be rotated if compromised. Share it for payment link lookups.'
-                    : 'Share your Seller Escrow ID for payment link lookups.')+
+                'One escrow identity for both buyer and seller roles. Rotating it revokes all outstanding escrow links and signs you out of nothing — your identity stays the same.'+
             '</div></div>'
         : '<div style="text-align:center;padding:8px">'+
             '<div style="font-size:13px;color:var(--text-muted)">No Escrow ID assigned yet</div>'+
@@ -63,7 +54,7 @@ async function loadProfilePage() {
         '<div class="section-header"><h2> Profile</h2><div class="actions"><button class="btn btn-sm btn-outline" onclick="loadProfilePage()">'+iconSvg('refresh')+' Refresh</button></div></div>'+
         (kycVerified ? '' : '<div class="card" style="padding:12px 16px;margin-bottom:12px;display:flex;gap:10px;align-items:center">'+
             '<span style="font-size:16px">&#128274;</span>'+
-            '<div style="font-size:12px;color:var(--text-muted)"><strong>Escrow IDs locked</strong> — complete KYC verification (BVN + bank account) to receive your Escrow IDs.</div></div>')+
+            '<div style="font-size:12px;color:var(--text-muted)"><strong>Escrow ID locked</strong> — complete KYC verification (BVN + bank account) to receive your Escrow ID.</div></div>')+
 
         '<div class="card">'+
             '<div class="profile-header" style="display:flex;align-items:center;gap:50px;padding:20px 24px">'+
@@ -86,9 +77,9 @@ async function loadProfilePage() {
                 '</div>'+
             '</div>'+
 
-            // Escrow ID section (shows seller + buyer IDs)
+            // Escrow identity section (one identity per user — spec §2.1)
             '<div class="profile-section">'+
-                '<div class="modal-section-title">Escrow IDs</div>'+
+                '<div class="modal-section-title">Escrow Identity</div>'+
                 '<div style="padding:12px;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius)">'+
                     escrowSectionHtml+
                 '</div>'+
@@ -154,15 +145,15 @@ function copyEscrowId(text) {
 }
 
 async function rotateEscrowId() {
-    if (!confirm('Are you sure you want to rotate your Escrow IDs? This will generate new IDs and the old ones will stop working.')) return;
+    if (!confirm('Rotate your escrow credentials? Your escrow ID stays the same, but every outstanding (not-yet-redeemed) escrow link you created will be revoked and your authorization version advances. Historical transactions are unaffected.')) return;
     const res = await apiPost('/kyc/rotate-escrow-id');
     if (res) {
-        toast('Escrow IDs rotated!', 'success');
-        // Refresh profile to get new IDs
+        toast('Credentials rotated! Outstanding escrow links revoked.', 'success');
+        // Refresh profile to get the new credential version
         state.profile = await apiGet('/auth/profile');
         if (state.profile) {
             if (state.profile.escrowId) state.user.escrowId = state.profile.escrowId;
-            if (state.profile.buyerEscrowId) state.user.buyerEscrowId = state.profile.buyerEscrowId;
+            if (state.profile.credentialVersion != null) state.user.credentialVersion = state.profile.credentialVersion;
         }
         loadProfilePage();
     }

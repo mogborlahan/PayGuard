@@ -184,6 +184,20 @@ public static class DependencyInjection
         services.AddScoped<IPaymentProviderAdapter>(sp =>
             sp.GetRequiredService<MockPaymentAdapter>());
 
+        // Mock ESCROW-HOLD adapter (for development/testing) — models the non-custodial bank-ledger /
+        // escrow hold model. Registered both as IPaymentProviderAdapter (for routing) and as
+        // IHoldCapablePaymentProviderAdapter (for direct capability resolution). Swaps out for the
+        // real bank-ledger adapter later without changing downstream code.
+        //
+        // Singleton (NOT scoped): the mock keeps an in-memory escrow ledger keyed by HoldId that
+        // must survive across polling cycles of the PaymentOperationExecutorService. A scoped
+        // instance would reset its ledger on every new scope, losing previously placed holds.
+        services.AddSingleton<MockEscrowHoldAdapter>();
+        services.AddSingleton<IPaymentProviderAdapter>(sp =>
+            sp.GetRequiredService<MockEscrowHoldAdapter>());
+        services.AddSingleton<IHoldCapablePaymentProviderAdapter>(sp =>
+            sp.GetRequiredService<MockEscrowHoldAdapter>());
+
         // Config-driven adapter selector for payment providers
         // Uses the AdapterConfigurationProvider (registered globally) for config reads
         // and delegates writes to ConfigurationService via a function delegate
@@ -215,6 +229,7 @@ public static class DependencyInjection
         services.AddScoped<ProviderRegistry>();
 
         services.AddScoped<IPaymentRepository, PaymentRepository>();
+        services.AddSingleton<IWebhookSignatureVerifier, HmacWebhookSignatureVerifier>();
         services.AddScoped<PaymentService>();
         services.AddScoped<IPaymentLinkRepository, PaymentLinkRepository>();
         services.AddScoped<PaymentLinkService>();

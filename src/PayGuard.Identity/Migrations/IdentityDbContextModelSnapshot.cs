@@ -172,15 +172,14 @@ namespace PayGuard.Identity.Migrations
                     b.Property<string>("BankAccountNumber")
                         .HasColumnType("text");
 
+                    b.Property<string>("BankAccountNumberHash")
+                        .HasColumnType("text");
+
                     b.Property<string>("BankName")
                         .HasColumnType("text");
 
                     b.Property<string>("BankVerificationRef")
                         .HasColumnType("text");
-
-                    b.Property<string>("BuyerEscrowId")
-                        .HasMaxLength(9)
-                        .HasColumnType("character varying(9)");
 
                     b.Property<decimal>("BuyerTrustScore")
                         .HasPrecision(5, 2)
@@ -205,6 +204,11 @@ namespace PayGuard.Identity.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int>("CredentialVersion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
+
                     b.Property<string>("DeviceId")
                         .HasColumnType("text");
 
@@ -218,7 +222,7 @@ namespace PayGuard.Identity.Migrations
                     b.Property<bool>("EmailVerified")
                         .HasColumnType("boolean");
 
-                    b.Property<string>("EscrowId")
+                    b.Property<string>("EscrowIdentityId")
                         .HasMaxLength(9)
                         .HasColumnType("character varying(9)");
 
@@ -255,6 +259,9 @@ namespace PayGuard.Identity.Migrations
 
                     b.Property<bool>("MustChangePassword")
                         .HasColumnType("boolean");
+
+                    b.Property<string>("NinHash")
+                        .HasColumnType("text");
 
                     b.Property<string>("NinNumber")
                         .HasColumnType("text");
@@ -312,13 +319,9 @@ namespace PayGuard.Identity.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("BuyerEscrowId")
+                    b.HasIndex("EscrowIdentityId")
                         .IsUnique()
-                        .HasFilter("\"BuyerEscrowId\" IS NOT NULL");
-
-                    b.HasIndex("EscrowId")
-                        .IsUnique()
-                        .HasFilter("\"EscrowId\" IS NOT NULL");
+                        .HasFilter("\"EscrowIdentityId\" IS NOT NULL");
 
                     b.HasIndex("NormalizedEmail")
                         .HasDatabaseName("EmailIndex");

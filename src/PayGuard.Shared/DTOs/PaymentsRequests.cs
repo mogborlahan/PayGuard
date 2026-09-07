@@ -32,11 +32,18 @@ public record CreatePaymentLinkRequest(
     [Range(0, 10_000_000)] decimal DeliveryFee = 0)
 {
     /// <summary>
-    /// The buyer's public ID (9-character format with checksum).
-    /// REQUIRED — every payment link must lock to a specific buyer (§2).
+    /// Explicit link type — "Directed" (default, intended buyer required) or
+    /// "Open" (first verified buyer to accept claims it). Spec §5.3 requires the
+    /// classification to be explicit, never implicit.
     /// </summary>
-    [Required, StringLength(9, MinimumLength = 9)]
-    public string BuyerPublicId { get; init; } = string.Empty;
+    public string LinkType { get; init; } = "Directed";
+
+    /// <summary>
+    /// The intended buyer's public escrow identity (9-character format with checksum).
+    /// REQUIRED for Directed links; must be omitted for Open links.
+    /// </summary>
+    [StringLength(9, MinimumLength = 9)]
+    public string? BuyerPublicId { get; init; }
 }
 
 public record ExtendPaymentLinkRequest(

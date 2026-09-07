@@ -12,7 +12,8 @@ public record AddEvidenceCommand(
     Guid DisputeId,
     Guid UploadedBy,
     string FileUrl,
-    string? Description);
+    string? Description,
+    string? FileHash = null);
 
 public record EscalateDisputeCommand(
     Guid DisputeId,
@@ -25,7 +26,10 @@ public record ResolveDisputeCommand(
     string Resolution,
     DisputeSeverity Severity,
     FaultParty FaultParty,
-    string? AdminNotes);
+    string? AdminNotes,
+    DisputeResolutionType? ResolutionType = null,
+    int? BuyerBps = null,
+    int? SellerBps = null);
 
 public record DismissDisputeCommand(
     Guid DisputeId,
@@ -47,14 +51,25 @@ public record DisputeResult(
     IReadOnlyList<DisputeEvidenceResult> Evidence,
     IReadOnlyList<DisputeMessageResult> Messages,
     string? Severity = null,
-    string? FaultParty = null);
+    string? FaultParty = null,
+    DateTime? EvidenceDeadline = null,
+    DateTime? SlaDeadline = null,
+    Guid? AssignedAdminId = null,
+    DateTime? AppealDeadline = null,
+    bool Escalated = false,
+    bool Appealed = false,
+    string? ResolutionType = null,
+    int? ResolutionBuyerBps = null,
+    int? ResolutionSellerBps = null,
+    string? EvidenceMerkleRoot = null);
 
 public record DisputeEvidenceResult(
     Guid Id,
     Guid UploadedBy,
     string FileUrl,
     string? Description,
-    DateTime UploadedAt);
+    DateTime UploadedAt,
+    string? FileHash = null);
 
 #region Dispute Messages
 
@@ -63,7 +78,10 @@ public record AddMessageCommand(
     Guid DisputeId,
     Guid SenderId,
     string Message,
-    bool IsAdminMessage = false);
+    bool IsAdminMessage = false,
+    string SenderRole = "USER",
+    bool Flagged = false,
+    string? FlaggedReason = null);
 
 /// <summary>A message within a dispute thread.</summary>
 public record DisputeMessageResult(
@@ -71,6 +89,9 @@ public record DisputeMessageResult(
     Guid SenderId,
     string Message,
     bool IsAdminMessage,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    string SenderRole = "USER",
+    bool Flagged = false,
+    string? FlaggedReason = null);
 
 #endregion

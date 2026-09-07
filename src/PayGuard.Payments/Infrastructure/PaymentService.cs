@@ -19,6 +19,7 @@ public class PaymentService
     private readonly IDistributedLockService _lockService;
     private readonly IConnectionMultiplexer _redis;
     private readonly IConfiguration _configuration;
+    private readonly IWebhookSignatureVerifier _signatureVerifier;
     private readonly ILogger<PaymentService> _logger;
     private readonly PaymentLinkService _paymentLinkService;
 
@@ -29,6 +30,7 @@ public class PaymentService
         IDistributedLockService lockService,
         IConnectionMultiplexer redis,
         IConfiguration configuration,
+        IWebhookSignatureVerifier signatureVerifier,
         ILogger<PaymentService> logger,
         PaymentLinkService? paymentLinkService = null)
     {
@@ -38,6 +40,7 @@ public class PaymentService
         _lockService = lockService;
         _redis = redis;
         _configuration = configuration;
+        _signatureVerifier = signatureVerifier;
         _logger = logger;
         _paymentLinkService = paymentLinkService!;
     }
@@ -237,7 +240,7 @@ public class PaymentService
             return Result.Failure<WebhookResult>("Paystack secret key not configured");
         }
 
-        if (!ValidateSignature(rawBody, paystackSignature, secretKey))
+        if (!_signatureVerifier.Verify(rawBody, paystackSignature, secretKey))
         {
             _logger.LogWarning("Paystack webhook received with invalid signature");
             return Result.Failure<WebhookResult>("Invalid webhook signature");
@@ -470,28 +473,6 @@ public class PaymentService
     }
 
 
-
-    /// <summary>
-    /// Validates the Paystack webhook HMAC-SHA256 signature.
-    /// Paystack computes: <c>HMAC-SHA256(secret, rawBody)</c> and sends it as <c>x-paystack-signature</c>.
-    /// </summary>
-    private static bool ValidateSignature(string rawBody, string signature, string secretKey)
-    {
-        if (string.IsNullOrEmpty(signature))
-            return false;
-
-        var keyBytes = Encoding.UTF8.GetBytes(secretKey);
-        var bodyBytes = Encoding.UTF8.GetBytes(rawBody);
-
-        var computedHash = HMACSHA256.HashData(keyBytes, bodyBytes);
-        var computedSignature = Convert.ToHexString(computedHash).ToLowerInvariant();
-
-        var providedSignature = signature.Trim().ToLowerInvariant();
-
-        return CryptographicOperations.FixedTimeEquals(
-            Encoding.UTF8.GetBytes(computedSignature),
-            Encoding.UTF8.GetBytes(providedSignature));
-    }
 
     // ── Virtual Accounts ────────────────────────────────────────────────
 

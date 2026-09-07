@@ -35,18 +35,24 @@ public class ApplicationUser : IdentityUser<Guid>
     public DateTime? ContractAcceptedAtUtc { get; set; }
     public UserType UserType { get; set; } = UserType.App;
 
-    // ── Escrow IDs ─────────────────────────────────────────────────
+    // ── Escrow Identity (single identity per user) ────────────────────────
     /// <summary>
-    /// Seller's permanent escrow ID. Generated after KYC verification.
-    /// Never changes — linked to all seller's current and historical transactions.
+    /// The user's single escrow identity with the platform, generated after KYC
+    /// verification. One logical identity per user regardless of whether they act
+    /// as buyer or seller in a given transaction (EscrowID_Hardening spec §2.1,
+    /// §3.2). It is a public identifier — never a secret, bearer credential, or
+    /// authorization token. Stable and long-lived; the seller/buyer role belongs
+    /// to the transaction, not to the user identity.
     /// </summary>
-    public string? EscrowId { get; set; }
+    public string? EscrowIdentityId { get; set; }
 
     /// <summary>
-    /// Buyer's escrow ID. Can be rotated if there's been misappropriation by sellers.
-    /// Previous transactions retain the old escrowID (immutable audit trail).
+    /// Monotonically increasing rotation counter (EscrowID_Hardening spec §3.4,
+    /// §7). Incremented on emergency credential rotation to invalidate
+    /// authorizations and outstanding escrow-link credentials issued under older
+    /// versions. Does NOT change <see cref="EscrowIdentityId"/>.
     /// </summary>
-    public string? BuyerEscrowId { get; set; }
+    public int CredentialVersion { get; set; } = 1;
 
     // ── KYC Component Verification Status ──────────────────────────
     /// <summary>

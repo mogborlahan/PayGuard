@@ -809,10 +809,9 @@ public class MockController : AdminBaseController
             CreatedAt = DateTime.UtcNow,
             KYCStatus = KYCStatus.Verified,
             TrustScore = 70,
-            // Verification-complete mock user: mint Escrow IDs + verified flags so
-            // profile/verification-status responses expose the IDs (gated on completeness).
-            EscrowId = EscrowIdGenerator.Generate(),
-            BuyerEscrowId = EscrowIdGenerator.Generate(),
+            // Verification-complete mock user: mint the single escrow identity + verified
+            // flags so profile/verification-status responses expose it (gated on completeness).
+            EscrowIdentityId = EscrowIdGenerator.Generate(),
             NinVerified = true,
             BvnVerified = true,
             FaceMatched = true,

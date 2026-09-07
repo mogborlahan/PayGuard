@@ -53,8 +53,14 @@ public class DisputeServiceTests : IDisposable
         lockService.Setup(x => x.AcquireLockAsync(
                 It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Mock.Of<IAsyncDisposable>());
+
+        var moderationService = new Mock<IModerationService>();
+        moderationService.Setup(m => m.Moderate(It.IsAny<string>()))
+            .Returns((string c) => new ModerationResult(false, null));
+
         _logger = Mock.Of<ILogger<DisputeService>>();
-        _service = new DisputeService(_repository, _notificationService.Object, lockService.Object, _logger);
+        _service = new DisputeService(_repository, _notificationService.Object, lockService.Object,
+            moderationService.Object, _logger);
     }
 
     [Fact]
@@ -100,18 +106,21 @@ public class DisputeServiceTests : IDisposable
 
         // Act
         var result = await _service.EscalateDisputeAsync(
-            new EscalateDisputeCommand(dispute.Id, _userId, "Escalating for admin review"));
+            new EscalateDisputeCommand(dispute.Id, _userId, "Escalating for senior review"));
 
         // Assert
         Assert.True(result.IsSuccess);
+        Assert.NotNull(result.Value);
+        Assert.Equal("Escalated", result.Value!.Status);
+        Assert.True(result.Value.Escalated);
         _notificationService.Verify(n => n.SendAsync(It.Is<SendNotificationCommand>(c =>
             c.UserId == _userId &&
             c.Type == "dispute.escalated" &&
-            c.Subject == "Dispute Under Review")), Times.Once);
+            c.Subject == "Dispute Escalated to Senior Review")), Times.Once);
     }
 
     [Fact]
-    public async Task EscalateDisputeAsync_WhenNotOpen_ReturnsFailure()
+    public async Task EscalateDisputeAsync_WhenNotActive_ReturnsFailure()
     {
         // Arrange — seed a resolved dispute
         var dispute = new DisputeEntity(_transactionId, _userId, "Test dispute");
@@ -125,7 +134,25 @@ public class DisputeServiceTests : IDisposable
 
         // Assert
         Assert.True(result.IsFailure);
-        Assert.Contains("Only open disputes", result.Error);
+        Assert.Contains("Only open or under-review disputes", result.Error);
+    }
+
+    [Fact]
+    public async Task EscalateDisputeAsync_WhenAlreadyEscalated_ReturnsFailure()
+    {
+        // Arrange — seed an open dispute and escalate it once
+        var dispute = SeedOpenDispute();
+        var first = await _service.EscalateDisputeAsync(
+            new EscalateDisputeCommand(dispute.Id, _userId, "First escalation"));
+        Assert.True(first.IsSuccess);
+
+        // Act — escalate again
+        var result = await _service.EscalateDisputeAsync(
+            new EscalateDisputeCommand(dispute.Id, _userId, "Second escalation"));
+
+        // Assert
+        Assert.True(result.IsFailure);
+        Assert.Contains("already escalated", result.Error);
     }
 
     [Fact]

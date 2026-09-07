@@ -76,10 +76,11 @@ public class PaymentLinksController : BaseController
     // ── Escrow ID Resolve (unified buyer/seller lookup) ─────────────────
 
     /// <summary>
-    /// Resolves a user's Escrow ID to verified name + banded trust score.
-    /// Works for both buyer and seller roles — the Escrow ID is a unified identifier.
-    /// Rate-limited per seller and per IP (§5).
-    /// Used during payment link creation to confirm the buyer's identity.
+    /// Resolves a user's escrow identity to verified name + banded trust score.
+    /// Works for both buyer and seller roles — one escrow identity per user
+    /// (spec §2.1); the buyer/seller role never creates a second identity.
+    /// Rate-limited per seller and per IP. Used during DIRECTED link creation to
+    /// confirm the intended buyer's identity.
     /// </summary>
     [HttpGet("~/api/v1/escrow/resolve/{escrowId}")]
     [Authorize]
@@ -94,16 +95,18 @@ public class PaymentLinksController : BaseController
         if (!EscrowIdGenerator.Validate(cleanId))
             return NotFound(new ErrorResponse("User not found with that Escrow ID", 404));
 
-        // Find user by Escrow ID (checks both seller EscrowId and buyer BuyerEscrowId)
+        // Find user by their single escrow identity (never an authorization token —
+        // spec §3.2/§26: knowledge of the identity grants nothing by itself).
         var user = await _userManager.Users
-            .Where(u => u.EscrowId == cleanId || u.BuyerEscrowId == cleanId)
+            .Where(u => u.EscrowIdentityId == cleanId)
             .FirstOrDefaultAsync();
 
         if (user is null)
             return NotFound(new ErrorResponse("User not found with that Escrow ID", 404));
 
-        // Check account is active and verified
-        if (user.KYCStatus != Shared.Enums.KYCStatus.Verified)
+        // Check account is active and verified (derived component check so a
+        // self-healed Verified user is never wrongly blocked)
+        if (!user.HasCompleteKycComponents)
             return BadRequest(new ErrorResponse("Account has not completed identity verification", 400));
 
         if (user.LockoutEnd.HasValue && user.LockoutEnd > DateTimeOffset.UtcNow)
@@ -147,27 +150,42 @@ public class PaymentLinksController : BaseController
             return BadRequest(new ErrorResponse(
                 "You must complete KYC verification before generating payment links. Visit your dashboard to start verification.", 400));
 
-        if (string.IsNullOrEmpty(seller.EscrowId))
+        if (string.IsNullOrEmpty(seller.EscrowIdentityId))
             return BadRequest(new ErrorResponse(
                 "Your account is not fully activated. Please contact support to receive your Escrow ID before generating payment links.", 400));
 
-        // Resolve buyer by Escrow ID
-        if (string.IsNullOrWhiteSpace(request.BuyerPublicId))
-            return BadRequest(new ErrorResponse("Buyer Escrow ID is required. Every payment link must lock to a specific buyer.", 400));
+        // Explicit link-type classification (spec §5.3) — never implicit.
+        var linkType = ParseLinkType(request.LinkType);
+        if (linkType is null)
+            return BadRequest(new ErrorResponse(
+                "Link type must be \"Directed\" (locked to a specific buyer) or \"Open\" (first verified buyer to accept claims it).", 400));
 
-        var cleanBuyerId = request.BuyerPublicId.Replace("-", "").Trim();
-        if (!EscrowIdGenerator.Validate(cleanBuyerId))
-            return BadRequest(new ErrorResponse("Invalid Escrow ID format", 400));
+        Guid? intendedBuyerId = null;
+        if (linkType == PayGuard.Payments.Domain.EscrowLinkType.Directed)
+        {
+            // A DIRECTED link is bound to a specific intended buyer, resolved from
+            // their public escrow identity (server-side; the client never submits a
+            // user ID and never grants itself a role).
+            if (string.IsNullOrWhiteSpace(request.BuyerPublicId))
+                return BadRequest(new ErrorResponse(
+                    "Buyer Escrow ID is required for a directed escrow link — every directed link must lock to a specific buyer.", 400));
 
-        var buyer = await _userManager.Users
-            .Where(u => u.EscrowId == cleanBuyerId || u.BuyerEscrowId == cleanBuyerId)
-            .FirstOrDefaultAsync();
+            var cleanBuyerId = request.BuyerPublicId.Replace("-", "").Trim();
+            if (!EscrowIdGenerator.Validate(cleanBuyerId))
+                return BadRequest(new ErrorResponse("Invalid Escrow ID format", 400));
 
-        if (buyer is null)
-            return BadRequest(new ErrorResponse("Buyer not found. Please double-check the Escrow ID.", 400));
+            var buyer = await _userManager.Users
+                .Where(u => u.EscrowIdentityId == cleanBuyerId)
+                .FirstOrDefaultAsync();
 
-        if (!buyer.HasCompleteKycComponents)
-            return BadRequest(new ErrorResponse("Buyer has not completed identity verification", 400));
+            if (buyer is null)
+                return BadRequest(new ErrorResponse("Buyer not found. Please double-check the Escrow ID.", 400));
+
+            if (!buyer.HasCompleteKycComponents)
+                return BadRequest(new ErrorResponse("Buyer has not completed identity verification", 400));
+
+            intendedBuyerId = buyer.Id;
+        }
 
         var command = new CreatePaymentLinkCommand(
             userId, request.Description, request.DetailedDescription, request.Category,
@@ -176,8 +194,13 @@ public class PaymentLinksController : BaseController
             request.ImageUrls,
             DeliveryFee: Math.Max(request.DeliveryFee, 0))
         {
-            // Lock the buyer at creation time
-            LockedBuyerId = buyer.Id
+            LinkType = linkType.Value,
+            // Bind the intended buyer at creation for DIRECTED links; OPEN links
+            // carry no intended buyer and are claimed by the first verified buyer.
+            LockedBuyerId = intendedBuyerId,
+            // Snapshot the creator's authorization version so credential rotation
+            // can invalidate this link if it is still outstanding (spec §7.2).
+            AuthorizationVersion = seller.CredentialVersion
         };
 
         var result = await _paymentLinkService.CreateLinkAsync(command);
@@ -250,7 +273,7 @@ public class PaymentLinksController : BaseController
             return BadRequest(new ErrorResponse(
                 "You must complete KYC verification before you can redeem payment links.", 400));
 
-        if (string.IsNullOrEmpty(buyer.EscrowId))
+        if (string.IsNullOrEmpty(buyer.EscrowIdentityId))
             return BadRequest(new ErrorResponse(
                 "Your account is not fully activated. Please contact support to receive your Escrow ID.", 400));
 
@@ -273,6 +296,30 @@ public class PaymentLinksController : BaseController
         // If the seller is redeeming their own link, reject it
         if (buyerId == linkData.SellerUserId)
             return BadRequest(new ErrorResponse("You cannot redeem your own payment link", 400));
+
+        // OPEN links must not be own-link-redeemable either, and carry stricter
+        // brute-force resistance (spec §5.3/§6.3) — track + throttle redemption
+        // failures per link so a guessed credential can never be mass-tried.
+        var isOpenLink = linkData.LinkType == "Open";
+        if (isOpenLink && await IsRedeemRateLimited(token))
+        {
+            await RecordRedeemFailure(token, linkData, buyerId, "rate_limited");
+            return StatusCode(429, new ErrorResponse(
+                "Too many failed redemption attempts for this link. Please try again later.", 429));
+        }
+
+        // Stale-authorization gate (spec §7.2/§23): if the creator rotated their
+        // credentials after minting this link, an outstanding link under the old
+        // authorization version must not fund a NEW operation. Historical
+        // transactions are unaffected (§7.4).
+        var seller = await _userManager.FindByIdAsync(linkData.SellerUserId.ToString());
+        if (seller is not null && linkData.AuthorizationVersion < seller.CredentialVersion)
+        {
+            await _paymentLinkService.RevokeLinkAsync(linkData.Id, linkData.SellerUserId);
+            await RecordRedeemFailure(token, linkData, buyerId, "stale_authorization");
+            return BadRequest(new ErrorResponse(
+                "This payment link is no longer available — the seller rotated their escrow credentials after creating it.", 400));
+        }
 
         // If the linked transaction was cancelled (e.g. auto-cancelled while unfunded),
         // the link is dead — disable it and refuse redemption.
@@ -302,14 +349,23 @@ public class PaymentLinksController : BaseController
 
         var txn = txnResult.Value!;
 
-        // Mark the link as redeemed (links to the new transaction)
-        var redeemResult = await _paymentLinkService.RedeemLinkAsync(token, buyerId, txn.Id);
-        if (redeemResult.IsFailure)
-            return BadRequest(new ErrorResponse(redeemResult.Error!, 400));
+        // Atomic claim (spec §22): a single conditional UPDATE flips the link from
+        // ACTIVE to REDEEMED with the claiming buyer + transaction. If a concurrent
+        // request won the race, this attempt loses and must not leave its escrow
+        // behind — cancel the just-created (unfunded) transaction so exactly one
+        // redemption ever survives.
+        var claimResult = await _paymentLinkService.ClaimLinkAsync(token, buyerId, txn.Id);
+        if (claimResult.IsFailure)
+        {
+            await CancelUnclaimedTransactionAsync(txn.Id, buyerId);
+            await RecordRedeemFailure(token, linkData, buyerId, "lost_claim");
+            return StatusCode(409, new ErrorResponse(
+                "This payment link was just redeemed by someone else. Only one buyer can claim it.", 409));
+        }
 
         _logger.LogInformation(
-            "Payment link {Token} redeemed: Transaction={TxnId}, Buyer={BuyerId}, Seller={SellerId}, Amount={Amount}",
-            token, txn.Id, buyerId, linkData.SellerUserId, linkData.TotalPrice);
+            "Payment link {Token} redeemed ({LinkType}): Transaction={TxnId}, Buyer={BuyerId}, Seller={SellerId}, Amount={Amount}",
+            token, linkData.LinkType, txn.Id, buyerId, linkData.SellerUserId, linkData.TotalPrice);
 
         var isFormPost = Request.HasFormContentType;
         if (isFormPost)
@@ -471,20 +527,25 @@ public class PaymentLinksController : BaseController
             return View("PaymentLinkLanding", model);
         }
 
-        // Authenticated — check buyer match (§4.1 step 4)
-        var lockedBuyerId = await _paymentLinkService.GetLockedBuyerIdAsync(token);
+        // Authenticated — check buyer match (§4.1 step 4). Only DIRECTED links are
+        // bound to an intended buyer; OPEN links are claimable by any verified buyer
+        // (spec §5.3), so no identity match is required here.
+        var isDirected = linkData.LinkType == "Directed";
+        var lockedBuyerId = isDirected
+            ? await _paymentLinkService.GetLockedBuyerIdAsync(token)
+            : null;
         if (lockedBuyerId.HasValue && lockedBuyerId.Value != userId!.Value)
         {
             await RecordAccessAttempt(token, linkData.TransactionId, userId, LinkAccessResult.Mismatch, ipAddress, userAgent);
             _logger.LogWarning(
-                "Payment link {Token} accessed by non-locked account {UserId}. Locked to {LockedBuyerId}",
+                "Payment link {Token} accessed by non-intended account {UserId}. Intended for {LockedBuyerId}",
                 token, userId, lockedBuyerId.Value);
 
             // §4.1 step 4: Explicit rejection — show "not provisioned for you"
             return View("PaymentLinkError", new ErrorResponse("This link is not provisioned for you", 403));
         }
 
-        // Match! — show full details
+        // Match / open claim — show full details
         await RecordAccessAttempt(token, linkData.TransactionId, userId, LinkAccessResult.Match, ipAddress, userAgent);
 
         // Even on match, re-check buyer's account status (§4.1 step 5)
@@ -578,6 +639,91 @@ public class PaymentLinksController : BaseController
     }
 
     // ── Private Helpers ────────────────────────────────────────────────
+
+    /// <summary>
+    /// Parses the explicit link-type classification sent by the client
+    /// (spec §5.3). Directed is the default; anything unrecognized is rejected.
+    /// </summary>
+    private static PayGuard.Payments.Domain.EscrowLinkType? ParseLinkType(string? raw) =>
+        raw?.Trim().ToLowerInvariant() switch
+        {
+            "directed" => PayGuard.Payments.Domain.EscrowLinkType.Directed,
+            "open" => PayGuard.Payments.Domain.EscrowLinkType.Open,
+            _ => null
+        };
+
+    /// <summary>
+    /// Per-link brute-force resistance for OPEN links (spec §6.3/§36): when failed
+    /// redemption attempts on a single link exceed the threshold within the window,
+    /// redemption is locked out regardless of identity — no identity check backstops
+    /// a guessed credential on an OPEN link.
+    /// </summary>
+    private async Task<bool> IsRedeemRateLimited(string token)
+    {
+        const int MaxFailedRedeemAttemptsPerWindow = 10;
+        try
+        {
+            var since = DateTime.UtcNow.AddMinutes(-5);
+            var failures = await _escrowRepository.CountRecentLinkAttemptsAsync(
+                ComputeTokenHash(token), PayGuard.Escrow.Domain.LinkAccessResult.FailedRedeem, since);
+            return failures >= MaxFailedRedeemAttemptsPerWindow;
+        }
+        catch (Exception ex)
+        {
+            // Fail open on telemetry errors — never block legitimate redemption
+            // because the attempt counter could not be read.
+            _logger.LogWarning(ex, "Failed to read redemption attempt counter for open link");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Records a failed redemption attempt (audit + brute-force input for the open
+    /// link lockout). Best-effort: append-only audit must never fail the request.
+    /// </summary>
+    private async Task RecordRedeemFailure(string token, PaymentLinkResult linkData, Guid? buyerId, string reason)
+    {
+        try
+        {
+            var attempt = new PayGuard.Escrow.Domain.LinkAccessAttempt(
+                ComputeTokenHash(token), linkData.TransactionId, buyerId,
+                PayGuard.Escrow.Domain.LinkAccessResult.FailedRedeem,
+                HttpContext.Connection.RemoteIpAddress?.ToString(),
+                Request.Headers.UserAgent.ToString());
+            await _escrowRepository.AddLinkAccessAttemptAsync(attempt);
+            _logger.LogInformation(
+                "Redemption attempt failed for link {TokenHashPrefix}: {Reason}, Buyer={BuyerId}",
+                attempt.TokenHash[..12], reason, buyerId);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to record failed redemption attempt");
+        }
+    }
+
+    /// <summary>
+    /// Cancels the escrow transaction created by a redemption attempt that LOST the
+    /// atomic claim race, so exactly one redemption ever survives (spec §22). The
+    /// transaction is freshly created and unfunded; cancellation is safe. If the
+    /// cancel itself fails (best-effort), the unfunded transaction remains and is
+    /// closed by the standard unfunded-transaction sweep.
+    /// </summary>
+    private async Task CancelUnclaimedTransactionAsync(Guid transactionId, Guid actorBuyerId)
+    {
+        var cancelResult = await _escrowService.CancelTransactionAsync(new CancelTransactionCommand(
+            transactionId, actorBuyerId,
+            "Concurrent redemption claim lost — escrow cancelled to keep exactly one redemption"));
+        if (cancelResult.IsFailure)
+        {
+            _logger.LogWarning(
+                "Failed to cancel unclaimed escrow {TxnId} after lost redemption claim: {Error}",
+                transactionId, cancelResult.Error);
+        }
+    }
+
+    /// <summary>SHA-256 hex of a raw link token, matching the append-only access-audit table.</summary>
+    private static string ComputeTokenHash(string token) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 
     private async Task<PaymentLinkResult> EnrichWithSellerProfile(PaymentLinkResult link)
     {

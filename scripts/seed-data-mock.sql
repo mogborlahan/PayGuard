@@ -7,7 +7,9 @@
 --   - A verified email and phone (mock OTP: 1111)
 --   - A pre-verified KYC document
 --   - Seller role assigned
---   - EscrowId generated
+--   - A single 9-character EscrowIdentityId (valid checksum, spec §2.1: one
+--     escrow identity per user — buyer/seller are transaction roles, not
+--     separate identities)
 --
 -- Mock OTP password: 1111 (accepted universally by OtpService)
 --
@@ -30,7 +32,7 @@ INSERT INTO "AspNetUsers" (
     "EmailVerified", "PhoneVerified",
     "BankName", "BankAccountNumber", "BankAccountName", "BankVerificationRef",
     "BuyerTrustScore", "TrustScore",
-    "EscrowId", "BuyerEscrowId",
+    "EscrowIdentityId",
     "SecurityStamp", "ConcurrencyStamp",
     "LockoutEnabled", "AccessFailedCount",
     "PasswordHash", "RequireOtp",
@@ -48,7 +50,7 @@ SELECT
     TRUE, TRUE,
     'First Bank', '0123456789', 'Adebayo Okafor', 'MOCK-BANK-USERONE-001',
     38, 38,                             -- Max buyer trust score
-    'ESC-USERONE-001', 'BYR-USERONE-001',
+    'USERAA22Z',
     'SEC' || gen_random_uuid()::text, 'CON' || gen_random_uuid()::text,
     FALSE, 0,
     -- Password hash for "Test@123" (same as seed data convention)
@@ -94,7 +96,7 @@ INSERT INTO "AspNetUsers" (
     "EmailVerified", "PhoneVerified",
     "BankName", "BankAccountNumber", "BankAccountName", "BankVerificationRef",
     "BuyerTrustScore", "TrustScore",
-    "EscrowId", "BuyerEscrowId",
+    "EscrowIdentityId",
     "SecurityStamp", "ConcurrencyStamp",
     "LockoutEnabled", "AccessFailedCount",
     "PasswordHash",
@@ -113,7 +115,7 @@ SELECT
     TRUE, TRUE,
     'GTBank', '0234567890', 'Chiamaka Eze', 'MOCK-BANK-USERTWO-002',
     38, 38,
-    'ESC-USERTWO-002', 'BYR-USERTWO-002',
+    'USERBB33F',
     'SEC' || gen_random_uuid()::text, 'CON' || gen_random_uuid()::text,
     FALSE, 0,
     'AQAAAAIAAYagAAAAEMxYqJ0vK3R8hL9z2W5b7c4d6e8f0g1h2i3j4k5l6m7n8o9p0q1r2s3t4u5v6w7x8y9z0',
@@ -156,7 +158,7 @@ INSERT INTO "AspNetUsers" (
     "EmailVerified", "PhoneVerified",
     "BankName", "BankAccountNumber", "BankAccountName", "BankVerificationRef",
     "BuyerTrustScore", "TrustScore",
-    "EscrowId", "BuyerEscrowId",
+    "EscrowIdentityId",
     "SecurityStamp", "ConcurrencyStamp",
     "LockoutEnabled", "AccessFailedCount",
     "PasswordHash",
@@ -175,7 +177,7 @@ SELECT
     TRUE, TRUE,
     'United Bank for Africa (UBA)', '0345678901', 'Emeka Okonkwo', 'MOCK-BANK-USERTHREE-003',
     38, 38,
-    'ESC-USERTHREE-003', 'BYR-USERTHREE-003',
+    'USERCC44T',
     'SEC' || gen_random_uuid()::text, 'CON' || gen_random_uuid()::text,
     FALSE, 0,
     'AQAAAAIAAYagAAAAEMxYqJ0vK3R8hL9z2W5b7c4d6e8f0g1h2i3j4k5l6m7n8o9p0q1r2s3t4u5v6w7x8y9z0',
@@ -218,7 +220,7 @@ INSERT INTO "AspNetUsers" (
     "EmailVerified", "PhoneVerified",
     "BankName", "BankAccountNumber", "BankAccountName", "BankVerificationRef",
     "BuyerTrustScore", "TrustScore",
-    "EscrowId", "BuyerEscrowId",
+    "EscrowIdentityId",
     "SecurityStamp", "ConcurrencyStamp",
     "LockoutEnabled", "AccessFailedCount",
     "PasswordHash",
@@ -237,7 +239,7 @@ SELECT
     TRUE, TRUE,
     'Access Bank', '0456789012', 'Funmilayo Balogun', 'MOCK-BANK-USERFOUR-004',
     38, 38,
-    'ESC-USERFOUR-004', 'BYR-USERFOUR-004',
+    'USERDD557',
     'SEC' || gen_random_uuid()::text, 'CON' || gen_random_uuid()::text,
     FALSE, 0,
     'AQAAAAIAAYagAAAAEMxYqJ0vK3R8hL9z2W5b7c4d6e8f0g1h2i3j4k5l6m7n8o9p0q1r2s3t4u5v6w7x8y9z0',
@@ -280,7 +282,7 @@ INSERT INTO "AspNetUsers" (
     "EmailVerified", "PhoneVerified",
     "BankName", "BankAccountNumber", "BankAccountName", "BankVerificationRef",
     "BuyerTrustScore", "TrustScore",
-    "EscrowId", "BuyerEscrowId",
+    "EscrowIdentityId",
     "SecurityStamp", "ConcurrencyStamp",
     "LockoutEnabled", "AccessFailedCount",
     "PasswordHash",
@@ -299,7 +301,7 @@ SELECT
     TRUE, TRUE,
     'Stanbic IBTC Bank', '0567890123', 'Ibrahim Musa', 'MOCK-BANK-USERFIVE-005',
     38, 38,
-    'ESC-USERFIVE-005', 'BYR-USERFIVE-005',
+    'USEREE66M',
     'SEC' || gen_random_uuid()::text, 'CON' || gen_random_uuid()::text,
     FALSE, 0,
     'AQAAAAIAAYagAAAAEMxYqJ0vK3R8hL9z2W5b7c4d6e8f0g1h2i3j4k5l6m7n8o9p0q1r2s3t4u5v6w7x8y9z0',

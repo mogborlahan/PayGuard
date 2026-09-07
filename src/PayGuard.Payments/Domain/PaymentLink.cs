@@ -5,9 +5,19 @@ using PayGuard.Shared.Abstractions;
 
 namespace PayGuard.Payments.Domain;
 
+/// <summary>
+/// An escrow link ("payment link" for product continuity). Models the hardened
+/// EscrowID_Hardening spec §5: each link is explicitly DIRECTED (identity-matched
+/// intended buyer) or OPEN (atomic first-valid-claim), carries a hashed redemption
+/// credential for constant-time lookup, and records the creator's authorization
+/// version so credential rotation can invalidate outstanding stale links (§7, §30).
+/// </summary>
 public class PaymentLink : BaseEntity
 {
     public Guid SellerUserId { get; private set; }
+
+    /// <summary>The user who created the link — always the seller/escrow creator.</summary>
+    public Guid CreatorUserId => SellerUserId;
     public string Description { get; private set; }
     public string DetailedDescription { get; private set; }
     public string Category { get; private set; }
@@ -20,7 +30,11 @@ public class PaymentLink : BaseEntity
     public string Token { get; private set; }
     public int ViewCount { get; private set; }
     public DateTime ExpiresAt { get; private set; }
+
+    /// <summary>The buyer who redeemed/claimed the link (directed: the intended buyer
+    /// after redemption; open: the first valid claimant, set atomically).</summary>
     public Guid? BuyerUserId { get; private set; }
+
     public Guid? TransactionId { get; private set; }
     public DateTime? PaidAt { get; private set; }
 
@@ -35,8 +49,6 @@ public class PaymentLink : BaseEntity
     /// <summary>
     /// Buyer platform fee in basis points (bps), snapshotted from the
     /// BUYER_FEE_BPS config registry key at link creation. Defaults to 100 (= 1%).
-    /// The snapshot guarantees the fee quoted to the buyer at creation is the
-    /// fee charged even if the registry rate changes later.
     /// </summary>
     public int BuyerFeeBps { get; private set; }
 
@@ -46,12 +58,32 @@ public class PaymentLink : BaseEntity
     /// </summary>
     public int SellerFeeBps { get; private set; }
 
-    // ── Buyer Lock (§2) ─────────────────────────────────────────────
+    // ── Link type & binding (EscrowID_Hardening §5.2/§5.3) ─────────────
     /// <summary>
-    /// The buyer's internal account ID, locked at link creation time.
-    /// Set when the seller creates the link with a resolved buyer public ID.
+    /// Explicit link classification: DIRECTED (identity-match redemption against
+    /// <see cref="LockedBuyerId"/>) or OPEN (atomic first-valid-claim). Never implicit.
+    /// </summary>
+    public EscrowLinkType LinkType { get; private set; }
+
+    /// <summary>
+    /// The intended buyer's internal account ID — REQUIRED and set at creation for
+    /// DIRECTED links, and null for OPEN links until a claimant redeems them
+    /// (equivalent to the spec's intendedBuyerId).
     /// </summary>
     public Guid? LockedBuyerId { get; private set; }
+
+    /// <summary>
+    /// SHA-256 (hex) of the redemption credential. Redemption resolves the link by
+    /// hashing the presented token and querying this unique index — a constant-time
+    /// lookup that never byte-compares raw secrets (spec §6.2).
+    /// </summary>
+    public string TokenHash { get; private set; }
+
+    /// <summary>
+    /// The creator's credentialVersion at creation time. Credential rotation
+    /// invalidates outstanding links minted under older versions (spec §7.2, §23).
+    /// </summary>
+    public int AuthorizationVersion { get; private set; }
 
     /// <summary>Product image URLs (data URLs or hosted URLs).</summary>
     [NotMapped]
@@ -64,6 +96,7 @@ public class PaymentLink : BaseEntity
         Category = "Other";
         Currency = "NGN";
         Token = string.Empty;
+        TokenHash = string.Empty;
     }
 
     public PaymentLink(
@@ -81,8 +114,13 @@ public class PaymentLink : BaseEntity
         string? preGeneratedToken = null,
         decimal deliveryFee = 0,
         int buyerFeeBps = 100,
-        int sellerFeeBps = 100)
+        int sellerFeeBps = 100,
+        EscrowLinkType linkType = EscrowLinkType.Directed,
+        int authorizationVersion = 1)
     {
+        if (linkType == EscrowLinkType.Open && lockedBuyerId.HasValue)
+            throw new ArgumentException("An OPEN escrow link cannot be created with a locked buyer", nameof(lockedBuyerId));
+
         SellerUserId = sellerUserId;
         Description = description;
         DetailedDescription = detailedDescription;
@@ -97,13 +135,19 @@ public class PaymentLink : BaseEntity
         var escrowAmount = unitPrice * quantity;
         TotalPrice = escrowAmount * (1m + BuyerFeeBps / 10000m) + DeliveryFee; // buyer fee + delivery fee (not charged fee)
         Status = PaymentLinkStatus.Active;
-        // If a pre-generated HMAC token is provided (embedding buyer+seller IDs), use it;
-        // otherwise fall back to a random token.
+        LinkType = linkType;
+        LockedBuyerId = linkType == EscrowLinkType.Directed ? lockedBuyerId : null;
+        AuthorizationVersion = Math.Max(authorizationVersion, 1);
+
+        // The redemption credential is a CSPRNG value of >= 256 bits (spec §6.1) —
+        // never derived from user IDs, escrow identities, or any predictable input.
+        // A pre-generated token is honored for test/seed callers only.
         Token = preGeneratedToken ?? GenerateToken();
+        TokenHash = ComputeTokenHash(Token);
+
         ViewCount = 0;
         ExpiresAt = expiresAt;
         ImageUrls = imageUrls?.ToList().AsReadOnly() ?? [];
-        LockedBuyerId = lockedBuyerId; // Lock buyer at creation (§2.1 step 4)
     }
 
     /// <summary>The actual escrow amount (excludes the buyer fee).</summary>
@@ -147,6 +191,18 @@ public class PaymentLink : BaseEntity
         UpdatedAt = DateTime.UtcNow;
     }
 
+    /// <summary>
+    /// Revokes an outstanding (Active) link because the creator rotated their
+    /// authorization credentials (spec §30). Terminal states are untouched.
+    /// </summary>
+    public void Revoke()
+    {
+        if (Status != PaymentLinkStatus.Active)
+            return;
+        Status = PaymentLinkStatus.Revoked;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
     public void MarkExpired()
     {
         Status = PaymentLinkStatus.Expired;
@@ -163,12 +219,36 @@ public class PaymentLink : BaseEntity
 
     public bool IsRedeemable => Status == PaymentLinkStatus.Active && !IsExpired;
 
+    /// <summary>
+    /// True when the link was minted under a credential/authorization version older
+    /// than the creator's current version — such a link MUST not be redeemable for
+    /// NEW operations (spec §7.2/§23). Already redeemed or paid links are historical
+    /// records and remain valid (spec §7.4).
+    /// </summary>
+    public bool IsStaleForVersion(int creatorCurrentVersion) =>
+        Status == PaymentLinkStatus.Active && TransactionId is null && PaidAt is null &&
+        AuthorizationVersion < creatorCurrentVersion;
+
+    /// <summary>
+    /// True when the link is a DIRECTED link intended for the given authenticated user.
+    /// OPEN links are never "intended" for a specific user — they are claimed.
+    /// </summary>
+    public bool IsIntendedFor(Guid userId) =>
+        LinkType == EscrowLinkType.Directed && LockedBuyerId == userId;
+
+    /// <summary>
+    /// Constant-time comparison helper retained for defensive checks that receive a
+    /// raw token (e.g., legacy call sites). The canonical redemption path never
+    /// byte-compares secrets — it hashes the presented token and resolves the link by
+    /// the unique TokenHash index (spec §6.2).
+    /// </summary>
     public bool ValidateToken(string token)
     {
         if (string.IsNullOrEmpty(token)) return false;
+        var presentedHash = ComputeTokenHash(token);
         return CryptographicOperations.FixedTimeEquals(
-            Encoding.UTF8.GetBytes(Token),
-            Encoding.UTF8.GetBytes(token));
+            Encoding.UTF8.GetBytes(TokenHash),
+            Encoding.UTF8.GetBytes(presentedHash));
     }
 
     private static string ValidateCategory(string category)
@@ -194,32 +274,16 @@ public class PaymentLink : BaseEntity
     ];
 
     /// <summary>
-    /// Generates an HMAC-SHA256 token that cryptographically binds the buyer ID
-    /// and seller ID to a signing key. This makes the token a verifiable
-    /// "contract credential" — only the intended buyer can use it, and tampering
-    /// with any embedded ID invalidates the signature.
-    /// The token embeds both party IDs; access-time buyer matching is enforced
-    /// via DB lookup of the locked buyer (see /pay/{token}).
-    ///
-    /// Uniqueness: a random nonce is folded into the signed payload so that
-    /// every link gets a DISTINCT token even when the same seller creates
-    /// multiple links for the same buyer (the Token column is a unique index;
-    /// a deterministic HMAC over just (buyerId, sellerId) would collide on the
-    /// second link and fail with a 500 duplicate-key error).
+    /// SHA-256 hex digest of the redemption credential (spec §6.2). Lookups by
+    /// TokenHash are constant-time by construction (hash-then-index), leaking no
+    /// timing information proportional to partial secret matches.
     /// </summary>
-    public static string GenerateHmacToken(
-        Guid buyerId, Guid sellerId, string signingKey, string? nonce = null)
-    {
-        nonce ??= Guid.NewGuid().ToString("N");
-        var data = $"{buyerId:N}:{sellerId:N}:{nonce}";
-        var keyBytes = Encoding.UTF8.GetBytes(signingKey);
-        var dataBytes = Encoding.UTF8.GetBytes(data);
-        var hash = HMACSHA256.HashData(keyBytes, dataBytes);
-        return Convert.ToHexString(hash).ToLowerInvariant();
-    }
+    public static string ComputeTokenHash(string token) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token))).ToLowerInvariant();
 
     private static string GenerateToken()
     {
+        // 32 random bytes = 256 bits of entropy (spec §6.1: >= 128 bits required).
         var key = new byte[32];
         RandomNumberGenerator.Fill(key);
         return Convert.ToHexString(key).ToLowerInvariant();

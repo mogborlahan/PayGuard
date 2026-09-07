@@ -67,11 +67,21 @@ public class DisputeAutoEscalationServiceTests
         property.SetValue(entity, createdAt);
     }
 
-    /// <summary>Creates a dispute whose CreatedAt is the given number of days in the past.</summary>
+    /// <summary>Sets the private-set SlaDeadline via reflection.</summary>
+    private static void SetSlaDeadline(DisputeEntity dispute, DateTime? slaDeadline)
+    {
+        var property = typeof(DisputeEntity).GetProperty(
+            nameof(DisputeEntity.SlaDeadline),
+            BindingFlags.Public | BindingFlags.Instance)!;
+        property.SetValue(dispute, slaDeadline);
+    }
+
+    /// <summary>Creates a dispute whose SLA deadline is the given number of days in the past (overdue).</summary>
     private static DisputeEntity CreateDispute(int daysOld)
     {
         var dispute = new DisputeEntity(Guid.NewGuid(), Guid.NewGuid(), $"Test dispute {daysOld} days old");
         SetCreatedAt(dispute, DateTime.UtcNow.AddDays(-daysOld));
+        SetSlaDeadline(dispute, DateTime.UtcNow.AddDays(-daysOld));
         return dispute;
     }
 
@@ -80,9 +90,9 @@ public class DisputeAutoEscalationServiceTests
     [Fact]
     public async Task EscalatesDisputes_OlderThanThreshold()
     {
-        // Arrange
-        var oldDispute = CreateDispute(8); // > 7-day threshold
-        _repository.Setup(r => r.GetByStatusAsync(DisputeStatus.Open))
+        // Arrange — dispute whose SLA deadline has passed
+        var oldDispute = CreateDispute(8); // > 7-day SLA
+        _repository.Setup(r => r.GetSlaOverdueAsync(It.IsAny<DateTime>()))
             .ReturnsAsync(new List<DisputeEntity> { oldDispute });
         _repository.Setup(r => r.UpdateAsync(It.IsAny<DisputeEntity>()))
             .Returns(Task.CompletedTask);
@@ -92,7 +102,7 @@ public class DisputeAutoEscalationServiceTests
         await Task.Delay(300);
         await _service.StopAsync(CancellationToken.None);
 
-        // Assert — the dispute should have been escalated
+        // Assert — the dispute should have been escalated into the review queue
         _repository.Verify(r => r.UpdateAsync(
             It.Is<DisputeEntity>(d => d.Status == DisputeStatus.UnderReview)),
             Times.Once);
@@ -101,10 +111,9 @@ public class DisputeAutoEscalationServiceTests
     [Fact]
     public async Task SkipsDisputes_NewerThanThreshold()
     {
-        // Arrange — 6 days old is under the 7-day threshold
-        var recentDispute = CreateDispute(6);
-        _repository.Setup(r => r.GetByStatusAsync(DisputeStatus.Open))
-            .ReturnsAsync(new List<DisputeEntity> { recentDispute });
+        // Arrange — the repository query returns nothing (SLA not elapsed)
+        _repository.Setup(r => r.GetSlaOverdueAsync(It.IsAny<DateTime>()))
+            .ReturnsAsync(new List<DisputeEntity>());
 
         // Act
         await _service.StartAsync(CancellationToken.None);
@@ -116,12 +125,31 @@ public class DisputeAutoEscalationServiceTests
     }
 
     [Fact]
+    public async Task SkipsLegacyRows_WithNullSlaButRecentCreatedAt()
+    {
+        // Arrange — pre-migration row: no SLA deadline, recent CreatedAt → fallback keeps it
+        var recentDispute = CreateDispute(3);
+        SetSlaDeadline(recentDispute, null);
+        _repository.Setup(r => r.GetSlaOverdueAsync(It.IsAny<DateTime>()))
+            .ReturnsAsync(new List<DisputeEntity> { recentDispute });
+
+        // Act
+        await _service.StartAsync(CancellationToken.None);
+        await Task.Delay(300);
+        await _service.StopAsync(CancellationToken.None);
+
+        // Assert — the recent legacy row is skipped (fallback threshold not reached)
+        _repository.Verify(r => r.UpdateAsync(It.IsAny<DisputeEntity>()), Times.Never);
+    }
+
+    [Fact]
     public async Task EscalatesOnlyOldDisputes_WhenMixed()
     {
-        // Arrange — one old (10 days), one recent (3 days)
+        // Arrange — one SLA-overdue (10 days), one recent legacy row (3 days, null SLA)
         var oldDispute = CreateDispute(10);
         var recentDispute = CreateDispute(3);
-        _repository.Setup(r => r.GetByStatusAsync(DisputeStatus.Open))
+        SetSlaDeadline(recentDispute, null);
+        _repository.Setup(r => r.GetSlaOverdueAsync(It.IsAny<DateTime>()))
             .ReturnsAsync(new List<DisputeEntity> { oldDispute, recentDispute });
         _repository.Setup(r => r.UpdateAsync(It.IsAny<DisputeEntity>()))
             .Returns(Task.CompletedTask);
@@ -141,10 +169,10 @@ public class DisputeAutoEscalationServiceTests
     }
 
     [Fact]
-    public async Task DoesNothing_WhenNoOpenDisputes()
+    public async Task DoesNothing_WhenNoOverdueDisputes()
     {
         // Arrange
-        _repository.Setup(r => r.GetByStatusAsync(DisputeStatus.Open))
+        _repository.Setup(r => r.GetSlaOverdueAsync(It.IsAny<DateTime>()))
             .ReturnsAsync(new List<DisputeEntity>());
 
         // Act
@@ -159,10 +187,10 @@ public class DisputeAutoEscalationServiceTests
     [Fact]
     public async Task ContinuesProcessing_WhenSingleDisputeFails()
     {
-        // Arrange — both are old enough to escalate, but the first one fails
+        // Arrange — both are SLA-overdue, but the first one fails
         var failingDispute = CreateDispute(10);
         var goodDispute = CreateDispute(9);
-        _repository.Setup(r => r.GetByStatusAsync(DisputeStatus.Open))
+        _repository.Setup(r => r.GetSlaOverdueAsync(It.IsAny<DateTime>()))
             .ReturnsAsync(new List<DisputeEntity> { failingDispute, goodDispute });
         _repository.Setup(r => r.UpdateAsync(failingDispute))
             .ThrowsAsync(new InvalidOperationException("DB error"));
@@ -184,7 +212,7 @@ public class DisputeAutoEscalationServiceTests
     {
         // Arrange — provide some disputes so it enters the processing path
         var dispute = CreateDispute(10);
-        _repository.Setup(r => r.GetByStatusAsync(DisputeStatus.Open))
+        _repository.Setup(r => r.GetSlaOverdueAsync(It.IsAny<DateTime>()))
             .ReturnsAsync(new List<DisputeEntity> { dispute });
         _repository.Setup(r => r.UpdateAsync(It.IsAny<DisputeEntity>()))
             .Returns(Task.CompletedTask);

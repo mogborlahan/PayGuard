@@ -18,7 +18,7 @@ async function loadDashboard() {
         if (profile && state.user) {
             if (profile.kycStatus) state.user.kycStatus = profile.kycStatus;
             if (profile.escrowId) state.user.escrowId = profile.escrowId;
-            if (profile.buyerEscrowId) state.user.buyerEscrowId = profile.buyerEscrowId;
+
         }
 
         const txns = Array.isArray(transactions) ? transactions : [];

@@ -23,6 +23,32 @@ namespace PayGuard.Dispute.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("PayGuard.Dispute.Domain.AdminAccount", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsSenior")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId")
+                        .IsUnique();
+
+                    b.ToTable("admin_accounts", "dispute");
+                });
+
             modelBuilder.Entity("PayGuard.Dispute.Domain.Dispute", b =>
                 {
                     b.Property<Guid>("Id")
@@ -33,8 +59,30 @@ namespace PayGuard.Dispute.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)");
 
+                    b.Property<DateTime?>("AppealDeadline")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("Appealed")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid?>("AssignedAdminId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("Escalated")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("EvidenceDeadline")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("EvidenceMerkleRoot")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int?>("FaultParty")
+                        .HasColumnType("integer");
 
                     b.Property<Guid>("OpenedBy")
                         .HasColumnType("uuid");
@@ -45,14 +93,29 @@ namespace PayGuard.Dispute.Migrations
                         .HasColumnType("character varying(1000)");
 
                     b.Property<string>("Resolution")
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)");
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<int?>("ResolutionBuyerBps")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ResolutionSellerBps")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ResolutionType")
+                        .HasColumnType("integer");
 
                     b.Property<DateTime?>("ResolvedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid?>("ResolvedBy")
                         .HasColumnType("uuid");
+
+                    b.Property<int?>("Severity")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("SlaDeadline")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("Status")
                         .HasColumnType("integer");
@@ -63,9 +126,19 @@ namespace PayGuard.Dispute.Migrations
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id");
 
+                    b.HasIndex("AssignedAdminId");
+
                     b.HasIndex("OpenedBy");
+
+                    b.HasIndex("SlaDeadline");
 
                     b.HasIndex("Status");
 
@@ -90,6 +163,10 @@ namespace PayGuard.Dispute.Migrations
                     b.Property<Guid>("DisputeId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("FileHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<string>("FileUrl")
                         .IsRequired()
                         .HasMaxLength(2048)
@@ -108,6 +185,45 @@ namespace PayGuard.Dispute.Migrations
                     b.ToTable("dispute_evidence", "dispute");
                 });
 
+            modelBuilder.Entity("PayGuard.Dispute.Domain.DisputeFaultLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("AppliedToScore")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DisputeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("FaultParty")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("ResolutionDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Severity")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AppliedToScore");
+
+                    b.HasIndex("DisputeId")
+                        .IsUnique();
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("dispute_fault_links", "dispute");
+                });
+
             modelBuilder.Entity("PayGuard.Dispute.Domain.DisputeMessage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -120,6 +236,13 @@ namespace PayGuard.Dispute.Migrations
                     b.Property<Guid>("DisputeId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("Flagged")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("FlaggedReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.Property<bool>("IsAdminMessage")
                         .HasColumnType("boolean");
 
@@ -131,6 +254,13 @@ namespace PayGuard.Dispute.Migrations
                     b.Property<Guid>("SenderId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("SenderRole")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("USER");
+
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -138,9 +268,90 @@ namespace PayGuard.Dispute.Migrations
 
                     b.HasIndex("DisputeId");
 
+                    b.HasIndex("Flagged");
+
                     b.HasIndex("SenderId");
 
                     b.ToTable("dispute_messages", "dispute");
+                });
+
+            modelBuilder.Entity("PayGuard.Dispute.Domain.DisputeResolutionApproval", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AdminId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ProposalId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AdminId");
+
+                    b.HasIndex("ProposalId", "AdminId")
+                        .IsUnique();
+
+                    b.ToTable("dispute_resolution_approvals", "dispute");
+                });
+
+            modelBuilder.Entity("PayGuard.Dispute.Domain.DisputeResolutionProposal", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("BuyerBps")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DisputeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("EvidenceMerkleRootAtProposal")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<bool>("Executed")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("FaultParty")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Notes")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<Guid>("ProposedByAdminId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Rejected")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("RejectedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("SellerBps")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Severity")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DisputeId");
+
+                    b.HasIndex("ProposedByAdminId");
+
+                    b.ToTable("dispute_resolution_proposals", "dispute");
                 });
 
             modelBuilder.Entity("PayGuard.Dispute.Domain.DisputeEvidence", b =>
@@ -152,6 +363,17 @@ namespace PayGuard.Dispute.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("PayGuard.Dispute.Domain.DisputeFaultLink", b =>
+                {
+                    b.HasOne("PayGuard.Dispute.Domain.Dispute", "Dispute")
+                        .WithMany()
+                        .HasForeignKey("DisputeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Dispute");
+                });
+
             modelBuilder.Entity("PayGuard.Dispute.Domain.DisputeMessage", b =>
                 {
                     b.HasOne("PayGuard.Dispute.Domain.Dispute", null)
@@ -161,11 +383,27 @@ namespace PayGuard.Dispute.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("PayGuard.Dispute.Domain.DisputeResolutionApproval", b =>
+                {
+                    b.HasOne("PayGuard.Dispute.Domain.DisputeResolutionProposal", "Proposal")
+                        .WithMany("Approvals")
+                        .HasForeignKey("ProposalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Proposal");
+                });
+
             modelBuilder.Entity("PayGuard.Dispute.Domain.Dispute", b =>
                 {
                     b.Navigation("Evidence");
 
                     b.Navigation("Messages");
+                });
+
+            modelBuilder.Entity("PayGuard.Dispute.Domain.DisputeResolutionProposal", b =>
+                {
+                    b.Navigation("Approvals");
                 });
 #pragma warning restore 612, 618
         }

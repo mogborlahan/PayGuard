@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using PayGuard.Payments.Application;
 using PayGuard.Payments.Domain;
 
@@ -16,8 +17,8 @@ public class PaymentLinkRepository : IPaymentLinkRepository
     public async Task<PaymentLink?> GetByIdAsync(Guid id) =>
         await _context.PaymentLinks.FirstOrDefaultAsync(p => p.Id == id);
 
-    public async Task<PaymentLink?> GetByTokenAsync(string token) =>
-        await _context.PaymentLinks.FirstOrDefaultAsync(p => p.Token == token);
+    public async Task<PaymentLink?> GetByTokenHashAsync(string tokenHash) =>
+        await _context.PaymentLinks.FirstOrDefaultAsync(p => p.TokenHash == tokenHash);
 
     public async Task<IReadOnlyList<PaymentLink>> GetBySellerAsync(Guid sellerUserId, PaymentLinkStatus? status = null)
     {
@@ -42,9 +43,9 @@ public class PaymentLinkRepository : IPaymentLinkRepository
     public async Task<PaymentLink?> GetByTransactionIdAsync(Guid transactionId) =>
         await _context.PaymentLinks.FirstOrDefaultAsync(p => p.TransactionId == transactionId);
 
-    public async Task<Guid?> GetLockedBuyerByTokenAsync(string token) =>
+    public async Task<Guid?> GetLockedBuyerByTokenHashAsync(string tokenHash) =>
         await _context.PaymentLinks
-            .Where(p => p.Token == token)
+            .Where(p => p.TokenHash == tokenHash)
             .Select(p => p.LockedBuyerId)
             .FirstOrDefaultAsync();
 
@@ -63,7 +64,7 @@ public class PaymentLinkRepository : IPaymentLinkRepository
         catch (DbUpdateException)
         {
             // Detach the failed entity so a retry from PaymentLinkService (fresh
-            // token + nonce) doesn't double-insert the tracked failed instance.
+            // token) doesn't double-insert the tracked failed instance.
             _context.Entry(link).State = EntityState.Detached;
             throw;
         }
@@ -73,6 +74,62 @@ public class PaymentLinkRepository : IPaymentLinkRepository
     {
         _context.PaymentLinks.Update(link);
         await _context.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// Single conditional UPDATE (compare-and-swap) — the spec's §22 canonical
+    /// redemption pattern. Exactly one concurrent caller can flip an ACTIVE,
+    /// unexpired link to USED; losers observe an affected-row count of zero and
+    /// must fail the redemption. The status/expiry preconditions are re-asserted in
+    /// the WHERE clause of the same statement that performs the transition, so a
+    /// read-then-write race can never double-redeem.
+    /// </summary>
+    public async Task<bool> TryRedeemAsync(string tokenHash, Guid buyerUserId, Guid transactionId)
+    {
+        const string sql = @"
+            UPDATE payments.payment_links
+            SET ""Status"" = @status,
+                ""BuyerUserId"" = @buyerUserId,
+                ""TransactionId"" = @transactionId,
+                ""UpdatedAt"" = @now
+            WHERE ""TokenHash"" = @tokenHash
+              AND ""Status"" = @activeStatus
+              AND ""ExpiresAt"" > @now";
+
+        var rows = await _context.Database.ExecuteSqlRawAsync(
+            sql,
+            new NpgsqlParameter { ParameterName = "status", Value = (int)PaymentLinkStatus.Used },
+            new NpgsqlParameter { ParameterName = "buyerUserId", Value = buyerUserId },
+            new NpgsqlParameter { ParameterName = "transactionId", Value = transactionId },
+            new NpgsqlParameter { ParameterName = "now", Value = DateTime.UtcNow },
+            new NpgsqlParameter { ParameterName = "tokenHash", Value = tokenHash },
+            new NpgsqlParameter { ParameterName = "activeStatus", Value = (int)PaymentLinkStatus.Active });
+
+        return rows == 1;
+    }
+
+    /// <summary>
+    /// Revokes outstanding ACTIVE links created by the user under a stale
+    /// authorization version (spec §30). Terminal links (used/expired/cancelled/
+    /// revoked) are historical records and are never touched (§7.4).
+    /// </summary>
+    public async Task<int> RevokeStaleByCreatorAsync(Guid creatorUserId, int newAuthorizationVersion)
+    {
+        const string sql = @"
+            UPDATE payments.payment_links
+            SET ""Status"" = @revokedStatus,
+                ""UpdatedAt"" = @now
+            WHERE ""SellerUserId"" = @creatorUserId
+              AND ""Status"" = @activeStatus
+              AND ""AuthorizationVersion"" < @newAuthorizationVersion";
+
+        return await _context.Database.ExecuteSqlRawAsync(
+            sql,
+            new NpgsqlParameter { ParameterName = "revokedStatus", Value = (int)PaymentLinkStatus.Revoked },
+            new NpgsqlParameter { ParameterName = "now", Value = DateTime.UtcNow },
+            new NpgsqlParameter { ParameterName = "creatorUserId", Value = creatorUserId },
+            new NpgsqlParameter { ParameterName = "activeStatus", Value = (int)PaymentLinkStatus.Active },
+            new NpgsqlParameter { ParameterName = "newAuthorizationVersion", Value = newAuthorizationVersion });
     }
 
     public async Task<int> GetViewCountAsync(Guid id)

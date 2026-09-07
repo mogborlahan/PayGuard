@@ -29,7 +29,7 @@ async function loadKyc() {
         // Update state.user with escrow IDs from verification-status if available
         if (verStatus && state.user) {
             if (verStatus.escrowId) state.user.escrowId = verStatus.escrowId;
-            if (verStatus.buyerEscrowId) state.user.buyerEscrowId = verStatus.buyerEscrowId;
+            if (verStatus.credentialVersion != null) state.user.credentialVersion = verStatus.credentialVersion;
         }
         renderKycFromProfile(main, status, verStatus);
     }
@@ -306,11 +306,11 @@ async function submitBankAccount() {
         consentToBankVerification: true,
     });
     if (res) {
-        // Update state.user with escrow IDs from the response
+        // Update state.user with the escrow identity from the response
         if (res.escrowId) state.user.escrowId = res.escrowId;
-        if (res.buyerEscrowId) state.user.buyerEscrowId = res.buyerEscrowId;
+        if (res.credentialVersion != null) state.user.credentialVersion = res.credentialVersion;
         if (res.kycStatus) state.user.kycStatus = res.kycStatus;
-        toast((res.kycStatus === 'Verified') ? 'KYC complete! Your Escrow IDs are now active.' : 'Bank account saved!', 'success');
+        toast((res.kycStatus === 'Verified') ? 'KYC complete! Your Escrow ID is now active.' : 'Bank account saved!', 'success');
         closeModal();
         loadKyc();
     } else if (state.lastValidationErrors) {

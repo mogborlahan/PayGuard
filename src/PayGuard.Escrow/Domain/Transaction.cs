@@ -27,6 +27,20 @@ public class Transaction : BaseEntity
     public DateTime? PayoutSettledAt { get; private set; }
     public string? PayoutFailedReason { get; private set; }
 
+    // ── Non-custodial escrow hold (§1, §4.3) ─────────────────────────
+    /// <summary>
+    /// Processor/bank-ledger hold id created at funding (manual-capture hold). Funds sit in the
+    /// provider's escrow, NOT the platform's account. Null when the active provider is not
+    /// hold-capable (fallback to the legacy settlement flow).
+    /// </summary>
+    public string? PaymentProviderHoldId { get; private set; }
+
+    /// <summary>Buyer's payment-source token used to place the escrow hold at funding.</summary>
+    public string? BuyerAccountToken { get; private set; }
+
+    /// <summary>Seller's bank-ledger token for the payout leg of a release/split.</summary>
+    public string? SellerAccountToken { get; private set; }
+
     // ── Fee fields (from payment link at creation time) ──────────────
     /// <summary>Delivery fee charged to the buyer (no platform fee applied).</summary>
     public decimal DeliveryFee { get; private set; }
@@ -113,6 +127,20 @@ public class Transaction : BaseEntity
         FundedAt = DateTime.UtcNow;
         UpdatedAt = DateTime.UtcNow;
         AddEvent(TransactionStatus.AwaitingFunding, TransactionStatus.Funded, BuyerId);
+    }
+
+    /// <summary>
+    /// Records the processor escrow hold created at funding (non-custodial money movement).
+    /// Idempotent — re-attaching the same hold is a no-op.
+    /// </summary>
+    public void AttachEscrowHold(string holdId, string? buyerToken, string? sellerToken)
+    {
+        if (PaymentProviderHoldId == holdId)
+            return;
+        PaymentProviderHoldId = holdId;
+        BuyerAccountToken = buyerToken;
+        SellerAccountToken = sellerToken;
+        UpdatedAt = DateTime.UtcNow;
     }
 
     public void MarkInProgress()

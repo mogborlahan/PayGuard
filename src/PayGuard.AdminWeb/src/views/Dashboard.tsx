@@ -1,0 +1,92 @@
+// PayGuard Admin — dashboard (A4): stat cards from /dashboard, /dashboard/sla
+// and /error-events/trends, plus the degraded-dependencies section.
+
+import { useEffect, useState } from 'react';
+import { api } from '../lib/api';
+import { money } from '../lib/format';
+import type { DashboardMetrics, ErrorTrends } from '../lib/types';
+import { Spinner, toast } from '../components/ui';
+
+interface DegradedDep {
+  name?: string;
+  healthy?: boolean;
+  status?: string;
+}
+
+export default function Dashboard({ onOpenDisputes }: { onOpenDisputes: () => void }) {
+  const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
+  const [errorTrends, setErrorTrends] = useState<ErrorTrends | null>(null);
+  const [degraded, setDegraded] = useState<DegradedDep[]>([]);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const [m, et] = await Promise.all([
+          api.get<DashboardMetrics>('/dashboard'),
+          api.get<ErrorTrends>('/error-events/trends?days=30'),
+        ]);
+        setMetrics(m);
+        setErrorTrends(et);
+      } catch {
+        toast('Failed to load dashboard', 'error');
+      }
+      try {
+        const d = await api.get<{ degraded?: DegradedDep[]; dependencies?: DegradedDep[] }>('/dashboard/degraded-dependencies');
+        setDegraded(d?.degraded || d?.dependencies || []);
+      } catch {
+        /* degraded section is best-effort */
+      }
+    })();
+  }, []);
+
+  if (!metrics) return <Spinner />;
+
+  const stat = (label: string, value: React.ReactNode, sub?: string, color = 'blue', onClick?: () => void) => (
+    <div className="stat-card" style={{ cursor: onClick ? 'pointer' : 'default' }} onClick={onClick}>
+      <div className="stat-label">{label}</div>
+      <div className={`stat-value ${color}`}>{value}</div>
+      {sub && <div className="stat-sub">{sub}</div>}
+    </div>
+  );
+
+  return (
+    <div>
+      <div className="section-header">
+        <h2>Dashboard Overview</h2>
+        <p className="section-subtitle">Platform health, volume and open work.</p>
+      </div>
+      <div className="stats-grid">
+        {stat('Total Users', metrics.totalUsers, `${metrics.activeUsers} active`, 'blue', () => window.location.hash = '#/appusers')}
+        {stat('Active Users', metrics.activeUsers, 'Active in last 30 days', 'green')}
+        {stat('Transactions', metrics.totalTransactions, `${metrics.completedTransactions} completed`, 'purple')}
+        {stat('Active Disputes', metrics.activeDisputes, 'Open & under review', 'red', onOpenDisputes)}
+        {stat('Unresolved Errors', errorTrends?.unresolvedCount ?? '—', errorTrends ? `of ${errorTrends.totalErrors ?? 0} events · last 30d` : 'No trend data', 'red')}
+        {stat('Pending KYC', metrics.pendingKycReviews, 'Awaiting review', 'yellow')}
+        {stat('Escrow Volume', money(metrics.totalEscrowVolume), 'Funded & held in escrow', 'green')}
+        {stat('Pending Escrow', money(metrics.pendingEscrowVolume), 'Created, awaiting funding', 'yellow')}
+        {stat('Platform Fees (2%)', money(metrics.platformRevenue), 'Total fees collected', 'purple')}
+        {stat('Successful Payments', `${metrics.successfulPayments} / ${metrics.totalPayments}`, 'Payment success rate', 'green')}
+        {metrics.averageSettlementVelocityHours !== undefined && metrics.averageSettlementVelocityHours !== null && (
+          stat('Avg Lifecycle', `${Number(metrics.averageSettlementVelocityHours).toFixed(1)}h`, 'Creation to settlement',
+            metrics.averageSettlementVelocityHours < 24 ? 'green' : metrics.averageSettlementVelocityHours < 72 ? 'yellow' : 'red')
+        )}
+        {stat('Active Sessions', metrics.activeSessions ?? 0, 'Live sessions passing the session check', 'blue')}
+        {metrics.pendingPayouts !== undefined && metrics.pendingPayouts > 0 && (
+          stat('Pending Payouts', metrics.pendingPayouts, `${money(metrics.pendingPayoutVolume)} in flight`, 'yellow')
+        )}
+      </div>
+      {degraded.length > 0 && (
+        <div className="degraded-box">
+          <div style={{ fontWeight: 700, fontSize: 12, color: '#ef4444', marginBottom: 6 }}>
+            ⚠ Degraded dependencies — in fallback state
+          </div>
+          {degraded.map((d, i) => (
+            <div key={i} style={{ fontSize: 12.5, padding: '2px 0' }}>
+              • {d.name || d.status || 'Unknown dependency'} — {d.healthy === false ? 'unhealthy' : d.status || 'degraded'}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

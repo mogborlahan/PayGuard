@@ -27,10 +27,8 @@ public class KycStatusCheck : IKycStatusCheck
     public async Task<bool> HasEscrowIdAsync(Guid userId)
     {
         var user = await _userManager.FindByIdAsync(userId.ToString());
-        // Check both EscrowId (seller) and BuyerEscrowId (buyer) — a user may
-        // have either or both assigned. Both are generated at KYC completion.
-        return user is not null &&
-               (!string.IsNullOrEmpty(user.EscrowId) || !string.IsNullOrEmpty(user.BuyerEscrowId));
+        // One logical escrow identity per user (spec §2.1), minted at KYC completion.
+        return user is not null && !string.IsNullOrEmpty(user.EscrowIdentityId);
     }
 
     public async Task<bool> IsKybVerifiedAsync(Guid userId)

@@ -23,7 +23,26 @@ public enum DisputeStatus
     Open = 0,
     UnderReview = 1,
     Resolved = 2,
-    Dismissed = 3
+    Dismissed = 3,
+
+    /// <summary>Raised to the senior review tier (party appeal or senior routing).</summary>
+    Escalated = 4,
+    /// <summary>Final outcome of an escalated dispute (terminal, read-only).</summary>
+    Finalized = 5
+}
+
+/// <summary>
+/// How an admin ruling disposes of the escrowed funds. Mirrors the arbitration
+/// design's RESOLVED_BUYER / RESOLVED_SELLER / RESOLVED_SPLIT outcomes.
+/// </summary>
+public enum DisputeResolutionType
+{
+    /// <summary>Full refund to the buyer.</summary>
+    BuyerFull = 0,
+    /// <summary>Full release to the seller.</summary>
+    SellerFull = 1,
+    /// <summary>Partial split between buyer and seller (basis points).</summary>
+    Split = 2
 }
 
 /// <summary>

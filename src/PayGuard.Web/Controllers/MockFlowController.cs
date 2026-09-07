@@ -87,8 +87,8 @@ public class MockFlowController : BaseController
             CreatedAt = DateTime.UtcNow,
             KYCStatus = KYCStatus.Verified,
             TrustScore = 70,
-            EscrowId = EscrowIdGenerator.Generate(),
-            BuyerEscrowId = EscrowIdGenerator.Generate(),
+            // One logical escrow identity per user (spec §2.1) — no separate buyer/seller IDs.
+            EscrowIdentityId = EscrowIdGenerator.Generate(),
             NinVerified = true,
             BvnVerified = true,
             FaceMatched = true,

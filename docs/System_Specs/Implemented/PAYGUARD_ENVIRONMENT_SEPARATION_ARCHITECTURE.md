@@ -1,5 +1,16 @@
 # PayGuard — Hardened Environment Separation Architecture
 
+> **IMPLEMENTATION STATUS (2026-09-04):** Implemented. Separate dev/staging/prod
+> compose files, the admin environment banner ("PRODUCTION — LIVE FUNDS" etc.),
+> break-glass access (`BreakGlassService` + auto-expiry + admin UI), staging
+> anonymization (`scripts/anonymize-for-staging.sql`), the in-app
+> `ProductionCredentialValidator` startup assertion (both hosts refuse to boot in
+> Production with test/sandbox keys), `validate-production-config.py` +
+> `validate-production-readiness.sh`, and the CI production deploy gate (protected
+> environment + credential validation). Remaining items are operational/process:
+> network-segment tests, the named-human deploy approval wiring, and the quarterly
+> break-glass review.
+
 Addendum to `PAYGUARD_UNIFIED_HARDENING_SPEC_v4.md`. This matters more than usual for PayGuard for two specific reasons: real BaaS and identity-vendor credentials are involved (a leak or mix-up has direct financial/compliance consequences, not just a bug), and much of the implementation is being done by an AI coding agent — which needs the same discipline about "which environment am I touching" that a careless human would, possibly more.
 
 ## 1. Principle

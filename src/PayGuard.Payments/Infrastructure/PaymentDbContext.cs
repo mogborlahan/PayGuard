@@ -77,6 +77,19 @@ public class PaymentDbContext : DbContext
             entity.Property(p => p.Status).HasConversion<int>().IsRequired();
             entity.Property(p => p.Token).HasMaxLength(64).IsRequired();
             entity.HasIndex(p => p.Token).IsUnique();
+
+            // Hashed redemption credential — unique constant-time lookup key (spec §6.2)
+            entity.Property(p => p.TokenHash).HasMaxLength(64).IsRequired();
+            entity.HasIndex(p => p.TokenHash).IsUnique();
+
+            // Explicit link classification (spec §5.3): 0 = Directed, 1 = Open
+            entity.Property(p => p.LinkType).HasConversion<int>().IsRequired().HasDefaultValue(EscrowLinkType.Directed);
+            entity.HasIndex(p => p.LinkType);
+
+            // Creator's credentialVersion at creation (spec §7.2)
+            entity.Property(p => p.AuthorizationVersion).IsRequired().HasDefaultValue(1);
+            entity.HasIndex(p => p.AuthorizationVersion);
+
             entity.Property(p => p.ViewCount).IsRequired();
             entity.HasIndex(p => p.SellerUserId);
             entity.HasIndex(p => p.Status);
@@ -88,7 +101,7 @@ public class PaymentDbContext : DbContext
             entity.Property(p => p.BuyerFeeBps).HasDefaultValue(100);
             entity.Property(p => p.SellerFeeBps).HasDefaultValue(100);
 
-            // Buyer Lock (§2): LockedBuyerId
+            // Intended buyer for DIRECTED links (spec §5.2 intendedBuyerId); null for OPEN
             entity.Property(p => p.LockedBuyerId);
             entity.HasIndex(p => p.LockedBuyerId);
         });

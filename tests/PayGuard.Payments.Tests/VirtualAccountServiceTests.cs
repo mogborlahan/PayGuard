@@ -71,6 +71,7 @@ public class VirtualAccountServiceTests
             _lockService.Object,
             _redis.Object,
             _configuration.Object,
+            new HmacWebhookSignatureVerifier(),
             _logger.Object);
     }
 

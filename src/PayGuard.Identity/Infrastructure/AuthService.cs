@@ -842,14 +842,14 @@ public class AuthService
         var roles = await _userManager.GetRolesAsync(user);
         var primaryRole = roles.FirstOrDefault() ?? "Buyer";
 
-        // §EscrowId disclosure: Escrow IDs are only exposed once verification is complete
-        // (BVN verified + payout bank account supplied). Until then they are withheld
+        // §EscrowId disclosure: the escrow identity is only exposed once verification is
+        // complete (BVN verified + payout bank account supplied). Until then it is withheld
         // from the profile payload even if a value exists internally. Single source of
         // truth: ApplicationUser.HasCompleteKycComponents (shared with the admin view
-        // and /kyc/verification-status).
+        // and /kyc/verification-status). One logical escrow identity per user (spec §2.1)
+        // — the buyer/seller role never creates a second identity.
         var verificationComplete = user.HasCompleteKycComponents;
-        var escrowId = verificationComplete ? user.EscrowId : null;
-        var buyerEscrowId = verificationComplete ? user.BuyerEscrowId : null;
+        var escrowId = verificationComplete ? user.EscrowIdentityId : null;
 
         // Self-heal: the stored KYCStatus can lag the actual component state (e.g.
         // accounts completed before component-based completion, or a missed
@@ -894,7 +894,7 @@ public class AuthService
             user.BankName,
             user.BankAccountNumber,
             user.BankAccountName,
-            buyerEscrowId,
+            user.CredentialVersion,
             user.PhoneNumber));
     }
 

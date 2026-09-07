@@ -33,6 +33,13 @@ public class LedgerEntry : BaseEntity
     /// <summary>Reference to external transfer (Paystack transfer ref, etc.). Null for non-payout entries.</summary>
     public string? ExternalReference { get; private set; }
 
+    /// <summary>
+    /// De-duplication key for the payment-provider call that produced this entry (spec §3.2).
+    /// Guarantees a provider operation is never recorded twice in the ledger, even if the
+    /// outbox executor retries. Unique when set; NULL entries (legacy) are permitted to repeat.
+    /// </summary>
+    public string? IdempotencyKey { get; private set; }
+
     /// <summary>Human-readable reason for this entry.</summary>
     public string? Reason { get; private set; }
 
@@ -48,7 +55,8 @@ public class LedgerEntry : BaseEntity
         long balanceKobo,
         Guid actorId,
         string? externalReference = null,
-        string? reason = null)
+        string? reason = null,
+        string? idempotencyKey = null)
     {
         TransactionId = transactionId;
         EntryType = entryType;
@@ -57,6 +65,7 @@ public class LedgerEntry : BaseEntity
         ActorId = actorId;
         ExternalReference = externalReference;
         Reason = reason;
+        IdempotencyKey = idempotencyKey;
     }
 }
 
@@ -84,5 +93,23 @@ public enum LedgerEntryType
     Fee = 5,
 
     /// <summary>Manual adjustment by admin.</summary>
-    Adjustment = 6
+    Adjustment = 6,
+
+    /// <summary>Funds reserved with the processor/bank escrow at deal-funding (manual-capture hold).</summary>
+    Hold = 7,
+
+    /// <summary>Held funds split between buyer (refund) and seller (payout) — executes a variable-percentage split ruling.</summary>
+    CaptureSplit = 8,
+
+    /// <summary>Held funds auto-released to the seller after the dispute window closes with no dispute raised.</summary>
+    TimeoutRelease = 9,
+
+    /// <summary>Small bond hold placed on a party at dispute-open (frivolous-dispute deterrent).</summary>
+    BondHold = 10,
+
+    /// <summary>Bond captured for slashing (frivolous dispute) — routed to treasury and/or counterparty.</summary>
+    BondCapture = 11,
+
+    /// <summary>Unused bond released back to the party that posted it.</summary>
+    BondRelease = 12
 }

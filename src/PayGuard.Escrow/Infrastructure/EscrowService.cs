@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -25,8 +26,19 @@ public class EscrowService
     private readonly IKillSwitchCheck _killSwitchCheck;
     private readonly ISettlementService _settlementService;
     private readonly EscrowRuleOverrideService _ruleOverrideService;
+    private readonly IHoldCapablePaymentProviderAdapter? _holdProvider;
+    /// <summary>
+    /// Bond formula for dispute bonds (spec §5/§14). A field default keeps the public constructor
+    /// signature stable for existing proxies/tests; the same formula is registered in DI for
+    /// standalone consumers. Replaceable within the module for deterministic tests.
+    /// </summary>
+    private readonly IBondCalculator _bondCalculator = new BondCalculator();
     private readonly ILogger<EscrowService> _logger;
 
+    /// <summary>
+    /// Legacy constructor kept for test proxies that supply the original parameter list.
+    /// Creates the service without a hold-capable provider adapter (no provider-side holds).
+    /// </summary>
     public EscrowService(
         EscrowRepository repository,
         IDistributedLockService lockService,
@@ -39,6 +51,29 @@ public class EscrowService
         EscrowRuleOverrideService ruleOverrideService,
         EscrowDbContext dbContext,
         ILogger<EscrowService> logger)
+        : this(repository, lockService, notificationService, eventBus, fraudDetection,
+            kycStatusCheck, killSwitchCheck, settlementService, ruleOverrideService,
+            dbContext, logger, holdProvider: null)
+    {
+    }
+
+    /// <summary>
+    /// DI constructor. When a hold-capable provider adapter is registered the service places
+    /// provider-side escrow holds at funding and for dispute bonds (spec §4.3/§5/§14).
+    /// </summary>
+    public EscrowService(
+        EscrowRepository repository,
+        IDistributedLockService lockService,
+        NotificationService notificationService,
+        IEventBus eventBus,
+        FraudDetectionService fraudDetection,
+        IKycStatusCheck kycStatusCheck,
+        IKillSwitchCheck killSwitchCheck,
+        ISettlementService settlementService,
+        EscrowRuleOverrideService ruleOverrideService,
+        EscrowDbContext dbContext,
+        ILogger<EscrowService> logger,
+        IHoldCapablePaymentProviderAdapter? holdProvider)
     {
         _repository = repository;
         _lockService = lockService;
@@ -50,6 +85,7 @@ public class EscrowService
         _settlementService = settlementService;
         _ruleOverrideService = ruleOverrideService;
         _dbContext = dbContext;
+        _holdProvider = holdProvider;
         _logger = logger;
     }
 
@@ -583,6 +619,33 @@ public class EscrowService
                 var fundingKobo = ToKobo(transaction.Amount);
                 await CreateLedgerEntryAsync(transaction, LedgerEntryType.Funding, fundingKobo,
                     command.BuyerId, reason: "Buyer funded escrow");
+
+                // Non-custodial escrow hold (§1, §4.3): when a hold-capable provider is active the
+                // funds are reserved in the provider's escrow (not the platform's account), so a
+                // dispute resolution can release/refund/split them via the outbox. Without a
+                // hold-capable provider we fall back to the legacy settlement flow (no hold).
+                if (_holdProvider is not null && transaction.PaymentProviderHoldId is null)
+                {
+                    var holdIdem = $"fund-hold-{transaction.Id:N}";
+                    // For the mock/trust-account phase the buyer's funding-source identifier is the
+                    // buyer account id; the real bank adapter resolves the actual payment token here.
+                    var hold = await _holdProvider.PlaceHoldAsync(
+                        transaction.BuyerId.ToString(), fundingKobo, transaction.Currency, holdIdem);
+                    if (hold.Success && !string.IsNullOrWhiteSpace(hold.HoldId))
+                    {
+                        transaction.AttachEscrowHold(
+                            hold.HoldId, transaction.BuyerId.ToString(), transaction.SellerId.ToString());
+                        await _repository.UpdateAsync(transaction);
+                        await CreateLedgerEntryAsync(transaction, LedgerEntryType.Hold, fundingKobo,
+                            command.BuyerId, hold.HoldId, "Funds held in processor/bank escrow");
+                    }
+                    else
+                    {
+                        _logger.LogWarning(
+                            "Hold placement failed during funding for {TxnRef}: {Reason} — continuing without a hold",
+                            transaction.Reference, hold.Success ? "hold returned no id" : hold.ErrorMessage);
+                    }
+                }
                 await NotifyAsync(transaction.BuyerId, "transaction.funded",
                     $"Transaction {transaction.Reference} has been funded");
                 await _eventBus.PublishAsync(MakeEvent(transaction, "funded", command.BuyerId, prevStatus, fraudResult));
@@ -1223,6 +1286,85 @@ public class EscrowService
         });
     }
 
+    /// <summary>
+    /// Computes the dispute bond via <see cref="IBondCalculator"/> (spec §5/§14) and enqueues a
+    /// <see cref="PaymentOpType.BondHold"/> outbox operation (spec §9). The actual hold is placed
+    /// asynchronously by the outbox executor against the hold-capable provider; the bond settlement
+    /// path later reads the confirmed BondHold op to capture (frivolous) or release it.
+    /// </summary>
+    /// <returns>The computed bond amount in minor units, or 0 when no hold-capable escrow exists
+    /// or the bond computes to zero (nothing was enqueued).</returns>
+    public virtual async Task<Result<long>> PlaceDisputeBondAsync(
+        Guid transactionId,
+        Guid disputeId,
+        Guid disputantId,
+        int reputationScore,
+        int completedDeals,
+        int disputesRaisedLast30Days)
+    {
+        return await WithLock(transactionId, async () =>
+        {
+            var transaction = await _repository.GetByIdAsync(transactionId);
+            if (transaction is null)
+                return Result.Failure<long>("Transaction not found");
+
+            // Without a hold-capable escrow there is nothing to place a bond against —
+            // the legacy settlement flow simply has no bond leg (spec §4.3 fallback).
+            if (transaction.PaymentProviderHoldId is null)
+            {
+                _logger.LogInformation(
+                    "Bond hold for dispute {DisputeId} skipped — transaction {TxnId} has no escrow hold (provider not hold-capable at funding).",
+                    disputeId, transactionId);
+                return Result.Success(0L);
+            }
+
+            var bondAmount = _bondCalculator.CalculateBondAmount(
+                ToKobo(transaction.Amount), reputationScore, completedDeals, disputesRaisedLast30Days);
+
+            if (bondAmount <= 0)
+            {
+                _logger.LogInformation(
+                    "Bond for dispute {DisputeId} computed to zero — skipping.", disputeId);
+                return Result.Success(0L);
+            }
+
+            // Idempotency: at most one bond-hold op per dispute (a re-open/retry is a no-op).
+            var idempotencyKey = $"bond-hold-{disputeId:N}";
+            var existing = await _dbContext.PendingPaymentOperations
+                .AnyAsync(o => o.DisputeId == disputeId && o.IdempotencyKey == idempotencyKey);
+            if (existing)
+            {
+                _logger.LogInformation(
+                    "Bond hold for dispute {DisputeId} already enqueued — skipping.", disputeId);
+                return Result.Success(bondAmount);
+            }
+
+            var sourceToken = disputantId == transaction.BuyerId
+                ? transaction.BuyerAccountToken
+                : transaction.SellerAccountToken;
+            if (string.IsNullOrWhiteSpace(sourceToken))
+                sourceToken = disputantId.ToString();
+
+            _dbContext.PendingPaymentOperations.Add(new PendingPaymentOperation(
+                transactionId, PaymentOpType.BondHold,
+                JsonSerializer.Serialize(new
+                {
+                    sourceAccountToken = sourceToken,
+                    amountMinor = bondAmount,
+                    currency = transaction.Currency
+                }),
+                idempotencyKey, disputeId));
+
+            await _dbContext.SaveChangesAsync();
+
+            _logger.LogInformation(
+                "Enqueued bond hold of {Amount} {Currency} for dispute {DisputeId} on txn {TxnId} (disputant {DisputantId}).",
+                bondAmount, transaction.Currency, disputeId, transactionId, disputantId);
+
+            return Result.Success(bondAmount);
+        });
+    }
+
     public async Task<Result<TransactionResult>> ResolveDisputeForSellerAsync(ResolveDisputeForSellerCommand command)
     {
         return await WithLock(command.TransactionId, async () =>
@@ -1249,10 +1391,10 @@ public class EscrowService
             transaction.MarkReleased(command.SettlementRef);
             await _repository.UpdateAsync(transaction);
 
-            var disputeKobo = ToKobo(transaction.Amount);
-            await CreateLedgerEntryAsync(transaction, LedgerEntryType.Release,
-                -disputeKobo, command.ActorId, command.SettlementRef,
-                "Dispute resolved in favor of seller");
+            // Route the actual money movement through the outbox (spec §9): release the full
+            // held escrow to the seller as a CaptureSplit (buyer 0% / seller 100%). The background
+            // executor runs it against the hold-capable provider and writes the capture ledger entry.
+            EnqueueCaptureSplit(transaction, command.DisputeId, 0, ToKobo(transaction.Amount));
 
             await _eventBus.PublishAsync(MakeEvent(transaction, "released", command.ActorId, prevStatus));
             return Result.Success(Map(transaction));
@@ -1285,14 +1427,94 @@ public class EscrowService
             transaction.MarkRefunded(command.Reason);
             await _repository.UpdateAsync(transaction);
 
-            var disputeKobo = ToKobo(transaction.Amount);
-            await CreateLedgerEntryAsync(transaction, LedgerEntryType.Refund,
-                -disputeKobo, command.ActorId, command.Reason,
-                "Dispute resolved in favor of buyer");
+            // Route the refund through the outbox (spec §9): return the full held escrow to the buyer.
+            if (transaction.PaymentProviderHoldId is null)
+            {
+                _logger.LogWarning(
+                    "Dispute refund for {TxnRef} skipped — no escrow hold exists (provider not hold-capable at funding)",
+                    transaction.Reference);
+            }
+            else
+            {
+                var op = new PendingPaymentOperation(
+                    transaction.Id, PaymentOpType.Refund,
+                    JsonSerializer.Serialize(new
+                    {
+                        holdId = transaction.PaymentProviderHoldId,
+                        amountMinor = ToKobo(transaction.Amount)
+                    }),
+                    $"resolve-buyer-{command.DisputeId:N}", command.DisputeId);
+                _dbContext.PendingPaymentOperations.Add(op);
+            }
 
             await _eventBus.PublishAsync(MakeEvent(transaction, "refunded", command.ActorId, prevStatus));
             return Result.Success(Map(transaction));
         });
+    }
+
+    /// <summary>
+    /// Enqueues the outbox operation for a variable-percentage split ruling (spec §9 finalization).
+    /// The executor captures the held escrow into two legs: buyer refund + seller payout. This is
+    /// the single code path shared by full-seller, full-buyer splits and arbitrary bps splits.
+    /// </summary>
+    public async Task<Result<TransactionResult>> ResolveDisputeSplitAsync(
+        Guid transactionId, Guid disputeId, Guid actorId, int buyerBps, int sellerBps)
+    {
+        return await WithLock(transactionId, async () =>
+        {
+            var transaction = await _repository.GetByIdAsync(transactionId);
+            if (transaction is null)
+                return Result.Failure<TransactionResult>("Transaction not found");
+
+            if (transaction.DisputeId != disputeId)
+                return Result.Failure<TransactionResult>("Dispute does not belong to this transaction");
+
+            if (buyerBps + sellerBps != 10000)
+                return Result.Failure<TransactionResult>("Split rulings require buyer + seller basis points to sum to 10000");
+
+            var prevStatus = transaction.Status.ToString();
+            transaction.MarkReleased($"SPLIT-{disputeId:N}"[..12].ToUpperInvariant());
+            await _repository.UpdateAsync(transaction);
+
+            var buyerRefund = ToKobo(transaction.Amount * buyerBps / 10000m);
+            var sellerPayout = ToKobo(transaction.Amount) - buyerRefund;
+            EnqueueCaptureSplit(transaction, disputeId, buyerRefund, sellerPayout);
+
+            await _eventBus.PublishAsync(MakeEvent(transaction, "released", actorId, prevStatus));
+            return Result.Success(Map(transaction));
+        });
+    }
+
+    /// <summary>
+    /// Builds and queues a CaptureSplit outbox row for the transaction's held escrow. No-ops with a
+    /// warning when the transaction has no hold (provider was not hold-capable at funding). Ledger
+    /// entries are written by the outbox executor, not here — decisions are never money movements.
+    /// </summary>
+    private void EnqueueCaptureSplit(Transaction transaction, Guid disputeId, long buyerRefundMinor, long sellerPayoutMinor)
+    {
+        if (transaction.PaymentProviderHoldId is null)
+        {
+            _logger.LogWarning(
+                "Split/release for {TxnRef} skipped — no escrow hold exists (provider not hold-capable at funding)",
+                transaction.Reference);
+            return;
+        }
+
+        var op = new PendingPaymentOperation(
+            transaction.Id, PaymentOpType.CaptureSplit,
+            JsonSerializer.Serialize(new
+            {
+                holdId = transaction.PaymentProviderHoldId,
+                sellerAccountToken = transaction.SellerAccountToken ?? string.Empty,
+                buyerRefundMinor,
+                sellerPayoutMinor
+            }),
+            $"resolve-{disputeId:N}", disputeId);
+
+        _dbContext.PendingPaymentOperations.Add(op);
+        _logger.LogInformation(
+            "Enqueued CaptureSplit for {TxnRef}: buyer {Buyer}k / seller {Seller}k on hold {Hold}",
+            transaction.Reference, buyerRefundMinor, sellerPayoutMinor, transaction.PaymentProviderHoldId);
     }
 
     // ── Ledger Entry Creation (§3, §17.2) ──────────────────────────

@@ -68,4 +68,16 @@ public class AuditLog : BaseEntity
         var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()));
         return Convert.ToHexString(bytes).ToLowerInvariant();
     }
+
+    /// <summary>
+    /// Re-links this record onto the current tail of the chain: stamps PreviousHash with the
+    /// supplied previous record's hash and recomputes RecordHash over this record's content.
+    /// Used by the repository on insert (so every write chains regardless of caller) and by the
+    /// one-time backfill for records persisted before chaining was in place.
+    /// </summary>
+    public void Rechain(string? previousHash)
+    {
+        PreviousHash = string.IsNullOrEmpty(previousHash) ? null : previousHash;
+        RecordHash = ComputeHash(AdminId, Action, EntityType, EntityId, Details, ActorType, PreviousHash);
+    }
 }

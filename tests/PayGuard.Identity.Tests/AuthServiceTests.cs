@@ -80,7 +80,8 @@ public class AuthServiceTests
         _jwtService = new Mock<JwtService>(Mock.Of<Microsoft.Extensions.Configuration.IConfiguration>());
         _otpService = new Mock<OtpService>(
             Mock.Of<IConnectionMultiplexer>(),
-            Mock.Of<Microsoft.Extensions.Configuration.IConfiguration>());
+            Mock.Of<Microsoft.Extensions.Configuration.IConfiguration>(),
+            Mock.Of<Microsoft.Extensions.Hosting.IHostEnvironment>());
         _emailService = new Mock<IEmailService>();
         _smsService = new Mock<ISmsService>();
         _voiceOtpService = new Mock<IVoiceOtpService>();
@@ -902,8 +903,7 @@ public class AuthServiceTests
             LastName = "Doe",
             BvnVerified = true,
             BankAccountNumber = "0123456789",
-            EscrowId = "ESC-123",
-            BuyerEscrowId = "BESC-456",
+            EscrowIdentityId = "ESC-123",
             KYCStatus = PayGuard.Shared.Enums.KYCStatus.NotSubmitted, // stale
         };
 
@@ -921,9 +921,9 @@ public class AuthServiceTests
         // Self-heal persisted: the stored status now matches the reported one.
         Assert.Equal(PayGuard.Shared.Enums.KYCStatus.Verified, user.KYCStatus);
         _userManager.Verify(x => x.UpdateAsync(user), Times.Once);
-        // Escrow IDs are disclosed now that verification is complete.
+        // The single escrow identity (spec §2.1) is disclosed now that verification is complete.
         Assert.Equal("ESC-123", result.Value.EscrowId);
-        Assert.Equal("BESC-456", result.Value.BuyerEscrowId);
+        Assert.Equal(1, result.Value.CredentialVersion);
     }
 
     [Fact]

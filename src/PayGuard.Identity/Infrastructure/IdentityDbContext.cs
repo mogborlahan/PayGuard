@@ -34,13 +34,13 @@ public class IdentityDbContext : IdentityDbContext<ApplicationUser, IdentityRole
             entity.Property(u => u.UserType).HasConversion<int>().HasDefaultValue(UserType.App);
             entity.HasIndex(u => u.UserType);
 
-            // Seller escrow ID (permanent — never changes)
-            entity.Property(u => u.EscrowId).HasMaxLength(9);
-            entity.HasIndex(u => u.EscrowId).IsUnique().HasFilter("\"EscrowId\" IS NOT NULL");
+            // Escrow identity (single identity per user — buyer/seller is a transaction role,
+            // not a second escrow identity). Stable public identifier, never a secret.
+            entity.Property(u => u.EscrowIdentityId).HasMaxLength(9);
+            entity.HasIndex(u => u.EscrowIdentityId).IsUnique().HasFilter("\"EscrowIdentityId\" IS NOT NULL");
 
-            // Buyer escrow ID (rotatable — can be regenerated if misappropriated)
-            entity.Property(u => u.BuyerEscrowId).HasMaxLength(9);
-            entity.HasIndex(u => u.BuyerEscrowId).IsUnique().HasFilter("\"BuyerEscrowId\" IS NOT NULL");
+            // Credential rotation counter — invalidates stale authorizations/links when incremented.
+            entity.Property(u => u.CredentialVersion).HasDefaultValue(1);
 
             // Buyer-specific trust score (0-40 max)
             entity.Property(u => u.BuyerTrustScore).HasPrecision(5, 2);

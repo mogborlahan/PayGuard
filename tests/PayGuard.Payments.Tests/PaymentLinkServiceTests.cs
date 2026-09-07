@@ -278,20 +278,26 @@ public class PaymentLinkServiceTests
     }
 
     [Fact]
-    public void GenerateHmacToken_WithExplicitNonce_IsDeterministicButDistinctFromOtherNonces()
+    public void GenerateToken_Credential_Has256BitsAndIsUnguessable()
     {
-        // Arrange — the same nonce reproduces the same token (tamper-proof
-        // contract credential), but different nonces yield different tokens.
-        var signingKey = "test-signing-key";
+        // Spec §6.1: the redemption credential is a CSPRNG value of >= 128 bits
+        // (here a 32-byte / 256-bit random token), never derived from user IDs,
+        // escrow identities, or any predictable input. Two links minted from the
+        // same inputs must therefore carry distinct, unrelated credentials.
+        var link1 = MakeActiveLink();
+        var link2 = MakeActiveLink();
 
-        // Act
-        var t1 = PaymentLink.GenerateHmacToken(BuyerUserId, SellerUserId, signingKey, "nonce-1");
-        var t1again = PaymentLink.GenerateHmacToken(BuyerUserId, SellerUserId, signingKey, "nonce-1");
-        var t2 = PaymentLink.GenerateHmacToken(BuyerUserId, SellerUserId, signingKey, "nonce-2");
+        // 256-bit credential encoded as 64 lowercase hex chars.
+        Assert.Equal(64, link1.Token.Length);
+        Assert.Matches("^[0-9a-f]{64}$", link1.Token);
 
-        // Assert
-        Assert.Equal(t1, t1again);
-        Assert.NotEqual(t1, t2);
+        // Same inputs -> unrelated credentials (CSPRNG, not derived from IDs).
+        Assert.NotEqual(link1.Token, link2.Token);
+
+        // The stored hash is the SHA-256 of the credential, so lookups never
+        // byte-compare raw secrets (spec §6.2).
+        Assert.Equal(PaymentLink.ComputeTokenHash(link1.Token), link1.TokenHash);
+        Assert.Matches("^[0-9a-f]{64}$", link1.TokenHash);
     }
 
     // ── GetLinkAsync ───────────────────────────────────────────────────────
@@ -299,8 +305,8 @@ public class PaymentLinkServiceTests
     [Fact]
     public async Task GetLink_WhenNotFound_ReturnsFailure()
     {
-        // Arrange
-        _repository.Setup(r => r.GetByTokenAsync(It.IsAny<string>()))
+        // Arrange — the service resolves links by hashed credential (spec §6.2).
+        _repository.Setup(r => r.GetByTokenHashAsync(It.IsAny<string>()))
             .ReturnsAsync((PaymentLink?)null);
 
         // Act
@@ -318,7 +324,7 @@ public class PaymentLinkServiceTests
         var link = MakeActiveLink();
         var initialViewCount = link.ViewCount;
 
-        _repository.Setup(r => r.GetByTokenAsync(It.IsAny<string>()))
+        _repository.Setup(r => r.GetByTokenHashAsync(It.IsAny<string>()))
             .ReturnsAsync(link);
 
         // Act
@@ -335,94 +341,73 @@ public class PaymentLinkServiceTests
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    // ── RedeemLinkAsync ────────────────────────────────────────────────────
+    // ── ClaimLinkAsync (atomic redemption, spec §22) ────────────────────────
 
-    /// <summary>Returns the token from a PaymentLink by peeking at it via reflection or direct read.</summary>
-    private static string GetToken(PaymentLink link)
-    {
-        // PaymentLink.Token is a public getter
-        return link.Token;
-    }
+    /// <summary>Hash of a presented token — how the claim resolves the link.</summary>
+    private static string HashToken(string token) => PaymentLink.ComputeTokenHash(token);
 
     [Fact]
-    public async Task RedeemLink_WhenNotFound_ReturnsFailure()
+    public async Task ClaimLink_WhenCasRejects_ReturnsAlreadyRedeemedFailure()
     {
-        // Arrange
-        _repository.Setup(r => r.GetByTokenAsync(It.IsAny<string>()))
-            .ReturnsAsync((PaymentLink?)null);
+        // The atomic compare-and-swap is authoritative (spec §22): a zero-row
+        // UPDATE means the link was already redeemed, expired, revoked, or never
+        // existed — the claim must fail. Precondition differentiation (not found
+        // vs. expired vs. already redeemed) is the controller's job before it
+        // attempts the claim.
+        _repository.Setup(r => r.TryRedeemAsync(It.IsAny<string>(), BuyerUserId, It.IsAny<Guid>()))
+            .ReturnsAsync(false);
 
-        // Act
-        var result = await _service.RedeemLinkAsync("unknown-token", BuyerUserId, Guid.NewGuid());
+        var result = await _service.ClaimLinkAsync("stale-or-spent-token", BuyerUserId, Guid.NewGuid());
 
-        // Assert
         Assert.True(result.IsFailure);
-        Assert.Contains("Payment link not found", result.Error);
+        Assert.Contains("already been redeemed", result.Error);
+        _eventBus.Verify(e => e.PublishAsync(
+            It.Is<PaymentLinkEventMessage>(m => m.EventType == "payment-link.redeemed"),
+            It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
-    public async Task RedeemLink_WhenAlreadyRedeemed_ReturnsFailure()
+    public async Task ClaimLink_WhenCasSucceeds_RedeemsAndPublishesEvent()
     {
-        // Arrange
-        var link = MakeActiveLink();
-        link.MarkRedeemed(BuyerUserId, Guid.NewGuid()); // already redeemed
-        var token = GetToken(link);
-
-        _repository.Setup(r => r.GetByTokenAsync(token))
-            .ReturnsAsync(link);
-
-        // Act
-        var result = await _service.RedeemLinkAsync(token, Guid.NewGuid(), Guid.NewGuid());
-
-        // Assert
-        Assert.True(result.IsFailure);
-        Assert.Contains("already been used", result.Error);
-        _repository.Verify(r => r.UpdateAsync(It.IsAny<PaymentLink>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task RedeemLink_WhenExpired_ReturnsFailure()
-    {
-        // Arrange
-        var link = new PaymentLink(SellerUserId, Description, "Detailed desc for expired", "Other", Quantity, UnitPrice, Currency,
-            DateTime.UtcNow.AddDays(-1), 48); // expired — past expiry
-        var token = GetToken(link);
-
-        _repository.Setup(r => r.GetByTokenAsync(token))
-            .ReturnsAsync(link);
-
-        // Act
-        var result = await _service.RedeemLinkAsync(token, BuyerUserId, Guid.NewGuid());
-
-        // Assert
-        Assert.True(result.IsFailure);
-        _repository.Verify(r => r.UpdateAsync(It.IsAny<PaymentLink>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task RedeemLink_WhenValid_RedeemsSuccessfully()
-    {
-        // Arrange
         var link = MakeActiveLink();
         var transactionId = Guid.NewGuid();
-        var token = GetToken(link);
+        var token = link.Token;
+        var tokenHash = HashToken(token);
 
-        _repository.Setup(r => r.GetByTokenAsync(token))
+        // The CAS is the DB-side transition (spec §22); once it succeeds the
+        // post-claim read reflects the link as redeemed.
+        _repository
+            .Setup(r => r.TryRedeemAsync(tokenHash, BuyerUserId, transactionId))
+            .Callback(() => link.MarkRedeemed(BuyerUserId, transactionId))
+            .ReturnsAsync(true);
+        _repository.Setup(r => r.GetByTokenHashAsync(tokenHash))
             .ReturnsAsync(link);
 
-        // Act
-        var result = await _service.RedeemLinkAsync(token, BuyerUserId, transactionId);
+        var result = await _service.ClaimLinkAsync(token, BuyerUserId, transactionId);
 
-        // Assert
         Assert.True(result.IsSuccess);
         Assert.NotNull(result.Value);
         Assert.Equal("Used", result.Value.Status);
         Assert.Equal(BuyerUserId, result.Value.BuyerUserId);
         Assert.Equal(transactionId, result.Value.TransactionId);
 
-        _repository.Verify(r => r.UpdateAsync(It.Is<PaymentLink>(l =>
-            l.Status == PaymentLinkStatus.Used &&
-            l.BuyerUserId == BuyerUserId &&
-            l.TransactionId == transactionId)), Times.Once);
+        _eventBus.Verify(e => e.PublishAsync(
+            It.Is<PaymentLinkEventMessage>(m => m.EventType == "payment-link.redeemed"),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public void ValidateToken_ConstantTime_AcceptsOnlyMatchingToken()
+    {
+        // Spec §6.2: raw-token checks must be constant-time (the canonical flow
+        // resolves by hash index instead); a presented token that does not match
+        // the link's credential must never validate.
+        var link = MakeActiveLink();
+
+        Assert.True(link.ValidateToken(link.Token));
+        Assert.False(link.ValidateToken("wrong-token"));
+        Assert.False(link.ValidateToken(""));
+        Assert.False(link.ValidateToken(null!));
     }
 
     // ── CancelLinkAsync ────────────────────────────────────────────────────
@@ -792,24 +777,18 @@ public class PaymentLinkServiceTests
         _repository.Verify(r => r.UpdateAsync(It.IsAny<PaymentLink>()), Times.Never);
     }
 
-    // ── RedeemLinkAsync (additional) ────────────────────────────────────────
-
     [Fact]
-    public async Task RedeemLink_WhenTokenInvalid_ReturnsFailure()
+    public async Task ClaimLink_WhenUnknownToken_CasRejects()
     {
         // Arrange — use a different token than the link's actual token
-        var link = MakeActiveLink();
-        var realToken = GetToken(link);
+        // An unknown token hash is indistinguishable from a spent one at the
+        // claim layer: the CAS finds no ACTIVE link and redemption fails.
+        _repository.Setup(r => r.TryRedeemAsync(HashToken("unknown-token"), BuyerUserId, It.IsAny<Guid>()))
+            .ReturnsAsync(false);
 
-        _repository.Setup(r => r.GetByTokenAsync(It.IsAny<string>()))
-            .ReturnsAsync(link);
+        var result = await _service.ClaimLinkAsync("unknown-token", BuyerUserId, Guid.NewGuid());
 
-        // Act — pass a token that doesn't match the link's internal HMAC
-        var result = await _service.RedeemLinkAsync("invalid-token-that-wont-validate", BuyerUserId, Guid.NewGuid());
-
-        // Assert
         Assert.True(result.IsFailure);
-        Assert.Contains("Invalid payment link token", result.Error);
         _repository.Verify(r => r.UpdateAsync(It.IsAny<PaymentLink>()), Times.Never);
     }
 
@@ -877,7 +856,7 @@ public class PaymentLinkServiceTests
             .Returns(Task.CompletedTask);
 
         var link = MakeActiveLink();
-        _repository.Setup(r => r.GetByTokenAsync(It.IsAny<string>()))
+        _repository.Setup(r => r.GetByTokenHashAsync(It.IsAny<string>()))
             .ReturnsAsync(link);
 
         // Act
@@ -1296,5 +1275,183 @@ public class PaymentLinkServiceTests
         Assert.Equal(PaymentLinkStatus.Expired, link1.Status);
         Assert.Equal(PaymentLinkStatus.Expired, link2.Status);
         _repository.Verify(r => r.UpdateAsync(It.IsAny<PaymentLink>()), Times.Exactly(2));
+    }
+
+    // ── Escrow-Link hardening (spec §5 / §7) ───────────────────────────────
+
+    /// <summary>Builds a service whose config-registry returns the given entries.</summary>
+    private PaymentLinkService MakeServiceWithRegistry(params (string Key, string? Value)[] entries)
+    {
+        var registry = entries.ToDictionary(e => e.Key, e => e.Value, StringComparer.OrdinalIgnoreCase);
+        var provider = new AdapterConfigurationProvider(
+            key => Task.FromResult(registry.TryGetValue(key, out var v) ? v : null));
+        return new PaymentLinkService(_repository.Object, _eventBus.Object,
+            MakeConfiguration(), provider, _logger.Object);
+    }
+
+    [Fact]
+    public async Task CreateLink_OpenLink_DefaultsToShorterExpiryThanDirected()
+    {
+        // Spec §5.3: OPEN links default to a materially shorter expiry (24h by
+        // default vs. 7 days for directed links) because no identity check
+        // backstops a guessed credential.
+        var before = DateTime.UtcNow;
+        var openCmd = new CreatePaymentLinkCommand(
+            SellerUserId, Description, "Detailed item description for testing", "Electronics",
+            Quantity, UnitPrice, Currency, null, 48)
+        {
+            LinkType = EscrowLinkType.Open
+        };
+
+        var result = await _service.CreateLinkAsync(openCmd);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("Open", result.Value!.LinkType);
+        Assert.Null(result.Value.BuyerUserId);
+        Assert.InRange(result.Value.ExpiresAt, before.AddHours(23.5), DateTime.UtcNow.AddHours(24.5));
+    }
+
+    [Fact]
+    public async Task CreateLink_OpenLink_WhenPlatformDisabled_ReturnsFailure()
+    {
+        // §5.3: the platform SHOULD be able to disable open links entirely.
+        var service = MakeServiceWithRegistry(("ESCROW_LINK_OPEN_ENABLED", "false"));
+        var openCmd = new CreatePaymentLinkCommand(
+            SellerUserId, Description, "Detailed item description for testing", "Electronics",
+            Quantity, UnitPrice, Currency, null, 48)
+        {
+            LinkType = EscrowLinkType.Open
+        };
+
+        var result = await service.CreateLinkAsync(openCmd);
+
+        Assert.True(result.IsFailure);
+        Assert.Contains("disabled", result.Error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task CreateLink_OpenLink_RequestedLongLifetime_CappedAtConfiguredMaximum()
+    {
+        // §5.3: OPEN links must never outlive the configured maximum lifetime,
+        // regardless of what the creator requests.
+        var service = MakeServiceWithRegistry(("ESCROW_LINK_OPEN_MAX_HOURS", "12"));
+        var openCmd = new CreatePaymentLinkCommand(
+            SellerUserId, Description, "Detailed item description for testing", "Electronics",
+            Quantity, UnitPrice, Currency, DateTime.UtcNow.AddDays(30), 48)
+        {
+            LinkType = EscrowLinkType.Open
+        };
+
+        var result = await service.CreateLinkAsync(openCmd);
+
+        Assert.True(result.IsSuccess);
+        Assert.InRange(result.Value!.ExpiresAt, DateTime.UtcNow, DateTime.UtcNow.AddHours(12).AddSeconds(5));
+    }
+
+    [Fact]
+    public async Task CreateLink_OpenLink_WithLockedBuyer_ReturnsFailure()
+    {
+        var openCmd = new CreatePaymentLinkCommand(
+            SellerUserId, Description, "Detailed item description for testing", "Electronics",
+            Quantity, UnitPrice, Currency, null, 48)
+        {
+            LinkType = EscrowLinkType.Open,
+            LockedBuyerId = BuyerUserId
+        };
+
+        var result = await _service.CreateLinkAsync(openCmd);
+
+        Assert.True(result.IsFailure);
+        Assert.Contains("cannot be locked", result.Error);
+    }
+
+    [Fact]
+    public async Task CreateLink_DirectedLink_WithoutIntendedBuyer_ReturnsFailure()
+    {
+        // §5.2: a directed link MUST carry its intended buyer at creation.
+        var cmd = new CreatePaymentLinkCommand(
+            SellerUserId, Description, "Detailed item description for testing", "Electronics",
+            Quantity, UnitPrice, Currency, null, 48);
+
+        var result = await _service.CreateLinkAsync(cmd);
+
+        Assert.True(result.IsFailure);
+        Assert.Contains("intended buyer", result.Error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task DeclineLink_OpenLink_Rejected()
+    {
+        // §5.3: OPEN links have no single intended buyer — one user must not be
+        // able to cancel a shared link for everyone else by declining it.
+        var openLink = new PaymentLink(
+            SellerUserId, Description, "Detailed description for testing", "Electronics",
+            Quantity, UnitPrice, Currency, DateTime.UtcNow.AddDays(7), 48,
+            linkType: EscrowLinkType.Open);
+        _repository.Setup(r => r.GetByTokenHashAsync(openLink.TokenHash))
+            .ReturnsAsync(openLink);
+
+        var result = await _service.DeclineLinkAsync(openLink.Token, BuyerUserId);
+
+        Assert.True(result.IsFailure);
+        Assert.Contains("cannot be declined", result.Error);
+    }
+
+    [Fact]
+    public async Task RevokeOutstandingLinks_DelegatesWithNewAuthorizationVersion()
+    {
+        // §7.2/§30: rotation revokes outstanding ACTIVE links minted under an
+        // older authorization version and reports how many were revoked.
+        _repository.Setup(r => r.RevokeStaleByCreatorAsync(SellerUserId, 4))
+            .ReturnsAsync(3);
+
+        var revoked = await _service.RevokeOutstandingLinksAsync(SellerUserId, 4);
+
+        Assert.Equal(3, revoked);
+        _repository.Verify(r => r.RevokeStaleByCreatorAsync(SellerUserId, 4), Times.Once);
+    }
+
+    [Fact]
+    public void PaymentLink_OpenConstructor_WithLockedBuyer_Throws()
+    {
+        Assert.Throws<ArgumentException>(() => new PaymentLink(
+            SellerUserId, Description, "Detailed description for testing", "Electronics",
+            Quantity, UnitPrice, Currency, DateTime.UtcNow.AddDays(1), 48,
+            lockedBuyerId: BuyerUserId,
+            linkType: EscrowLinkType.Open));
+    }
+
+    [Fact]
+    public void PaymentLink_Staleness_RotationDoesNotInvalidateRedeemedHistory()
+    {
+        // §7.4: rotation governs NEW operations. A link already redeemed under an
+        // older authorization version is a historical record and stays valid.
+        var link = MakeActiveLink(); // AuthorizationVersion defaults to 1
+
+        Assert.True(link.IsStaleForVersion(2), "An outstanding ACTIVE link under an old version is stale");
+        Assert.False(link.IsStaleForVersion(1), "Same version is not stale");
+
+        link.MarkRedeemed(BuyerUserId, Guid.NewGuid());
+        Assert.False(link.IsStaleForVersion(2),
+            "Redeemed links are historical and survive rotation (§7.4)");
+    }
+
+    [Fact]
+    public void PaymentLink_IsIntendedFor_DirectedMatchesOnlyLockedBuyer()
+    {
+        // §5.3: a directed link is intended for exactly its locked buyer;
+        // an OPEN link is never "intended" for a specific user.
+        var directed = new PaymentLink(
+            SellerUserId, Description, "Detailed description for testing", "Electronics",
+            Quantity, UnitPrice, Currency, DateTime.UtcNow.AddDays(7), 48,
+            lockedBuyerId: BuyerUserId);
+        Assert.True(directed.IsIntendedFor(BuyerUserId));
+        Assert.False(directed.IsIntendedFor(Guid.NewGuid()));
+
+        var open = new PaymentLink(
+            SellerUserId, Description, "Detailed description for testing", "Electronics",
+            Quantity, UnitPrice, Currency, DateTime.UtcNow.AddDays(1), 48,
+            linkType: EscrowLinkType.Open);
+        Assert.False(open.IsIntendedFor(BuyerUserId));
     }
 }

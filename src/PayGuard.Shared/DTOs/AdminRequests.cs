@@ -25,7 +25,7 @@ public record AdminUserDto(
     bool? NinVerifiedOptimized = null,
     bool? BvnVerifiedOptimized = null,
     string? EscrowId = null,
-    string? BuyerEscrowId = null,
+    int CredentialVersion = 1,
     decimal? BuyerTrustScore = null);
 
 public record SetUserRoleRequest(

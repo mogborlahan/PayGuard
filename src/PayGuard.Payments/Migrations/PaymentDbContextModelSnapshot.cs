@@ -88,6 +88,11 @@ namespace PayGuard.Payments.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<int>("AuthorizationVersion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
+
                     b.Property<int>("BuyerFeeBps")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
@@ -131,6 +136,11 @@ namespace PayGuard.Payments.Migrations
                     b.Property<int>("InspectionWindowHours")
                         .HasColumnType("integer");
 
+                    b.Property<int>("LinkType")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
                     b.Property<Guid?>("LockedBuyerId")
                         .HasColumnType("uuid");
 
@@ -156,6 +166,11 @@ namespace PayGuard.Payments.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<decimal>("TotalPrice")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
@@ -175,6 +190,10 @@ namespace PayGuard.Payments.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("AuthorizationVersion");
+
+                    b.HasIndex("LinkType");
+
                     b.HasIndex("LockedBuyerId");
 
                     b.HasIndex("SellerUserId");
@@ -182,6 +201,9 @@ namespace PayGuard.Payments.Migrations
                     b.HasIndex("Status");
 
                     b.HasIndex("Token")
+                        .IsUnique();
+
+                    b.HasIndex("TokenHash")
                         .IsUnique();
 
                     b.ToTable("payment_links", "payments");

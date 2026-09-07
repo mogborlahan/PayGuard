@@ -279,7 +279,7 @@ PlatformRevenue = TotalFee = BuyerFee + SellerFee = 2% total
 
 **Key Components:**
 - `AuthService` — Register (NIN-only), login (username OR email), refresh, OTP, password reset, set-email, setup-credentials
-- `ApplicationUser` — Extends `IdentityUser<Guid>` with KYC status, trust score, verification flags, EscrowId, DeviceId, bank details
+- `ApplicationUser` — Extends `IdentityUser<Guid>` with KYC status, trust score, verification flags, single EscrowIdentityId, CredentialVersion, DeviceId, bank details
 - `RedisTokenBlacklistService` — JWT token revocation via Redis
 - `RedisStepUpService` — Step-up authentication for high-risk operations
 
@@ -431,7 +431,7 @@ A scoring engine analyzing transaction patterns: amount vs. historical, velocity
 
 | Table | Description | Key Columns |
 |-------|-------------|-------------|
-| `AspNetUsers` | User accounts | `Id`, `Email`, `FirstName`, `LastName`, `KYCStatus`, `TrustScore`, `DeviceId`, `EscrowId`, `BuyerEscrowId`, `NinVerified`, `BvnVerified`, `FaceMatched`, `NinNumber`, `BankName`, `BankAccountNumber`, `UserType` |
+| `AspNetUsers` | User accounts | `Id`, `Email`, `FirstName`, `LastName`, `KYCStatus`, `TrustScore`, `DeviceId`, `EscrowIdentityId`, `CredentialVersion`, `NinVerified`, `BvnVerified`, `FaceMatched`, `NinNumber`, `BankName`, `BankAccountNumber`, `UserType` |
 | `AspNetRoles` | Role definitions | `Id`, `Name` (SuperAdmin, Admin, SupportAgent, FraudAnalyst, Viewer, Auditor, Buyer, Seller) |
 | `user_sessions` | Active sessions | `Id`, `UserId`, `Status`, `DeviceFingerprintHash`, `IdleExpiresAt`, `AbsoluteExpiresAt`, `RefreshTokenFamilyId`, `RefreshTokenVersion`, `CurrentJti` |
 | `session_event_logs` | Append-only session events | `Id`, `SessionId`, `UserId`, `EventType`, `Metadata` (JSON), `CreatedAt` |
@@ -458,7 +458,7 @@ A scoring engine analyzing transaction patterns: amount vs. historical, velocity
 
 | Table | Description | Key Columns |
 |-------|-------------|-------------|
-| `payment_links` | Payment links | `Id`, `SellerUserId`, `Description`, `Quantity`, `UnitPrice`, `TotalPrice`, `Status`, `ExpiresAt`, `BuyerEscrowId`, `HmacSignature` |
+| `payment_links` | Escrow/payment links | `Id`, `SellerUserId`, `Description`, `Quantity`, `UnitPrice`, `TotalPrice`, `Status`, `ExpiresAt`, `LinkType` (Directed/Open), `LockedBuyerId`, `TokenHash`, `AuthorizationVersion`, `BuyerUserId`, `TransactionId` |
 | `split_instructions` | Multi-party payout splits | `Id`, `TransactionId`, `BeneficiaryId`, `Percentage`, `Amount`, `Status` |
 
 ### 5.4 KYC Schema (`kyc.*`)
@@ -1194,13 +1194,15 @@ Each `audit_logs` record contains:
 - `PreviousHash` — hash of previous record
 - Breaking the chain → detectable by verification job
 
-### Unified Audit Event Pipeline (Planned)
+### Unified Audit Event Pipeline (Deliberately not adopted)
 
-Not yet implemented. The `PAYGUARD_AUDIT_TRAIL_ARCHITECTURE.md` proposes a unified `audit_events` table with:
-- Hash chaining for tamper evidence
-- Domain-specific JSONB payloads
-- Per-partition sequence numbers
-- Append-only enforcement at DB role level
+`PAYGUARD_AUDIT_TRAIL_ARCHITECTURE.md` proposed a unified `audit_events` table (hash chaining,
+JSONB payloads, per-partition sequence numbers). The shipped design achieves the same guarantees
+through hash-chained `audit_logs` (`RecordHash`/`PreviousHash`, SHA-256) + the immudb write path
+(`ImmuDbAuditService` + `ImmutableAuditOutboxWorker`), the on-demand `VerifyAuditChain` endpoint,
+and the scheduled `AuditChainIntegrityWorker`; DB-role-level append-only ships as
+`scripts/admin-audit-append-only.sql`. No functional gap remains — a rebuild was judged churn
+with no security gain.
 
 ---
 

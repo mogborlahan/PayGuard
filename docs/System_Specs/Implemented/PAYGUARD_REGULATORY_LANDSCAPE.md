@@ -1,5 +1,12 @@
 # PayGuard — Regulatory & Standards Landscape
 
+> **IMPLEMENTATION STATUS (2026-09-04):** This is a legal/compliance roadmap, not a
+> software spec — "implementation" is counsel engagement + business process, not
+> code. Code-adjacent readiness is in place (consent tracking, field-level
+> NIN/BVN encryption, configurable retention via `AUDIT_RETENTION_DAYS`). Open
+> actions are external: DPO designation, NDPC/DCMI registration, DPCO-conducted
+> audit, and counsel opinions on the SCUML, NIMC Relying-Party, and NCC questions.
+
 Not legal advice — this is a map to bring to a Nigerian fintech/data-protection lawyer, not a substitute for one. A few items below are flagged explicitly as things I could not resolve with confidence and that genuinely need a lawyer's read on your specific setup.
 
 ## 1. Why "no custody" doesn't mean "no regulation"

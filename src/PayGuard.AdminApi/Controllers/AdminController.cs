@@ -202,7 +202,7 @@ public class AdminController : AdminBaseController
                 (u.PhoneNumber != null && u.PhoneNumber.Contains(normalizedSearch)) ||
                 u.FirstName.Contains(normalizedSearch) ||
                 u.LastName.Contains(normalizedSearch) ||
-                (u.EscrowId != null && u.EscrowId.Contains(normalizedSearch)));
+                (u.EscrowIdentityId != null && u.EscrowIdentityId.Contains(normalizedSearch)));
         }
 
         var allUsers = await query.Take(10000).ToListAsync();
@@ -1733,7 +1733,7 @@ public class AdminController : AdminBaseController
         FaceMatched: user.FaceMatched,
         NinVerifiedOptimized: user.NinVerifiedOptimized,
         BvnVerifiedOptimized: user.BvnVerifiedOptimized,
-        EscrowId: user.EscrowId,
-        BuyerEscrowId: user.BuyerEscrowId,
+        EscrowId: user.EscrowIdentityId,
+        CredentialVersion: user.CredentialVersion,
         BuyerTrustScore: user.BuyerTrustScore);
 }

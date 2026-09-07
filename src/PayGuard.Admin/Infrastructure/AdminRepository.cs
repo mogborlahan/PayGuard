@@ -62,11 +62,60 @@ public class AdminRepository
             .ToListAsync();
     }
 
+    /// <summary>
+    /// Persists an audit record chained onto the current tail of the hash chain.
+    ///
+    /// The record's PreviousHash/RecordHash are stamped here from the actual tail
+    /// (CreatedAt/Id order — the same order VerifyChainAsync walks) rather than trusting
+    /// whatever previousHash callers pass, so every write — middleware, services, hosted
+    /// workers — chains correctly by construction. On Postgres, concurrent writers are
+    /// serialized with an advisory transaction lock so the chain can never fork; other
+    /// providers (e.g. the EF InMemory test provider) take the simpler no-lock path.
+    /// </summary>
     public async Task AddAuditLogAsync(AuditLog log)
     {
-        await _context.AuditLogs.AddAsync(log);
-        await _context.ImmutableAuditOutbox.AddAsync(new ImmutableAuditOutbox(log));
-        await _context.SaveChangesAsync();
+        if (_context.Database.IsNpgsql())
+        {
+            var ownsTransaction = _context.Database.CurrentTransaction is null;
+            if (ownsTransaction)
+                await _context.Database.BeginTransactionAsync();
+
+            try
+            {
+                await _context.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(hashtext('pg_audit_chain'))");
+                log.Rechain(await GetLastAuditRecordHashAsync());
+                await _context.AuditLogs.AddAsync(log);
+                await _context.ImmutableAuditOutbox.AddAsync(new ImmutableAuditOutbox(log));
+                await _context.SaveChangesAsync();
+
+                if (ownsTransaction)
+                    await _context.Database.CommitTransactionAsync();
+            }
+            catch
+            {
+                if (ownsTransaction && _context.Database.CurrentTransaction is not null)
+                    await _context.Database.RollbackTransactionAsync();
+                throw;
+            }
+        }
+        else
+        {
+            log.Rechain(await GetLastAuditRecordHashAsync());
+            await _context.AuditLogs.AddAsync(log);
+            await _context.ImmutableAuditOutbox.AddAsync(new ImmutableAuditOutbox(log));
+            await _context.SaveChangesAsync();
+        }
+    }
+
+    /// <summary>Hash of the current tail record — the hash the next record must chain onto.</summary>
+    private async Task<string?> GetLastAuditRecordHashAsync(CancellationToken ct = default)
+    {
+        var hash = await _context.AuditLogs
+            .OrderByDescending(l => l.CreatedAt)
+            .ThenByDescending(l => l.Id)
+            .Select(l => l.RecordHash)
+            .FirstOrDefaultAsync(ct);
+        return string.IsNullOrEmpty(hash) ? null : hash;
     }
 
     /// <summary>

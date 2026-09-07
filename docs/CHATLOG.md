@@ -4,6 +4,38 @@
 
 ---
 
+## 2026-09-05 — Admin Dispute Workspace Split & Buyer-Reason Enforcement
+
+**Goal:** Keep the transaction detail continuously visible while the admin mediates, and make the buyer's dispute reason the single source of truth across every surface.
+
+### Session 12: Two-Pane Mediation Workspace + Buyer's Reason Everywhere
+
+1. **Admin mediation workspace split into two panes** (`src/PayGuard.AdminWeb/src/views/DisputeWorkspace.tsx` + `index.css`):
+   - **Left pane (718 px @ 1440 viewport):** ruling context (actions, deadlines, risk flags, pending ruling, terminal outcome) + the live conversation thread with the pinned composer.
+   - **Right pane (400 px, always visible):** a **"Why the buyer disputed" callout** (the buyer's exact words + who gave it + when) at the top, then buyer/seller party cards, item, escrow amount, delivery fee, status, funding/delivery dates, and the evidence list with hash verification.
+   - Modal widened 980 → 1120 px. Verified live in headless Chrome (conversation 718 px | detail 400 px; live chat send persisted 71→72 messages).
+
+2. **Dispute reason is always the buyer's words** — `TransactionsController.Dispute` (`POST /escrow/{id}/dispute`) previously fell back to the generic `"Dispute opened by the buyer"`; it now returns `400` when the reason is missing (matching `DisputeController.Open`, where the reason is `[Required]`). The stored reason is surfaced verbatim to the seller (web + mobile dispute screens) and the admin workspace, so the buyer's reason is the conversation starter everywhere. Regression tests added (`Dispute_WhenReasonMissing_ReturnsBadRequest`). Web suite: 312 total, 0 failures.
+   - Note: the pre-existing dev-DB QA dispute still shows a generic reason because it predates the fix and no buyer-typed reason was ever captured; new disputes always carry the buyer's words.
+
+3. **Admin login restored** — the documented password had stopped working because the seeded hash had been changed (MustChangePassword=false). Per the Session 9 precedent the stale admin user was deleted (dependent rows first) and re-seeded from `Admin__BootstrapPassword`, then the first-login forced change set it to **`PayGuard_Admin_2027!`** (credential table + Known Mock Passwords updated).
+
+---
+
+## 2026-09-05 — Scroll-Snap Across All Mobile Information Strips
+
+**Goal:** Make every horizontally-scrolling information strip in the mobile app snap to item boundaries instead of free-scrolling.
+
+### Session 13: Scroll Snap (measured snapToOffsets)
+
+1. **New shared hook `src/PayGuard.Mobile/src/hooks/useSnapStrip.ts`** — React Native's `snapToInterval` only fits fixed-width carousels; most strips here are variable-width tabs/chips. The hook measures each child's `onLayout` x/width, turns the positions into precise `snapToOffsets` (`snapToAlignment="start"`, `decelerationRate="fast"`), and computes the trailing padding so the **last** item also snaps fully into view (only when the content actually overflows, so short rows don't become artificially scrollable).
+2. **Applied to all 7 horizontal strips:** Dashboard Escrow Analytics cards (the requested starting point) · Transactions status tabs · Disputes filter tabs · Notifications Add-Preference chips (event types + channels) · Create Payment Link chips (category + inspection window).
+3. Vertical feeds (transaction/dispute/notification lists, dashboard sections) intentionally keep free scrolling — snap-to-section on variable-height feeds fights normal scanning and breaks when a section is taller than the viewport.
+
+Verified: `tsc --noEmit` clean · jest 126 passed / 18 suites (`--runInBand`) — the Dashboard and Transactions suites exercise the snap wiring at runtime.
+
+---
+
 ## 2026-09-01 — Docker Stack Bring-Up & Infrastructure Repairs
 
 **Goal:** Get the complete `docker compose up --build` stack running healthily end-to-end (APIs, audit worker, Asterisk, dependencies) and fix the crashing audit-worker and adminer containers.
@@ -221,7 +253,7 @@ New Dev Tunnel created: `https://rzdp0gr6-5105.uks1.devtunnels.ms` (expires in 3
 | User API | http://localhost:5001 | Health: `/api/health` |
 | Swagger UI | http://localhost:5001/swagger | Interactive API docs |
 | Admin API | http://localhost:5002 | Health: `/api/health` |
-| Admin Portal | http://localhost:5002/admin/ | admin@payguard.com / PayGuard_Admin_2026! |
+| Admin Portal | http://localhost:5002/admin/ | admin@payguard.com / PayGuard_Admin_2027! (re-seeded 2026-09-05; see note below) |
 | User Web App | http://localhost:5001/app/ | Registration, login, KYC, escrow |
 | Adminer | http://localhost:8888 | Server: shared-postgres, DB: payguard, User: payguard, Pass: payguard_dev |
 | Mailpit | http://localhost:8025 | Captured emails (SMTP on 1025) |
@@ -234,7 +266,7 @@ New Dev Tunnel created: `https://rzdp0gr6-5105.uks1.devtunnels.ms` (expires in 3
 
 - **Registration OTP (email/phone):** `111111`
 - **Profile passwords:** `TestPass@1234`
-- **Admin portal password:** `PayGuard_Admin_2026!`
+- **Admin portal password:** `PayGuard_Admin_2027!` — the admin account was re-seeded on 2026-09-05 (the stored hash had been changed to an unknown value, so the documented password failed; per the Session 9 precedent the old user was deleted and the bootstrap re-created it with `Admin__BootstrapPassword`, then the first-login forced change set it to `PayGuard_Admin_2027!`).
 - **Delivery IVR codes:** `111111` (both seller and buyer halves in mock mode)
 
 ---

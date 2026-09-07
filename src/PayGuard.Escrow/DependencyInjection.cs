@@ -25,10 +25,13 @@ public static class DependencyInjection
                 .ConfigureWarnings(w => w.Ignore(
                     Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning)));
 
+        services.AddSingleton<IBondCalculator, BondCalculator>();
         services.AddScoped<EscrowRepository>();
         services.AddScoped<EscrowService>();
         services.AddScoped<FraudDetectionService>();
         services.AddScoped<DeliveryService>();
+        services.AddScoped<BondSettlementService>();
+        services.AddScoped<PaymentReconciliationService>();
 
         // IVR Delivery Verification Services
         services.AddSingleton<PinSplitService>();
@@ -200,6 +203,8 @@ public static class DependencyInjection
         services.AddHostedService<ReturnDeadlineCheckService>();
         services.AddHostedService<RiderReputationRollupService>();
         services.AddHostedService<IvrRecordingCleanupService>();
+        services.AddHostedService<PaymentOperationExecutorService>();
+        services.AddHostedService<LedgerSweepService>();
 
         return services;
     }

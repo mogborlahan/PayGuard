@@ -1,5 +1,15 @@
 # PayGuard — Hardened Error Handling Architecture
 
+> **IMPLEMENTATION STATUS (2026-09-04):** Implemented. The `{errorCode, message,
+> retryable, correlationId, nextAction}` response contract is produced by
+> `ExceptionHandlingMiddleware` on both APIs from the central `ErrorCatalog` (17+
+> codes); `CorrelationIdMiddleware` runs on both; `error_events` persists every
+> Error/Fatal (Serilog `ErrorEventSink` + `ErrorEventPersistWorker`, mirrored to
+> immudb) with an admin UI; message-writing rules are enforced by
+> `scripts/lint-error-messages.py` + `ErrorCatalogMessageWritingTests`; the
+> degraded-dependencies dashboard (`/dashboard/degraded-dependencies`) + failure-
+> injection tests (`DependencyHealthMonitorTests`) exist. No remaining code gaps.
+
 Addendum to `PAYGUARD_UNIFIED_HARDENING_SPEC_v4.md`. Covers one goal end to end: when something goes wrong anywhere in the system, the user (or admin) sees a clear, honest, actionable message, the system lands in a defined and recoverable state, and nothing sensitive leaks in the process.
 
 ## 1. Principles

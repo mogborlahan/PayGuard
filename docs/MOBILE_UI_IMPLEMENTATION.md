@@ -1457,7 +1457,7 @@ export const escrowApi = {
    * Resolve an Escrow ID to a user's verified identity.
    * Returns { id, firstName, lastName, trustBand, trustScore }
    */
-  async resolveEscrowId(escrowId: string): Promise<{
+  async resolveEscrowIdentityId(escrowIdentityId: string): Promise<{
     id: string;
     firstName: string;
     lastName: string;
@@ -1465,7 +1465,7 @@ export const escrowApi = {
     trustScore: number;
   }> {
     const client = await getApiClient();
-    const clean = escrowId.replace(/-/g, '').trim();
+    const clean = escrowIdentityId.replace(/-/g, '').trim();
     const {data} = await client.get(`/api/v1/escrow/resolve/${clean}`);
     return data;
   },
@@ -5980,8 +5980,10 @@ interface KycStatusFull {
   kycStatus: string;
   bankName?: string;
   bankAccountNumber?: string;
-  escrowId?: string | null;
-  buyerEscrowId?: string | null;
+  // One escrow identity per user (spec §2.1). The old separate buyer/seller escrow
+  // IDs were consolidated into a single EscrowIdentityId; the client no longer tracks
+  // the stale buyerEscrowId field.
+  escrowIdentityId?: string | null;
   bankAccountName?: string;
   scoring?: {
     nin: number;
@@ -7398,15 +7400,15 @@ export default function EscrowCreationScreen({navigation}: any) {
   const [submitting, setSubmitting] = useState(false);
 
   const handleResolveSeller = useCallback(async () => {
-    const clean = sellerId.replace(/-/g, '').trim();
+    const clean = sellerIdentityId.replace(/-/g, '').trim();
     if (!clean || clean.length < 5) {
-      Alert.alert('Error', 'Please enter a valid Escrow ID');
+      Alert.alert('Error', 'Please enter a valid Escrow Identity ID');
       return;
     }
     setResolving(true);
     setSeller(null);
     try {
-      const result = await escrowApi.resolveEscrowId(clean);
+      const result = await escrowApi.resolveEscrowIdentityId(clean);
       setSeller({
         id: result.id,
         firstName: result.firstName,
@@ -7417,8 +7419,9 @@ export default function EscrowCreationScreen({navigation}: any) {
       setResolved(true);
     } catch (err: any) {
       const apiErr = parseApiError(err);
-      Alert.alert('Not Found', apiErr.message || 'No user found with that Escrow ID');
+      Alert.alert('Not Found', apiErr.message || 'No user found with that Escrow Identity ID');
       setSeller(null);
+      setResolved(false);
       setResolved(false);
     } finally {
       setResolving(false);
@@ -7427,7 +7430,7 @@ export default function EscrowCreationScreen({navigation}: any) {
 
   const handleCreateEscrow = useCallback(async () => {
     if (!seller) {
-      Alert.alert('Error', 'Please resolve the seller first');
+      Alert.alert('Error', 'Please resolve the seller identity first');
       return;
     }
     const amt = parseFloat(amount);

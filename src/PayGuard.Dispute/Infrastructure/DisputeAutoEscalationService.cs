@@ -9,20 +9,20 @@ using PayGuard.Shared.Enums;
 namespace PayGuard.Dispute.Infrastructure;
 
 /// <summary>
-/// Background service that periodically scans for open disputes that have exceeded
-/// the auto-escalation period without any admin action, and escalates them to
-/// "Under Review" status so they appear in the admin pending queue.
-///
-/// Runs every 6 hours. Escalates disputes that have been open for more than
-/// the configured threshold (default: 7 days).
+/// Background service that enforces the per-dispute SLA deadlines:
+///  - Open disputes past their SlaDeadline move to "Under Review" (assigned for admin review).
+///  - Under Review disputes past their SlaDeadline auto-raise to the senior tier (Escalated)
+///    and alert, so no dispute can hang forever without admin action.
+/// Falls back to the historical flat threshold (created + 7 days) when no deadline is set
+/// (rows created before the deadline columns were introduced).
 /// </summary>
 public class DisputeAutoEscalationService : BackgroundService
 {
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<DisputeAutoEscalationService> _logger;
-    private static readonly TimeSpan CheckInterval = TimeSpan.FromHours(6);
+    private static readonly TimeSpan CheckInterval = TimeSpan.FromHours(1);
 
-    /// <summary>Disputes open longer than this period are auto-escalated.</summary>
+    /// <summary>Legacy fallback for disputes without an SlaDeadline (pre-migration rows).</summary>
     private static readonly TimeSpan AutoEscalationThreshold = TimeSpan.FromDays(7);
 
     public DisputeAutoEscalationService(
@@ -36,8 +36,8 @@ public class DisputeAutoEscalationService : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         _logger.LogInformation(
-            "Dispute auto-escalation service started (threshold: {Days} days, interval: {Hours}h)",
-            AutoEscalationThreshold.Days, CheckInterval.Hours);
+            "Dispute auto-escalation service started (SLA watchdog, interval: {Hours}h)",
+            CheckInterval.Hours);
 
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -72,39 +72,46 @@ public class DisputeAutoEscalationService : BackgroundService
         var repository = scope.ServiceProvider.GetRequiredService<DisputeRepository>();
         var notificationService = scope.ServiceProvider.GetRequiredService<NotificationService>();
 
-        // Fetch all Open disputes
-        var openDisputes = await repository.GetByStatusAsync(DisputeStatus.Open);
-        var cutoff = DateTime.UtcNow.Subtract(AutoEscalationThreshold);
-
-        var expired = openDisputes
-            .Where(d => d.CreatedAt <= cutoff)
-            .ToList();
-
-        if (expired.Count == 0)
+        var now = DateTime.UtcNow;
+        var overdue = await repository.GetSlaOverdueAsync(now);
+        if (overdue.Count == 0)
             return;
 
-        _logger.LogInformation(
-            "Auto-escalating {Count} disputes that exceeded {Days}-day threshold",
-            expired.Count, AutoEscalationThreshold.Days);
+        var escalatedCount = 0;
+        var underReviewCount = 0;
 
-        foreach (var dispute in expired)
+        foreach (var dispute in overdue)
         {
             try
             {
-                dispute.Escalate(
-                    escalatedBy: Guid.Empty,
-                    notes: $"Auto-escalated after {AutoEscalationThreshold.Days} days without resolution");
+                // Disputes created before the SLA columns existed: fall back to the flat threshold.
+                if (!dispute.SlaDeadline.HasValue && dispute.CreatedAt > now.Subtract(AutoEscalationThreshold))
+                    continue;
+
+                var notes = $"Auto-escalated: SLA deadline {dispute.SlaDeadline?.ToString("O") ?? "<legacy>"} passed without resolution";
+
+                if (dispute.Status == DisputeStatus.UnderReview)
+                {
+                    // Second tier: an admin already took the case but missed the SLA — raise to the senior tier.
+                    dispute.MarkEscalated(Guid.Empty, notes);
+                    escalatedCount++;
+                }
+                else
+                {
+                    // First tier: no admin has touched it — put it into the review queue.
+                    dispute.Escalate(escalatedBy: Guid.Empty, notes: notes);
+                    underReviewCount++;
+                }
 
                 await repository.UpdateAsync(dispute);
 
-                // Notify the user that their dispute has been escalated
                 try
                 {
                     await notificationService.SendAsync(new SendNotificationCommand(
                         dispute.OpenedBy, "dispute.escalated", "in-app",
                         dispute.OpenedBy.ToString(),
                         "Dispute Escalated",
-                        $"Your dispute has been auto-escalated after {AutoEscalationThreshold.Days} days and is now under review."));
+                        $"Your dispute has been auto-escalated ({notes})."));
                 }
                 catch (Exception ex)
                 {
@@ -112,8 +119,8 @@ public class DisputeAutoEscalationService : BackgroundService
                 }
 
                 _logger.LogInformation(
-                    "Auto-escalated dispute {DisputeId} on transaction {TransactionId} — open since {CreatedAt:O}",
-                    dispute.Id, dispute.TransactionId, dispute.CreatedAt);
+                    "Auto-escalated dispute {DisputeId} on transaction {TransactionId} (status {Status})",
+                    dispute.Id, dispute.TransactionId, dispute.Status);
             }
             catch (Exception ex)
             {
@@ -122,5 +129,9 @@ public class DisputeAutoEscalationService : BackgroundService
                     dispute.Id, dispute.TransactionId);
             }
         }
+
+        _logger.LogInformation(
+            "SLA watchdog pass complete: {UnderReview} moved to review, {Escalated} raised to senior tier",
+            underReviewCount, escalatedCount);
     }
 }

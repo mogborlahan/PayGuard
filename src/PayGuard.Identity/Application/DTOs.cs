@@ -98,5 +98,5 @@ public record UserProfileResult(
     string? BankName = null,
     string? BankAccountNumber = null,
     string? BankAccountName = null,
-    string? BuyerEscrowId = null,
+    int CredentialVersion = 1,
     string? PhoneNumber = null);

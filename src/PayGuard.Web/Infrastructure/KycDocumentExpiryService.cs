@@ -27,6 +27,14 @@ public class KycDocumentExpiryService : BackgroundService
         _checkInterval = options.Value.CheckInterval;
     }
 
+    /// <summary>
+    /// Internals visible to the test harness so the expiry cycle can be
+    /// triggered deterministically without waiting on the scheduling timer.
+    /// </summary>
+    internal async Task ExpireDocumentsAsyncPublic(CancellationToken cancellationToken) =>
+        await ExpireDocumentsAsync(cancellationToken);
+
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         _logger.LogInformation(

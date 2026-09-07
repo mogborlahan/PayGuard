@@ -22,8 +22,11 @@ public static class DependencyInjection
 
         services.AddScoped<DisputeRepository>();
         services.AddScoped<DisputeService>();
+        services.AddScoped<DisputeResolutionService>();
+        services.AddSingleton<IModerationService, ModerationService>();
 
         services.AddHostedService<DisputeAutoEscalationService>();
+        services.AddHostedService<AppealWindowExpiryService>();
 
         return services;
     }

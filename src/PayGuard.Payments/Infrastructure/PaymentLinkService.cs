@@ -13,19 +13,28 @@ public class PaymentLinkService
 {
     private readonly IPaymentLinkRepository _repository;
     private readonly IEventBus _eventBus;
-    private readonly string _signingKey;
     private readonly ILogger<PaymentLinkService> _logger;
     private readonly AdapterConfigurationProvider _configProvider;
 
-    private static readonly TimeSpan DefaultExpiry = TimeSpan.FromDays(7);
+    private static readonly TimeSpan DefaultDirectedExpiry = TimeSpan.FromDays(7);
+
+    // Open-link governance (EscrowID_Hardening §5.3): OPEN links default to a shorter
+    // expiry and are capped at a maximum lifetime regardless of the requested value.
+    private const string OpenLinkEnabledKey = "ESCROW_LINK_OPEN_ENABLED";
+    private const string OpenLinkDefaultHoursKey = "ESCROW_LINK_OPEN_DEFAULT_HOURS";
+    private const string OpenLinkMaxHoursKey = "ESCROW_LINK_OPEN_MAX_HOURS";
+    private const bool OpenLinkEnabledDefault = true;
+    private const int OpenLinkDefaultHours = 24;   // shorter default than directed (7 days)
+    private const int OpenLinkMaxHours = 168;      // 7-day hard ceiling for OPEN links
 
     // Config registry keys for platform fees (basis points). 100 bps = 1%.
     private const string BuyerFeeBpsKey = "BUYER_FEE_BPS";
     private const string SellerFeeBpsKey = "SELLER_FEE_BPS";
     private const int DefaultFeeBps = 100; // 1% fallback
 
-    // Token collisions are astronomically unlikely (random 128-bit nonce), but
-    // a duplicate-key error on the unique Token index must not surface as a 500.
+    // Token collisions are astronomically unlikely (random 256-bit token), but
+    // a duplicate-key error on the unique Token/TokenHash indexes must not surface
+    // as a 500.
     private const int MaxTokenCollisionRetries = 3;
 
     public PaymentLinkService(
@@ -37,9 +46,6 @@ public class PaymentLinkService
     {
         _repository = repository;
         _eventBus = eventBus;
-        _signingKey = configuration["PaymentLink:SigningKey"]
-            ?? configuration["Jwt:Secret"]
-            ?? "payguard-link-default-dev-key-change-in-production";
         _configProvider = configProvider;
         _logger = logger;
     }
@@ -66,12 +72,50 @@ public class PaymentLinkService
         if (string.IsNullOrWhiteSpace(command.DetailedDescription) || command.DetailedDescription.Length < 10)
             return Result.Failure<PaymentLinkResult>("Detailed description must be at least 10 characters describing the item");
 
-        // Buyer lock is required — every link must be tied to a specific buyer
-        if (!command.LockedBuyerId.HasValue)
-            return Result.Failure<PaymentLinkResult>("A buyer must be locked to this payment link");
+        var linkType = command.LinkType;
 
-        var expiry = command.ExpiresAt ?? DateTime.UtcNow.Add(DefaultExpiry);
-        if (expiry <= DateTime.UtcNow)
+        // Link type is always explicit (spec §5.3). Directed is the default/preferred
+        // mode and requires an intended buyer; OPEN links must not have one.
+        if (linkType == EscrowLinkType.Directed && !command.LockedBuyerId.HasValue)
+            return Result.Failure<PaymentLinkResult>(
+                "A directed escrow link requires an intended buyer — provide the buyer's Escrow ID");
+
+        if (linkType == EscrowLinkType.Open)
+        {
+            var openEnabled = await _configProvider.GetBoolAsync(OpenLinkEnabledKey, OpenLinkEnabledDefault);
+            if (!openEnabled)
+                return Result.Failure<PaymentLinkResult>("Open (unlocked) escrow links are disabled on this platform");
+
+            if (command.LockedBuyerId.HasValue)
+                return Result.Failure<PaymentLinkResult>("An open escrow link cannot be locked to a buyer");
+        }
+
+        var now = DateTime.UtcNow;
+        var expiry = command.ExpiresAt;
+
+        if (linkType == EscrowLinkType.Open)
+        {
+            // OPEN links default to a materially shorter expiry than directed links
+            // and are hard-capped at a configured maximum lifetime (§5.3).
+            var defaultHours = await _configProvider.GetIntAsync(OpenLinkDefaultHoursKey, OpenLinkDefaultHours);
+            var maxHours = await _configProvider.GetIntAsync(OpenLinkMaxHoursKey, OpenLinkMaxHours);
+            var defaultLifetime = TimeSpan.FromHours(Math.Clamp(defaultHours, 1, OpenLinkMaxHours));
+            var maxLifetime = TimeSpan.FromHours(Math.Clamp(maxHours, 1, 24 * 365));
+            expiry ??= now.Add(defaultLifetime);
+            if (expiry > now.Add(maxLifetime))
+            {
+                _logger.LogInformation(
+                    "Open escrow link requested expiry {Expiry} exceeds the {MaxHours}h ceiling; capping at {Capped}",
+                    expiry.Value, maxLifetime.TotalHours, now.Add(maxLifetime));
+                expiry = now.Add(maxLifetime);
+            }
+        }
+        else
+        {
+            expiry ??= now.Add(DefaultDirectedExpiry);
+        }
+
+        if (expiry <= now)
             return Result.Failure<PaymentLinkResult>("Expiry must be in the future");
 
         // Snapshot the current fee rates from the config registry at link
@@ -79,19 +123,13 @@ public class PaymentLinkService
         // even if the registry rate changes later.
         var (buyerBps, sellerBps) = await GetFeeRatesAsync();
 
-        // Generate an HMAC token that cryptographically embeds buyer+seller IDs
-        // plus a random nonce (unique per link). The Token column is a unique
-        // index; on the astronomically-unlikely event of a nonce collision the
-        // insert throws a duplicate-key DbUpdateException, so we regenerate the
-        // token (fresh nonce) and retry instead of surfacing a 500.
+        // The redemption credential is a fresh CSPRNG 256-bit random token; the DB
+        // stores both the token (needed to re-render the shareable link URL for the
+        // owner) and its SHA-256 hash (unique, constant-time redemption lookup).
+        // The token is never derived from user/escrow identifiers (spec §6.1).
         PaymentLink? link = null;
         for (var attempt = 1; attempt <= MaxTokenCollisionRetries; attempt++)
         {
-            var hmacToken = PaymentLink.GenerateHmacToken(
-                command.LockedBuyerId.Value,
-                command.SellerUserId,
-                _signingKey);
-
             link = new PaymentLink(
                 command.SellerUserId,
                 command.Description,
@@ -100,14 +138,15 @@ public class PaymentLinkService
                 command.Quantity,
                 command.UnitPrice,
                 command.Currency,
-                expiry,
+                expiry.Value,
                 command.InspectionWindowHours,
                 command.ImageUrls,
-                lockedBuyerId: command.LockedBuyerId,
-                preGeneratedToken: hmacToken,
+                lockedBuyerId: linkType == EscrowLinkType.Directed ? command.LockedBuyerId : null,
                 deliveryFee: command.DeliveryFee,
                 buyerFeeBps: buyerBps,
-                sellerFeeBps: sellerBps);
+                sellerFeeBps: sellerBps,
+                linkType: linkType,
+                authorizationVersion: command.AuthorizationVersion);
 
             try
             {
@@ -117,7 +156,7 @@ public class PaymentLinkService
             catch (DbUpdateException ex) when (IsTokenUniqueViolation(ex) && attempt < MaxTokenCollisionRetries)
             {
                 _logger.LogWarning(ex,
-                    "Payment link token collision on attempt {Attempt}/{Max}; retrying with a fresh nonce",
+                    "Payment link token collision on attempt {Attempt}/{Max}; retrying with a fresh token",
                     attempt, MaxTokenCollisionRetries);
             }
         }
@@ -127,15 +166,17 @@ public class PaymentLinkService
         await PublishEventAsync("payment-link.created", link!);
 
         _logger.LogInformation(
-            "Payment link created: {LinkId}, Seller={SellerId}, Buyer={BuyerId}, Amount={Amount}, Fee={Fee}",
-            link!.Id, link.SellerUserId, link.LockedBuyerId, link.EscrowAmount, link.TotalFee);
+            "Escrow link created: {LinkId}, Type={LinkType}, Seller={SellerId}, IntendedBuyer={BuyerId}, Amount={Amount}, Fee={Fee}, AuthVersion={Version}",
+            link!.Id, link.LinkType, link.SellerUserId, link.LockedBuyerId, link.EscrowAmount, link.TotalFee,
+            link.AuthorizationVersion);
 
         return Result.Success(Map(link));
     }
 
     public virtual async Task<Result<PaymentLinkResult>> GetLinkAsync(string token)
     {
-        var link = await _repository.GetByTokenAsync(token);
+        // Resolve via the hashed credential — constant-time index lookup (spec §6.2).
+        var link = await _repository.GetByTokenHashAsync(PaymentLink.ComputeTokenHash(token));
         if (link is null)
             return Result.Failure<PaymentLinkResult>("Payment link not found");
 
@@ -158,27 +199,75 @@ public class PaymentLinkService
         return Result.Success(Map(link));
     }
 
-    public virtual async Task<Result<PaymentLinkResult>> RedeemLinkAsync(string token, Guid buyerUserId, Guid transactionId)
+    /// <summary>
+    /// Atomically claims a link for redemption (spec §22). The caller has already
+    /// validated all preconditions (auth, KYC, directed identity match, transaction
+    /// creation). The claim is a single compare-and-swap: exactly one concurrent
+    /// request can transition an ACTIVE (unexpired) link to USED and record the
+    /// claiming buyer + transaction. A zero-row result means another request won
+    /// the race (or the link lapsed) — redemption must fail.
+    /// </summary>
+    public virtual async Task<Result<PaymentLinkResult>> ClaimLinkAsync(
+        string token, Guid buyerUserId, Guid transactionId)
     {
-        var link = await _repository.GetByTokenAsync(token);
-        if (link is null)
-            return Result.Failure<PaymentLinkResult>("Payment link not found");
-
-        if (!link.ValidateToken(token))
-            return Result.Failure<PaymentLinkResult>("Invalid payment link token");
-
-        if (!link.IsRedeemable)
+        var tokenHash = PaymentLink.ComputeTokenHash(token);
+        var claimed = await _repository.TryRedeemAsync(tokenHash, buyerUserId, transactionId);
+        if (!claimed)
+        {
+            _logger.LogWarning(
+                "Payment link claim failed (already redeemed or lapsed): tokenHash={TokenHashPrefix}, Buyer={BuyerId}, Transaction={TransactionId}",
+                tokenHash[..12], buyerUserId, transactionId);
             return Result.Failure<PaymentLinkResult>(
-                link.IsExpired ? "This payment link has expired" : "This payment link has already been used");
+                "This payment link has already been redeemed");
+        }
 
-        link.MarkRedeemed(buyerUserId, transactionId);
+        var link = await _repository.GetByTokenHashAsync(tokenHash);
+        if (link is not null)
+        {
+            await PublishEventAsync("payment-link.redeemed", link);
+            _logger.LogInformation(
+                "Payment link redeemed: {LinkId}, Type={LinkType}, Buyer={BuyerId}, Transaction={TransactionId}",
+                link.Id, link.LinkType, buyerUserId, transactionId);
+            return Result.Success(Map(link));
+        }
+
+        return Result.Success<PaymentLinkResult>(null!);
+    }
+
+    /// <summary>
+    /// Revokes outstanding (ACTIVE) escrow links created by the given user whose
+    /// authorization version is older than <paramref name="newAuthorizationVersion"/>
+    /// (spec §7.2, §30). Redeemed/paid/expired/cancelled links are historical records
+    /// and are never touched (spec §7.4). Returns the number of revoked links.
+    /// </summary>
+    public virtual async Task<int> RevokeOutstandingLinksAsync(Guid creatorUserId, int newAuthorizationVersion)
+    {
+        return await _repository.RevokeStaleByCreatorAsync(creatorUserId, newAuthorizationVersion);
+    }
+
+    /// <summary>
+    /// Revokes a single outstanding link (defense-in-depth used when redemption
+    /// encounters a link minted under a stale authorization version that the bulk
+    /// rotation revoke missed). Terminal links are never touched (spec §7.4).
+    /// </summary>
+    public virtual async Task<Result> RevokeLinkAsync(Guid linkId, Guid creatorUserId)
+    {
+        var link = await _repository.GetByIdAsync(linkId);
+        if (link is null)
+            return Result.Failure("Payment link not found");
+
+        if (link.SellerUserId != creatorUserId)
+            return Result.Failure("Only the creator of this link can revoke it");
+
+        link.Revoke();
         await _repository.UpdateAsync(link);
 
+        await PublishEventAsync("payment-link.revoked", link);
         _logger.LogInformation(
-            "Payment link redeemed: {LinkId}, Buyer={BuyerId}, Transaction={TransactionId}",
-            link.Id, buyerUserId, transactionId);
+            "Payment link revoked (stale authorization version): {LinkId}, Creator={SellerId}",
+            link.Id, link.SellerUserId);
 
-        return Result.Success(Map(link));
+        return Result.Success();
     }
 
     public virtual async Task<Result> CancelLinkAsync(Guid id, Guid userId)
@@ -205,14 +294,19 @@ public class PaymentLinkService
     /// </summary>
     public virtual async Task<Result> DeclineLinkAsync(string token, Guid buyerUserId)
     {
-        var link = await _repository.GetByTokenAsync(token);
+        var link = await _repository.GetByTokenHashAsync(PaymentLink.ComputeTokenHash(token));
         if (link is null)
             return Result.Failure("Payment link not found");
 
         if (link.SellerUserId == buyerUserId)
             return Result.Failure("You cannot decline your own payment link");
 
-        // Only the locked buyer may decline (§4 buyer lock)
+        // OPEN links have no single intended buyer — one user must not be able to
+        // cancel a shared link for everyone else by declining it.
+        if (link.LinkType == EscrowLinkType.Open)
+            return Result.Failure("Open escrow links cannot be declined — they are claimed by whichever verified buyer accepts first");
+
+        // Only the locked (intended) buyer may decline (§4 buyer lock)
         var lockedBuyerId = link.LockedBuyerId;
         if (lockedBuyerId.HasValue && lockedBuyerId.Value != buyerUserId)
             return Result.Failure("This payment link is not provisioned for you");
@@ -283,7 +377,7 @@ public class PaymentLinkService
     /// </summary>
     public virtual async Task<Guid?> GetLockedBuyerIdAsync(string token)
     {
-        return await _repository.GetLockedBuyerByTokenAsync(token);
+        return await _repository.GetLockedBuyerByTokenHashAsync(PaymentLink.ComputeTokenHash(token));
     }
 
     /// <summary>
@@ -482,7 +576,9 @@ public class PaymentLinkService
         l.BuyerUserId, l.TransactionId, l.PaidAt,
         ImageUrls: l.ImageUrls.Count > 0 ? l.ImageUrls : null,
         DeliveryFee: l.DeliveryFee,
-        SellerFeeBps: l.SellerFeeBps);
+        SellerFeeBps: l.SellerFeeBps,
+        LinkType: l.LinkType.ToString(),
+        AuthorizationVersion: l.AuthorizationVersion);
 
     private static PaymentLinkListItemResult MapListItem(PaymentLink l) => new(
         l.Id, l.Description, l.Category, l.TotalPrice, l.EscrowAmount, l.Currency,
@@ -490,5 +586,7 @@ public class PaymentLinkService
         l.CreatedAt, l.ExpiresAt,
         l.TransactionId, l.PaidAt,
         $"/pay/{l.Token}",
-        DeliveryFee: l.DeliveryFee);
+        DeliveryFee: l.DeliveryFee,
+        LinkType: l.LinkType.ToString(),
+        AuthorizationVersion: l.AuthorizationVersion);
 }

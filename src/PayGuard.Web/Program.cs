@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Text;
 using System.Collections.Concurrent;
 using System.Threading.RateLimiting;
+using PayGuard.Payments.Infrastructure;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -242,6 +243,7 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy("AdminDispute", policy => policy.RequireRole("SuperAdmin", "SupportAgent", "Admin"));
     options.AddPolicy("AdminKYC", policy => policy.RequireRole("SuperAdmin", "SupportAgent", "Admin"));
     options.AddPolicy("AdminFraud", policy => policy.RequireRole("SuperAdmin", "FraudAnalyst", "Admin"));
+    options.AddPolicy("SeniorAdminOnly", policy => policy.RequireRole("SuperAdmin"));
 });
 
 builder.Services.AddSingleton<IConnectionMultiplexer>(sp =>
@@ -252,11 +254,17 @@ builder.Services.AddSingleton<IConnectionMultiplexer>(sp =>
 builder.Services.AddScoped<IDistributedLockService, RedisDistributedLockService>();
 builder.Services.AddScoped<ITokenBlacklistService, RedisTokenBlacklistService>();
 builder.Services.AddScoped<IStepUpService, RedisStepUpService>();
+builder.Services.AddSingleton<PayGuard.Payments.Infrastructure.SlidingWindowRateLimiter>();
 builder.Services.AddHttpClient("VpnDetection", client =>
 {
     client.BaseAddress = new Uri("https://ipapi.co");
     client.DefaultRequestHeaders.Add("User-Agent", "PayGuard/1.0");
     client.Timeout = TimeSpan.FromSeconds(5);
+});
+// ClamAV evidence scanner (spec §11.7) — fail-closed once ClamAv:Enabled=true.
+builder.Services.AddHttpClient<PayGuard.Dispute.Infrastructure.IFileScanner, PayGuard.Dispute.Infrastructure.ClamAvFileScanner>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(15);
 });// SignalR core services must ALWAYS be registered (hubs are mapped unconditionally).
 // Add the Redis backplane only for staging/production horizontal scale.
 var signalRBuilder = builder.Services.AddSignalR();
@@ -324,6 +332,10 @@ builder.Services.AddRateLimiter(options =>
     // Client error reports (mobile) — bounded so a crashed/flaky device can't flood the error pipeline.
     options.AddSlidingWindowLimiter("ErrorReport", opt => { opt.PermitLimit = 30; opt.Window = TimeSpan.FromMinutes(1); opt.SegmentsPerWindow = 4; opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
     options.AddSlidingWindowLimiter("BuyerIdLookup", opt => { opt.PermitLimit = 30; opt.Window = TimeSpan.FromMinutes(1); opt.SegmentsPerWindow = 4; opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
+    // Dispute-specific partitions (§12)
+    options.AddSlidingWindowLimiter("EvidenceUpload", opt => { opt.PermitLimit = 5; opt.Window = TimeSpan.FromMinutes(1); opt.SegmentsPerWindow = 4; opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
+    options.AddSlidingWindowLimiter("ChatMessage", opt => { opt.PermitLimit = 20; opt.Window = TimeSpan.FromMinutes(1); opt.SegmentsPerWindow = 4; opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
+    options.AddFixedWindowLimiter("DisputeOpen", opt => { opt.PermitLimit = 5; opt.Window = TimeSpan.FromHours(1); opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst; opt.QueueLimit = 0; });
 });
 
 var connectionString = builder.Configuration.GetConnectionString("Default")!;
@@ -822,8 +834,6 @@ using (var scope = app.Services.CreateScope())
                 ADD COLUMN IF NOT EXISTS ""CreatedAt"" timestamp with time zone NOT NULL DEFAULT NOW(),
                 ADD COLUMN IF NOT EXISTS ""LastLoginAt"" timestamp with time zone,
                 ADD COLUMN IF NOT EXISTS ""UserType"" integer NOT NULL DEFAULT 0,
-                ADD COLUMN IF NOT EXISTS ""EscrowId"" text,
-                ADD COLUMN IF NOT EXISTS ""BuyerEscrowId"" text,
                 ADD COLUMN IF NOT EXISTS ""NinVerified"" boolean NOT NULL DEFAULT false,
                 ADD COLUMN IF NOT EXISTS ""NinVerificationRef"" text,
                 ADD COLUMN IF NOT EXISTS ""BvnVerified"" boolean NOT NULL DEFAULT false,
@@ -897,6 +907,7 @@ if (!app.Environment.IsDevelopment() && !app.Environment.IsStaging()
     Log.Warning("Mock endpoints (/api/mock, /api/delivery/mock-enter-dtmf) are ENABLED outside Development/Staging (Mock:Enabled=true). Ensure this is intended.");
 app.MapHub<TransactionHub>("/hubs/transaction");
 app.MapHub<NotificationHub>("/hubs/notification");
+app.MapHub<DisputeChatHub>("/hubs/dispute-chat");
 app.MapHealthChecks("/api/health/ready");
 app.MapFallbackToFile("app/index.html");
 

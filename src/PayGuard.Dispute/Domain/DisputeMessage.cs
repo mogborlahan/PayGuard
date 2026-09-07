@@ -14,16 +14,30 @@ public class DisputeMessage : BaseEntity
     /// <summary>True if the sender is an admin (vs. a dispute participant).</summary>
     public bool IsAdminMessage { get; private set; }
 
+    /// <summary>Sender classification: USER, ADMIN or SYSTEM (system lifecycle events).</summary>
+    public string SenderRole { get; private set; }
+
+    /// <summary>True if moderation flagged the message (off-platform contact / profanity).</summary>
+    public bool Flagged { get; private set; }
+
+    /// <summary>Comma-separated moderation reasons, e.g. POSSIBLE_OFF_PLATFORM_CONTACT.</summary>
+    public string? FlaggedReason { get; private set; }
+
     private DisputeMessage()
     {
         Message = string.Empty;
+        SenderRole = "USER";
     }
 
-    public DisputeMessage(Guid disputeId, Guid senderId, string message, bool isAdminMessage = false)
+    public DisputeMessage(Guid disputeId, Guid senderId, string message, bool isAdminMessage = false,
+        string senderRole = "USER", bool flagged = false, string? flaggedReason = null)
     {
         DisputeId = disputeId;
         SenderId = senderId;
         Message = message;
         IsAdminMessage = isAdminMessage;
+        SenderRole = string.IsNullOrWhiteSpace(senderRole) ? "USER" : senderRole;
+        Flagged = flagged;
+        FlaggedReason = flaggedReason;
     }
 }

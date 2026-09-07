@@ -1,5 +1,15 @@
 # PayGuard — Hardened Immutable Audit Trail Architecture
 
+> **IMPLEMENTATION STATUS (2026-09-04):** Implemented. Hash chaining
+> (`audit_logs.PreviousHash`/`RecordHash`, SHA-256), the immudb write path
+> (`ImmuDbAuditService` + `ImmutableAuditOutboxWorker` — verified real, not a stub),
+> PII masking, retention + verifiable export (`AuditExportService`), the
+> `VerifyAuditChain` endpoint, and the scheduled `AuditChainIntegrityWorker` are all
+> in place. Remaining minor deltas: the unified `audit_events` JSONB envelope was
+> deliberately not adopted (hash-chained `audit_logs` + immudb is functionally
+> equivalent) and role-level INSERT-only for `admin.audit_logs` ships as
+> `scripts/admin-audit-append-only.sql` (run at deploy time).
+
 Addendum to `PAYGUARD_UNIFIED_HARDENING_SPEC_v4.md`. This unifies and formalizes something that's been designed piecemeal across earlier sections — the ledger (§5), config change history (§13.2), dispute resolution, buyer-lock reassignment log, and link-access attempts each already needed their own audit record. This document makes that consistent, genuinely immutable, and resolves the one open question from the original system audit: whether the existing ImmuDB integration is real or a stub.
 
 ## 1. Principle

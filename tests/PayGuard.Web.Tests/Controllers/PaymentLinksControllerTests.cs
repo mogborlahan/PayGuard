@@ -101,7 +101,7 @@ public class PaymentLinksControllerTests
             KYCStatus = Shared.Enums.KYCStatus.Verified,
             BvnVerified = true,
             BankAccountNumber = "0123456789",
-            EscrowId = sellerEscrowId,
+            EscrowIdentityId = sellerEscrowId,
             FirstName = "Test",
             LastName = "Seller"
         };
@@ -111,8 +111,7 @@ public class PaymentLinksControllerTests
             KYCStatus = Shared.Enums.KYCStatus.Verified,
             BvnVerified = true,
             BankAccountNumber = "9876543210",
-            EscrowId = buyerEscrowId,
-            BuyerEscrowId = buyerEscrowId,
+            EscrowIdentityId = buyerEscrowId,
             FirstName = "Test",
             LastName = "Buyer"
         };
@@ -315,7 +314,7 @@ public class PaymentLinksControllerTests
         _escrowService.Setup(s => s.CreateTransactionAsync(It.IsAny<CreateTransactionCommand>()))
             .ReturnsAsync(Result.Success(txnResult));
 
-        _paymentLinkService.Setup(s => s.RedeemLinkAsync("token", BuyerUserId, txnResult.Id))
+        _paymentLinkService.Setup(s => s.ClaimLinkAsync("token", BuyerUserId, txnResult.Id))
             .ReturnsAsync(Result.Success(linkResult));
 
         // Act
@@ -347,7 +346,7 @@ public class PaymentLinksControllerTests
         _escrowService.Setup(s => s.CreateTransactionAsync(It.IsAny<CreateTransactionCommand>()))
             .ReturnsAsync(Result.Success(txnResult));
 
-        _paymentLinkService.Setup(s => s.RedeemLinkAsync("token", BuyerUserId, txnResult.Id))
+        _paymentLinkService.Setup(s => s.ClaimLinkAsync("token", BuyerUserId, txnResult.Id))
             .ReturnsAsync(Result.Success(linkResult));
 
         // Set form content type on the request

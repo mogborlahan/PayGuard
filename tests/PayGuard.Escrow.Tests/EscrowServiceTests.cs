@@ -111,7 +111,8 @@ public class EscrowServiceTests
             _settlementService.Object,
             _ruleOverrideService.Object,
             _dbContext,
-            _logger.Object);
+            _logger.Object,
+            null);
     }
 
     // ── Create Transaction ─────────────────────────────────────────────────

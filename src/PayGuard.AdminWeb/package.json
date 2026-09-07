@@ -1,0 +1,25 @@
+{
+  "name": "payguard-admin-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "PayGuard Admin — React/TS rewrite of the vanilla admin SPA (A-series). Served under /admin when Admin:ReactUi is enabled.",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
+    "build": "npm run typecheck && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@microsoft/signalr": "^8.0.7",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.7",
+    "@vitejs/plugin-react": "^6.1.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.2.2"
+  }
+}

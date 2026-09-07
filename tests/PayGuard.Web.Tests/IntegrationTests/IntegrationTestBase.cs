@@ -174,10 +174,15 @@ public abstract class IntegrationTestBase : IClassFixture<CustomWebApplicationFa
     }
 
     /// <summary>
-    /// Idempotently creates an ApplicationUser with the given KYC status and escrow IDs.
+    /// Idempotently creates an ApplicationUser with the given KYC status and escrow identity.
     /// Needed because KYC-gated flows (escrow creation, payment links) require the
     /// TestAuthHandler-fabricated user to actually exist in the InMemory identity store.
     /// </summary>
+    /// <remarks>
+    /// The dual-ID parameters are accepted for caller compatibility and collapsed onto the
+    /// single canonical <c>EscrowIdentityId</c> (spec §2.1 — one escrow identity per user;
+    /// the buyer/seller distinction belongs to the transaction, not the user row).
+    /// </remarks>
     protected async Task EnsureUserAsync(Guid id, string email, string firstName, string lastName,
         KYCStatus kycStatus, string? escrowId = null, string? buyerEscrowId = null)
     {
@@ -194,8 +199,7 @@ public abstract class IntegrationTestBase : IClassFixture<CustomWebApplicationFa
             LastName = lastName,
             EmailConfirmed = true,
             KYCStatus = kycStatus,
-            EscrowId = escrowId,
-            BuyerEscrowId = buyerEscrowId,
+            EscrowIdentityId = escrowId ?? buyerEscrowId,
             CreatedAt = DateTime.UtcNow.AddDays(-60),
             TrustScore = 70
         };

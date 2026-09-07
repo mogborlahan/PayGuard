@@ -292,6 +292,13 @@ public class TransactionsController : BaseController
     [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> Dispute(Guid id, [FromBody] OpenDisputeRequest? request = null)
     {
+        // The buyer's reason is surfaced verbatim to the seller, the admin
+        // mediation workspace and the audit trail — never substitute a generic
+        // placeholder, so the parties and the admin always see why the dispute
+        // was opened and can use it as the conversation starter.
+        if (string.IsNullOrWhiteSpace(request?.Reason))
+            return BadRequest(new ErrorResponse("A reason for the dispute is required", 400));
+
         var userId = GetUserId();
         var disputeId = Guid.NewGuid();
         var command = new DisputeTransactionCommand(id, userId, disputeId);
@@ -307,7 +314,7 @@ public class TransactionsController : BaseController
         // transaction state machine, so a record failure is logged, not fatal.
         try
         {
-            var reason = request?.Reason ?? "Dispute opened by the buyer";
+            var reason = request!.Reason;
             var openResult = await _disputeService.OpenDisputeAsync(
                 new OpenDisputeCommand(id, userId, reason, disputeId));
             if (openResult.IsFailure)

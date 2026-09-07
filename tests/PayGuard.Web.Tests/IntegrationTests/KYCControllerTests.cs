@@ -182,9 +182,10 @@ public class KYCControllerTests : IntegrationTestBase
         // be blocked by escrow-gated flows).
         Assert.NotNull(status);
         Assert.Equal("Verified", status!.KycStatus);
-        Assert.True(status!.HasEscrowId, "Self-heal must mint EscrowId/BuyerEscrowId like the write path");
-        Assert.False(string.IsNullOrWhiteSpace(status!.EscrowId) || string.IsNullOrWhiteSpace(status!.BuyerEscrowId),
-            "Self-healed user must have both escrow IDs");
+        Assert.True(status!.HasEscrowId, "Self-heal must mint the single EscrowIdentityId like the write path");
+        Assert.False(string.IsNullOrWhiteSpace(status!.EscrowId),
+            "Self-healed user must have an escrow identity (spec §2.1)");
+        Assert.True(status!.CredentialVersion >= 1, "Self-healed user must carry an authorization version");
 
         // And the self-heal persisted: the stored status is now Verified, not Pending.
         using (var scope = Factory.Services.CreateScope())
@@ -193,8 +194,8 @@ public class KYCControllerTests : IntegrationTestBase
             var user = await userManager.FindByIdAsync(userId.ToString());
             Assert.NotNull(user);
             Assert.Equal(KYCStatus.Verified, user!.KYCStatus);
-            Assert.False(string.IsNullOrWhiteSpace(user!.EscrowId));
-            Assert.False(string.IsNullOrWhiteSpace(user.BuyerEscrowId));
+            Assert.False(string.IsNullOrWhiteSpace(user!.EscrowIdentityId));
+            Assert.True(user!.CredentialVersion >= 1);
         }
     }
 
@@ -237,5 +238,5 @@ public class KYCControllerTests : IntegrationTestBase
         string KycStatus,
         bool HasEscrowId = false,
         string? EscrowId = null,
-        string? BuyerEscrowId = null);
+        int CredentialVersion = 1);
 }

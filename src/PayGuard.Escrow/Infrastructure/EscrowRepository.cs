@@ -249,14 +249,15 @@ public class EscrowRepository
         long amountKobo,
         Guid actorId,
         string? externalReference = null,
-        string? reason = null)
+        string? reason = null,
+        string? idempotencyKey = null)
     {
         var existingEntries = await GetLedgerEntriesAsync(transactionId);
         var balanceKobo = existingEntries.Sum(e => e.AmountKobo) + amountKobo;
 
         var entry = new LedgerEntry(
             transactionId, entryType, amountKobo, balanceKobo,
-            actorId, externalReference, reason);
+            actorId, externalReference, reason, idempotencyKey);
 
         await AddLedgerEntryAsync(entry);
     }
@@ -271,6 +272,18 @@ public class EscrowRepository
         await _context.LinkAccessAttempts.AddAsync(attempt);
         await _context.SaveChangesAsync();
     }
+
+    /// <summary>
+    /// Counts failed redemption attempts for a token hash within a sliding window
+    /// (spec §6.3). Used to lock out brute-force guessing on OPEN links where no
+    /// identity check backstops a guessed credential.
+    /// </summary>
+    public virtual async Task<int> CountRecentLinkAttemptsAsync(
+        string tokenHash,
+        LinkAccessResult result,
+        DateTime sinceUtc) =>
+        await _context.LinkAccessAttempts
+            .CountAsync(a => a.TokenHash == tokenHash && a.Result == result && a.CreatedAt >= sinceUtc);
 
     /// <summary>
     /// Records a buyer reassignment audit trail entry.

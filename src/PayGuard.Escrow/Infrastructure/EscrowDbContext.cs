@@ -8,6 +8,8 @@ public class EscrowDbContext : DbContext
     public DbSet<Transaction> Transactions => Set<Transaction>();
     public DbSet<TransactionEvent> TransactionEvents => Set<TransactionEvent>();
     public DbSet<LedgerEntry> LedgerEntries => Set<LedgerEntry>();
+    public DbSet<PendingPaymentOperation> PendingPaymentOperations => Set<PendingPaymentOperation>();
+    public DbSet<LedgerReconciliationAnomaly> LedgerReconciliationAnomalies => Set<LedgerReconciliationAnomaly>();
     public DbSet<BuyerReassignment> BuyerReassignments => Set<BuyerReassignment>();
     public DbSet<LinkAccessAttempt> LinkAccessAttempts => Set<LinkAccessAttempt>();
     public DbSet<DeliveryRecord> DeliveryRecords => Set<DeliveryRecord>();
@@ -30,6 +32,7 @@ public class EscrowDbContext : DbContext
             entity.ToTable("transactions");
 
             entity.HasKey(t => t.Id);
+            entity.Property<uint>("xmin").IsRowVersion().HasColumnName("xmin");
             entity.Property(t => t.Reference).HasMaxLength(20).IsRequired();
             entity.HasIndex(t => t.Reference).IsUnique();
             entity.Property(t => t.Amount).HasPrecision(18, 2).IsRequired();
@@ -40,6 +43,10 @@ public class EscrowDbContext : DbContext
             entity.Property(t => t.Status).HasConversion<int>().IsRequired();
             entity.Property(t => t.PayoutTransferRef).HasMaxLength(50);
             entity.Property(t => t.PayoutFailedReason).HasMaxLength(500);
+            // Non-custodial escrow hold (§1, §4.3)
+            entity.Property(t => t.PaymentProviderHoldId).HasMaxLength(100);
+            entity.Property(t => t.BuyerAccountToken).HasMaxLength(200);
+            entity.Property(t => t.SellerAccountToken).HasMaxLength(200);
             entity.HasIndex(t => t.BuyerId);
             entity.HasIndex(t => t.SellerId);
             entity.HasIndex(t => t.Status);
@@ -75,10 +82,42 @@ public class EscrowDbContext : DbContext
             entity.Property(e => e.AmountKobo).IsRequired();
             entity.Property(e => e.BalanceKobo).IsRequired();
             entity.Property(e => e.ExternalReference).HasMaxLength(50);
+            entity.Property(e => e.IdempotencyKey).HasMaxLength(64);
             entity.Property(e => e.Reason).HasMaxLength(500);
             entity.HasIndex(e => e.TransactionId);
             entity.HasIndex(e => e.EntryType);
             entity.HasIndex(e => e.CreatedAt);
+            // De-dup guard for outbox executor writes (spec §3.2/§9). Postgres unique index
+            // permits multiple NULL rows, so legacy entries without a key are unaffected.
+            entity.HasIndex(e => e.IdempotencyKey).IsUnique();
+        });
+
+        builder.Entity<PendingPaymentOperation>(entity =>
+        {
+            entity.ToTable("pending_payment_operations");
+
+            entity.HasKey(o => o.Id);
+            entity.Property(o => o.OpType).HasConversion<int>().IsRequired();
+            entity.Property(o => o.PayloadJson).HasColumnType("jsonb").IsRequired();
+            entity.Property(o => o.IdempotencyKey).HasMaxLength(64).IsRequired();
+            entity.Property(o => o.Status).HasConversion<int>().IsRequired();
+            entity.Property(o => o.ProviderReference).HasMaxLength(100);
+            entity.Property(o => o.LastError).HasMaxLength(1000);
+            entity.HasIndex(o => o.Status);
+            entity.HasIndex(o => o.TransactionId);
+            entity.HasIndex(o => o.IdempotencyKey).IsUnique();
+        });
+
+        builder.Entity<LedgerReconciliationAnomaly>(entity =>
+        {
+            entity.ToTable("ledger_reconciliation_anomalies");
+
+            entity.HasKey(a => a.Id);
+            entity.Property(a => a.AnomalyType).HasMaxLength(60).IsRequired();
+            entity.Property(a => a.Details).HasColumnType("jsonb").IsRequired();
+            entity.HasIndex(a => a.Resolved);
+            entity.HasIndex(a => a.TransactionId);
+            entity.HasIndex(a => a.DisputeId);
         });
 
         // ── Buyer Lock & Public ID Hardening (§7) ─────────────────────

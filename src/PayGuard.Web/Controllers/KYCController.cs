@@ -30,6 +30,7 @@ public class KYCController : BaseController
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly IIdentityVendorAdapter _identityVendor;
     private readonly PiiEncryptionService _piiEncryption;
+    private readonly PayGuard.Payments.Infrastructure.PaymentLinkService _paymentLinkService;
     private readonly ILogger<KYCController> _logger;
 
     public KYCController(
@@ -37,12 +38,14 @@ public class KYCController : BaseController
         UserManager<ApplicationUser> userManager,
         IIdentityVendorAdapter identityVendor,
         PiiEncryptionService piiEncryption,
+        PayGuard.Payments.Infrastructure.PaymentLinkService paymentLinkService,
         ILogger<KYCController> logger)
     {
         _kycService = kycService;
         _userManager = userManager;
         _identityVendor = identityVendor;
         _piiEncryption = piiEncryption;
+        _paymentLinkService = paymentLinkService;
         _logger = logger;
     }
 
@@ -137,8 +140,8 @@ public class KYCController : BaseController
         // account) but whose stored KYCStatus lags must NEVER render "Incomplete": this is
         // the mobile 'loses KYC verification' bug (mobile KYC reads this endpoint while the
         // web profile self-heals). Reuse the write path's TryCompleteKycFromComponents so
-        // the promote also mints EscrowId/BuyerEscrowId — a self-healed user must never end
-        // up "Verified but ID-less" (escrow-gated flows block such users). Admin-granted
+        // the promote also mints the single EscrowIdentityId — a self-healed user must
+        // never end up "Verified but ID-less" (escrow-gated flows block such users). Admin-granted
         // Verified is never demoted. Best-effort persist so a failure can never fail the read.
         if (verificationComplete && user.KYCStatus != KYCStatus.Verified)
         {
@@ -157,8 +160,10 @@ public class KYCController : BaseController
         }
 
         var effectiveKycStatus = user.EffectiveKycStatus;
-        var escrowId = effectiveKycStatus == KYCStatus.Verified ? user.EscrowId : null;
-        var buyerEscrowId = effectiveKycStatus == KYCStatus.Verified ? user.BuyerEscrowId : null;
+        // One logical escrow identity per user (spec §2.1): disclosed only once
+        // verification is complete. buyerEscrowId no longer exists — the role
+        // (buyer/seller) belongs to the transaction, not the user's identity.
+        var escrowId = effectiveKycStatus == KYCStatus.Verified ? user.EscrowIdentityId : null;
 
         return Ok(new
         {
@@ -176,9 +181,9 @@ public class KYCController : BaseController
             trustScore = currentBuyerScore,
             buyerTrustScore = currentBuyerScore,
             kycStatus = effectiveKycStatus.ToString(),
-            hasEscrowId = !string.IsNullOrEmpty(escrowId) || !string.IsNullOrEmpty(buyerEscrowId),
+            hasEscrowId = !string.IsNullOrEmpty(escrowId),
             escrowId = escrowId,
-            buyerEscrowId = buyerEscrowId,
+            credentialVersion = user.CredentialVersion,
             scoring = new
             {
                 ninLiveness = user.NinVerified && user.FaceMatched ? KycScoreCalculator.NinPlusLivenessScore : 0,
@@ -319,8 +324,8 @@ public class KYCController : BaseController
             freshUser.BvnVerificationRef = user.BvnVerificationRef;
             freshUser.FaceMatchRef = user.FaceMatchRef;
             freshUser.KYCStatus = user.KYCStatus;
-            freshUser.EscrowId = user.EscrowId;
-            freshUser.BuyerEscrowId = user.BuyerEscrowId;
+            freshUser.EscrowIdentityId = user.EscrowIdentityId;
+            freshUser.CredentialVersion = user.CredentialVersion;
             freshUser.BankName = user.BankName;
             freshUser.BankAccountNumber = user.BankAccountNumber;
             freshUser.BankAccountName = user.BankAccountName;
@@ -757,7 +762,7 @@ public class KYCController : BaseController
         await _userManager.UpdateAsync(user);
 
         // After bank account is added, check if ALL components are now complete.
-        // If so, auto-promote KYC status and generate EscrowId / BuyerEscrowId.
+        // If so, auto-promote KYC status and generate the single EscrowIdentityId.
         await TryCompleteKycFromComponents(user);
 
         _logger.LogInformation("Bank account verified for user {UserId}: {Bank} {Account} as {Name}",
@@ -775,8 +780,8 @@ public class KYCController : BaseController
             isVerified = true,
             kycStatus = user.KYCStatus.ToString(),
             // Verification is complete now that the bank account is set — IDs may be disclosed
-            escrowId = user.EscrowId,
-            buyerEscrowId = user.BuyerEscrowId
+            escrowId = user.EscrowIdentityId,
+            credentialVersion = user.CredentialVersion
         });
     }
 
@@ -913,31 +918,24 @@ public class KYCController : BaseController
         user.KYCStatus = KYCStatus.Verified;
         await RecalculateTrustScoresAsync(user);
 
-        // Generate seller EscrowId — all users have Seller role from registration
-        if (string.IsNullOrEmpty(user.EscrowId))
+        // Mint the single escrow identity at KYC completion (spec §2.1) — the same
+        // identity serves buyer and seller roles; there is no separate buyer ID.
+        if (string.IsNullOrEmpty(user.EscrowIdentityId))
         {
-            user.EscrowId = EscrowIdGenerator.Generate();
+            user.EscrowIdentityId = EscrowIdGenerator.Generate();
         }
 
-        // Generate BuyerEscrowId — all users are buyers
-        if (string.IsNullOrEmpty(user.BuyerEscrowId))
-        {
-            user.BuyerEscrowId = EscrowIdGenerator.Generate();
-        }
-
-        var escrowId = user.EscrowId;
-        var buyerEscrowId = user.BuyerEscrowId;
+        var escrowIdentityId = user.EscrowIdentityId;
         await UpdateUserWithRetryAsync(user, freshUser =>
         {
             freshUser.KYCStatus = KYCStatus.Verified;
-            freshUser.EscrowId = escrowId;
-            freshUser.BuyerEscrowId = buyerEscrowId;
+            freshUser.EscrowIdentityId = escrowIdentityId;
         });
 
         _logger.LogInformation(
             "KYC auto-completed from component verification for user {UserId}: " +
-            "EscrowId={EscrowId}, BuyerEscrowId={BuyerEscrowId}",
-            user.Id, user.EscrowId, user.BuyerEscrowId);
+            "EscrowIdentityId={EscrowIdentityId}, CredentialVersion={CredentialVersion}",
+            user.Id, user.EscrowIdentityId, user.CredentialVersion);
     }
 
     private async Task AutoPromoteKycIfComplete(Guid userId)
@@ -955,25 +953,17 @@ public class KYCController : BaseController
             user.KYCStatus = KYCStatus.Verified;
             await RecalculateTrustScoresAsync(user);
 
-            // Generate seller EscrowId — all users have Seller role from registration
-            if (string.IsNullOrEmpty(user.EscrowId))
+            // Mint the single escrow identity at KYC completion (spec §2.1).
+            if (string.IsNullOrEmpty(user.EscrowIdentityId))
             {
-                user.EscrowId = EscrowIdGenerator.Generate();
+                user.EscrowIdentityId = EscrowIdGenerator.Generate();
             }
 
-            // Generate BuyerEscrowId — all users are buyers
-            if (string.IsNullOrEmpty(user.BuyerEscrowId))
-            {
-                user.BuyerEscrowId = EscrowIdGenerator.Generate();
-            }
-
-            var escrowId = user.EscrowId;
-            var buyerEscrowId = user.BuyerEscrowId;
+            var escrowIdentityId = user.EscrowIdentityId;
             await UpdateUserWithRetryAsync(user, freshUser =>
             {
                 freshUser.KYCStatus = KYCStatus.Verified;
-                freshUser.EscrowId = escrowId;
-                freshUser.BuyerEscrowId = buyerEscrowId;
+                freshUser.EscrowIdentityId = escrowIdentityId;
             });
         }
     }
@@ -993,8 +983,12 @@ public class KYCController : BaseController
     }
 
     /// <summary>
-    /// Rotates the user's Escrow IDs — generates new EscrowId and BuyerEscrowId,
-    /// replacing the old ones. Both IDs are refreshed simultaneously.
+    /// Emergency credential rotation (EscrowID_Hardening spec §7, §30). Increments the
+    /// user's credentialVersion and revokes every outstanding (active) escrow link the
+    /// user created under an older authorization version. The user's escrow identity
+    /// is stable and does NOT change — a rotation is not a new identity, it invalidates
+    /// the authorization state (link credentials) issued under the old version.
+    /// Historical transactions are untouched (spec §7.4).
     /// </summary>
     [HttpPost("rotate-escrow-id")]
     [ProducesResponseType(200)]
@@ -1006,23 +1000,44 @@ public class KYCController : BaseController
         if (user is null)
             return BadRequest(new ErrorResponse("User not found", 400));
 
-        var oldEscrowId = user.EscrowId;
-        var oldBuyerEscrowId = user.BuyerEscrowId;
+        if (string.IsNullOrEmpty(user.EscrowIdentityId))
+            return BadRequest(new ErrorResponse(
+                "No escrow identity to rotate — complete KYC verification first", 400));
 
-        user.EscrowId = EscrowIdGenerator.Generate();
-        user.BuyerEscrowId = EscrowIdGenerator.Generate();
+        var oldVersion = user.CredentialVersion;
+        var escrowIdentityId = user.EscrowIdentityId;
 
+        // Increment the authorization version. The escrow identity itself is untouched.
+        user.CredentialVersion = oldVersion + 1;
         await _userManager.UpdateAsync(user);
 
+        // Revoke outstanding (active, not yet redeemed/expired/cancelled) escrow links
+        // the user created under the previous authorization version. Best-effort: the
+        // redemption path independently rejects stale-authorization links, so a revoke
+        // failure can never leave a stale link redeemable.
+        var newVersion = user.CredentialVersion;
+        var revokedCount = 0;
+        try
+        {
+            revokedCount = await _paymentLinkService.RevokeOutstandingLinksAsync(userId, newVersion);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex,
+                "Failed to revoke outstanding escrow links during rotation for user {UserId}",
+                userId);
+        }
+
         _logger.LogInformation(
-            "Escrow IDs rotated for user {UserId}: old=({OldEscrowId}, {OldBuyerEscrowId}), new=({NewEscrowId}, {NewBuyerEscrowId})",
-            userId, oldEscrowId, oldBuyerEscrowId, user.EscrowId, user.BuyerEscrowId);
+            "Credential rotation for user {UserId}: version {OldVersion} -> {NewVersion}, " +
+            "escrowIdentityId unchanged ({EscrowIdentityId}), {RevokedCount} outstanding escrow links revoked",
+            userId, oldVersion, newVersion, escrowIdentityId, revokedCount);
 
         return Ok(new
         {
-            message = "Escrow IDs rotated successfully",
-            escrowId = user.EscrowId,
-            buyerEscrowId = user.BuyerEscrowId
+            message = "Credentials rotated successfully. All outstanding escrow links created under the previous authorization version have been revoked.",
+            escrowId = user.EscrowIdentityId,
+            credentialVersion = user.CredentialVersion
         });
     }
 

@@ -24,6 +24,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="PayGuard.Web.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Content Include="prod-ca-2021.crt">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>

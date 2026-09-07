@@ -3,9 +3,10 @@ using PayGuard.Shared.Abstractions;
 namespace PayGuard.Escrow.Domain;
 
 /// <summary>
-/// Records every attempt to access a payment link at /pay/{token} (§4, §7).
-/// Used for fraud detection, rate limiting, and audit trails.
-/// Append-only — never modified after creation.
+/// Records every attempt to access/redeem a payment link at /pay/{token} (§4, §7)
+/// and every failed redemption attempt (spec §28 — failed redemption attempts must
+/// be audited). Used for fraud detection, brute-force lockout on OPEN links (§6.3),
+/// and audit trails. Append-only — never modified after creation.
 /// </summary>
 public class LinkAccessAttempt : BaseEntity
 {
@@ -70,5 +71,12 @@ public enum LinkAccessResult
     AlreadyFunded = 4,
 
     /// <summary>Transaction was cancelled.</summary>
-    Cancelled = 5
+    Cancelled = 5,
+
+    /// <summary>
+    /// A redemption attempt failed (invalid/stale credential, identity mismatch, or
+    /// lost concurrent claim). Tracked for brute-force lockout on OPEN links (spec
+    /// §6.3, §36).
+    /// </summary>
+    FailedRedeem = 6
 }

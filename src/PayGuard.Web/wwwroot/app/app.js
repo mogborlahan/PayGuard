@@ -329,7 +329,7 @@ function statusBadge(s, label) {
     const m = {
         'Released':'green','Verified':'green','Active':'green','Resolved':'green','Funded':'green','Delivered':'green','Dispatched':'green','InTransit':'green','Used':'green',
         'Pending':'yellow','AwaitingFunding':'yellow','InProgress':'yellow','UnderReview':'yellow','Open':'yellow','DispatchPinIssued':'yellow','DispatchCallInProgress':'yellow','DeliveryCallInProgress':'yellow','PayoutInitiated':'yellow','RiderArrived':'yellow',
-        'Cancelled':'red','Refunded':'red','Rejected':'red','Dismissed':'red','Expired':'red','DispatchLocked':'red','DeliveryLocked':'red','DeliveryOverdue':'red','DeliveryDisputed':'red','PayoutFailed':'red','Incomplete':'gray',
+        'Cancelled':'red','Refunded':'red','Rejected':'red','Dismissed':'red','Expired':'red','Revoked':'red','DispatchLocked':'red','DeliveryLocked':'red','DeliveryOverdue':'red','DeliveryDisputed':'red','PayoutFailed':'red','Incomplete':'gray',
         'PayoutSettled':'green',
         'Created':'blue','AwaitingDispatch':'gray','NotSubmitted':'gray',
     };
@@ -421,7 +421,7 @@ async function verifyAndLoad() {
             trustScore: profile.trustScore || 50,
             createdAt: profile.createdAt,
             escrowId: profile.escrowId || null,
-            buyerEscrowId: profile.buyerEscrowId || null,
+            credentialVersion: profile.credentialVersion != null ? profile.credentialVersion : 1,
         };
         renderApp();
     } else {
@@ -554,7 +554,7 @@ async function switchRole() {
                 trustScore: newProfile.trustScore || 50,
                 createdAt: newProfile.createdAt,
                 escrowId: newProfile.escrowId || null,
-                buyerEscrowId: newProfile.buyerEscrowId || null,
+                credentialVersion: newProfile.credentialVersion != null ? newProfile.credentialVersion : 1,
             };
         }
         toast('Switched to '+newRole, 'success');

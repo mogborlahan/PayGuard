@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Moq;
 using PayGuard.Identity.Infrastructure;
 using StackExchange.Redis;
@@ -13,7 +14,7 @@ public class OtpServiceTests
     /// so tests can configure StringGet/Set responses and verify KeyDelete calls on
     /// the SAME mock instance the service actually uses.
     /// </summary>
-    private static (OtpService Service, Mock<IDatabase> Db) CreateService(string? allowMockValidation = null)
+    private static (OtpService Service, Mock<IDatabase> Db) CreateService(string? allowMockValidation = null, bool isProduction = false)
     {
         var redis = new Mock<IConnectionMultiplexer>();
         var db = new Mock<IDatabase>();
@@ -23,7 +24,10 @@ public class OtpServiceTests
         var config = new Mock<IConfiguration>();
         config.Setup(c => c["Otp:AllowMockValidation"]).Returns(allowMockValidation);
 
-        return (new OtpService(redis.Object, config.Object), db);
+        var env = new Mock<IHostEnvironment>();
+        env.Setup(e => e.EnvironmentName).Returns(isProduction ? "Production" : "Development");
+
+        return (new OtpService(redis.Object, config.Object, env.Object), db);
     }
 
     [Fact]
@@ -103,11 +107,29 @@ public class OtpServiceTests
     [Fact]
     public async Task ValidateOtpAsync_AcceptsUniversalMockCode_WhenExplicitlyEnabled()
     {
-        var (service, db) = CreateService(allowMockValidation: "true"); // mock bypass ON
+        var (service, db) = CreateService(allowMockValidation: "true"); // mock bypass ON (non-Production)
 
         var valid = await service.ValidateOtpAsync("verify_email:test@example.com", "1111");
 
         Assert.True(valid);
         db.Verify(d => d.KeyDeleteAsync(It.IsAny<RedisKey>(), It.IsAny<CommandFlags>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData("1111")]
+    [InlineData("111111")]
+    [InlineData("123456")]
+    public async Task ValidateOtpAsync_RejectsUniversalMockCode_InProduction_EvenWhenConfigured(string otp)
+    {
+        // Defense-in-depth: the per-environment gate is dead + unconfigurable in
+        // Production — a misconfigured flag must NOT resurrect the universal code.
+        var (service, db) = CreateService(allowMockValidation: "true", isProduction: true);
+        db.Setup(d => d.StringGetAsync(It.IsAny<RedisKey>(), It.IsAny<CommandFlags>()))
+          .ReturnsAsync(new RedisValue("481516"));
+
+        var valid = await service.ValidateOtpAsync("verify_email:test@example.com", otp);
+
+        Assert.False(valid);
+        db.Verify(d => d.KeyDeleteAsync(It.IsAny<RedisKey>(), It.IsAny<CommandFlags>()), Times.Never);
     }
 }

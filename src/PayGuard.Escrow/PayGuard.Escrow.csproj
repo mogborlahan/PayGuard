@@ -1,6 +1,10 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <InternalsVisibleTo Include="PayGuard.Escrow.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\PayGuard.Shared\PayGuard.Shared.csproj" />
     <ProjectReference Include="..\PayGuard.Notifications\PayGuard.Notifications.csproj" />
     <ProjectReference Include="..\FSharp\PayGuard.EscrowEngine\PayGuard.EscrowEngine.fsproj" />

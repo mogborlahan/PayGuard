@@ -114,6 +114,38 @@ public class AuditExportServiceTests
         Assert.Equal(0, result.TotalRecords);
     }
 
+    [Fact]
+    public async Task VerifyChainAsync_WhenWrittenThroughRepository_IsValid()
+    {
+        // Regression test: AddAuditLogAsync used to persist records without chaining onto
+        // the tail (every record was hashed as if it were first in the chain), so
+        // VerifyChainAsync flagged every record after the first as a mismatch. Records
+        // written through the repository must now chain onto the real tail.
+        using var ctx = CreateDbContext(nameof(VerifyChainAsync_WhenWrittenThroughRepository_IsValid));
+        var repo = CreateRepo(ctx);
+        var adminId = Guid.NewGuid();
+
+        for (var i = 0; i < 3; i++)
+        {
+            await repo.AddAuditLogAsync(new AuditLog(adminId, $"Action-{i}", "Transaction", $"{i}", $"details-{i}"));
+            await Task.Delay(1);
+        }
+
+        var all = await ctx.AuditLogs.OrderBy(l => l.CreatedAt).ThenBy(l => l.Id).ToListAsync();
+        Assert.Equal(3, all.Count);
+        Assert.Null(all[0].PreviousHash);
+        Assert.Equal(all[0].RecordHash, all[1].PreviousHash);
+        Assert.Equal(all[1].RecordHash, all[2].PreviousHash);
+
+        var service = CreateService(repo, signingKey: "test-signing-key-1234567890");
+        var result = await service.VerifyChainAsync();
+
+        Assert.True(result.IsValid);
+        Assert.Equal(3, result.TotalRecords);
+        Assert.Equal(3, result.VerifiedRecords);
+        Assert.Equal(0, result.MismatchedRecords);
+    }
+
     // ── Export + signature round-trip ───────────────────────────────────
 
     [Fact]

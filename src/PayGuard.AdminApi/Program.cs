@@ -112,6 +112,8 @@ builder.Services.AddControllers(options =>
     options.Conventions.Add(new VersionPrefixConvention());
     options.Filters.Add<MustChangePasswordFilter>();
 });
+// Raw HttpClient for the admin evidence-integrity verify endpoint (re-download + re-hash).
+builder.Services.AddHttpClient();
 builder.Services.AddEndpointsApiExplorer();
 if (!builder.Environment.IsProduction())
 {
@@ -231,6 +233,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy("AdminOnly", policy => policy.RequireRole("SuperAdmin", "SupportAgent", "Admin"));
+    options.AddPolicy("SeniorAdminOnly", policy => policy.RequireRole("SuperAdmin"));
     options.AddAdminPermissionPolicies();
 });
 
@@ -340,6 +343,7 @@ builder.Services.AddSingleton<ConfigChangeNotifier>();
 builder.Services.AddHostedService<ConfigChangeListenerService>();
 builder.Services.AddHostedService<AdminSessionRevocationListener>();
 builder.Services.AddHostedService<BreakGlassExpiryService>();
+builder.Services.AddHostedService<AuditChainIntegrityWorker>(); // scheduled audit hash-chain verification (AUDIT_TRAIL_ARCHITECTURE §6)
 builder.Services.AddHostedService<PayGuard.Identity.Infrastructure.SessionExpiryService>();
 
 // Adapter selectors with write delegates
@@ -448,7 +452,6 @@ using (var scope = app.Services.CreateScope())
             await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"BankAccountNumber\" text");
             await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"BankAccountNumberHash\" character varying(64)");
             await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"BankAccountName\" text");
-            await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"BuyerEscrowId\" character varying(9)");
             await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"KybVerified\" boolean NOT NULL DEFAULT false");
             await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"MustChangePassword\" boolean NOT NULL DEFAULT false");
             // Columns added by recent EF migrations (2026-07-21 KYC optimization flags)
@@ -1023,6 +1026,55 @@ using (var scope = app.Services.CreateScope())
         await disputeCtx.Database.ExecuteSqlRawAsync(@"CREATE UNIQUE INDEX IF NOT EXISTS IX_dispute_fault_links_DisputeId ON dispute.dispute_fault_links (""DisputeId"")");
         await disputeCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_dispute_fault_links_UserId ON dispute.dispute_fault_links (""UserId"")");
         await disputeCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_dispute_fault_links_AppliedToScore ON dispute.dispute_fault_links (""AppliedToScore"")");
+
+        // Dispute lifecycle hardening (kept additive — mirrors DisputeLifecycleHardening migration
+        // so a fresh boot works even if the AdminApi starts before the Web container applies it)
+        foreach (var col in new[]
+        {
+            "ALTER TABLE dispute.disputes ADD COLUMN IF NOT EXISTS \"Appealed\" boolean NOT NULL DEFAULT false",
+            "ALTER TABLE dispute.disputes ADD COLUMN IF NOT EXISTS \"AssignedAdminId\" uuid",
+            "ALTER TABLE dispute.disputes ADD COLUMN IF NOT EXISTS \"Escalated\" boolean NOT NULL DEFAULT false",
+            "ALTER TABLE dispute.disputes ADD COLUMN IF NOT EXISTS \"EvidenceDeadline\" timestamp with time zone",
+            "ALTER TABLE dispute.disputes ADD COLUMN IF NOT EXISTS \"EvidenceMerkleRoot\" character varying(64)",
+            "ALTER TABLE dispute.disputes ADD COLUMN IF NOT EXISTS \"ResolutionBuyerBps\" integer",
+            "ALTER TABLE dispute.disputes ADD COLUMN IF NOT EXISTS \"ResolutionSellerBps\" integer",
+            "ALTER TABLE dispute.disputes ADD COLUMN IF NOT EXISTS \"ResolutionType\" integer",
+            "ALTER TABLE dispute.disputes ADD COLUMN IF NOT EXISTS \"SlaDeadline\" timestamp with time zone"
+        })
+        {
+            await disputeCtx.Database.ExecuteSqlRawAsync(col);
+        }
+        await disputeCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE dispute.dispute_evidence ADD COLUMN IF NOT EXISTS ""FileHash"" character varying(64)");
+        await disputeCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE dispute.dispute_evidence ADD COLUMN IF NOT EXISTS ""UpdatedAt"" timestamp with time zone");
+        await disputeCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE dispute.dispute_messages ADD COLUMN IF NOT EXISTS ""IsAdminMessage"" boolean NOT NULL DEFAULT false");
+        await disputeCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE dispute.dispute_messages ADD COLUMN IF NOT EXISTS ""SenderRole"" character varying(16) NOT NULL DEFAULT 'USER'");
+        await disputeCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE dispute.dispute_messages ADD COLUMN IF NOT EXISTS ""Flagged"" boolean NOT NULL DEFAULT false");
+        await disputeCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE dispute.dispute_messages ADD COLUMN IF NOT EXISTS ""FlaggedReason"" character varying(500)");
+        await disputeCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE dispute.dispute_messages ADD COLUMN IF NOT EXISTS ""UpdatedAt"" timestamp with time zone");
+        await disputeCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_dispute_messages_Flagged ON dispute.dispute_messages (""Flagged"")");
+
+        await disputeCtx.Database.ExecuteSqlRawAsync(@"
+            CREATE TABLE IF NOT EXISTS dispute.dispute_rulings (
+                ""Id"" uuid NOT NULL,
+                ""DisputeId"" uuid NOT NULL,
+                ""ProposedBy"" uuid NOT NULL,
+                ""ResolutionType"" integer NOT NULL,
+                ""BuyerBps"" integer,
+                ""SellerBps"" integer,
+                ""Resolution"" character varying(2000) NOT NULL,
+                ""Severity"" integer NOT NULL,
+                ""FaultParty"" integer NOT NULL,
+                ""RubricJson"" character varying(2000),
+                ""AdminNotes"" character varying(2000),
+                ""Status"" integer NOT NULL DEFAULT 0,
+                ""CreatedAt"" timestamp with time zone NOT NULL,
+                ""DecidedBy"" uuid,
+                ""DecidedAt"" timestamp with time zone,
+                PRIMARY KEY (""Id""),
+                CONSTRAINT FK_dispute_rulings_disputes_DisputeId FOREIGN KEY (""DisputeId"") REFERENCES dispute.disputes(""Id"") ON DELETE CASCADE)");
+        await disputeCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_dispute_rulings_DisputeId_Status ON dispute.dispute_rulings (""DisputeId"", ""Status"")");
+        await disputeCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_dispute_rulings_ProposedBy ON dispute.dispute_rulings (""ProposedBy"")");
+
         Log.Information("Dispute tables bootstrapped");
     }
     catch (Exception ex) { Log.Warning(ex, "Could not bootstrap dispute tables"); }
@@ -1065,6 +1117,15 @@ using (var scope = app.Services.CreateScope())
     var configuration = scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>();
     var environment = scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Hosting.IHostEnvironment>();
     await SeedDefaultAdminAsync(userManager, roleManager, configuration, environment);
+
+    // Provision Dispute resolution admin accounts for every user holding a Disputes.Resolve
+    // role, so the DB-enforced dual-control quorum (C3) has valid actors on first boot.
+    try
+    {
+        var disputeRepository = scope.ServiceProvider.GetRequiredService<PayGuard.Dispute.Infrastructure.DisputeRepository>();
+        await SeedAdminAccountsAsync(userManager, disputeRepository);
+    }
+    catch (Exception ex) { Log.Warning(ex, "Could not seed dispute resolution admin accounts"); }
 }
 
 // Middleware pipeline — security headers MUST be before static files
@@ -1074,11 +1135,36 @@ app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseMiddleware<ApiVersioningMiddleware>();
 app.UseMiddleware<SecurityHeadersMiddleware>();
 
+// A-series (React admin rewrite): /admin serves the React/TS shell from
+// wwwroot/admin-react instead of the vanilla SPA. Requests are rewritten to the
+// admin-react folder BEFORE default/static file resolution. Default ON since A12
+// parity is complete (every vanilla SPA section has a React view); set
+// Admin:ReactUi=false to fall back to the vanilla SPA. Requires a local build of
+// src/PayGuard.AdminWeb (npm run build emits into wwwroot/admin-react).
+var reactAdminUi = app.Configuration.GetValue<bool>("Admin:ReactUi", true);
+if (reactAdminUi)
+{
+    app.Use(async (context, next) =>
+    {
+        var path = context.Request.Path.Value ?? string.Empty;
+        if (path == "/admin" || path == "/admin/" || path == "/admin/index.html")
+        {
+            context.Request.Path = "/admin-react/index.html";
+        }
+        else if (path.StartsWith("/admin/", StringComparison.Ordinal))
+        {
+            context.Request.Path = "/admin-react/" + path.Substring("/admin/".Length);
+        }
+        await next();
+    });
+}
+
 // Prevent browser caching of admin SPA pages (headers must be set before
 // UseStaticFiles since it short-circuits the pipeline)
 app.Use(async (context, next) =>
 {
-    if (context.Request.Path == "/admin/index.html" || context.Request.Path == "/" || context.Request.Path == "/admin" || context.Request.Path == "/admin/")
+    var p = context.Request.Path.Value ?? string.Empty;
+    if (p == "/admin/index.html" || p == "/admin-react/index.html" || p == "/" || p == "/admin" || p == "/admin/")
     {
         context.Response.Headers["Cache-Control"] = "no-cache, no-store, must-revalidate";
         context.Response.Headers["Pragma"] = "no-cache";
@@ -1107,7 +1193,7 @@ if (!app.Environment.IsDevelopment() && !app.Environment.IsStaging()
     Log.Warning("Mock endpoints (/api/v1/admin/mock) are ENABLED outside Development/Staging (Mock:Enabled=true). Ensure this is intended.");
 app.MapHub<AdminHub>("/hubs/admin");
 app.MapHealthChecks("/api/health/ready");
-app.MapFallbackToFile("admin/index.html");
+app.MapFallbackToFile(reactAdminUi ? "admin-react/index.html" : "admin/index.html");
 
 static async Task SeedRolesAsync(RoleManager<IdentityRole<Guid>> roleManager)
 {
@@ -1199,6 +1285,42 @@ static async Task SeedDefaultAdminAsync(UserManager<ApplicationUser> userManager
     }
     await userManager.AddToRoleAsync(adminUser, "SuperAdmin");
     Log.Warning("Default SuperAdmin created: {Email}. MustChangePassword is set — the admin must change the bootstrap password on first login.", adminEmail);
+}
+
+// Provisions Dispute resolution admin accounts for every user holding a Disputes.Resolve role
+// (SuperAdmin, SupportAgent, legacy Admin). SuperAdmins are seeded as senior (able to act on
+// escalated/appealed disputes and meet the higher senior quorum); other roles seed as active
+// non-senior. This is the source of truth the dual-control service re-validates against (C3).
+static async Task SeedAdminAccountsAsync(
+    UserManager<ApplicationUser> userManager,
+    PayGuard.Dispute.Infrastructure.DisputeRepository disputeRepository)
+{
+    var byRole = new (string Role, bool Senior)[]
+    {
+        ("SuperAdmin", true),
+        ("SupportAgent", false),
+        ("Admin", false)
+    };
+
+    var senior = new HashSet<Guid>();
+    var all = new HashSet<Guid>();
+    foreach (var (role, isSeniorRole) in byRole)
+    {
+        IList<ApplicationUser> users;
+        try { users = await userManager.GetUsersInRoleAsync(role); }
+        catch (Exception ex) { Log.Warning(ex, "Could not enumerate users in role {Role}", role); continue; }
+        foreach (var user in users)
+        {
+            all.Add(user.Id);
+            if (isSeniorRole)
+                senior.Add(user.Id);
+        }
+    }
+
+    foreach (var adminId in all)
+        await disputeRepository.UpsertAdminAccountAsync(adminId, active: true, isSenior: senior.Contains(adminId));
+
+    Log.Information("Dispute resolution admin accounts seeded for {Count} admins ({Senior} senior)", all.Count, senior.Count);
 }
 
 try

@@ -254,6 +254,7 @@ function renderSidebar() {
         { id: 'kyc', label: 'KYC Reviews', icon: '<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>' },
         { id: 'disputes', label: 'Disputes', icon: '<path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/>' },
         { id: 'payments', label: 'Payments', icon: '<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>' },
+        { id: 'paymentops', label: 'Payment Ops', icon: '<path d="M3 3v18h18"/><path d="M18 9l-5 5-3-3-4 4"/><circle cx="18" cy="9" r="1"/>' },
         { id: 'kyb', label: 'KYB Threshold', icon: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>' },
         { id: 'approvals', label: 'Approvals', icon: '<polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>' },
         { id: 'rules', label: 'Escrow Rules', icon: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="15" x2="15" y2="15"/>' },
@@ -346,6 +347,7 @@ function switchView(view) {
         case 'kyc': loadKyc(); break;
         case 'disputes': loadDisputes(); break;
         case 'payments': loadPayments(); break;
+        case 'paymentops': loadPaymentOps(); break;
         case 'config': loadConfig(); break;
         case 'kyb': loadKybThreshold(); break;
         case 'approvals': loadApprovals(); break;
@@ -425,6 +427,7 @@ function refreshView() {
         case 'kyc': loadKyc(); break;
         case 'disputes': loadDisputes(); break;
         case 'payments': loadPayments(); break;
+        case 'paymentops': loadPaymentOps(); break;
         case 'config': loadConfig(); break;
         case 'kyb': loadKybThreshold(); break;
         case 'approvals': loadApprovals(); break;
@@ -1015,38 +1018,116 @@ async function showUserDetail(id) {
     var modal = document.createElement('div');
     modal.className = 'modal-overlay';
     var currentRoles = (user.roles || []).join(', ');
+    var initials = (escapeHtml((user.firstName || '')[0] || '') + escapeHtml((user.lastName || '')[0] || '')).toUpperCase();
+    var trustColor = user.trustScore ?? null;
+    var trustRingColor = trustColor == null ? 'var(--danger)' : trustColor >= 70 ? 'var(--success)' : trustColor >= 40 ? 'var(--warning)' : 'var(--danger)';
+    var roleChips = (user.roles || []).map(function(r){ return '<span class="user-badge role">' + escapeHtml(r) + '</span>'; }).join('');
+    var statusClass = user.isDisabled ? 'disabled' : 'active';
+    var trustRingOffset = trustColor == null ? 0 : 0;
+    var statusLabel = user.isDisabled ? 'Disabled' : 'Active';
+    function trustRingLabel(v){ if (v == null) return ''; if (v >= 70) return 'Strong'; if (v >= 40) return 'Moderate'; return 'Low'; }
     modal.innerHTML =
-        '<div class="modal" style="max-width:700px">' +
-        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">' +
-        '<div>' +
-        '<h3 style="margin-bottom:4px">' + escapeHtml(user.firstName) + ' ' + escapeHtml(user.lastName) + '</h3>' +
-        '<span class="badge badge-' + (user.isDisabled ? 'red' : 'green') + '">' + (user.isDisabled ? 'Disabled' : 'Active') + '</span>' +
-        '<span class="badge badge-blue" style="margin-left:4px">' + currentRoles + '</span>' +
+        '<div class="modal user-detail-modal">' +
+        '<div class="user-detail-hero">' +
+        '<div class="user-detail-breadcrumb"><a href="#users">Users</a><span class="sep">/</span><span style="color:var(--text-muted)">' + escapeHtml(user.firstName) + ' ' + escapeHtml(user.lastName) + '</span></div>' +
+        '<div class="user-avatar">' + initials + '</div>' +
+        '<div class="user-detail-identity">' +
+        '<h2 class="user-full-name">' + escapeHtml(user.firstName) + ' ' + escapeHtml(user.lastName) + '</h2>' +
+        '<div class="user-meta-row">' +
+        '<span class="text-muted">' + escapeHtml(user.email) + '</span>' +
+        (user.phoneNumber ? '<span class="text-dim"> · ' + escapeHtml(user.phoneNumber) + '</span>' : '') +
+        '</div>' +
+        '<div class="user-badges-row">' +
+        '<span class="user-badge status ' + statusClass + '">' + statusLabel + '</span>' +
+        (roleChips ? '<span class="user-badge role">' + escapeHtml(currentRoles) + '</span>' : '') +
         '</div>' +
         '</div>' +
-        '<div class="stats-grid" style="margin-bottom:16px;grid-template-columns:repeat(auto-fill,minmax(150px,1fr))">' +
-        '<div class="stat-card"><div class="stat-label">Email</div>' + escapeHtml(user.email) + '</div>' +
-        '<div class="stat-card"><div class="stat-label">Phone</div>' + escapeHtml(user.phoneNumber || '-') + '</div>' +
-        '<div class="stat-card"><div class="stat-label">Trust Score</div>' + (user.trustScore ?? 'N/A') + '</div>' +
-        '<div class="stat-card"><div class="stat-label">Joined</div>' + (user.createdAt ? new Date(user.createdAt).toLocaleDateString() : '-') + '</div>' +
-        '<div class="stat-card"><div class="stat-label">Last Login</div>' + (user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString() : 'Never') + '</div>' +
-        '<div class="stat-card"><div class="stat-label">User ID</div><code style="font-size:11px">' + user.id + '</code></div>' +
         '</div>' +
-        '<div style="border-top:1px solid var(--border);padding-top:16px;margin-bottom:16px">' +
-        '<h4 style="margin-bottom:8px">Account Actions</h4>' +
-        '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
-        (user.isDisabled
-            ? '<button class="btn btn-sm btn-primary" onclick="enableUser(\'' + user.id + '\');this.closest(\'.modal-overlay\').remove()">Enable User</button>'
-            : '<button class="btn btn-sm btn-danger" onclick="disableUser(\'' + user.id + '\');this.closest(\'.modal-overlay\').remove()">Disable User</button>') +
-        '<button class="btn btn-sm btn-warning" onclick="updateUserTrustScore(\'' + user.id + '\')">Update Trust Score</button>' +
-        '' +
-        '<button class="btn btn-sm btn-danger" onclick="revokeUserTokens(\'' + user.id + '\')">Revoke Tokens</button>' +
-        '<button class="btn btn-sm btn-danger" onclick="clearUserDevice(\'' + user.id + '\')">Clear Device</button>' +
-        '<button class="btn btn-sm btn-danger" onclick="deleteUser(\'' + user.id + '\')">Delete User</button>' +
+        '<div class="user-detail-grid">' +
+        '<div class="user-detail-side">' +
+        '<div class="user-trust-block">' +
+        '<div class="detail-block-title">Trust Score</div>' +
+        '<div class="user-trust-ring" style="--trust: ' + (trustColor ?? 0) + '; --trust-color: ' + trustRingColor + '">' +
+        '<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="42" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="10"/><circle class="user-trust-ring-fill" cx="50" cy="50" r="42" fill="none" stroke="var(--trust-color)" stroke-width="10" stroke-linecap="round" stroke-dasharray="263.89" stroke-dashoffset="' + (trustColor == null ? 263.89 : (263.89 * (1 - (trustColor / 100))) + '" /></svg>' +
+        '<div class="user-trust-ring-score">' + (trustColor == null ? '—' : trustColor) + '</div>' +
+        '</div>' +
+        '<div class="user-trust-meta">' +
+        '<span class="trust-label">Base Score</span>' +
+        (trustColor == null ? '<span class="text-dim">Not assessed</span>' : '<span style="color:' + trustRingColor + ';font-weight:600">' + trustRingLabel(trustColor) + '</span>') +
+        '</div>' +
+        '</div>' +
+        '<div class="detail-block">' +
+        '<div class="detail-block-title">Account Details</div>' +
+        '<div class="detail-sidebar">' +
+        '<div class="detail-item">' +
+        '<label class="detail-label">User ID</label>' +
+        '<span class="detail-value"><code style="font-size:11px;word-break:break-all">' + user.id + '</code></span>' +
+        '</div>' +
+        '<div class="detail-item">' +
+        '<label class="detail-label">Registered</label>' +
+        '<span class="detail-value">' + (user.createdAt ? new Date(user.createdAt).toLocaleDateString() : '-') + '</span>' +
+        '</div>' +
+        '<div class="detail-item">' +
+        '<label class="detail-label">Last Login</label>' +
+        '<span class="detail-value">' + (user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString() : 'Never') + '</span>' +
+        '</div>' +
+        '<div class="detail-item">' +
+        '<label class="detail-label">Phone</label>' +
+        '<span class="detail-value">' + (user.phoneNumber ? escapeHtml(user.phoneNumber) : '<span class="text-dim">Not set</span>') + '</span>' +
+        '</div>' +
+        '</div>' +
+        '<div class="detail-block" style="margin-top:16px">' +
+        '<div class="detail-block-title">KYC Status</div>' +
+        '<div class="kyc-status-block">' +
+        '<span class="usr-badge badge-' + (user.kycStatus === 'Verified' ? 'green' : user.kycStatus === 'Pending' ? 'yellow' : user.kycStatus === 'Rejected' ? 'red' : 'gray') + '">' + escapeHtml(user.kycStatus) + '</span>' +
+        '<span class="usr-desc">' + escapeHtml(user.kycStatusDescription || KYCDescription(user.kycStatus)) + '</span>' +
+        '</div>' +
+        '</div>' +
+        '</div>' +
+        '<div class="user-detail-side user-detail-actions">' +
+        '<div class="detail-block">' +
+        '<div class="detail-block-title">Account Actions</div>' +
+        '<div class="action-list">' +
+        '<button class="action-btn action-row" data-action="enable" ' + (user.isDisabled ? '' : 'disabled') + '>' +
+        '<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg><span>Enable</span>' +
+        '</button>' +
+        '<button class="action-btn action-row" data-action="disable" ' + (user.isDisabled ? 'disabled' : '') + '>' +
+        '<svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg><span>Disable</span>' +
+        '</button>' +
+        '<button class="action-btn action-row" data-action="update-trust">' +
+        '<svg viewBox="0 0 24 24"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg><span>Update Trust Score</span>' +
+        '</button>' +
+        '<button class="action-btn action-row" data-action="reset-password">' +
+        '<svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span>Reset Password</span>' +
+        '</button>' +
+        '<button class="action-btn action-row" data-action="force-rekyc">' +
+        '<svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg><span>Force Re-KYC</span>' +
+        '</button>' +
+        '<button class="action-btn action-row" data-action="revoke">' +
+        '<svg viewBox="0 0 24 24"><path d="M1 4v6h6"/><path d="M3.5 15.5A8.5 8.5 0 1 0 6 8"/></svg><span>Revoke Tokens</span>' +
+        '</button>' +
+        '<button class="action-btn action-row" data-action="device">' +
+        '<svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg><span>Clear Device</span>' +
+        '</button>' +
+        '<button class="action-btn action-row action-btn-danger" data-action="delete">' +
+        '<svg viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg><span>Delete User</span>' +
+        '</button>' +
+        '<button class="action-btn action-row" data-action="export-profile">' +
+        '<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>Export Profile JSON</span>' +
+        '</button>' +
+        '</div>' +
+        '<div class="action-subtext">' +
+        '<span class="trust-chip">Trust ' + (user.trustScore ?? '—') + ' · KYC ' + escapeHtml(user.kycStatus) + '</span>' +
+        '</div>' +
+        '</div>' +
+        '<div class="user-meta-footer">' +
+        '<span>Created</span><span style="font-weight:500">' + (user.createdAt || '—') + '</span>' +
+        '<span>Last Modified</span><span style="font-weight:500">' + (user.updatedAt || user.lastLoginAt || '—') + '</span>' +
+        '</div>' +
         '</div>' +
         '</div>' +
         '<div class="modal-actions">' +
-        '<button class="btn btn-outline" onclick="this.closest(\'.modal-overlay\').remove()">Close</button>' +
+        '<button class="btn btn-outline">Close</button>' +
         '</div>' +
         '</div>';
     document.body.appendChild(modal);
@@ -1063,6 +1144,18 @@ async function enableUser(id) {
     await apiPost(`/users/${id}/enable`);
     toast('User enabled', 'success');
     if (state.view === 'teams') { loadTeams(); } else { loadAppUsers(); }
+}
+
+// ── KYC helper ────────────────────────────────────
+function KYCDescription(status) {
+    switch ((status || '').toString()) {
+        case 'Verified': return 'Identity fully verified by KYC components.';
+        case 'Pending': return 'KYC components in progress — not yet verified.';
+        case 'Rejected': return 'KYC verification rejected by reviewer.';
+        case 'Expired': return 'KYC components expired and require renewal.';
+        case 'Revoked': return 'KYC verification was revoked.';
+        default: return 'No KYC status recorded.';
+    }
 }
 
 // ── User Sessions ────────────────────────────────────
@@ -1475,9 +1568,19 @@ async function rejectKyc(id) {
 const DISPUTE_STATUS_META = {
     Open: { label: 'Open', color: 'red' },
     UnderReview: { label: 'Under Review', color: 'yellow' },
+    Escalated: { label: 'Escalated', color: 'purple' },
     Resolved: { label: 'Resolved', color: 'green' },
-    Dismissed: { label: 'Dismissed', color: 'gray' }
+    Dismissed: { label: 'Dismissed', color: 'gray' },
+    Finalized: { label: 'Finalized', color: 'blue' }
 };
+
+const DISPUTE_RESOLUTION_LABELS = {
+    BuyerFull: 'Full refund to buyer',
+    SellerFull: 'Full release to seller',
+    Split: 'Split between buyer and seller'
+};
+
+function disputeResolutionLabel(r) { return DISPUTE_RESOLUTION_LABELS[r] || r || '-'; }
 
 const DISPUTE_SEVERITY_LABELS = {
     MinorQualityComplaint: 'Minor quality complaint',
@@ -1510,21 +1613,35 @@ function disputeAge(d) {
     return `${days}d ago`;
 }
 
+function deadlineChip(label, dt) {
+    if (!dt) return '';
+    const ms = new Date(dt).getTime() - Date.now();
+    const overdue = ms < 0;
+    const mins = Math.floor(Math.abs(ms) / 60000);
+    const text = overdue ? 'overdue' :
+        mins < 60 ? `${mins}m left` :
+        mins < 1440 ? `${Math.floor(mins / 60)}h left` : `${Math.floor(mins / 1440)}d left`;
+    const color = overdue ? '#ef4444' : (mins < 1440 ? '#f59e0b' : 'var(--text-muted)');
+    return `<span style="font-size:11.5px;font-weight:600;padding:3px 10px;border-radius:20px;border:1px solid ${color};color:${color}" title="${label}: ${new Date(dt).toLocaleString()}">${label} · ${text}</span>`;
+}
+
 async function loadDisputes() {
     const main = document.getElementById('mainContent');
     main.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
 
-    const filter = state.disputeStatusFilter || 'Open,UnderReview';
+    const filter = state.disputeStatusFilter || 'Open,UnderReview,Escalated';
     const statusParam = (filter === 'All') ? '' : `?status=${encodeURIComponent(filter)}`;
     const disputes = await apiGet(`/disputes${statusParam}`);
     if (!disputes) { main.innerHTML = '<p>Failed to load disputes</p>'; return; }
 
     const filterOptions = [
-        { value: 'Open,UnderReview', label: 'Open + Under Review' },
+        { value: 'Open,UnderReview,Escalated', label: 'Active (Open + Review + Escalated)' },
         { value: 'Open', label: 'Open' },
         { value: 'UnderReview', label: 'Under Review' },
+        { value: 'Escalated', label: 'Escalated' },
         { value: 'Resolved', label: 'Resolved' },
         { value: 'Dismissed', label: 'Dismissed' },
+        { value: 'Finalized', label: 'Finalized' },
         { value: 'All', label: 'All statuses' }
     ];
 
@@ -1543,9 +1660,10 @@ async function loadDisputes() {
     }
 
     const rows = disputes.map(d => {
-        const active = d.status === 'Open' || d.status === 'UnderReview';
+        const active = ['Open', 'UnderReview', 'Escalated'].includes(d.status);
         const reason = (d.reason || '').replace(/\s+/g, ' ').trim();
         const truncated = reason.length > 90 ? reason.slice(0, 90) + '…' : reason;
+        const sig = (d.severity ? `<span style="margin-left:6px">${disputeSeverityLabel(d.severity)}</span>` : '');
         return `
         <tr style="cursor:pointer" onclick="openDisputeWorkspace('${d.id}')" title="Open mediation workspace">
             <td style="white-space:nowrap"><code style="font-size:11px">${escapeHtml(d.transactionReference)}</code></td>
@@ -1561,7 +1679,7 @@ async function loadDisputes() {
 
     main.innerHTML = `
         <div class="section-header"><h2>Disputes</h2>
-            <p class="section-subtitle">Review the escrow, evidence and conversation, then mediate — resolve with a fault decision or dismiss.</p>
+            <p class="section-subtitle">Review the escrow, evidence and conversation, then mediate — propose a ruling (moves the escrow), escalate or dismiss.</p>
         </div>
         ${filterBar}
         <div class="table-container">
@@ -1579,6 +1697,9 @@ function applyDisputeFilter() {
 
 function shortId(id) { return id ? String(id).slice(0, 8) : '-'; }
 
+// Senior tier = SuperAdmin role (matches the SeniorAdminOnly authorization policy).
+function isSeniorAdmin() { return (state.user?.roles || []).includes('SuperAdmin'); }
+
 // ── Dispute mediation workspace ──────────────────────
 async function openDisputeWorkspace(id) {
     if (document.getElementById('disputeWorkspaceModal')) return;
@@ -1593,13 +1714,22 @@ async function openDisputeWorkspace(id) {
                     <h3 style="margin:0">Dispute Mediation</h3>
                     <span id="disputeWsStatus"></span>
                 </div>
-                <button class="close-btn" onclick="this.closest('.modal-overlay').remove()" title="Close">×</button>
+                <button class="close-btn" onclick="closeDisputeWorkspaceModal()" title="Close">×</button>
             </div>
             <div id="disputeWorkspaceBody" style="flex:1;overflow-y:auto;padding:20px 22px"><div class="loading"><div class="spinner"></div></div></div>
         </div>`;
     document.body.appendChild(modal);
-    modal.addEventListener('click', e => { if (e.target === modal) modal.remove(); });
+    modal.addEventListener('click', e => { if (e.target === modal) closeDisputeWorkspaceModal(); });
     await refreshDisputeWorkspace(id);
+    // R6: live conversation — join the dispute group on the chat hub.
+    joinDisputeLive(id);
+}
+
+// R6: closes the mediation workspace and leaves the live chat group.
+function closeDisputeWorkspaceModal() {
+    leaveDisputeLive();
+    const modal = document.getElementById('disputeWorkspaceModal');
+    if (modal) modal.remove();
 }
 
 async function refreshDisputeWorkspace(id) {
@@ -1610,8 +1740,11 @@ async function refreshDisputeWorkspace(id) {
         if (body) body.innerHTML = '<p>Failed to load dispute</p>';
         return;
     }
+    state.openDisputeId = id;
     if (statusEl) statusEl.innerHTML = disputeStatusBadge(d.status);
     body.innerHTML = renderDisputeWorkspace(d);
+    // R1: broadcast admin typing to the parties (throttled) — only while live.
+    attachWorkspaceTyping();
 }
 
 function wsSection(title, inner) {
@@ -1629,26 +1762,86 @@ function wsFieldRow(label, valueHtml) {
 
 function renderDisputeWorkspace(d) {
     const txn = d.transaction;
-    const active = d.status === 'Open' || d.status === 'UnderReview';
-    const terminal = d.status === 'Resolved' || d.status === 'Dismissed';
+    const active = ['Open', 'UnderReview', 'Escalated'].includes(d.status);
+    const terminal = ['Resolved', 'Dismissed', 'Finalized'].includes(d.status);
 
     // ── header summary ──
     let html = `<div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:4px">` +
         `<div style="flex:1;min-width:220px">` +
-        `<div style="font-size:15px;font-weight:700;margin-bottom:2px">${escapeHtml(d.transactionReference)} <span style="font-weight:500;color:var(--text-muted)">· dispute ${shortId(d.id)}</span></div>` +
+        `<div style="font-size:15px;font-weight:700;margin-bottom:2px">${escapeHtml(d.transactionReference)} <span style="font-weight:500;color:var(--text-muted)">· dispute ${shortId(d.id)}</span>` +
+        (d.escalated ? ` <span class="badge badge-purple">Escalated</span>` : '') +
+        (d.appealed ? ` <span class="badge badge-purple">Appealed</span>` : '') +
+        `</div>` +
         `<div class="text-muted" style="font-size:12px">Opened ${new Date(d.createdAt).toLocaleString()} by <strong>${escapeHtml(d.openedByName || shortId(d.openedBy))}</strong>${d.openedByEmail ? ` (${escapeHtml(d.openedByEmail)})` : ''} · ${disputeAge(d.createdAt)}</div>` +
         `</div>` +
         (active ? `<div style="display:flex;gap:8px;align-items:flex-start">` +
-            (d.status === 'Open' ? `<button class="btn btn-sm btn-warning" onclick="openEscalateDisputeModal('${d.id}')">Escalate</button>` : '') +
-            `<button class="btn btn-sm btn-primary" onclick="openResolveDisputeModal('${d.id}')">Resolve</button>` +
+            (!d.escalated && (d.status === 'Open' || d.status === 'UnderReview') ? `<button class="btn btn-sm btn-warning" onclick="openEscalateDisputeModal('${d.id}')">Escalate · senior review</button>` : '') +
+            ((!d.escalated || isSeniorAdmin()) ? `<button class="btn btn-sm btn-primary" onclick="openRuleDisputeModal('${d.id}')">Rule · move escrow</button>` : '') +
             `<button class="btn btn-sm btn-danger" onclick="openDismissDisputeModal('${d.id}')">Dismiss</button>` +
+            `<button class="btn btn-sm btn-outline" onclick="openAssignDisputeModal('${d.id}')">Assign</button>` +
+            `</div>` : '') +
+        (d.escalated && active && !isSeniorAdmin()
+            ? `<div style="margin:8px 0 4px;padding:8px 12px;border-radius:8px;background:rgba(168,85,247,0.08);border:1px solid rgba(168,85,247,0.4);font-size:12.5px"><strong style="color:#a78bfa">Senior review tier.</strong> This dispute is escalated — its ruling is final and only a senior admin (SuperAdmin) can rule on or approve it. You can still assign, dismiss and post messages.</div>`
+            : '') +
+        (terminal ? `<div style="display:flex;gap:8px;align-items:flex-start">` +
+            `<button class="btn btn-sm btn-outline" onclick="openDisputeAudit('${d.id}')">Audit trail</button>` +
+            (['Resolved', 'Finalized'].includes(d.status) ? `<button class="btn btn-sm btn-warning" onclick="openSettleBondModal('${d.id}')">Settle bond</button>` : '') +
+            `</div>` : '') +
+        (active ? `<div style="display:flex;gap:8px;align-items:flex-start;margin-left:auto">` +
+            `<button class="btn btn-sm btn-outline" onclick="openDisputeAudit('${d.id}')">Audit trail</button>` +
             `</div>` : '') +
         `</div>`;
 
-    // ── outcome (resolved/dismissed) ──
+    // ── deadlines ──
+    const deadlineChips = [];
+    if (d.evidenceDeadline) deadlineChips.push(deadlineChip('Evidence due', d.evidenceDeadline));
+    if (d.slaDeadline) deadlineChips.push(deadlineChip('SLA ruling due', d.slaDeadline));
+    if (deadlineChips.length) {
+        html += `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 4px">${deadlineChips.join('')}</div>`;
+    }
+
+    // ── risk flags ──
+    if (d.riskFlags && d.riskFlags.length) {
+        html += `<div style="padding:10px 14px;border-radius:10px;background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.35);margin:10px 0 4px">` +
+            `<div style="font-weight:700;font-size:12px;color:#ef4444;margin-bottom:4px">⚠ Risk signals — weigh these before ruling</div>` +
+            d.riskFlags.map(f => `<div style="font-size:12.5px;color:var(--text);padding:2px 0">• ${escapeHtml(f)}</div>`).join('') +
+            `</div>`;
+    }
+
+    // ── pending ruling (dual control) ──
+    if (d.pendingRuling) {
+        const pr = d.pendingRuling;
+        html += `<div style="padding:12px 14px;border-radius:10px;background:rgba(245,158,11,0.09);border:1px solid rgba(245,158,11,0.4);margin:10px 0 4px">` +
+            `<div style="font-weight:700;font-size:12.5px;margin-bottom:2px">⏳ Ruling proposed — ${pr.approvalCount}/${pr.requiredApprovals} approvals recorded (${Math.max(0, pr.requiredApprovals - pr.approvalCount)} more needed)</div>` +
+            `<div style="font-size:12.5px;color:var(--text);padding:2px 0">` +
+            `<strong>${escapeHtml(disputeResolutionLabel(pr.resolutionType))}</strong>` +
+            (pr.buyerBps != null ? ` — buyer ${(pr.buyerBps / 100).toFixed(1)}% · seller ${(pr.sellerBps / 100).toFixed(1)}%` : '') +
+            ` · fault: ${escapeHtml(disputeFaultLabel(pr.faultParty))}` +
+            (pr.severity ? ` · severity: ${escapeHtml(disputeSeverityLabel(pr.severity))}` : '') +
+            `</div>` +
+            `<div style="font-size:12.5px;color:var(--text);padding:2px 0">${escapeHtml(pr.resolution)}</div>` +
+            `<div class="text-muted" style="font-size:11.5px;padding:2px 0">Proposed ${pr.createdAt ? new Date(pr.createdAt).toLocaleString() : ''}${pr.isMine ? ' — by you' : ''}</div>` +
+            `<div style="display:flex;gap:8px;margin-top:8px">` +
+            (pr.isMine
+                ? `<button class="btn btn-sm btn-outline" onclick="rejectRuling('${pr.id}')">Withdraw proposal</button>`
+                : d.escalated && !isSeniorAdmin()
+                    ? `<span class="text-muted" style="font-size:12px;padding:6px 0">⏳ Awaiting a senior admin (SuperAdmin) to approve — escalated rulings are senior-only.</span>`
+                    : `<button class="btn btn-sm btn-primary" onclick="confirmRuling('${pr.id}')">Confirm ruling (approval ${pr.approvalCount + 1} of ${pr.requiredApprovals})</button>
+                   <button class="btn btn-sm btn-outline" onclick="rejectRuling('${pr.id}')">Reject</button>`
+            ) +
+            `</div></div>`;
+    }
+
+    // ── outcome (resolved/dismissed/finalized) ──
     if (terminal) {
-        html += `<div style="padding:12px 14px;border-radius:10px;background:${d.status === 'Resolved' ? 'rgba(16,185,129,0.08)' : 'rgba(148,163,184,0.08)'};border:1px solid var(--border);margin:10px 0 18px">` +
-            `<div style="font-weight:700;font-size:13px;margin-bottom:6px">${d.status === 'Resolved' ? 'Resolution' : 'Dismissal'}</div>` +
+        const rulingLine = d.resolutionType
+            ? wsFieldRow('Ruling', `<strong>${escapeHtml(disputeResolutionLabel(d.resolutionType))}</strong>` +
+                (d.resolutionBuyerBps != null
+                    ? ` — buyer ${(d.resolutionBuyerBps / 100).toFixed(1)}% · seller ${(d.resolutionSellerBps / 100).toFixed(1)}%` : ''))
+            : '';
+        html += `<div style="padding:12px 14px;border-radius:10px;background:${d.status === 'Resolved' || d.status === 'Finalized' ? 'rgba(16,185,129,0.08)' : 'rgba(148,163,184,0.08)'};border:1px solid var(--border);margin:10px 0 18px">` +
+            `<div style="font-weight:700;font-size:13px;margin-bottom:6px">${d.status === 'Resolved' || d.status === 'Finalized' ? 'Resolution' : 'Dismissal'}</div>` +
+            rulingLine +
             wsFieldRow('Decision', escapeHtml(d.resolution)) +
             (d.severity ? wsFieldRow('Severity', escapeHtml(disputeSeverityLabel(d.severity))) : '') +
             (d.faultParty ? wsFieldRow('Fault', escapeHtml(disputeFaultLabel(d.faultParty))) : '') +
@@ -1690,14 +1883,23 @@ function renderDisputeWorkspace(d) {
 
     // ── evidence ──
     const evidence = (d.evidence || []);
-    html += wsSection(`Evidence (${evidence.length})`,
+    html += wsSection(`Evidence (${evidence.length})${d.evidenceMerkleRoot ? ` · merkle ${escapeHtml(shortId(d.evidenceMerkleRoot))}` : ''}`,
         evidence.length === 0
             ? `<p class="text-muted" style="font-size:13px">No evidence has been submitted. Ask the parties to upload proof in the conversation below.</p>`
-            : evidence.map(ev => `<div style="display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;margin-bottom:6px;background:var(--bg-card)">` +
-                `<div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:500">${escapeHtml(ev.description || 'Evidence file')}</div>` +
-                `<div class="text-muted" style="font-size:11px">Uploaded ${ev.uploadedAt ? new Date(ev.uploadedAt).toLocaleString() : '-'} · ${shortId(ev.id)}</div></div>` +
-                `<a class="btn btn-sm btn-outline" href="${escapeHtml(ev.fileUrl)}" target="_blank" rel="noopener noreferrer">Open file</a>` +
-                `</div>`).join(''));
+            : `<div style="display:flex;gap:10px;flex-wrap:wrap">` + evidence.map(ev => {
+                const by = ev.uploadedBy === d.openedBy ? `opened by ${escapeHtml(d.openedByName || shortId(d.openedBy))}` : 'submitted by the other party';
+                const hashLine = ev.fileHash
+                    ? `<div class="text-muted" style="font-size:10.5px;font-family:monospace;margin-top:3px;word-break:break-all">sha256 ${escapeHtml(ev.fileHash.slice(0, 32))}…</div>`
+                    : `<div class="text-muted" style="font-size:10.5px;margin-top:3px">no content hash recorded</div>`;
+                return `<div style="flex:1;min-width:220px;padding:9px 11px;border:1px solid var(--border);border-radius:8px;background:var(--bg-card)">` +
+                    `<div style="font-size:13px;font-weight:500">${escapeHtml(ev.description || 'Evidence file')}</div>` +
+                    `<div class="text-muted" style="font-size:11px">${by} · ${ev.uploadedAt ? new Date(ev.uploadedAt).toLocaleString() : '-'}</div>` +
+                    hashLine +
+                    `<div style="display:flex;gap:6px;margin-top:6px"><a class="btn btn-sm btn-outline" href="${escapeHtml(ev.fileUrl)}" target="_blank" rel="noopener noreferrer">Open file</a>` +
+                    `<button class="btn btn-sm btn-outline" onclick="verifyEvidence('${d.id}','${ev.id}')">Verify hash</button></div>` +
+                    `<div id="evVerify_${ev.id}"></div>` +
+                    `</div>`;
+            }).join('') + `</div>`);
 
     // ── conversation ──
     const messages = (d.messages || []);
@@ -1729,69 +1931,490 @@ async function sendDisputeMessage(id) {
     const box = document.getElementById('disputeReplyText');
     const msg = (box?.value || '').trim();
     if (!msg) { toast('Type a message first', 'warning'); return; }
+    // R6: when the live hub is connected, send through it so the parties see the message
+    // instantly (the echo is re-appended below by the NewMessage handler). REST is fallback.
+    if (disputeChat.live && disputeChat.hub && disputeChat.hub.state === signalR.HubConnectionState.Connected) {
+        try {
+            await disputeChat.hub.invoke('SendMessage', id, msg);
+            box.value = '';
+            return;
+        } catch (e) {
+            toast('Live send failed — retrying over REST.', 'warning');
+        }
+    }
     // The AdminApi binds these positional-record DTOs case-sensitively, so payload keys must be PascalCase.
     const res = await apiPost(`/disputes/${id}/messages`, { Message: msg });
     if (res) { toast('Message sent to the parties', 'success'); await refreshDisputeWorkspace(id); }
 }
 
-// ── Resolve modal ────────────────────────────────────
-function openResolveDisputeModal(id) {
+// ── R6: Live dispute conversation (SignalR /hubs/dispute-chat) ────────
+// Connects the mediation workspace to the real-time hub on the PayGuard Web API so new
+// messages, typing and chat locks appear without a manual refresh. Every path degrades to
+// REST (refreshDisputeWorkspace) when the hub is unreachable, so chat never breaks.
+const disputeChat = {
+    hub: null,       // HubConnection (one per SPA session)
+    disputeId: null, // dispute group this SPA is currently joined to
+    live: false,     // hub connected AND joined to the dispute
+    typingTimer: null,
+};
+
+function disputeHubBaseUrl() {
+    if (window.PG_WEB_ORIGIN) return String(window.PG_WEB_ORIGIN).replace(/\/+$/, '');
+    // Local docker-compose layout: web API = :5001, admin API = :5002 — the
+    // /hubs/dispute-chat path only lives on the Web API. Behind any gateway in
+    // production the two share one origin, so location.origin is correct there.
+    const isLocal = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+    if (isLocal && location.port === '5002') return `${location.protocol}//${location.hostname}:5001`;
+    return location.origin;
+}
+
+function disputeHubAvailable() { return typeof signalR !== 'undefined' && !!signalR.HubConnectionBuilder; }
+
+async function ensureDisputeChatHub() {
+    if (!disputeHubAvailable()) return null;
+    if (disputeChat.hub) return disputeChat.hub;
+
+    const hub = new signalR.HubConnectionBuilder()
+        .withUrl(`${disputeHubBaseUrl()}/hubs/dispute-chat`, {
+            accessTokenFactory: () => state.token,
+        })
+        .withAutomaticReconnect([0, 2000, 5000, 10000, 30000])
+        .configureLogging(signalR.LogLevel.Warning)
+        .build();
+
+    hub.on('NewMessage', m => onLiveNewMessage(m));
+    hub.on('userTyping', t => onLiveTyping(t));
+    hub.on('chat:locked', l => onLiveLocked(l));
+    hub.on('messageFlagged', f => onLiveFlagged(f));
+    hub.on('Error', err => { if (err) toast(String(err), 'error'); });
+
+    hub.onreconnected(async () => {
+        if (disputeChat.disputeId) {
+            try {
+                await hub.invoke('JoinDisputeGroup', disputeChat.disputeId);
+                disputeChat.live = true;
+            } catch { disputeChat.live = false; }
+        }
+    });
+    hub.onclose(() => { disputeChat.live = false; });
+
+    disputeChat.hub = hub;
+    try { await hub.start(); } catch { /* REST fallback — auto-reconnect retries */ }
+    return hub;
+}
+
+async function joinDisputeLive(id) {
+    if (disputeChat.disputeId && disputeChat.disputeId !== id) {
+        await leaveDisputeGroup(disputeChat.disputeId);
+    }
+    disputeChat.disputeId = id;
+    const hub = await ensureDisputeChatHub();
+    if (!hub || !disputeHubAvailable() || hub.state !== signalR.HubConnectionState.Connected) {
+        disputeChat.live = false;
+        return;
+    }
+    try { await hub.invoke('JoinDisputeGroup', id); disputeChat.live = true; }
+    catch { disputeChat.live = false; }
+}
+
+async function leaveDisputeGroup(id) {
+    const hub = disputeChat.hub;
+    if (hub && disputeHubAvailable() && hub.state === signalR.HubConnectionState.Connected) {
+        try { await hub.invoke('LeaveDisputeGroup', id); } catch { /* best-effort */ }
+    }
+}
+
+function leaveDisputeLive() {
+    const id = disputeChat.disputeId;
+    disputeChat.disputeId = null;
+    disputeChat.live = false;
+    if (id) leaveDisputeGroup(id);
+    if (disputeChat.typingTimer) { clearTimeout(disputeChat.typingTimer); disputeChat.typingTimer = null; }
+}
+
+// Workspace thread container, but only when the modal still shows THIS dispute.
+function liveThread() {
+    if (!disputeChat.disputeId || !document.getElementById('disputeWorkspaceModal')) return null;
+    return document.getElementById('disputeThread');
+}
+
+function liveMsg(m) { // normalise camelCase (SignalR default) + PascalCase defensively
+    return {
+        id: m.id ?? m.Id,
+        senderId: m.senderId ?? m.SenderId,
+        message: m.message ?? m.Message,
+        isAdminMessage: m.isAdminMessage ?? m.IsAdminMessage,
+        createdAt: m.createdAt ?? m.CreatedAt,
+        flagged: m.flagged ?? m.Flagged,
+        flaggedReason: m.flaggedReason ?? m.FlaggedReason,
+        disputeId: m.disputeId ?? m.DisputeId,
+    };
+}
+
+function liveMsgBubble(m) {
+    const mine = String(m.senderId).toLowerCase() === String(state.user?.adminId || '').toLowerCase();
+    const label = m.isAdminMessage ? '🛡 PayGuard Admin' : (mine ? 'You' : shortId(m.senderId));
+    const color = m.isAdminMessage ? 'var(--accent, #4f8ef7)' : 'var(--text)';
+    return `<div class="wsLiveMsg" data-msg-id="${escapeHtml(m.id)}" style="display:flex;margin-bottom:8px">` +
+        `<div style="max-width:86%;padding:9px 12px;border-radius:12px;background:${m.isAdminMessage ? 'rgba(59,130,246,0.10)' : 'var(--bg-card)'};border:1px solid var(--border)">` +
+        `<div style="font-size:11px;margin-bottom:3px">` +
+        `<span style="font-weight:700;color:${color}">${escapeHtml(label)}</span>` +
+        `<span class="text-muted" style="margin-left:8px">${m.createdAt ? new Date(m.createdAt).toLocaleString() : ''}</span></div>` +
+        `<div style="font-size:13px;white-space:pre-wrap;word-break:break-word">${escapeHtml(m.message)}</div>` +
+        (m.flagged ? `<div style="font-size:11px;color:#ef4444;margin-top:2px">⚑ Flagged: ${escapeHtml(m.flaggedReason || '')}</div>` : '') +
+        `</div></div>`;
+}
+
+function scrollLiveThread(thread) { if (thread) thread.scrollTop = thread.scrollHeight; }
+
+function onLiveNewMessage(raw) {
+    const m = liveMsg(raw);
+    if (m.disputeId && m.disputeId !== disputeChat.disputeId) return;
+    const thread = liveThread();
+    if (!thread || !m.id) return;
+    if (thread.querySelector(`[data-msg-id="${CSS.escape(m.id)}"]`)) return; // dedupe (REST refresh echoes)
+    thread.insertAdjacentHTML('beforeend', liveMsgBubble(m));
+    scrollLiveThread(thread);
+}
+
+function onLiveTyping(raw) {
+    const t = liveMsg(raw);
+    const thread = liveThread();
+    if (!thread) return;
+    const mine = String(t.senderId).toLowerCase() === String(state.user?.adminId || '').toLowerCase();
+    if (mine) return; // the admin SPA does not broadcast typing
+    let el = document.getElementById('wsTypingLine');
+    if (!el) {
+        el = document.createElement('div');
+        el.id = 'wsTypingLine';
+        el.style.cssText = 'font-size:11.5px;color:var(--text-muted);font-style:italic;padding:2px 2px 6px';
+        thread.appendChild(el);
+    }
+    if (disputeChat.typingTimer) { clearTimeout(disputeChat.typingTimer); disputeChat.typingTimer = null; }
+    if (!t.isTyping) {
+        el.remove();
+        return;
+    }
+    el.textContent = '… a party is typing';
+    scrollLiveThread(thread);
+    disputeChat.typingTimer = setTimeout(() => { el.remove(); disputeChat.typingTimer = null; }, 4000);
+}
+
+function onLiveLocked(raw) {
+    const l = liveMsg(raw);
+    if (l.disputeId && l.disputeId !== disputeChat.disputeId) return;
+    const thread = liveThread();
+    if (!thread) return;
+    if (!document.getElementById('wsLockedBanner')) {
+        const banner = document.createElement('div');
+        banner.id = 'wsLockedBanner';
+        banner.style.cssText = 'font-size:12px;color:#ef4444;font-weight:600;padding:4px 2px 8px';
+        banner.textContent = '🔒 Chat locked — this dispute has been resolved and is read-only.';
+        thread.insertAdjacentElement('afterbegin', banner);
+    }
+    const box = document.getElementById('disputeReplyText');
+    if (box) box.disabled = true;
+    const sendBtn = document.querySelector('#disputeWorkspaceModal .modal-actions button, #disputeWorkspaceModal button[onclick*="sendDisputeMessage"]');
+    if (sendBtn) sendBtn.disabled = true;
+    // Reflect the terminal status (composer disappears server-side too).
+    refreshDisputeWorkspace(disputeChat.disputeId);
+}
+
+function onLiveFlagged(raw) {
+    const thread = liveThread();
+    if (!thread) return;
+    const id = raw.messageId ?? raw.MessageId ?? null;
+    const reason = raw.flaggedReason ?? raw.FlaggedReason ?? '';
+    // The flagged bubble itself already shows the ⚑ reason (NewMessage carries flagged=true),
+    // so a separate banner is only needed if that bubble was dropped.
+    if (id && !thread.querySelector(`[data-msg-id="${CSS.escape(id)}"]`)) {
+        const note = document.createElement('div');
+        note.style.cssText = 'font-size:11px;color:#ef4444;padding:2px 2px 6px';
+        note.textContent = `⚑ A message was flagged by moderation${reason ? ': ' + reason : ''}.`;
+        thread.appendChild(note);
+        scrollLiveThread(thread);
+    }
+}
+
+// R1: broadcast admin typing to the parties (throttled, cleared on idle). The
+// parties' web/mobile clients render it as a "PayGuard is typing…" line.
+function attachWorkspaceTyping() {
+    const box = document.getElementById('disputeReplyText');
+    if (!box) return;
+    let last = 0;
+    let timer = null;
+    box.addEventListener('input', () => {
+        if (!disputeChat.live || !disputeChat.hub || !disputeChat.disputeId) return;
+        const now = Date.now();
+        if (now - last > 2500) {
+            last = now;
+            disputeChat.hub.invoke('Typing', disputeChat.disputeId, true).catch(() => {});
+        }
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => {
+            if (disputeChat.hub && disputeChat.disputeId) {
+                disputeChat.hub.invoke('Typing', disputeChat.disputeId, false).catch(() => {});
+            }
+        }, 3000);
+    });
+}
+
+// ── Assign admin (self-assign) ─────────────────────────
+function openAssignDisputeModal(id) {
     const modal = document.createElement('div');
     modal.className = 'modal-overlay';
     modal.innerHTML = `
-        <div class="modal" style="width:600px">
-            <h3>Resolve Dispute</h3>
-            <p class="text-muted" style="font-size:13px;margin:-6px 0 16px;text-align:center">Record your decision — the fault ruling feeds the parties' trust scores.</p>
+        <div class="modal" style="width:520px">
+            <h3>Assign Dispute</h3>
+            <p class="text-muted" style="font-size:13px;margin:-6px 0 16px;text-align:center">Assign the dispute to yourself (or another admin id) so it appears in that admin's queue.</p>
             <div class="form-group">
-                <label>Resolution decision</label>
-                <textarea id="resolveResolution" rows="3" placeholder="e.g. Funds released to the seller — delivery was confirmed and no defect was proven..." style="width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--bg);color:var(--text);resize:vertical"></textarea>
-            </div>
-            <div class="form-group" style="margin-top:12px">
-                <label>Fault party</label>
-                <select id="resolveFault" style="width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--bg);color:var(--text)">
-                    <option value="0">Seller at fault</option>
-                    <option value="1">Buyer at fault (remorse)</option>
-                    <option value="2">Indeterminate / no fault</option>
-                </select>
-            </div>
-            <div class="form-group" style="margin-top:12px">
-                <label>Severity</label>
-                <select id="resolveSeverity" style="width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--bg);color:var(--text)">
-                    <option value="0">Minor quality complaint</option>
-                    <option value="1">Item not as described</option>
-                    <option value="2">Non-delivery confirmed</option>
-                    <option value="3">Confirmed fraud</option>
-                </select>
-            </div>
-            <div class="form-group" style="margin-top:12px">
-                <label>Admin notes (visible to both parties)</label>
-                <textarea id="resolveNotes" rows="2" placeholder="Optional context for the parties..." style="width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--bg);color:var(--text);resize:vertical"></textarea>
+                <label>Admin ID</label>
+                <input id="assignAdminId" type="text" placeholder="Paste an admin user id..." style="width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--bg);color:var(--text)">
             </div>
             <div class="modal-actions">
                 <button class="btn btn-outline" onclick="this.closest('.modal-overlay').remove()">Cancel</button>
-                <button class="btn btn-primary" onclick="submitResolveDispute('${id}')">Resolve dispute</button>
+                <button class="btn btn-primary" onclick="submitAssignDispute('${id}')">Assign</button>
             </div>
         </div>`;
     document.body.appendChild(modal);
     modal.addEventListener('click', e => { if (e.target === modal) modal.remove(); });
 }
 
-async function submitResolveDispute(id) {
-    const resolution = (document.getElementById('resolveResolution')?.value || '').trim();
-    if (!resolution) { toast('Describe the resolution decision first', 'warning'); return; }
-    // AdminApi binds these positional-record DTOs case-sensitively — payload keys must be PascalCase.
+async function submitAssignDispute(id) {
+    const adminId = (document.getElementById('assignAdminId')?.value || '').trim();
+    if (!adminId) { toast('Enter an admin user id', 'warning'); return; }
+    if (!/^[0-9a-fA-F-]{36}$/.test(adminId)) { toast('That does not look like a valid GUID admin id', 'warning'); return; }
+    const res = await apiPost(`/disputes/${id}/assign`, { AdminId: adminId });
+    if (res) { toast('Dispute assigned', 'success'); document.querySelector('.modal-overlay')?.remove(); await refreshDisputeWorkspace(id); loadDisputes(); }
+}
+
+// ── Per-dispute audit trail ────────────────────────────
+async function openDisputeAudit(id) {
+    const timeline = await apiGet(`/disputes/${id}/audit`);
+    const items = Array.isArray(timeline) ? timeline : [];
+    const rows = items.length === 0
+        ? '<p class="text-muted" style="font-size:13px;text-align:center;padding:24px">No audit entries yet.</p>'
+        : items.map(t => {
+            const color = t.eventType === 'DisputeResolved' ? 'green' : t.eventType === 'ResolutionRejected' ? 'red' : t.eventType === 'ResolutionExecuted' ? 'purple' : t.eventType === 'ResolutionApproved' ? 'yellow' : 'blue';
+            return `<div style="display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);font-size:13px">` +
+                `<div style="flex:0 0 150px;white-space:nowrap" class="text-muted" title="${t.timestamp ? new Date(t.timestamp).toLocaleString() : ''}">${t.timestamp ? new Date(t.timestamp).toLocaleString() : '-'}</div>` +
+                `<div style="flex:0 0 170px"><span class="badge badge-${color}">${escapeHtml(t.eventType)}</span></div>` +
+                `<div style="flex:1;word-break:break-word">${escapeHtml(t.details)}</div>` +
+                `</div>`;
+        }).join('');
+
+    const modal = document.createElement('div');
+    modal.className = 'modal-overlay';
+    modal.innerHTML = `
+        <div class="modal" style="width:780px;max-width:95vw">
+            <h3>Dispute Audit Trail</h3>
+            <p class="text-muted" style="font-size:12px;margin:-6px 0 12px">Evidence submissions, messages, resolution proposals and approvals — chronological.</p>
+            <div style="max-height:60vh;overflow-y:auto">${rows}</div>
+            <div class="modal-actions"><button class="btn btn-outline" onclick="this.closest('.modal-overlay').remove()">Close</button></div>
+        </div>`;
+    document.body.appendChild(modal);
+    modal.addEventListener('click', e => { if (e.target === modal) modal.remove(); });
+}
+
+// ── Settle bond (automated — locates the placed bond hold) ──
+function openSettleBondModal(id) {
+    const modal = document.createElement('div');
+    modal.className = 'modal-overlay';
+    modal.innerHTML = `
+        <div class="modal" style="width:560px">
+            <h3>Settle Dispute Bond</h3>
+            <p class="text-muted" style="font-size:13px;margin:-6px 0 16px;text-align:center">The bond placed on the disputant at dispute-open will be located automatically from the payment outbox and either slashed (frivolous dispute, 30% to treasury) or released back to the disputant. Leave the fields blank for the automated path.</p>
+            <div class="form-group">
+                <label>Manual bond hold id (optional — override)</label>
+                <input id="settleBondHoldId" type="text" placeholder="Leave blank to auto-locate" style="width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--bg);color:var(--text)">
+            </div>
+            <div class="form-group" style="margin-top:10px">
+                <label>Manual bond amount (minor units — optional)</label>
+                <input id="settleBondAmount" type="number" min="0" placeholder="0" style="width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--bg);color:var(--text)">
+            </div>
+            <div class="modal-actions">
+                <button class="btn btn-outline" onclick="this.closest('.modal-overlay').remove()">Cancel</button>
+                <button class="btn btn-warning" onclick="submitSettleBond('${id}')">Settle bond</button>
+            </div>
+        </div>`;
+    document.body.appendChild(modal);
+    modal.addEventListener('click', e => { if (e.target === modal) modal.remove(); });
+}
+
+async function submitSettleBond(id) {
+    const holdId = (document.getElementById('settleBondHoldId')?.value || '').trim();
+    const amount = parseInt(document.getElementById('settleBondAmount')?.value || '0', 10);
+    const body = holdId && amount > 0 ? { BondHoldId: holdId, BondAmountMinor: amount } : {};
+    const res = await apiPost(`/reconciliation/disputes/${id}/settle-bond`, body);
+    if (res) { toast('Bond settlement enqueued', 'success'); document.querySelector('.modal-overlay')?.remove(); await refreshDisputeWorkspace(id); }
+}
+
+// ── Rule modal (money-moving + dual control) ────────────
+const RULE_RUBRIC_ITEMS = [
+    { key: 'DeliveryProof', label: 'Delivery / tracking proof reviewed' },
+    { key: 'ItemCondition', label: 'Item-condition evidence reviewed (photos/video)' },
+    { key: 'Conversation', label: 'Buyer-seller conversation reviewed' },
+    { key: 'PaymentVerification', label: 'Funding / payout records verified' },
+    { key: 'PolicyApplied', label: 'Platform policy applied consistently' }
+];
+
+function openRuleDisputeModal(id) {
+    const modal = document.createElement('div');
+    modal.className = 'modal-overlay';
+    modal.innerHTML = `
+        <div class="modal" style="width:680px">
+            <h3>Rule on Dispute</h3>
+            <p class="text-muted" style="font-size:13px;margin:-6px 0 4px;text-align:center">A ruling decides who gets the escrowed money. It applies only once the required number of distinct admins approve — 2 normally, 3 for high-value or escalated disputes.</p>
+            <div style="display:flex;gap:10px;margin:12px 0">
+                <div style="flex:1">
+                    <label>Escrow outcome</label>
+                    <select id="ruleType" onchange="toggleRuleSplit()" style="width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--bg);color:var(--text)">
+                        <option value="1">Release full escrow to seller</option>
+                        <option value="0">Refund full escrow to buyer</option>
+                        <option value="2">Split escrow (set %) — funds held pending manual payout</option>
+                    </select>
+                </div>
+                <div style="flex:0 0 170px">
+                    <label>Fault party</label>
+                    <select id="ruleFault" style="width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--bg);color:var(--text)">
+                        <option value="0">Seller at fault</option>
+                        <option value="1">Buyer at fault (remorse)</option>
+                        <option value="2" selected>Indeterminate / no fault</option>
+                    </select>
+                </div>
+                <div style="flex:0 0 190px">
+                    <label>Severity</label>
+                    <select id="ruleSeverity" style="width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--bg);color:var(--text)">
+                        <option value="0">Minor quality complaint</option>
+                        <option value="1">Item not as described</option>
+                        <option value="2">Non-delivery confirmed</option>
+                        <option value="3">Confirmed fraud</option>
+                    </select>
+                </div>
+            </div>
+            <div id="ruleSplitRow" style="display:none;margin:10px 0 14px">
+                <div style="display:flex;gap:12px;align-items:flex-end">
+                    <div style="flex:1">
+                        <label>Buyer gets (%)</label>
+                        <input id="ruleBuyerPct" type="number" min="0" max="100" value="50" onchange="syncRuleSplit()" style="width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--bg);color:var(--text)">
+                    </div>
+                    <div style="flex:1">
+                        <label>Seller gets (%)</label>
+                        <input id="ruleSellerPct" type="number" min="0" max="100" value="50" onchange="syncRuleSplit()" style="width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--bg);color:var(--text)">
+                    </div>
+                    <div style="flex:0 0 80px;padding-bottom:9px"><button class="btn btn-sm btn-outline" onclick="split50_50()" type="button">50/50</button></div>
+                </div>
+                <div id="ruleSplitWarn" class="text-muted" style="font-size:11.5px;margin-top:4px">Percentages must sum to 100. Split funds stay held in escrow — a two-legged manual payout is required after this ruling.</div>
+            </div>
+            <div class="form-group" style="margin-top:12px">
+                <label>Written rationale (mandatory — min 20 characters)</label>
+                <textarea id="ruleRationale" rows="3" placeholder="e.g. Delivery was confirmed by tracking at the buyer's address and the buyer did not present defect evidence, so the full escrow releases to the seller..." style="width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--bg);color:var(--text);resize:vertical"></textarea>
+            </div>
+            <div style="margin-top:10px">
+                <label style="font-size:12px;font-weight:600;color:var(--text-muted);display:block;margin-bottom:6px">Rubric — check what you reviewed (attached to the ruling record)</label>
+                ${RULE_RUBRIC_ITEMS.map((r, i) => `<label style="display:flex;align-items:center;gap:7px;font-size:12.5px;padding:2px 0;color:var(--text)"><input type="checkbox" id="rubric_${r.key}" value="1"> ${r.label}</label>`).join('')}
+            </div>
+            <div class="form-group" style="margin-top:12px">
+                <label>Admin notes (visible to both parties)</label>
+                <textarea id="ruleNotes" rows="2" placeholder="Optional context for the parties..." style="width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--bg);color:var(--text);resize:vertical"></textarea>
+            </div>
+            <div class="modal-actions">
+                <button class="btn btn-outline" onclick="this.closest('.modal-overlay').remove()">Cancel</button>
+                <button class="btn btn-primary" onclick="submitRuleDispute('${id}')">Propose ruling</button>
+            </div>
+        </div>`;
+    document.body.appendChild(modal);
+    modal.addEventListener('click', e => { if (e.target === modal) modal.remove(); });
+}
+
+function toggleRuleSplit() {
+    const split = (document.getElementById('ruleType')?.value || '1') === '2';
+    document.getElementById('ruleSplitRow').style.display = split ? 'flex' : 'none';
+}
+
+function syncRuleSplit() {
+    const b = parseInt(document.getElementById('ruleBuyerPct')?.value || '50', 10);
+    const s = 100 - b;
+    document.getElementById('ruleSellerPct').value = (s >= 0 && s <= 100) ? s : 0;
+}
+
+function split50_50() {
+    document.getElementById('ruleBuyerPct').value = 50;
+    document.getElementById('ruleSellerPct').value = 50;
+}
+
+async function submitRuleDispute(id) {
+    const resolution = (document.getElementById('ruleRationale')?.value || '').trim();
+    if (resolution.length < 20) { toast('Write a full rationale (min 20 characters) before ruling', 'warning'); return; }
+    const type = parseInt(document.getElementById('ruleType')?.value || '1', 10);
+    let buyerBps = null, sellerBps = null, rubric = null;
+    if (type === 2) {
+        const b = parseInt(document.getElementById('ruleBuyerPct')?.value || '50', 10);
+        const s = parseInt(document.getElementById('ruleSellerPct')?.value || '50', 10);
+        if (b + s !== 100) { toast('Split percentages must sum to 100', 'warning'); return; }
+        buyerBps = b * 100; sellerBps = s * 100;
+    }
+    const rubricChecked = RULE_RUBRIC_ITEMS.filter(r => document.getElementById(`rubric_${r.key}`)?.checked);
+    if (rubricChecked.length) {
+        rubric = JSON.stringify(Object.fromEntries(rubricChecked.map(r => [r.label, 'Reviewed'])));
+    }
     // AdminApi binds these positional-record DTOs case-sensitively with enums as numbers.
     const payload = {
         Resolution: resolution,
-        FaultParty: parseInt(document.getElementById('resolveFault')?.value || '2', 10),
-        Severity: parseInt(document.getElementById('resolveSeverity')?.value || '0', 10),
-        AdminNotes: (document.getElementById('resolveNotes')?.value || '').trim() || null
+        Severity: parseInt(document.getElementById('ruleSeverity')?.value || '0', 10),
+        FaultParty: parseInt(document.getElementById('ruleFault')?.value || '2', 10),
+        ResolutionType: type,
+        BuyerBps: buyerBps,
+        SellerBps: sellerBps,
+        RubricJson: rubric,
+        AdminNotes: (document.getElementById('ruleNotes')?.value || '').trim() || null
     };
-    const res = await apiPost(`/disputes/${id}/resolve`, payload);
+    const res = await apiRequest('POST', `${API_BASE}/rulings/disputes/${id}`, payload);
     if (!res) return;
-    toast('Dispute resolved', 'success');
     document.querySelector('.modal-overlay')?.remove();
+    if (res.disputeId) {
+        toast(res.manualStep ? `Ruling applied — ${res.manualStep}` : 'Ruling applied — escrow money moved', 'success');
+    } else if (res.id) {
+        const needed = Math.max(0, (res.requiredApprovals || 2) - (res.approvalCount || 1));
+        toast(`Ruling proposed — ${needed} more approval${needed === 1 ? '' : 's'} required before it applies`, 'info');
+    }
     await refreshDisputeWorkspace(id);
+    loadDisputes();
+}
+
+async function verifyEvidence(disputeId, evidenceId) {
+    const res = await apiRequest('GET', `${API_BASE}/disputes/${disputeId}/evidence/${evidenceId}/verify`);
+    if (!res) return;
+    const slot = document.getElementById(`evVerify_${evidenceId}`);
+    if (res.verified) {
+        const msg = `Hash verified ✓ — content matches the recorded sha256` + (res.anchored ? ' and the anchored merkle root' : '');
+        toast(msg, 'success');
+        if (slot) slot.innerHTML = `<div style="font-size:11px;color:#16a34a;margin-top:4px">${msg}</div>`;
+    } else {
+        const why = res.anchored && !res.anchorOk ? 'the record no longer matches the anchored merkle root'
+            : !res.contentOk && res.computedHash ? 'content hash mismatch — the stored file differs from what was submitted'
+            : res.detail || 'verification failed';
+        toast('Verification failed — ' + why, 'error');
+        if (slot) slot.innerHTML = `<div style="font-size:11px;color:#ef4444;margin-top:4px">Verification failed — ${escapeHtml(why)}</div>`;
+    }
+}
+
+async function confirmRuling(rulingId) {
+    if (!confirm('Confirm this ruling? Once the required number of distinct admins have approved it, the dispute is resolved and the escrowed money is moved.')) return;
+    const res = await apiRequest('POST', `${API_BASE}/rulings/${rulingId}/confirm`, {});
+    if (!res) return;
+    toast(res.manualStep ? `Ruling confirmed — ${res.manualStep}` : 'Ruling confirmed — escrow moved and dispute resolved', 'success');
+    if (state.openDisputeId) await refreshDisputeWorkspace(state.openDisputeId);
+    loadDisputes();
+}
+
+async function rejectRuling(rulingId) {
+    const note = prompt('Reason for rejecting/withdrawing this ruling (optional):');
+    if (note === null) return;
+    const res = await apiRequest('POST', `${API_BASE}/rulings/${rulingId}/reject`, { Note: note || null });
+    if (!res) return;
+    toast('Ruling rejected / withdrawn', 'success');
+    if (state.openDisputeId) await refreshDisputeWorkspace(state.openDisputeId);
     loadDisputes();
 }
 
@@ -1835,21 +2458,21 @@ async function submitDismissDispute(id) {
     loadDisputes();
 }
 
-// ── Escalate modal ───────────────────────────────────
+// ── Escalate modal (G11: raises the case to the SENIOR review tier — final rulings) ──
 function openEscalateDisputeModal(id) {
     const modal = document.createElement('div');
     modal.className = 'modal-overlay';
     modal.innerHTML = `
-        <div class="modal" style="width:520px">
-            <h3>Escalate Dispute</h3>
-            <p class="text-muted" style="font-size:13px;margin:-6px 0 16px;text-align:center">Move this dispute to Under Review for a higher review level.</p>
+        <div class="modal" style="width:540px">
+            <h3>Escalate to Senior Review</h3>
+            <p class="text-muted" style="font-size:13px;margin:-6px 0 16px;text-align:center">Raises this dispute to the <strong>senior review tier</strong>: the dispute is stamped Escalated, only senior admins (SuperAdmin) can then rule on it, a 3-approval quorum applies, and the next ruling is <strong>final — no appeal window</strong>. Use this for genuinely hard or high-stakes cases.</p>
             <div class="form-group">
                 <label>Escalation notes</label>
-                <textarea id="escalateNotes" rows="3" placeholder="Why is this being escalated?" style="width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--bg);color:var(--text);resize:vertical"></textarea>
+                <textarea id="escalateNotes" rows="3" placeholder="Why does this need the senior tier?" style="width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--bg);color:var(--text);resize:vertical"></textarea>
             </div>
             <div class="modal-actions">
                 <button class="btn btn-outline" onclick="this.closest('.modal-overlay').remove()">Cancel</button>
-                <button class="btn btn-warning" onclick="submitEscalateDispute('${id}')">Escalate dispute</button>
+                <button class="btn btn-warning" onclick="submitEscalateDispute('${id}')">Escalate to senior review</button>
             </div>
         </div>`;
     document.body.appendChild(modal);
@@ -1861,7 +2484,7 @@ async function submitEscalateDispute(id) {
     // AdminApi binds these positional-record DTOs case-sensitively — payload keys must be PascalCase.
     const res = await apiPost(`/disputes/${id}/escalate`, { Notes: notes });
     if (!res) return;
-    toast('Dispute escalated to Under Review', 'success');
+    toast('Dispute escalated to the senior review tier', 'success');
     document.querySelector('.modal-overlay')?.remove();
     await refreshDisputeWorkspace(id);
     loadDisputes();
@@ -1900,6 +2523,148 @@ async function loadPayments() {
             </table>
         </div>
         ${renderPagination()}`;
+}
+
+// ── Payment Ops Dashboard (§11.4) ────────────────────
+let paymentOpsTab = 'operations';
+
+async function loadPaymentOps() {
+    const main = document.getElementById('mainContent');
+    main.innerHTML = `
+        <div class="section-header"><h2>Payment Operations</h2>
+            <p class="section-subtitle">Outbox operations against the payment provider — retry failures and review anomalies (spec §9/§10).</p>
+        </div>
+        <div style="display:flex;gap:8px;margin-bottom:16px">
+            <button class="btn btn-sm ${paymentOpsTab === 'operations' ? 'btn-primary' : 'btn-outline'}" onclick="paymentOpsTab='operations';loadPaymentOps()">Operations</button>
+            <button class="btn btn-sm ${paymentOpsTab === 'anomalies' ? 'btn-primary' : 'btn-outline'}" onclick="paymentOpsTab='anomalies';loadPaymentOps()">Reconciliation Anomalies</button>
+        </div>
+        <div id="paymentOpsContent"><div class="loading"><div class="spinner"></div></div></div>`;
+
+    if (paymentOpsTab === 'anomalies') {
+        await loadReconciliationAnomalies();
+        return;
+    }
+    await loadPaymentOpsTable();
+}
+
+async function loadPaymentOpsTable() {
+    const el = document.getElementById('paymentOpsContent');
+    if (!el) return;
+
+    const [health, list] = await Promise.all([
+        apiGet('/payment-ops/health'),
+        apiGet(`/payment-ops/operations?page=${state.page}&pageSize=${state.pageSize}`),
+    ]);
+
+    const byStatus = (health?.byStatus || []).reduce((m, s) => { m[s.status] = s.count; return m; }, {});
+    const failed = byStatus['Failed'] || 0;
+    const pending = byStatus['Pending'] || 0;
+    const submitted = byStatus['Submitted'] || 0;
+    const confirmed = byStatus['Confirmed'] || 0;
+    const stale = health?.staleSubmittedCount || 0;
+
+    const items = list?.items || [];
+    state.totalCount = list?.total || 0;
+
+    const rows = items.length === 0
+        ? '<tr><td colspan="7" style="text-align:center;padding:32px;color:var(--text-muted)">No payment operations</td></tr>'
+        : items.map(op => {
+            const opLabel = op.opType || '—';
+            const statusColor = op.status === 'Confirmed' ? 'green' : op.status === 'Pending' ? 'yellow' : op.status === 'Submitted' ? 'yellow' : 'red';
+            return `<tr>
+                <td style="white-space:nowrap"><code style="font-size:11px">${shortId(op.id)}</code></td>
+                <td>${op.disputeId ? '<span class="badge badge-purple">Dispute</span>' : '<span class="badge badge-blue">Deal</span>'}</td>
+                <td>${opLabel}</td>
+                <td><span class="badge badge-${statusColor}">${op.status}</span></td>
+                <td class="text-muted" style="font-size:11px">${op.providerReference || '—'}</td>
+                <td class="${op.attemptCount >= 5 ? 'text-danger' : 'text-muted'}" style="font-size:12px">${op.attemptCount}</td>
+                <td>
+                    <button class="btn btn-sm btn-outline" onclick="showPaymentOpDetail('${op.id}')">Detail</button>
+                    ${op.status === 'Failed' ? `<button class="btn btn-sm btn-warning" onclick="retryPaymentOp('${op.id}')">Retry</button>` : ''}
+                </td>
+            </tr>`;
+        }).join('');
+
+    el.innerHTML = `
+        <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px">
+            <div class="stat-card" style="padding:12px 16px;min-width:110px"><div style="font-size:11px;color:var(--text-muted)">Pending</div><div style="font-size:20px;font-weight:700">${pending}</div></div>
+            <div class="stat-card" style="padding:12px 16px;min-width:110px"><div style="font-size:11px;color:var(--text-muted)">In Flight</div><div style="font-size:20px;font-weight:700">${submitted}</div></div>
+            <div class="stat-card" style="padding:12px 16px;min-width:110px"><div style="font-size:11px;color:var(--text-muted)">Confirmed</div><div style="font-size:20px;font-weight:700">${confirmed}</div></div>
+            <div class="stat-card" style="padding:12px 16px;min-width:110px;${failed ? 'background:rgba(239,68,68,0.08);border-color:rgba(239,68,68,0.4)' : ''}"><div style="font-size:11px;color:${failed ? '#ef4444' : 'var(--text-muted)'}">Failed</div><div style="font-size:20px;font-weight:700;color:${failed ? '#ef4444' : ''}">${failed}</div></div>
+            <div class="stat-card" style="padding:12px 16px;min-width:140px;${stale ? 'background:rgba(239,68,68,0.08);border-color:rgba(239,68,68,0.4)' : ''}"><div style="font-size:11px;color:var(--text-muted)">Stale Submitted (30m+)</div><div style="font-size:20px;font-weight:700;color:${stale ? '#ef4444' : ''}">${stale}</div></div>
+        </div>
+        <div class="table-container"><table>
+            <thead><tr><th>ID</th><th>Scope</th><th>Op Type</th><th>Status</th><th>Provider Ref</th><th>Attempts</th><th></th></tr></thead>
+            <tbody>${rows}</tbody>
+        </table></div>
+        ${renderPagination()}`;
+}
+
+async function showPaymentOpDetail(id) {
+    const op = await apiGet(`/payment-ops/operations/${id}`);
+    if (!op) return;
+    let payload = '';
+    try { payload = JSON.stringify(JSON.parse(op.payloadJson || '{}'), null, 2); } catch { payload = op.payloadJson || ''; }
+    const modal = document.createElement('div');
+    modal.className = 'modal-overlay';
+    const body = '<h3>Payment Operation</h3>'
+        + wsFieldRow('ID', `<code style="font-size:11px">${op.id}</code>`)
+        + wsFieldRow('Type', op.opType)
+        + wsFieldRow('Status', `<span class="badge badge-${op.status === 'Confirmed' ? 'green' : op.status === 'Failed' ? 'red' : 'yellow'}">${op.status}</span>`)
+        + wsFieldRow('Transaction', `<code style="font-size:11px">${op.transactionId}</code>`)
+        + (op.disputeId ? wsFieldRow('Dispute', `<code style="font-size:11px">${op.disputeId}</code>`) : '')
+        + wsFieldRow('Attempts', String(op.attemptCount))
+        + wsFieldRow('Provider Ref', op.providerReference || '—')
+        + wsFieldRow('Idempotency Key', `<code style="font-size:10px">${escapeHtml(op.idempotencyKey || '')}</code>`)
+        + (op.lastError ? wsFieldRow('Last Error', `<span style="color:#ef4444">${escapeHtml(op.lastError)}</span>`) : '')
+        + (op.submittedAt ? wsFieldRow('Submitted', new Date(op.submittedAt).toLocaleString()) : '')
+        + (op.confirmedAt ? wsFieldRow('Confirmed', new Date(op.confirmedAt).toLocaleString()) : '')
+        + (payload ? `<div style="margin-top:8px;font-weight:600;font-size:12px">Payload</div><pre style="white-space:pre-wrap;word-break:break-word;background:var(--bg-alt);padding:10px;border-radius:8px;font-size:11px;max-height:200px;overflow:auto">${escapeHtml(payload)}</pre>` : '')
+        + '<div class="modal-actions"><button class="btn btn-outline" onclick="this.closest(\'.modal-overlay\').remove()">Close</button></div>';
+    modal.innerHTML = `<div class="modal" style="max-width:680px">${body}</div>`;
+    document.body.appendChild(modal);
+    modal.addEventListener('click', e => { if (e.target === modal) modal.remove(); });
+}
+
+async function retryPaymentOp(id) {
+    const note = prompt('Justification for retrying this failed operation (min 10 chars):');
+    if (note === null) return;
+    if (note.trim().length < 10) { toast('A justification of at least 10 characters is required', 'warning'); return; }
+    const res = await apiPost(`/payment-ops/operations/${id}/retry`, {});
+    if (res) { toast('Operation reset to Pending for retry', 'success'); loadPaymentOps(); }
+}
+
+async function loadReconciliationAnomalies() {
+    const el = document.getElementById('paymentOpsContent');
+    if (!el) return;
+    const anomalies = await apiGet('/reconciliation/anomalies?openOnly=true');
+    const items = Array.isArray(anomalies) ? anomalies : [];
+
+    const rows = items.length === 0
+        ? '<tr><td colspan="5" style="text-align:center;padding:32px;color:var(--text-muted)">No open reconciliation anomalies — all clear.</td></tr>'
+        : items.map(a => {
+            let details = '—';
+            try { details = JSON.stringify(JSON.parse(a.details || '{}')); } catch { details = a.details || '—'; }
+            return `<tr>
+                <td style="white-space:nowrap"><code style="font-size:11px">${shortId(a.id)}</code></td>
+                <td><span class="badge badge-red">${escapeHtml(a.anomalyType)}</span></td>
+                <td style="max-width:360px;word-break:break-word"><span class="text-muted" style="font-size:11px">${escapeHtml(details)}</span></td>
+                <td style="white-space:nowrap">${a.transactionId ? shortId(a.transactionId) : '—'}${a.disputeId ? ' / ' + shortId(a.disputeId) : ''}</td>
+                <td style="white-space:nowrap">${a.detectedAt ? new Date(a.detectedAt).toLocaleString() : '—'}</td>
+                <td><button class="btn btn-sm btn-primary" onclick="resolveReconciliationAnomaly('${a.id}')">Resolve</button></td>
+            </tr>`;
+        }).join('');
+
+    el.innerHTML = `<div class="table-container"><table>
+        <thead><tr><th>ID</th><th>Type</th><th>Details</th><th>Transaction / Dispute</th><th>Detected</th><th></th></tr></thead>
+        <tbody>${rows}</tbody>
+    </table></div>`;
+}
+
+async function resolveReconciliationAnomaly(id) {
+    if (!confirm('Mark this anomaly as resolved after investigating? This records the resolution and hides it from the open queue.')) return;
+    const res = await apiPost(`/reconciliation/anomalies/${id}/resolve`, {});
+    if (res) { toast('Anomaly resolved', 'success'); loadReconciliationAnomalies(); }
 }
 
 // ── Audit Logs ────────────────────────────────────────

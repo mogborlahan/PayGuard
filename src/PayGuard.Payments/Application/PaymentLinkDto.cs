@@ -1,3 +1,5 @@
+using PayGuard.Payments.Domain;
+
 namespace PayGuard.Payments.Application;
 
 public record CreatePaymentLinkCommand(
@@ -14,10 +16,23 @@ public record CreatePaymentLinkCommand(
     decimal DeliveryFee = 0)
 {
     /// <summary>
-    /// The buyer's internal account ID, locked at link creation time (§2).
-    /// Resolved from the seller-provided public buyer ID.
+    /// The intended buyer's internal account ID for DIRECTED links, resolved from
+    /// the seller-provided public Escrow ID. Required for Directed; must be null for
+    /// Open links (spec §5.3).
     /// </summary>
     public Guid? LockedBuyerId { get; init; }
+
+    /// <summary>
+    /// Explicit link classification (spec §5.3): Directed (identity-matched
+    /// redemption) or Open (first-valid-claim). Never implicit.
+    /// </summary>
+    public EscrowLinkType LinkType { get; init; } = EscrowLinkType.Directed;
+
+    /// <summary>
+    /// The creator's credentialVersion at creation (spec §7.2). Rotation invalidates
+    /// outstanding links minted under older versions.
+    /// </summary>
+    public int AuthorizationVersion { get; init; } = 1;
 }
 
 public record PaymentLinkResult(
@@ -54,7 +69,11 @@ public record PaymentLinkResult(
     // Delivery fee (exempt from 1% platform fee)
     decimal DeliveryFee = 0,
     // Seller platform fee in basis points (100 = 1%)
-    int SellerFeeBps = 100);
+    int SellerFeeBps = 100,
+    // Explicit link classification: "Directed" | "Open" (spec §5.3)
+    string LinkType = "Directed",
+    // Creator's credentialVersion at creation (spec §7.2)
+    int AuthorizationVersion = 1);
 
 public record PaymentLinkAnalyticsResult(
     int TotalLinks,
@@ -81,7 +100,9 @@ public record PaymentLinkListItemResult(
     Guid? TransactionId,
     DateTime? PaidAt,
     string ShareUrl,
-    decimal DeliveryFee = 0);
+    decimal DeliveryFee = 0,
+    string LinkType = "Directed",
+    int AuthorizationVersion = 1);
 
 /// <summary>
 /// Fee preview — computed breakdown shown to the seller before generating a link.

@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using StackExchange.Redis;
 using PayGuard.Identity.Application;
 
@@ -10,15 +11,19 @@ public class OtpService
     private readonly IConnectionMultiplexer _redis;
     private readonly bool _allowMockValidation;
 
-    public OtpService(IConnectionMultiplexer redis, IConfiguration configuration)
+    public OtpService(IConnectionMultiplexer redis, IConfiguration configuration, IHostEnvironment environment)
     {
         _redis = redis;
 
         // Mock-validation shortcut ("1111" universal code) is opt-in ONLY via the
-        // Otp:AllowMockValidation config flag — never enabled by default, so it is
-        // provably off in production unless explicitly configured.
-        _allowMockValidation = string.Equals(
-            configuration["Otp:AllowMockValidation"], "true", StringComparison.OrdinalIgnoreCase);
+        // Otp:AllowMockValidation config flag AND only outside Production. The
+        // environment gate is defense-in-depth: even if the flag is accidentally
+        // set to true on a production deployment, the universal code is dead.
+        // Defaults to off in every environment when unconfigured.
+        _allowMockValidation = !string.Equals(
+                                   environment.EnvironmentName, Environments.Production, StringComparison.OrdinalIgnoreCase)
+                               && string.Equals(
+                                   configuration["Otp:AllowMockValidation"], "true", StringComparison.OrdinalIgnoreCase);
     }
 
     public virtual async Task<string> GenerateOtpAsync(string key, TimeSpan expiry)

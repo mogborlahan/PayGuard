@@ -133,6 +133,22 @@ public class TransactionsControllerTests
     }
 
     /// <summary>
+    /// The buyer's dispute reason is surfaced verbatim to the seller, the admin
+    /// workspace and the audit trail — a missing reason must fail fast (before any
+    /// escrow/dispute interaction) instead of persisting a generic placeholder
+    /// that robs everyone of the context they need to resolve the case.
+    /// </summary>
+    [Fact]
+    public async Task Dispute_WhenReasonMissing_ReturnsBadRequest()
+    {
+        var controller = CreateController();
+
+        var result = await controller.Dispute(_transactionId, new OpenDisputeRequest("   "));
+
+        Assert.IsType<BadRequestObjectResult>(result);
+    }
+
+    /// <summary>
     /// Creates a mockable UserManager. Moq cannot proxy UserManager via Mock.Of&lt;T&gt;()
     /// (its constructor can't be satisfied by Castle), so we supply explicit ctor args.
     /// </summary>

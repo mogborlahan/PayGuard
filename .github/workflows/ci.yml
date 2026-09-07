@@ -353,6 +353,23 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      # Fail-closed credential gate: refuses the deploy if any production secret
+      # is missing or still a test/sandbox value (sk_test_, your_, test_, ...).
+      # The values come from the GitHub "production" environment secrets — map
+      # them here (same names as the container env). A missing mapping fails the
+      # build by design: better a blocked deploy than live traffic on a sandbox key.
+      - name: Validate production credentials (fail-closed)
+        env:
+          ConnectionStrings__Default: ${{ secrets.CONNECTIONSTRINGS__DEFAULT }}
+          ConnectionStrings__Redis: ${{ secrets.CONNECTIONSTRINGS__REDIS }}
+          ConnectionStrings__RabbitMQ: ${{ secrets.CONNECTIONSTRINGS__RABBITMQ }}
+          Jwt__Secret: ${{ secrets.JWT__SECRET }}
+          Paystack__SecretKey: ${{ secrets.PAYSTACK__SECRETKEY }}
+          Prembly__SecretKey: ${{ secrets.PREMBLY__SECRETKEY }}
+          PiiEncryption__Key: ${{ secrets.PIIENCRYPTION__KEY }}
+          IMMUDB_PASSWORD: ${{ secrets.IMMUDB_PASSWORD }}
+        run: python3 scripts/validate-production-config.py
+
       - name: Build release artifacts
         run: |
           dotnet publish src/PayGuard.Web/PayGuard.Web.csproj -c Release -o release/user-api

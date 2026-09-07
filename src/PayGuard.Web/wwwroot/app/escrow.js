@@ -14,7 +14,6 @@ async function loadPaymentLinks() {
     var profile = await apiGet('/auth/profile');
     if (profile && state.user) {
         if (profile.escrowId) state.user.escrowId = profile.escrowId;
-        if (profile.buyerEscrowId) state.user.buyerEscrowId = profile.buyerEscrowId;
         if (profile.kycStatus) state.user.kycStatus = profile.kycStatus;
     }
 
@@ -78,7 +77,7 @@ async function loadPaymentLinks() {
             // computes SellerPayout per link; fall back to the old value for
             // stale cached payloads that predate the field.
             '<td><strong>'+formatMoney(l.sellerPayout != null ? l.sellerPayout : (l.escrowAmount||l.totalPrice/1.01))+'</strong></td>'+
-            '<td>'+statusBadge(l.status)+'</td>'+
+            '<td>'+statusBadge(l.status)+' '+((l.linkType || 'Directed') === 'Open' ? '<span class="badge badge-yellow">Open</span>' : '<span class="badge badge-teal">Directed</span>')+'</td>'+
             '<td>'+(l.viewCount||0)+'</td>'+
             '<td>'+formatDate(l.createdAt)+'</td>'+
             '<td><div class="btn-group">'+
@@ -117,7 +116,7 @@ function copyToClipboard(text) {
     });
 }
 
-//  Create Payment Link — Step 1: Verify Buyer by EscrowID 
+//  Create Escrow Link — Step 1: choose Directed or Open, verify buyer for Directed
 function showCreatePaymentLink() {
     // Defense-in-depth: guard against console-invoked calls from unverified/rejected accounts
     if (state.user?.kycStatus !== 'Verified' || !state.user?.escrowId) {
@@ -133,18 +132,55 @@ function showCreatePaymentLink() {
     state.paymentImages = [];
     state.verifiedBuyer = null;
     state.verifiedBuyerPublicId = null;
-    openModal(520,
-        '<h3> Verify Buyer</h3>'+
-        '<p style="color:var(--text-muted);font-size:13px;margin-bottom:16px">Enter the buyer EscrowID to verify they are on the platform and view their trust score before creating a payment link.</p>'+
-        '<div class="form-group"><label>Buyer EscrowID *</label>'+
-        '<input type="text" id="plBuyerId" placeholder="e.g. 7K4M-8QRT-C" style="font-family:monospace;letter-spacing:1px" onkeydown="if(event.key===\'Enter\')verifyBuyerEscrowId()"></div>'+
-        '<div id="plBuyerVerified" style="display:none;margin-bottom:16px"></div>'+
-        '<div id="plBuyerError" style="display:none;color:var(--danger);font-size:13px;margin-bottom:12px"></div>'+
+    selectLinkType('Directed');
+    openModal(560,
+        '<h3> Create Escrow Link</h3>'+
+        '<p style="color:var(--text-muted);font-size:13px;margin-bottom:16px">Escrow links are either <strong>Directed</strong> (locked to one intended buyer) or <strong>Open</strong> (any verified buyer who accepts first claims it). Directed is recommended.</p>'+
+        '<div style="display:flex;gap:10px;margin-bottom:16px">'+
+            '<button class="btn btn-primary" id="ltBtnDirected" style="flex:1" onclick="selectLinkType(\'Directed\')"> Directed — specific buyer</button>'+
+            '<button class="btn btn-outline" id="ltBtnOpen" style="flex:1" onclick="selectLinkType(\'Open\')"> Open — anyone can claim</button></div>'+
+        '<div id="ltDirectedPanel">'+
+            '<div class="form-group"><label>Intended Buyer EscrowID *</label>'+
+            '<input type="text" id="plBuyerId" placeholder="e.g. 7K4M-8QRT-C" style="font-family:monospace;letter-spacing:1px" onkeydown="if(event.key===\'Enter\')verifyBuyerEscrowId()"></div>'+
+            '<div id="plBuyerVerified" style="display:none;margin-bottom:16px"></div>'+
+            '<div id="plBuyerError" style="display:none;color:var(--danger);font-size:13px;margin-bottom:12px"></div>'+
+        '</div>'+
+        '<div id="ltOpenPanel" class="alert alert-info" style="display:none;margin-bottom:12px;font-size:12px">'+
+            '<strong>Open links</strong> have no fixed buyer: the first verified buyer to accept becomes the buyer. They expire sooner (24h by default) and redemption is rate-limited. Share the link anywhere — the first valid claim wins.</div>'+
         '<div class="modal-actions">'+
             '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'+
             '<button class="btn btn-primary" id="plVerifyBtn" onclick="verifyBuyerEscrowId()"> Verify Buyer</button>'+
-            '<button class="btn btn-success" id="plContinueBtn" style="display:none" onclick="showCreatePaymentLinkForm()"> Continue to Create Link</button></div>'
+            '<button class="btn btn-success" id="plContinueBtn" style="display:none" onclick="proceedToCreateLinkForm()"> Continue to Create Link</button></div>'
     );
+}
+
+// Toggles the link-type classification shown in the creation dialog
+function selectLinkType(type) {
+    state.linkType = type === 'Open' ? 'Open' : 'Directed';
+    const directedPanel = $('ltDirectedPanel');
+    const openPanel = $('ltOpenPanel');
+    const btnD = $('ltBtnDirected');
+    const btnO = $('ltBtnOpen');
+    if (directedPanel) directedPanel.style.display = state.linkType === 'Directed' ? 'block' : 'none';
+    if (openPanel) openPanel.style.display = state.linkType === 'Open' ? 'block' : 'none';
+    if (btnD) { btnD.className = 'btn btn-' + (state.linkType === 'Directed' ? 'primary' : 'outline'); }
+    if (btnO) { btnO.className = 'btn btn-' + (state.linkType === 'Open' ? 'primary' : 'outline'); }
+    const verifyBtn = $('plVerifyBtn');
+    const continueBtn = $('plContinueBtn');
+    if (verifyBtn) verifyBtn.style.display = state.linkType === 'Directed' ? 'inline-flex' : 'none';
+    if (continueBtn) continueBtn.style.display = state.linkType === 'Open' ? 'inline-flex' : 'none';
+}
+
+// Either continues straight to the form (Open) or requires buyer verification first (Directed)
+function proceedToCreateLinkForm() {
+    if (state.linkType === 'Open') { showCreatePaymentLinkForm(); return; }
+    if (!state.verifiedBuyer || !state.verifiedBuyerPublicId) {
+        const errEl = $('plBuyerError');
+        if (errEl) { errEl.textContent = 'Please verify the intended buyer first';
+        errEl.style.display = 'block'; }
+        return;
+    }
+    showCreatePaymentLinkForm();
 }
 
 async function verifyBuyerEscrowId() {
@@ -209,19 +245,21 @@ function showCreatePaymentLinkForm() {
     
     clearFieldErrors();
     openModal(580,
-        '<h3> Generate Escrow Link</h3>'+
+        '<h3> Generate '+(state.linkType==='Open'?'Open':'Directed')+' Escrow Link</h3>'+
         
-        // Buyer info banner at top
-        '<div class="pl-preview" style="border-color:var(--success-bg);margin-bottom:16px">'+
-            '<div style="text-align:center;min-width:70px">'+
-                '<div style="width:40px;height:40px;border-radius:50%;background:var(--success-bg);color:var(--success);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;margin:0 auto 4px">'+buyerInitials+'</div>'+
-                '<div style="font-size:9px;font-weight:600;color:var(--success)">Locked To</div>'+
-            '</div>'+
-            '<div class="pl-preview-info">'+
-                '<div class="pl-title">'+esc(buyer.firstName)+' '+esc(buyer.lastName)+'</div>'+
-                '<div class="pl-desc">Trust Score: <strong>'+Math.round(buyer.trustScore)+'</strong> <span class="badge badge-'+(trustBand==='Excellent'?'green':trustBand==='Average'?'yellow':'red')+'">'+trustBand+'</span></div>'+
-            '</div>'+
-        '</div>'+
+        // Buyer info banner (DIRECTED only — Open links have no intended buyer)
+        (state.linkType === 'Open'
+            ? '<div class="alert alert-info" style="margin-bottom:16px;font-size:12px"><strong>Open link</strong> — the first verified buyer who accepts this link claims it. No buyer is locked.</div>'
+            : '<div class="pl-preview" style="border-color:var(--success-bg);margin-bottom:16px">'+
+                '<div style="text-align:center;min-width:70px">'+
+                    '<div style="width:40px;height:40px;border-radius:50%;background:var(--success-bg);color:var(--success);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;margin:0 auto 4px">'+buyerInitials+'</div>'+
+                    '<div style="font-size:9px;font-weight:600;color:var(--success)">Intended Buyer</div>'+
+                '</div>'+
+                '<div class="pl-preview-info">'+
+                    '<div class="pl-title">'+esc(buyer.firstName)+' '+esc(buyer.lastName)+'</div>'+
+                    '<div class="pl-desc">Trust Score: <strong>'+Math.round(buyer.trustScore)+'</strong> <span class="badge badge-'+(trustBand==='Excellent'?'green':trustBand==='Average'?'yellow':'red')+'">'+trustBand+'</span></div>'+
+                '</div>'+
+            '</div>')+
         
         '<div class="form-group"><label>Item Title *</label><input type="text" id="plDesc" placeholder="e.g. iPhone 14 Pro" oninput="updateFeePreview()"><div class="field-error" id="FE_plDesc"></div></div>'+
         '<div class="form-row">'+
@@ -346,8 +384,9 @@ function updateFeePreview() {
 
 async function createPaymentLink() {
     const buyer = state.verifiedBuyer;
-    if (!buyer) {
-        toast('Please verify the buyer first', 'warning');
+    const linkType = state.linkType === 'Open' ? 'Open' : 'Directed';
+    if (linkType === 'Directed' && !buyer) {
+        toast('Please verify the intended buyer first', 'warning');
         showCreatePaymentLink();
         return;
     }
@@ -381,7 +420,9 @@ async function createPaymentLink() {
         quantity, unitPrice, currency, inspectionWindowHours,
         deliveryFee,
         imageUrls: imageUrls,
-        buyerPublicId: state.verifiedBuyerPublicId,
+        linkType: linkType,
+        // Only DIRECTED links carry the intended buyer's escrow identity
+        buyerPublicId: linkType === 'Directed' ? state.verifiedBuyerPublicId : undefined,
     });
     if (res) {
         toast('Payment link created!', 'success');
@@ -548,4 +589,5 @@ Object.assign(window, {
     showPaymentLinkVerification, verifyPaymentLink,
     showPaymentLinkAcceptView, acceptPaymentLink, rejectPaymentLink,
     verifyBuyerEscrowId, showCreatePaymentLinkForm,
+    selectLinkType, proceedToCreateLinkForm,
 });
