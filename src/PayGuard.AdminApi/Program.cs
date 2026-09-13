@@ -1053,27 +1053,14 @@ using (var scope = app.Services.CreateScope())
         await disputeCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE dispute.dispute_messages ADD COLUMN IF NOT EXISTS ""UpdatedAt"" timestamp with time zone");
         await disputeCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_dispute_messages_Flagged ON dispute.dispute_messages (""Flagged"")");
 
-        await disputeCtx.Database.ExecuteSqlRawAsync(@"
-            CREATE TABLE IF NOT EXISTS dispute.dispute_rulings (
-                ""Id"" uuid NOT NULL,
-                ""DisputeId"" uuid NOT NULL,
-                ""ProposedBy"" uuid NOT NULL,
-                ""ResolutionType"" integer NOT NULL,
-                ""BuyerBps"" integer,
-                ""SellerBps"" integer,
-                ""Resolution"" character varying(2000) NOT NULL,
-                ""Severity"" integer NOT NULL,
-                ""FaultParty"" integer NOT NULL,
-                ""RubricJson"" character varying(2000),
-                ""AdminNotes"" character varying(2000),
-                ""Status"" integer NOT NULL DEFAULT 0,
-                ""CreatedAt"" timestamp with time zone NOT NULL,
-                ""DecidedBy"" uuid,
-                ""DecidedAt"" timestamp with time zone,
-                PRIMARY KEY (""Id""),
-                CONSTRAINT FK_dispute_rulings_disputes_DisputeId FOREIGN KEY (""DisputeId"") REFERENCES dispute.disputes(""Id"") ON DELETE CASCADE)");
-        await disputeCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_dispute_rulings_DisputeId_Status ON dispute.dispute_rulings (""DisputeId"", ""Status"")");
-        await disputeCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_dispute_rulings_ProposedBy ON dispute.dispute_rulings (""ProposedBy"")");
+        // NOTE (2026-09-13): the legacy "dispute_rulings" bootstrap was removed entirely
+        // (CREATE TABLE + indexes). The dispute_rulings table is no longer mapped by
+        // DisputeDbContext (the ruling feature moved to dispute_resolution_proposals), and
+        // this bootstrap was racing the EF migration chain: it recreated the table with a
+        // Postgres-default PK name (dispute_rulings_pkey) that the migration reconciler
+        // could neither baseline nor apply (PK_dispute_rulings mismatch), leaving four
+        // DisputeDbContext migrations permanently pending. EF migrations now own this
+        // schema end-to-end.
 
         Log.Information("Dispute tables bootstrapped");
     }
