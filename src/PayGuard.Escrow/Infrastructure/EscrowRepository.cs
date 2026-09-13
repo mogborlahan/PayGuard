@@ -286,6 +286,39 @@ public class EscrowRepository
             .CountAsync(a => a.TokenHash == tokenHash && a.Result == result && a.CreatedAt >= sinceUtc);
 
     /// <summary>
+    /// Counts access attempts for a token hash with the given result (lifetime, not
+    /// windowed). Used to make wrong-recipient attempts on a DIRECTED link visible
+    /// to the seller (§27.11, roadmap T-1) — the audit rows already exist, this
+    /// surfaces them without exposing anything to the non-intended buyer.
+    /// </summary>
+    public virtual async Task<int> CountLinkAccessAttemptsAsync(
+        string tokenHash,
+        LinkAccessResult result) =>
+        await _context.LinkAccessAttempts
+            .CountAsync(a => a.TokenHash == tokenHash && a.Result == result);
+
+    /// <summary>
+    /// Counts access attempts with the given result for MULTIPLE token hashes at
+    /// once, keyed by token hash. Bulk form of <see cref="CountLinkAccessAttemptsAsync"/>
+    /// so a seller's whole link list can be enriched in one query (roadmap T-1).
+    /// </summary>
+    public virtual async Task<IReadOnlyDictionary<string, int>> CountLinkAccessAttemptsByTokenHashesAsync(
+        IReadOnlyCollection<string> tokenHashes,
+        LinkAccessResult result)
+    {
+        if (tokenHashes.Count == 0)
+            return new Dictionary<string, int>();
+
+        var counts = await _context.LinkAccessAttempts
+            .Where(a => tokenHashes.Contains(a.TokenHash) && a.Result == result)
+            .GroupBy(a => a.TokenHash)
+            .Select(g => new { TokenHash = g.Key, Count = g.Count() })
+            .ToListAsync();
+
+        return counts.ToDictionary(c => c.TokenHash, c => c.Count);
+    }
+
+    /// <summary>
     /// Records a buyer reassignment audit trail entry.
     /// </summary>
     public virtual async Task AddBuyerReassignmentAsync(BuyerReassignment reassignment)

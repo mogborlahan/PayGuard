@@ -1,6 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <ProjectReference Include="..\PayGuard.Admin\PayGuard.Admin.csproj" />
     <ProjectReference Include="..\PayGuard.Shared\PayGuard.Shared.csproj" />
   </ItemGroup>
 

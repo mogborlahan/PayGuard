@@ -33,7 +33,8 @@ public class TransactionCancelledLinkConsumerTests
             Mock.Of<IEventBus>(),
             Mock.Of<Microsoft.Extensions.Configuration.IConfiguration>(),
             new AdapterConfigurationProvider(_ => Task.FromResult<string?>(null)),
-            Mock.Of<ILogger<PaymentLinkService>>());
+            Mock.Of<ILogger<PaymentLinkService>>(),
+            null!); // optional PaymentLinksOptions (open-link opt-out, F-17)
     }
 
     private TransactionCancelledLinkConsumer CreateConsumer()

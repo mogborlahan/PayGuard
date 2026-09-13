@@ -31,6 +31,13 @@ public static class RolePermissions
             // Maker-Checker (§9.2)
             Permissions.MakerCheckerApprove,
             Permissions.MakerCheckerThreshold,
+
+            // Delegations (G-2)
+            Permissions.DelegationsView,
+            Permissions.DelegationsRevoke,
+
+            // Credential rotation on behalf of a user (T-2) — sensitive, SuperAdmin only
+            Permissions.CredentialRotation,
         },
         ["SupportAgent"] = new HashSet<string>
         {
@@ -58,6 +65,7 @@ public static class RolePermissions
             Permissions.PaymentsView,
             Permissions.AuditView,
             Permissions.ReportsView,
+            Permissions.DelegationsView,
         },
         ["Viewer"] = new HashSet<string>
         {
@@ -80,6 +88,8 @@ public static class RolePermissions
             Permissions.DisputesView, Permissions.DisputesResolve, Permissions.DisputesDismiss, Permissions.DisputesEscalate,
             Permissions.PaymentsView,
             Permissions.AuditView,
+            Permissions.DelegationsView,
+            Permissions.DelegationsRevoke,
             // NOTE: ConfigView/ConfigEdit intentionally removed per §9.1.
             // Only SuperAdmin can view or edit system configuration.
         },

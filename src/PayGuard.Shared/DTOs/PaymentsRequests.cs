@@ -44,6 +44,16 @@ public record CreatePaymentLinkRequest(
     /// </summary>
     [StringLength(9, MinimumLength = 9)]
     public string? BuyerPublicId { get; init; }
+
+    /// <summary>
+    /// Reputation sponsorship (spec §17/§18, roadmap D-3/D-4): optional sponsor's
+    /// PUBLIC Escrow ID. When present the server resolves the sponsor and validates
+    /// the §18 delegation chain (CreateEscrowLink scope) BEFORE the link is created;
+    /// a failed check blocks creation (§33). The link is stamped with the delegation
+    /// so a later revocation invalidates un-redeemed sponsored links (D-4).
+    /// </summary>
+    [StringLength(9, MinimumLength = 9)]
+    public string? SponsorPublicId { get; init; }
 }
 
 public record ExtendPaymentLinkRequest(

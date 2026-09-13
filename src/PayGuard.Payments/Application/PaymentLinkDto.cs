@@ -33,6 +33,16 @@ public record CreatePaymentLinkCommand(
     /// outstanding links minted under older versions.
     /// </summary>
     public int AuthorizationVersion { get; init; } = 1;
+
+    /// <summary>
+    /// Reputation sponsorship (spec §17–§19, roadmap D-3/D-4): the trusted user whose
+    /// reputation backs this link + the delegation that authorized its creation.
+    /// Stamped from the validated §18 chain; null for unsupported links.
+    /// </summary>
+    public Guid? SponsorUserId { get; init; }
+
+    /// <summary>See <see cref="SponsorUserId"/> — the authorization-chain anchor.</summary>
+    public Guid? DelegationId { get; init; }
 }
 
 public record PaymentLinkResult(
@@ -73,7 +83,16 @@ public record PaymentLinkResult(
     // Explicit link classification: "Directed" | "Open" (spec §5.3)
     string LinkType = "Directed",
     // Creator's credentialVersion at creation (spec §7.2)
-    int AuthorizationVersion = 1);
+    int AuthorizationVersion = 1,
+    // Reputation sponsorship (spec §17, roadmap D-3)
+    Guid? SponsorUserId = null,
+    Guid? DelegationId = null,
+    // §27.11/T-1: user-facing anti-phishing guidance returned on directed-link
+    // creation ("send only to the intended buyer"). Null for open links.
+    string? CreationNotice = null,
+    // §27.11/T-1: wrong-recipient access attempts on this directed link (audited
+    // LinkAccessAttempt rows). Seller-visible only — never surfaced to buyers.
+    int MismatchAttemptCount = 0);
 
 public record PaymentLinkAnalyticsResult(
     int TotalLinks,
@@ -102,7 +121,10 @@ public record PaymentLinkListItemResult(
     string ShareUrl,
     decimal DeliveryFee = 0,
     string LinkType = "Directed",
-    int AuthorizationVersion = 1);
+    int AuthorizationVersion = 1,
+    // §27.11/T-1: wrong-recipient access attempts on this DIRECTED link, enriched
+    // for the seller's list view (audited LinkAccessAttempt rows). Seller-only.
+    int MismatchAttemptCount = 0);
 
 /// <summary>
 /// Fee preview — computed breakdown shown to the seller before generating a link.

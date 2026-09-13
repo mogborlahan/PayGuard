@@ -802,10 +802,16 @@ namespace PayGuard.Escrow.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Currency")
                         .IsRequired()
                         .HasMaxLength(3)
                         .HasColumnType("character varying(3)");
+
+                    b.Property<Guid?>("DelegationId")
+                        .HasColumnType("uuid");
 
                     b.Property<DateTime?>("DeliveredAt")
                         .HasColumnType("timestamp with time zone");
@@ -869,6 +875,9 @@ namespace PayGuard.Escrow.Migrations
                         .HasColumnType("integer");
 
                     b.Property<Guid>("SellerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("SponsorUserId")
                         .HasColumnType("uuid");
 
                     b.Property<int>("Status")

@@ -16,6 +16,7 @@ public class IdentityDbContext : IdentityDbContext<ApplicationUser, IdentityRole
     public DbSet<ScoreAppeal> ScoreAppeals => Set<ScoreAppeal>();
     public DbSet<RefreshTokenUsageLog> RefreshTokenUsageLogs => Set<RefreshTokenUsageLog>();
     public DbSet<ConsentAcceptance> ConsentAcceptances => Set<ConsentAcceptance>();
+    public DbSet<Delegation> Delegations => Set<Delegation>();
 
     public IdentityDbContext(DbContextOptions<IdentityDbContext> options) : base(options) { }
 
@@ -160,6 +161,29 @@ public class IdentityDbContext : IdentityDbContext<ApplicationUser, IdentityRole
             entity.HasIndex(e => e.SessionId);
             entity.HasIndex(e => e.TokenFamilyId);
             entity.HasIndex(e => e.UsedAt);
+        });
+
+        builder.Entity<Delegation>(entity =>
+        {
+            entity.ToTable("delegations");
+
+            entity.HasKey(d => d.Id);
+
+            entity.Property(d => d.Purpose).HasMaxLength(500).IsRequired();
+            entity.Property(d => d.Scope).HasConversion<int>().IsRequired();
+            entity.Property(d => d.Status).HasConversion<int>().IsRequired();
+            entity.Property(d => d.AuthorizationVersion).IsRequired().HasDefaultValue(1);
+
+            // Primary query path: "active delegations granted BY a user" (§16 cap,
+            // delegation-management screens) and "TO a user" (§18 validation chain).
+            entity.HasIndex(d => new { d.DelegatorUserId, d.Status });
+            entity.HasIndex(d => new { d.DelegateUserId, d.Status });
+
+            // Cascade-revocation path: find every delegation derived from a parent (§15).
+            entity.HasIndex(d => d.ParentDelegationId)
+                .HasFilter("\"ParentDelegationId\" IS NOT NULL");
+
+            entity.HasIndex(d => d.ExpiresAt);
         });
 
         builder.Entity<ScoreAppeal>(entity =>

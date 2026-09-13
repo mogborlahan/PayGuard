@@ -146,6 +146,93 @@ public class AuditExportServiceTests
         Assert.Equal(0, result.MismatchedRecords);
     }
 
+    // ── T-2: on-behalf-of subject (§27.12) ────────────────────────────────
+
+    [Fact]
+    public async Task VerifyChainAsync_WithOnBehalfRecord_IsValid()
+    {
+        // T-2: an operator action performed on behalf of a user must verify through
+        // the chain — the subject is hashed in, and the operator/subject pair rides
+        // together in one tamper-evident record.
+        using var ctx = CreateDbContext(nameof(VerifyChainAsync_WithOnBehalfRecord_IsValid));
+        var repo = CreateRepo(ctx);
+        var operatorId = Guid.NewGuid();
+        var subjectId = Guid.NewGuid();
+
+        await repo.AddAuditLogAsync(new AuditLog(
+            operatorId, "delegation.admin_revoke", "Delegation", Guid.NewGuid().ToString(),
+            "onBehalfOfDelegation=…", actorType: "Admin", onBehalfOfUserId: subjectId));
+        await Task.Delay(1);
+        await repo.AddAuditLogAsync(new AuditLog(
+            operatorId, "Action-2", "Transaction", "2", "details-2", actorType: "Admin"));
+
+        var service = CreateService(repo, signingKey: "test-signing-key-1234567890");
+        var result = await service.VerifyChainAsync();
+
+        Assert.True(result.IsValid);
+        Assert.Equal(2, result.TotalRecords);
+        Assert.Equal(2, result.VerifiedRecords);
+        Assert.Equal(0, result.MismatchedRecords);
+    }
+
+    [Fact]
+    public async Task VerifyChainAsync_TamperedOnBehalfSubject_Detected()
+    {
+        // T-2: forging the on-behalf-of subject (re-writing the row with a different
+        // subject) must break the chain exactly like any other tamper.
+        using var ctx = CreateDbContext(nameof(VerifyChainAsync_TamperedOnBehalfSubject_Detected));
+        var repo = CreateRepo(ctx);
+        var operatorId = Guid.NewGuid();
+        var subjectId = Guid.NewGuid();
+        var delegationId = Guid.NewGuid().ToString();
+
+        await repo.AddAuditLogAsync(new AuditLog(
+            operatorId, "delegation.admin_revoke", "Delegation", delegationId,
+            "onBehalfOfDelegation=…", actorType: "Admin", onBehalfOfUserId: subjectId));
+        await Task.Delay(1);
+        await repo.AddAuditLogAsync(new AuditLog(
+            operatorId, "Action-2", "Transaction", "2", "details-2", actorType: "Admin"));
+
+        // Forge: replace the on-behalf row with a different subject (simulates a
+        // malicious rewrite that keeps the operator but re-points the blame).
+        var original = ctx.AuditLogs.First(l => l.Action == "delegation.admin_revoke");
+        ctx.AuditLogs.Remove(original);
+        await ctx.SaveChangesAsync();
+        ctx.AuditLogs.Add(new AuditLog(
+            operatorId, "delegation.admin_revoke", "Delegation", delegationId,
+            "onBehalfOfDelegation=…", actorType: "Admin", onBehalfOfUserId: Guid.NewGuid()));
+        await ctx.SaveChangesAsync();
+
+        var service = CreateService(repo, signingKey: "test-signing-key-1234567890");
+        var result = await service.VerifyChainAsync();
+
+        Assert.False(result.IsValid);
+        Assert.True(result.MismatchedRecords >= 1);
+    }
+
+    [Fact]
+    public async Task ExportAsync_IncludesOnBehalfOfSubject()
+    {
+        // T-2: the verifiable export must carry the structured subject so a third
+        // party re-verifying the envelope can confirm both identities.
+        using var ctx = CreateDbContext(nameof(ExportAsync_IncludesOnBehalfOfSubject));
+        var repo = CreateRepo(ctx);
+        var operatorId = Guid.NewGuid();
+        var subjectId = Guid.NewGuid();
+
+        await repo.AddAuditLogAsync(new AuditLog(
+            operatorId, "delegation.admin_revoke", "Delegation", Guid.NewGuid().ToString(),
+            "onBehalfOfDelegation=…", actorType: "Admin", onBehalfOfUserId: subjectId));
+
+        var service = CreateService(repo, signingKey: "test-signing-key-1234567890");
+        var export = await service.ExportAsync();
+
+        var record = Assert.Single(export.Records);
+        Assert.Equal(subjectId, record.OnBehalfOfUserId);
+        Assert.Equal(operatorId, record.AdminId);
+        Assert.True(export.ChainVerification.IsValid);
+    }
+
     // ── Export + signature round-trip ───────────────────────────────────
 
     [Fact]

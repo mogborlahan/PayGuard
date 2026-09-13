@@ -104,6 +104,12 @@ public class PaymentDbContext : DbContext
             // Intended buyer for DIRECTED links (spec §5.2 intendedBuyerId); null for OPEN
             entity.Property(p => p.LockedBuyerId);
             entity.HasIndex(p => p.LockedBuyerId);
+
+            // Reputation sponsorship (spec §17–§19, roadmap D-3/D-4): the delegation
+            // revocation cascade revokes un-redeemed sponsored links by DelegationId.
+            entity.Property(p => p.SponsorUserId);
+            entity.Property(p => p.DelegationId);
+            entity.HasIndex(p => p.DelegationId);
         });
     }
 }

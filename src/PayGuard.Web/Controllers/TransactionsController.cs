@@ -2,11 +2,14 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
+using PayGuard.Admin.Domain;
+using PayGuard.Admin.Infrastructure;
 using PayGuard.Dispute.Application;
 using PayGuard.Dispute.Infrastructure;
 using PayGuard.Escrow.Application;
 using PayGuard.Escrow.Domain;
 using PayGuard.Escrow.Infrastructure;
+using PayGuard.Identity.Application;
 using PayGuard.Identity.Domain;
 using PayGuard.Payments.Infrastructure;
 using PayGuard.Shared.Extensions;
@@ -33,6 +36,8 @@ public class TransactionsController : BaseController
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly PaymentLinkService _paymentLinkService;
     private readonly DisputeService _disputeService;
+    private readonly DelegationService _delegationService;
+    private readonly AdminRepository _adminAudit;
     private readonly ILogger<TransactionsController> _logger;
 
     public TransactionsController(
@@ -41,6 +46,8 @@ public class TransactionsController : BaseController
         UserManager<ApplicationUser> userManager,
         PaymentLinkService paymentLinkService,
         DisputeService disputeService,
+        DelegationService delegationService,
+        AdminRepository adminAudit,
         ILogger<TransactionsController> logger)
     {
         _escrowService = escrowService;
@@ -48,6 +55,8 @@ public class TransactionsController : BaseController
         _userManager = userManager;
         _paymentLinkService = paymentLinkService;
         _disputeService = disputeService;
+        _delegationService = delegationService;
+        _adminAudit = adminAudit;
         _logger = logger;
     }
 
@@ -59,18 +68,94 @@ public class TransactionsController : BaseController
     public async Task<IActionResult> Create([FromBody] CreateTransactionRequest request)
     {
         var userId = GetUserId();
+
+        // Reputation sponsorship (EscrowID_Hardening §17/§18, roadmap D-2): when the
+        // client submits a sponsor's PUBLIC Escrow ID, the server resolves the sponsor
+        // and runs the full §18 delegation validation chain BEFORE any sponsorship can
+        // attach (§25 pattern). If ANY check fails the operation MUST fail (§33) — no
+        // escrow is created under a sponsorship that was not explicitly delegated.
+        DelegationService.ValidatedDelegation? sponsorValidation = null;
+        if (!string.IsNullOrWhiteSpace(request.SponsorPublicId))
+        {
+            var validation = await _delegationService.ValidateForOperationAsync(
+                new DelegationService.ValidateForOperationCommand(
+                    DelegateUserId: userId,
+                    SponsorPublicId: request.SponsorPublicId,
+                    RequiredScope: DelegationScope.UseReputation));
+            if (validation.IsFailure)
+                return BadRequest(new ErrorResponse(validation.Error!, 400));
+            sponsorValidation = validation.Value!;
+
+            _logger.LogInformation(
+                "Escrow creation sponsored: delegate={DelegateId}, sponsor={SponsorId}, " +
+                "delegation={DelegationId}, authorizationVersion={Version}",
+                userId, sponsorValidation.SponsorUserId,
+                sponsorValidation.Delegation.Id,
+                sponsorValidation.Delegation.AuthorizationVersion);
+        }
+
         var command = new CreateTransactionCommand(
             userId, request.SellerId, request.Amount,
-            request.Currency, request.Description, request.TimelineDays);
+            request.Currency, request.Description, request.TimelineDays,
+            SponsorUserId: sponsorValidation?.SponsorUserId,
+            DelegationId: sponsorValidation?.Delegation.Id,
+            CreatedByUserId: sponsorValidation is null ? null : userId);
 
         var result = await _escrowService.CreateTransactionAsync(command);
 
         if (result.IsFailure)
             return BadRequest(new ErrorResponse(result.Error!, 400));
 
+        // ── §19 authorization-chain audit (roadmap D-3) ────────────────
+        // For a sponsored transaction, record who initiated / who authorized / whose
+        // reputation / under what delegation+scope, in the hash-chained audit log.
+        // Best-effort: audit failure must never fail the user's operation.
+        if (sponsorValidation is not null)
+        {
+            await WriteSponsorshipAuditAsync(userId, sponsorValidation, result.Value!.Id, result.Value.Reference);
+
+            // §16 "whenever it is exercised": the reputation owner is notified so an
+            // abused sponsorship is detected quickly. Best-effort, detection aid only.
+            await _delegationService.NotifyExercisedAsync(
+                sponsorValidation, result.Value!.Id, result.Value.Reference);
+        }
+
         await NotifyTransactionUpdate(result.Value!.Id.ToString(), "created", result.Value);
 
         return Ok(result.Value);
+    }
+
+    /// <summary>
+    /// Writes the §19 authorization-chain audit record for a sponsored transaction:
+    /// actor (initiator), reputation owner (sponsor), delegation, scope, transaction,
+    /// timestamp. Answers "who initiated / who authorized / whose reputation / what
+    /// permission" for dispute resolution and abuse forensics. Best-effort.
+    /// </summary>
+    private async Task WriteSponsorshipAuditAsync(
+        Guid actorUserId,
+        DelegationService.ValidatedDelegation validated,
+        Guid transactionId,
+        string transactionReference)
+    {
+        try
+        {
+            await _adminAudit.AddAuditLogAsync(new AuditLog(
+                adminId: actorUserId,
+                action: "transaction.sponsorship",
+                entityType: "Transaction",
+                entityId: transactionId.ToString(),
+                details: $"Initiator={actorUserId}; ReputationOwner={validated.SponsorUserId}; " +
+                         $"Delegation={validated.Delegation.Id}; Scope={validated.Delegation.Scope}; " +
+                         $"AuthorizationVersion={validated.Delegation.AuthorizationVersion}; " +
+                         $"ExpiresAt={validated.Delegation.ExpiresAt:O}; " +
+                         $"Reference={transactionReference}",
+                actorType: "User"));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex,
+                "Failed to write sponsorship audit for transaction {TxnId}", transactionId);
+        }
     }
 
     [HttpGet]
@@ -117,8 +202,11 @@ public class TransactionsController : BaseController
     /// </summary>
     private async Task<List<TransactionResult>> EnrichTransactionList(IReadOnlyList<TransactionResult> transactions)
     {
+        // Sponsor is a DISTINCT role (spec §17): include sponsor ids in the batch so
+        // sponsored transactions surface "Reputation Sponsor: Bob" truthfully.
         var allUserIds = transactions
             .SelectMany(t => new[] { t.BuyerId, t.SellerId })
+            .Concat(transactions.Select(t => t.SponsorUserId ?? Guid.Empty))
             .Where(id => id != Guid.Empty)
             .Distinct()
             .ToList();
@@ -135,6 +223,7 @@ public class TransactionsController : BaseController
         {
             userInfos.TryGetValue(t.BuyerId, out var buyer);
             userInfos.TryGetValue(t.SellerId, out var seller);
+            userInfos.TryGetValue(t.SponsorUserId ?? Guid.Empty, out var sponsor);
 
             return t with
             {
@@ -142,6 +231,9 @@ public class TransactionsController : BaseController
                 BuyerTrustScore = buyer.trustScore,
                 SellerName = BuildDisplayName(seller.firstName, seller.lastName) ?? seller.userName ?? "Unknown",
                 SellerTrustScore = seller.trustScore,
+                SponsorName = t.SponsorUserId.HasValue
+                    ? BuildDisplayName(sponsor.firstName, sponsor.lastName) ?? sponsor.userName ?? "Unknown"
+                    : null,
             };
         }).ToList();
     }
@@ -165,6 +257,12 @@ public class TransactionsController : BaseController
         var seller = await _userManager.FindByIdAsync(detail.SellerId.ToString());
         var buyer = await _userManager.FindByIdAsync(detail.BuyerId.ToString());
 
+        // The sponsor is a DISTINCT role (§17): resolved separately so the detail view
+        // can show "Reputation Sponsor: Bob" without implying Bob participated.
+        ApplicationUser? sponsor = null;
+        if (detail.SponsorUserId.HasValue)
+            sponsor = await _userManager.FindByIdAsync(detail.SponsorUserId.Value.ToString());
+
         var enriched = detail with
         {
             SellerName = BuildDisplayName(seller?.FirstName, seller?.LastName) ?? seller?.UserName ?? "Unknown",
@@ -173,6 +271,9 @@ public class TransactionsController : BaseController
             BuyerName = BuildDisplayName(buyer?.FirstName, buyer?.LastName) ?? buyer?.UserName ?? "Unknown",
             BuyerPhone = buyer?.PhoneNumber,
             BuyerTrustScore = buyer?.TrustScore ?? 0,
+            SponsorName = sponsor is null
+                ? null
+                : BuildDisplayName(sponsor.FirstName, sponsor.LastName) ?? sponsor.UserName ?? "Unknown",
         };
 
         return Ok(enriched);

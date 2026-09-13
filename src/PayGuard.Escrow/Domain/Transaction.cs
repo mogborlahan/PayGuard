@@ -57,6 +57,30 @@ public class Transaction : BaseEntity
     /// </summary>
     public Guid? LockedBuyerAccountId { get; private set; }
 
+    // ── Reputation sponsorship (EscrowID_Hardening §17–§19, roadmap D-3) ──
+    /// <summary>
+    /// The trusted user whose reputation backs this transaction ("Reputation Sponsor").
+    /// Null when the transaction is unsupported. NEVER a participant — the sponsor is
+    /// a distinct role that must be surfaced separately from buyer/seller (§17).
+    /// Set at creation only; immutable for the transaction's life (§14 historical
+    /// validity: later revocation of the delegation never mutates this transaction).
+    /// </summary>
+    public Guid? SponsorUserId { get; private set; }
+
+    /// <summary>
+    /// The delegation that authorized the sponsorship (§18/§19). Immutable anchor for
+    /// the authorization chain: who authorized, under what scope, until when, and
+    /// whether it was later revoked/re-delegated.
+    /// </summary>
+    public Guid? DelegationId { get; private set; }
+
+    /// <summary>
+    /// The authenticated user who INITIATED the sponsored operation (the delegate, e.g.
+    /// Alice) — distinct from the sponsor (Bob) and from the seller. Answers §19's
+    /// "Who initiated the operation?" without conflating roles.
+    /// </summary>
+    public Guid? CreatedByUserId { get; private set; }
+
     private readonly List<TransactionEvent> _events = [];
     public IReadOnlyCollection<TransactionEvent> Events => _events.AsReadOnly();
 
@@ -76,7 +100,10 @@ public class Transaction : BaseEntity
         int timelineDays,
         decimal deliveryFee = 0,
         int sellerFeeBps = 100,
-        decimal escrowAmount = 0)
+        decimal escrowAmount = 0,
+        Guid? sponsorUserId = null,
+        Guid? delegationId = null,
+        Guid? createdByUserId = null)
     {
         Reference = GenerateReference();
         BuyerId = buyerId;
@@ -92,6 +119,14 @@ public class Transaction : BaseEntity
 
         // Lock the buyer at creation time (§2.1 step 4)
         LockedBuyerAccountId = buyerId;
+
+        // Reputation sponsorship (§17–§19, roadmap D-3): stamped once, at creation,
+        // from the validated delegation. Creation-only by design — a later delegation
+        // revocation must never mutate a transaction that was already created under
+        // it (§14 historical validity, Test 16).
+        SponsorUserId = sponsorUserId;
+        DelegationId = delegationId;
+        CreatedByUserId = createdByUserId;
 
         AddEvent(TransactionStatus.Created, TransactionStatus.AwaitingFunding, buyerId);
     }
@@ -121,8 +156,83 @@ public class Transaction : BaseEntity
     public bool IsLockedBuyer(Guid userId) =>
         LockedBuyerAccountId.HasValue && LockedBuyerAccountId.Value == userId;
 
+    // ── State machine (EscrowID_Hardening spec §21) ─────────────────────
+
+    /// <summary>
+    /// Allowed status transitions — the union of the F# engine's legal transitions
+    /// (PayGuard.EscrowEngine Workflows.fs) and the governed admin-override paths
+    /// (RuleOverrideService) the service layer relies on. The F# engine remains the
+    /// service-layer authority; this map is the domain-level backstop that makes an
+    /// illegal transition unrepresentable even when a caller skips the engine check.
+    ///
+    /// Enforced invariants: (1) terminal states (PayoutSettled, PayoutFailed,
+    /// Cancelled) have no outgoing transitions and can never be corrupted; (2) a
+    /// state may never transition to itself (the "REDEEMED -> REDEEMED" class of
+    /// replay); (3) payout tracking only follows its defined successors.
+    /// MarkPayoutSettled/MarkPayoutFailed are deliberately idempotent — webhook
+    /// double-delivery must not fail a confirm — but every other illegal
+    /// transition throws.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<TransactionStatus, TransactionStatus[]> AllowedTransitions =
+        new Dictionary<TransactionStatus, TransactionStatus[]>
+        {
+            [TransactionStatus.Created] = [TransactionStatus.AwaitingFunding, TransactionStatus.Funded],
+            [TransactionStatus.AwaitingFunding] =
+            [
+                TransactionStatus.Funded, TransactionStatus.InProgress, TransactionStatus.Disputed,
+                TransactionStatus.Cancelled, TransactionStatus.Refunded, TransactionStatus.Released
+            ],
+            [TransactionStatus.Funded] =
+            [
+                TransactionStatus.InProgress, TransactionStatus.Disputed,
+                TransactionStatus.Refunded, TransactionStatus.Released, TransactionStatus.Cancelled
+            ],
+            [TransactionStatus.InProgress] =
+            [
+                TransactionStatus.Delivered, TransactionStatus.Disputed,
+                TransactionStatus.Refunded, TransactionStatus.Released, TransactionStatus.Cancelled
+            ],
+            [TransactionStatus.Delivered] =
+            [
+                TransactionStatus.Released, TransactionStatus.Disputed,
+                TransactionStatus.Refunded, TransactionStatus.Cancelled
+            ],
+            [TransactionStatus.Disputed] =
+            [
+                TransactionStatus.UnderReview, TransactionStatus.Released,
+                TransactionStatus.Refunded, TransactionStatus.Cancelled
+            ],
+            [TransactionStatus.UnderReview] =
+                [TransactionStatus.Released, TransactionStatus.Refunded, TransactionStatus.Cancelled],
+            [TransactionStatus.Released] =
+                [TransactionStatus.PayoutInitiated, TransactionStatus.Refunded],
+            [TransactionStatus.Refunded] =
+                [TransactionStatus.PayoutInitiated],
+            [TransactionStatus.PayoutInitiated] =
+                [TransactionStatus.PayoutSettled, TransactionStatus.PayoutFailed],
+            // Terminal states — no outgoing transitions (§21).
+            [TransactionStatus.PayoutSettled] = [],
+            [TransactionStatus.PayoutFailed] = [],
+            [TransactionStatus.Cancelled] = [],
+        };
+
+    /// <summary>
+    /// Throws unless the current status may legally transition to <paramref name="target"/>
+    /// (spec §21 — transitions MUST be validated; illegal transitions are domain-level
+    /// programming errors and are unrepresentable).
+    /// </summary>
+    private void EnsureCanTransition(TransactionStatus target,
+        [System.Runtime.CompilerServices.CallerMemberName] string operation = "")
+    {
+        if (!AllowedTransitions.TryGetValue(Status, out var allowed) || !allowed.Contains(target))
+            throw new InvalidOperationException(
+                $"Illegal transaction state transition {Status} -> {target} via {operation} " +
+                "(spec §21): terminal states are immutable and self/duplicate transitions are rejected.");
+    }
+
     public void MarkFunded()
     {
+        EnsureCanTransition(TransactionStatus.Funded);
         Status = TransactionStatus.Funded;
         FundedAt = DateTime.UtcNow;
         UpdatedAt = DateTime.UtcNow;
@@ -145,6 +255,7 @@ public class Transaction : BaseEntity
 
     public void MarkInProgress()
     {
+        EnsureCanTransition(TransactionStatus.InProgress);
         Status = TransactionStatus.InProgress;
         UpdatedAt = DateTime.UtcNow;
         AddEvent(TransactionStatus.Funded, TransactionStatus.InProgress, SellerId);
@@ -152,6 +263,7 @@ public class Transaction : BaseEntity
 
     public void MarkDelivered()
     {
+        EnsureCanTransition(TransactionStatus.Delivered);
         Status = TransactionStatus.Delivered;
         DeliveredAt = DateTime.UtcNow;
         UpdatedAt = DateTime.UtcNow;
@@ -160,6 +272,7 @@ public class Transaction : BaseEntity
 
     public void MarkReleased(string settlementRef)
     {
+        EnsureCanTransition(TransactionStatus.Released);
         AddEvent(Status, TransactionStatus.Released, SellerId, settlementRef);
         Status = TransactionStatus.Released;
         ReleasedAt = DateTime.UtcNow;
@@ -168,6 +281,7 @@ public class Transaction : BaseEntity
 
     public void MarkPayoutInitiated(string transferRef)
     {
+        EnsureCanTransition(TransactionStatus.PayoutInitiated);
         var previousStatus = Status;
         PayoutTransferRef = transferRef;
         PayoutInitiatedAt = DateTime.UtcNow;
@@ -178,6 +292,10 @@ public class Transaction : BaseEntity
 
     public void MarkPayoutSettled()
     {
+        // Idempotent webhook confirm: Paystack may deliver the same event twice —
+        // a repeated confirm of an already-settled payout is a no-op, not an error.
+        if (Status == TransactionStatus.PayoutSettled) return;
+        EnsureCanTransition(TransactionStatus.PayoutSettled);
         PayoutSettledAt = DateTime.UtcNow;
         Status = TransactionStatus.PayoutSettled;
         UpdatedAt = DateTime.UtcNow;
@@ -186,6 +304,9 @@ public class Transaction : BaseEntity
 
     public void MarkPayoutFailed(string reason)
     {
+        // Idempotent webhook confirm (see MarkPayoutSettled).
+        if (Status == TransactionStatus.PayoutFailed) return;
+        EnsureCanTransition(TransactionStatus.PayoutFailed);
         PayoutFailedReason = reason;
         Status = TransactionStatus.PayoutFailed;
         UpdatedAt = DateTime.UtcNow;
@@ -194,6 +315,7 @@ public class Transaction : BaseEntity
 
     public void MarkRefunded(string reason)
     {
+        EnsureCanTransition(TransactionStatus.Refunded);
         AddEvent(Status, TransactionStatus.Refunded, BuyerId, reason);
         Status = TransactionStatus.Refunded;
         RefundedAt = DateTime.UtcNow;
@@ -202,6 +324,7 @@ public class Transaction : BaseEntity
 
     public void MarkCancelled(string reason)
     {
+        EnsureCanTransition(TransactionStatus.Cancelled);
         var previousStatus = Status;
         Status = TransactionStatus.Cancelled;
         CancelledAt = DateTime.UtcNow;
@@ -220,6 +343,7 @@ public class Transaction : BaseEntity
 
     public void OpenDispute(Guid disputeId)
     {
+        EnsureCanTransition(TransactionStatus.Disputed);
         var previousStatus = Status;
         DisputeId = disputeId;
         Status = TransactionStatus.Disputed;
@@ -229,6 +353,7 @@ public class Transaction : BaseEntity
 
     public void MarkUnderReview()
     {
+        EnsureCanTransition(TransactionStatus.UnderReview);
         Status = TransactionStatus.UnderReview;
         UpdatedAt = DateTime.UtcNow;
         AddEvent(TransactionStatus.Disputed, TransactionStatus.UnderReview, BuyerId);

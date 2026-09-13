@@ -15,6 +15,7 @@ public class PaymentLinkService
     private readonly IEventBus _eventBus;
     private readonly ILogger<PaymentLinkService> _logger;
     private readonly AdapterConfigurationProvider _configProvider;
+    private readonly PaymentLinksOptions? _paymentLinksOptions;
 
     private static readonly TimeSpan DefaultDirectedExpiry = TimeSpan.FromDays(7);
 
@@ -42,12 +43,14 @@ public class PaymentLinkService
         IEventBus eventBus,
         Microsoft.Extensions.Configuration.IConfiguration configuration,
         AdapterConfigurationProvider configProvider,
-        ILogger<PaymentLinkService> logger)
+        ILogger<PaymentLinkService> logger,
+        PayGuard.Payments.PaymentLinksOptions? paymentLinksOptions = null)
     {
         _repository = repository;
         _eventBus = eventBus;
         _configProvider = configProvider;
         _logger = logger;
+        _paymentLinksOptions = paymentLinksOptions;
     }
 
     /// <summary>
@@ -82,9 +85,14 @@ public class PaymentLinkService
 
         if (linkType == EscrowLinkType.Open)
         {
-            var openEnabled = await _configProvider.GetBoolAsync(OpenLinkEnabledKey, OpenLinkEnabledDefault);
-            if (!openEnabled)
-                return Result.Failure<PaymentLinkResult>("Open (unlocked) escrow links are disabled on this platform");
+            // §5.3/SHOULD: platform-level opt-out of open links. The config-provider path
+            // (OpenLinkEnabledKey) is the legacy control; the new PaymentLinksOptions.AllowOpenLinks
+            // is the canonical governance toggle. Both must agree to allow open links.
+            var openEnabledViaConfig = await _configProvider.GetBoolAsync(OpenLinkEnabledKey, OpenLinkEnabledDefault);
+            var openEnabledViaOptions = _paymentLinksOptions?.AllowOpenLinks ?? true;
+            if (!openEnabledViaConfig || !openEnabledViaOptions)
+                return Result.Failure<PaymentLinkResult>(
+                    "Open (unlocked) escrow links are disabled on this platform");
 
             if (command.LockedBuyerId.HasValue)
                 return Result.Failure<PaymentLinkResult>("An open escrow link cannot be locked to a buyer");
@@ -127,6 +135,9 @@ public class PaymentLinkService
         // stores both the token (needed to re-render the shareable link URL for the
         // owner) and its SHA-256 hash (unique, constant-time redemption lookup).
         // The token is never derived from user/escrow identifiers (spec §6.1).
+        //
+        // R-7 decision (roadmap §9 F-2): storing the raw token is a DOCUMENTED
+        // §6.2 deviation, accepted deliberately. The token's only consumption is        // re-rendering the seller's share URL (Map/MapListItem); hash-only storage        // would require a link-ID-keyed share flow (UX change — deferred), and        // encrypting at rest adds no margin while the KMS/key lives beside the DB        // credentials in the same secret store. Compensating controls: the token is        // never logged (§29 — hash prefixes only), redemption is hash-lookup only,        // and the appendix-only access audit records hashes exclusively.
         PaymentLink? link = null;
         for (var attempt = 1; attempt <= MaxTokenCollisionRetries; attempt++)
         {
@@ -146,7 +157,9 @@ public class PaymentLinkService
                 buyerFeeBps: buyerBps,
                 sellerFeeBps: sellerBps,
                 linkType: linkType,
-                authorizationVersion: command.AuthorizationVersion);
+                authorizationVersion: command.AuthorizationVersion,
+                sponsorUserId: command.SponsorUserId,
+                delegationId: command.DelegationId);
 
             try
             {
@@ -243,6 +256,25 @@ public class PaymentLinkService
     public virtual async Task<int> RevokeOutstandingLinksAsync(Guid creatorUserId, int newAuthorizationVersion)
     {
         return await _repository.RevokeStaleByCreatorAsync(creatorUserId, newAuthorizationVersion);
+    }
+
+    /// <summary>
+    /// Revokes outstanding (ACTIVE, un-redeemed) links created under the given
+    /// delegation (roadmap D-4 disposition on delegation revocation, spec §14):
+    /// when a delegator revokes, un-redeemed sponsored links die; redeemed/paid
+    /// links stay governed by their own transaction state machine (Test 16).
+    /// Returns the number of links revoked.
+    /// </summary>
+    public virtual async Task<int> RevokeActiveLinksByDelegationAsync(Guid delegationId)
+    {
+        var revoked = await _repository.RevokeActiveByDelegationAsync(delegationId);
+        if (revoked > 0)
+        {
+            _logger.LogInformation(
+                "Revoked {Count} outstanding sponsored links under delegation {DelegationId}",
+                revoked, delegationId);
+        }
+        return revoked;
     }
 
     /// <summary>
@@ -578,7 +610,9 @@ public class PaymentLinkService
         DeliveryFee: l.DeliveryFee,
         SellerFeeBps: l.SellerFeeBps,
         LinkType: l.LinkType.ToString(),
-        AuthorizationVersion: l.AuthorizationVersion);
+        AuthorizationVersion: l.AuthorizationVersion,
+        SponsorUserId: l.SponsorUserId,
+        DelegationId: l.DelegationId);
 
     private static PaymentLinkListItemResult MapListItem(PaymentLink l) => new(
         l.Id, l.Description, l.Category, l.TotalPrice, l.EscrowAmount, l.Currency,

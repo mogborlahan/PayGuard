@@ -280,7 +280,10 @@ public class EscrowService
                 command.TimelineDays,
                 command.DeliveryFee,
                 command.SellerFeeBps,
-                command.EscrowAmount);
+                command.EscrowAmount,
+                command.SponsorUserId,
+                command.DelegationId,
+                command.CreatedByUserId);
 
             await _repository.AddAsync(transaction);
 
@@ -1707,6 +1710,9 @@ public class EscrowService
             DeliveryStatus = delivery?.Status.ToString(),
             RiderName = delivery?.RiderName,
             RiderPhone = delivery?.RiderPhone,
+            SponsorUserId = t.SponsorUserId,
+            DelegationId = t.DelegationId,
+            CreatedByUserId = t.CreatedByUserId,
         };
     }
 
@@ -1753,7 +1759,10 @@ public class EscrowService
             // Delivery info for admin ops / cross-surface display
             DeliveryStatus = delivery?.Status.ToString(),
             RiderName = delivery?.RiderName,
-            RiderPhone = delivery?.RiderPhone
+            RiderPhone = delivery?.RiderPhone,
+            SponsorUserId = t.SponsorUserId,
+            DelegationId = t.DelegationId,
+            CreatedByUserId = t.CreatedByUserId,
         };
     }
 }

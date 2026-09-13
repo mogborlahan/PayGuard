@@ -831,6 +831,13 @@ BAD:
     token = eyJhbGciOi...
 ```
 
+Additionally, the hash-chained audit log (§28) is tamper-resistant and append-only:
+raw payment-link tokens MUST be redacted from audit action strings before a row is
+written — e.g. `POST /api/v1/payment-links/<redacted>/redeem` — because a leaked token
+in the chain could not be edited out afterwards. The route shape (which is what operators
+need) is preserved; only the 64-hex token is replaced with `<redacted>`. See
+UserAuditLoggingMiddleware.RedactLinkTokens.
+
 Additionally, the implementation MUST avoid designs where response **timing** leaks information equivalent to the content it otherwise withholds — e.g., a redemption endpoint that returns quickly for "link does not exist" but slowly (due to a hash comparison or delegation lookup) for "link exists but belongs to someone else" allows an attacker to distinguish these cases via timing even if the response bodies are identical. Constant-time or normalized-latency handling SHOULD be applied to authentication/authorization failure paths for security-sensitive endpoints.
 
 ---
@@ -916,7 +923,11 @@ AUDIT_EVENT
 
     id
     actorUserId
-    onBehalfOfUserId          -- for administrative actions, see §27.12
+    onBehalfOfUserId          -- for administrative actions performed on behalf of a user (§27.12, T-2).
+            Hash-chained audit rows carry BOTH the acting operator (AdminId) and the subject
+            (OnBehalfOfUserId) — two distinct, tamper-evident identities. User self-initiated
+            rotations are attributed to the user directly (ActorType="User", no on-behalf subject).
+            See CredentialAdminController.RotateOnBehalf and DelegationAdminController.RevokeOnBehalf.
     operation
     targetType
     targetId

@@ -114,6 +114,9 @@ namespace PayGuard.Payments.Migrations
                         .HasMaxLength(3)
                         .HasColumnType("character varying(3)");
 
+                    b.Property<Guid?>("DelegationId")
+                        .HasColumnType("uuid");
+
                     b.Property<decimal>("DeliveryFee")
                         .ValueGeneratedOnAdd()
                         .HasPrecision(18, 2)
@@ -158,6 +161,9 @@ namespace PayGuard.Payments.Migrations
                     b.Property<Guid>("SellerUserId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("SponsorUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<int>("Status")
                         .HasColumnType("integer");
 
@@ -191,6 +197,8 @@ namespace PayGuard.Payments.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("AuthorizationVersion");
+
+                    b.HasIndex("DelegationId");
 
                     b.HasIndex("LinkType");
 

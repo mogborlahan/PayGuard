@@ -14,7 +14,8 @@ public record AuditExportRecord(
     string ActorType,
     DateTime CreatedAt,
     string? PreviousHash,
-    string RecordHash);
+    string RecordHash,
+    Guid? OnBehalfOfUserId = null);
 
 /// <summary>
 /// Result of recomputing the SHA-256 hash chain over audit records.

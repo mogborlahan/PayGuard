@@ -17,6 +17,7 @@ using PayGuard.Notifications.Infrastructure;
 using PayGuard.Payments.Infrastructure;
 using PayGuard.Shared.Abstractions;
 using PayGuard.Web.Hubs;
+using RabbitMQ.Client;
 using StackExchange.Redis;
 
 namespace PayGuard.Web.Tests;
@@ -66,6 +67,27 @@ public class SignalRTestFixture : WebApplicationFactory<PayGuard.Web.Program>, I
 
             services.AddScoped<ITokenBlacklistService>(_ => new NoOpTokenBlacklistService());
             services.AddScoped<IDistributedLockService>(_ => new NoOpDistributedLockService());
+
+            // ── RabbitMQ/event bus + hosted services (mirrors CustomWebApplicationFactory) ──
+            // EscrowModule registers IConnection as a singleton factory that EAGERLY
+            // connects to RabbitMQ (4 attempts, ~38s total on this machine without a
+            // broker). Without replacing it, the host hangs at startup and the factory
+            // then surfaces ObjectDisposedException on the service provider during
+            // teardown. Replace the connection + bus and drop background services so
+            // the hub fixture is hermetic (their behavior is unit-tested elsewhere).
+            var originalConnection = services.FirstOrDefault(d => d.ServiceType == typeof(IConnection));
+            if (originalConnection is not null)
+                services.Remove(originalConnection);
+            var connectionMock = new Mock<IConnection>();
+            connectionMock.Setup(c => c.IsOpen).Returns(false);
+            services.AddSingleton(connectionMock.Object);
+            services.AddSingleton<IEventBus>(_ => new Mock<IEventBus>().Object);
+
+            var hostedServices = services
+                .Where(d => d.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService))
+                .ToList();
+            foreach (var d in hostedServices)
+                services.Remove(d);
 
             // Register TestAuthHandler and set it as the default scheme
             services.AddAuthentication()

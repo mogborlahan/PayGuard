@@ -72,7 +72,8 @@ public class AdminRepository
     /// serialized with an advisory transaction lock so the chain can never fork; other
     /// providers (e.g. the EF InMemory test provider) take the simpler no-lock path.
     /// </summary>
-    public async Task AddAuditLogAsync(AuditLog log)
+    /// <remarks>Virtual so tests can stub audit persistence when exercising controllers that write audit events.</remarks>
+    public virtual async Task AddAuditLogAsync(AuditLog log)
     {
         if (_context.Database.IsNpgsql())
         {

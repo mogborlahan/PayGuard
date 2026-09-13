@@ -393,13 +393,17 @@ public class DashboardServiceTests : IDisposable
     [Fact]
     public async Task GetMetricsAsync_WithPendingPayouts_CountsInFlightOnly()
     {
-        // Arrange — two PayoutInitiated (in flight), one PayoutSettled, one Released
+        // Arrange — two PayoutInitiated (in flight), one PayoutSettled, one Released.
+        // Seeded via legal transition chains (spec §21 matrix).
         var inFlight1 = new Transaction(Guid.NewGuid(), Guid.NewGuid(), 50000m, "NGN", "pending 1", 7);
-        inFlight1.MarkPayoutInitiated("TFR-IN-FLIGHT-1");
+        inFlight1.MarkFunded(); inFlight1.MarkInProgress(); inFlight1.MarkDelivered();
+        inFlight1.MarkReleased("TFR-IN-FLIGHT-1"); inFlight1.MarkPayoutInitiated("TFR-IN-FLIGHT-1");
         var inFlight2 = new Transaction(Guid.NewGuid(), Guid.NewGuid(), 30000m, "NGN", "pending 2", 7);
+        inFlight2.MarkFunded(); inFlight2.MarkRefunded("r");
         inFlight2.MarkPayoutInitiated("TFR-IN-FLIGHT-2");
         var settled = new Transaction(Guid.NewGuid(), Guid.NewGuid(), 20000m, "NGN", "settled", 7);
-        settled.MarkPayoutInitiated("TFR-SETTLED");
+        settled.MarkFunded(); settled.MarkInProgress(); settled.MarkDelivered();
+        settled.MarkReleased("TFR-SETTLED"); settled.MarkPayoutInitiated("TFR-SETTLED");
         settled.MarkPayoutSettled();
         var released = new Transaction(Guid.NewGuid(), Guid.NewGuid(), 10000m, "NGN", "released", 7);
 
@@ -417,8 +421,14 @@ public class DashboardServiceTests : IDisposable
     [Fact]
     public async Task GetMetricsAsync_WithNoPendingPayouts_ReturnsZero()
     {
-        // Arrange — settled + released only (nothing in flight)
+        // Arrange — settled + released only (nothing in flight).
+        // Seed via a legal transition chain (spec §21 matrix): Funded → … → Released
+        // → PayoutInitiated → PayoutSettled.
         var settled = new Transaction(Guid.NewGuid(), Guid.NewGuid(), 20000m, "NGN", "settled", 7);
+        settled.MarkFunded();
+        settled.MarkInProgress();
+        settled.MarkDelivered();
+        settled.MarkReleased("TFR-SETTLED");
         settled.MarkPayoutInitiated("TFR-SETTLED");
         settled.MarkPayoutSettled();
         var released = new Transaction(Guid.NewGuid(), Guid.NewGuid(), 10000m, "NGN", "released", 7);
@@ -464,8 +474,11 @@ public class DashboardServiceTests : IDisposable
         var funded = new Transaction(Guid.NewGuid(), Guid.NewGuid(), 50000m, "NGN", "funded", 7);
         funded.MarkFunded();
         var inProgress = new Transaction(Guid.NewGuid(), Guid.NewGuid(), 40000m, "NGN", "in progress", 7);
+        inProgress.MarkFunded();
         inProgress.MarkInProgress();
         var delivered = new Transaction(Guid.NewGuid(), Guid.NewGuid(), 30000m, "NGN", "delivered", 7);
+        delivered.MarkFunded();
+        delivered.MarkInProgress();
         delivered.MarkDelivered();
         var created = new Transaction(Guid.NewGuid(), Guid.NewGuid(), 20000m, "NGN", "created", 7);
         // Default status is AwaitingFunding; flip one to the legacy Created state via reflection.

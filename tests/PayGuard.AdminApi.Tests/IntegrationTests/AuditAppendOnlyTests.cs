@@ -114,4 +114,57 @@ public class AuditAppendOnlyTests
 
         Assert.NotEqual(baseHash, tamperedHash);
     }
+
+    // ── T-2: on-behalf-of subject (§27.12) ─────────────────────────────
+
+    [Fact]
+    public void AuditLog_ComputeHash_IncludesOnBehalfOfSubject()
+    {
+        // T-2: the on-behalf-of subject is part of the hash-chained canonical form,
+        // so the operator/subject pair is tamper-evident — not just a details string.
+        var adminId = Guid.NewGuid();
+        var subject = Guid.NewGuid();
+        var selfHash = AuditLog.ComputeHash(adminId, "Action", "Entity", "123", "details", "Admin", null);
+        var onBehalfHash = AuditLog.ComputeHash(adminId, "Action", "Entity", "123", "details", "Admin", null, subject);
+
+        Assert.NotEqual(selfHash, onBehalfHash);
+        Assert.Equal(64, onBehalfHash.Length);
+    }
+
+    [Fact]
+    public void AuditLog_ComputeHash_IsDeterministicWithSubject()
+    {
+        var adminId = Guid.NewGuid();
+        var subject = Guid.NewGuid();
+
+        var hash1 = AuditLog.ComputeHash(adminId, "Action", "Entity", "123", "details", "Admin", null, subject);
+        var hash2 = AuditLog.ComputeHash(adminId, "Action", "Entity", "123", "details", "Admin", null, subject);
+
+        Assert.Equal(hash1, hash2);
+    }
+
+    [Fact]
+    public void AuditLog_ComputeHash_NullSubject_MatchesLegacyCanonicalForm()
+    {
+        // Backward-compat contract (roadmap T-2): a NULL subject contributes nothing
+        // to the canonical string, so every pre-existing chain remains byte-identical
+        // after the column ships — no rechain of historical rows is required.
+        var adminId = Guid.NewGuid();
+        var withNull = AuditLog.ComputeHash(adminId, "Action", "Entity", "123", "details", "Admin", null, null);
+        var legacy = AuditLog.ComputeHash(adminId, "Action", "Entity", "123", "details", "Admin", null);
+
+        Assert.Equal(legacy, withNull);
+    }
+
+    [Fact]
+    public void AuditLog_ComputeHash_SubjectChangeIsTamperEvident()
+    {
+        // Forging a different on-behalf-of subject must change the hash — the chain
+        // would flag the record as a mismatch (§27.12 T-2 verification).
+        var adminId = Guid.NewGuid();
+        var original = AuditLog.ComputeHash(adminId, "Action", "Entity", "123", "details", "Admin", null, Guid.NewGuid());
+        var forged = AuditLog.ComputeHash(adminId, "Action", "Entity", "123", "details", "Admin", null, Guid.NewGuid());
+
+        Assert.NotEqual(original, forged);
+    }
 }

@@ -12,6 +12,8 @@ using PayGuard.Shared.DTOs;
 using PayGuard.Shared.Consent;
 using PayGuard.Shared.Infrastructure;
 using PayGuard.Web.DTOs;
+using PayGuard.Admin.Infrastructure;
+using PayGuard.Admin.Domain;
 
 namespace PayGuard.Web.Controllers;
 
@@ -31,6 +33,7 @@ public class KYCController : BaseController
     private readonly IIdentityVendorAdapter _identityVendor;
     private readonly PiiEncryptionService _piiEncryption;
     private readonly PayGuard.Payments.Infrastructure.PaymentLinkService _paymentLinkService;
+    private readonly AdminRepository _adminAudit;
     private readonly ILogger<KYCController> _logger;
 
     public KYCController(
@@ -39,6 +42,7 @@ public class KYCController : BaseController
         IIdentityVendorAdapter identityVendor,
         PiiEncryptionService piiEncryption,
         PayGuard.Payments.Infrastructure.PaymentLinkService paymentLinkService,
+        AdminRepository adminAudit,
         ILogger<KYCController> logger)
     {
         _kycService = kycService;
@@ -46,6 +50,7 @@ public class KYCController : BaseController
         _identityVendor = identityVendor;
         _piiEncryption = piiEncryption;
         _paymentLinkService = paymentLinkService;
+        _adminAudit = adminAudit;
         _logger = logger;
     }
 
@@ -920,6 +925,9 @@ public class KYCController : BaseController
 
         // Mint the single escrow identity at KYC completion (spec §2.1) — the same
         // identity serves buyer and seller roles; there is no separate buyer ID.
+        // §28 audit trail: escrow identity creation is a one-time event worth a tamper-
+        // evident row in the hash-chained audit log.
+        string? previouslyExistingId = user.EscrowIdentityId;
         if (string.IsNullOrEmpty(user.EscrowIdentityId))
         {
             user.EscrowIdentityId = EscrowIdGenerator.Generate();
@@ -931,6 +939,29 @@ public class KYCController : BaseController
             freshUser.KYCStatus = KYCStatus.Verified;
             freshUser.EscrowIdentityId = escrowIdentityId;
         });
+
+        // §28: record escrow-identity creation when the ID was minted now (not pre-
+        // existing). Best-effort through the same AdminRepository sink as R-6 — audit
+        // failure never fails the user's KYC completion.
+        if (previouslyExistingId is null)
+        {
+            try
+            {
+                await _adminAudit.AddAuditLogAsync(new PayGuard.Admin.Domain.AuditLog(
+                    adminId: user.Id,
+                    action: "EscrowIdentityCreated",
+                    entityType: "User",
+                    entityId: user.Id.ToString(),
+                    details: $"escrowIdentityId={escrowIdentityId}",
+                    actorType: "User",
+                    onBehalfOfUserId: null));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex,
+                    "Failed to write EscrowIdentityCreated audit row for user {UserId}", user.Id);
+            }
+        }
 
         _logger.LogInformation(
             "KYC auto-completed from component verification for user {UserId}: " +
@@ -954,6 +985,7 @@ public class KYCController : BaseController
             await RecalculateTrustScoresAsync(user);
 
             // Mint the single escrow identity at KYC completion (spec §2.1).
+            string? previouslyExistingId = user.EscrowIdentityId;
             if (string.IsNullOrEmpty(user.EscrowIdentityId))
             {
                 user.EscrowIdentityId = EscrowIdGenerator.Generate();
@@ -965,6 +997,27 @@ public class KYCController : BaseController
                 freshUser.KYCStatus = KYCStatus.Verified;
                 freshUser.EscrowIdentityId = escrowIdentityId;
             });
+
+            // §28 audit trail: escrow-identity creation row when minted now.
+            if (previouslyExistingId is null)
+            {
+                try
+                {
+                    await _adminAudit.AddAuditLogAsync(new PayGuard.Admin.Domain.AuditLog(
+                        adminId: user.Id,
+                        action: "EscrowIdentityCreated",
+                        entityType: "User",
+                        entityId: user.Id.ToString(),
+                        details: $"escrowIdentityId={escrowIdentityId}",
+                        actorType: "User",
+                        onBehalfOfUserId: null));
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex,
+                        "Failed to write EscrowIdentityCreated audit row for user {UserId}", user.Id);
+                }
+            }
         }
     }
 
@@ -989,11 +1042,29 @@ public class KYCController : BaseController
     /// is stable and does NOT change — a rotation is not a new identity, it invalidates
     /// the authorization state (link credentials) issued under the old version.
     /// Historical transactions are untouched (spec §7.4).
+    ///
+    /// Route naming per hardening roadmap R-5: this is a rotation of the rotatable
+    /// authorization state (§7.3), not of the stable escrow identity (§3.2). The old
+    /// `rotate-escrow-id` route name implied identity mutation and is retained only as
+    /// a deprecated alias for existing mobile clients.
     /// </summary>
-    [HttpPost("rotate-escrow-id")]
+    [HttpPost("rotate-credentials")]
     [ProducesResponseType(200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
-    public async Task<IActionResult> RotateEscrowId()
+    public Task<IActionResult> RotateCredentials() => RotateEscrowIdCore();
+
+    /// <summary>
+    /// Deprecated alias for <see cref="RotateCredentials"/> (roadmap R-5). The name
+    /// misdescribes the operation — the escrow identity never rotates; the
+    /// credential/authorization version does. Remove once mobile clients migrate.
+    /// </summary>
+    [HttpPost("rotate-escrow-id")]
+    [Obsolete("Use POST /api/v1/kyc/rotate-credentials (roadmap R-5). Retained as a deprecated alias for existing mobile clients.")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public Task<IActionResult> RotateEscrowId() => RotateEscrowIdCore();
+
+    private async Task<IActionResult> RotateEscrowIdCore()
     {
         var userId = GetUserId();
         var user = await _userManager.FindByIdAsync(userId.ToString());
@@ -1033,12 +1104,46 @@ public class KYCController : BaseController
             "escrowIdentityId unchanged ({EscrowIdentityId}), {RevokedCount} outstanding escrow links revoked",
             userId, oldVersion, newVersion, escrowIdentityId, revokedCount);
 
+        // Explicit domain audit event (roadmap R-6, spec §28): rotation is one of the
+        // named audit events, and §27.12 requires user-initiated rotation to be
+        // attributable to the acting user. The HTTP-middleware row ("POST {route}")
+        // records only the transport fact; this row records the domain fact.
+        await WriteRotationAuditAsync(userId, oldVersion, newVersion, revokedCount, escrowIdentityId);
+
         return Ok(new
         {
             message = "Credentials rotated successfully. All outstanding escrow links created under the previous authorization version have been revoked.",
             escrowId = user.EscrowIdentityId,
             credentialVersion = user.CredentialVersion
         });
+    }
+
+    /// <summary>
+    /// Writes a hash-chained audit record for a credential rotation. Records the
+    /// acting user (ActorType="User"), the old and new credential versions, the number
+    /// of outstanding links revoked under the old version, and that the escrow identity
+    /// itself was untouched — so an operator reviewing the chain can distinguish a
+    /// user-initiated §7/§30 rotation from any future operator-initiated one (§27.12).
+    /// Best-effort: audit failure must never fail the security operation itself.
+    /// </summary>
+    private async Task WriteRotationAuditAsync(
+        Guid userId, int oldVersion, int newVersion, int revokedCount, string escrowIdentityId)
+    {
+        try
+        {
+            await _adminAudit.AddAuditLogAsync(new AuditLog(
+                adminId: userId,
+                action: "CredentialsRotated",
+                entityType: "User",
+                entityId: userId.ToString(),
+                details: $"credentialVersion {oldVersion} -> {newVersion}; outstanding links revoked: {revokedCount}; escrowIdentityId unchanged",
+                actorType: "User"));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex,
+                "Failed to write credential-rotation audit event for user {UserId}", userId);
+        }
     }
 
     [HttpGet("pending")]

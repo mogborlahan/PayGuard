@@ -168,6 +168,69 @@ public class EscrowServiceTests
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    /// <summary>
+    /// D-3: sponsorship metadata flows from the validated delegation (command) into
+    /// the persisted Transaction entity AND the returned result — the transaction is
+    /// truthfully labeled "Reputation Sponsor ≠ participant" (spec §17).
+    /// </summary>
+    [Fact]
+    public async Task CreateTransactionAsync_WithSponsorship_StampsAndSurfacesMetadata()
+    {
+        var buyerId = Guid.NewGuid();
+        var sellerId = Guid.NewGuid();
+        var sponsorId = Guid.NewGuid();
+        var delegationId = Guid.NewGuid();
+        var delegateId = Guid.NewGuid();
+
+        var command = new CreateTransactionCommand(
+            buyerId, sellerId, 500m, "USD", "Sponsored escrow", 14,
+            SponsorUserId: sponsorId, DelegationId: delegationId, CreatedByUserId: delegateId);
+
+        Transaction? persisted = null;
+        _repository.Setup(r => r.AddAsync(It.IsAny<Transaction>()))
+            .Callback<Transaction>(t => persisted = t)
+            .Returns(Task.CompletedTask);
+
+        var result = await _escrowService.CreateTransactionAsync(command);
+
+        Assert.True(result.IsSuccess);
+        // Persisted entity carries the stamp (creation-only).
+        Assert.NotNull(persisted);
+        Assert.Equal(sponsorId, persisted!.SponsorUserId);
+        Assert.Equal(delegationId, persisted.DelegationId);
+        Assert.Equal(delegateId, persisted.CreatedByUserId);
+        // Result surfaces sponsor ids so the controller can enrich the sponsor NAME.
+        Assert.Equal(sponsorId, result.Value!.SponsorUserId);
+        Assert.Equal(delegationId, result.Value.DelegationId);
+        Assert.Equal(delegateId, result.Value.CreatedByUserId);
+    }
+
+    /// <summary>
+    /// D-3 negative: an unsupported transaction carries no sponsorship metadata in
+    /// the persisted entity or the result (no accidental "sponsored" labeling).
+    /// </summary>
+    [Fact]
+    public async Task CreateTransactionAsync_WithoutSponsorship_NoSponsorLabels()
+    {
+        var command = new CreateTransactionCommand(
+            Guid.NewGuid(), Guid.NewGuid(), 500m, "USD", "Plain escrow", 14);
+
+        Transaction? persisted = null;
+        _repository.Setup(r => r.AddAsync(It.IsAny<Transaction>()))
+            .Callback<Transaction>(t => persisted = t)
+            .Returns(Task.CompletedTask);
+
+        var result = await _escrowService.CreateTransactionAsync(command);
+
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(persisted);
+        Assert.Null(persisted!.SponsorUserId);
+        Assert.Null(persisted.DelegationId);
+        Assert.Null(persisted.CreatedByUserId);
+        Assert.Null(result.Value!.SponsorUserId);
+        Assert.Null(result.Value.DelegationId);
+    }
+
     [Fact]
     public async Task Transaction_References_AreUniqueAndFitColumnLimit()
     {

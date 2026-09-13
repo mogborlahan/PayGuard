@@ -9,7 +9,13 @@ public record CreateTransactionCommand(
     int TimelineDays,
     decimal DeliveryFee = 0,
     int SellerFeeBps = 100,
-    decimal EscrowAmount = 0);
+    decimal EscrowAmount = 0,
+    // Reputation sponsorship (spec §17–§19, roadmap D-3): stamped from the validated
+    // delegation, creation-only. The sponsor is NEVER a participant — the response
+    // surfaces it as a distinct role (§17).
+    Guid? SponsorUserId = null,
+    Guid? DelegationId = null,
+    Guid? CreatedByUserId = null);
 
 public record ReassignBuyerCommand(
     Guid TransactionId,
@@ -50,6 +56,14 @@ public record TransactionResult(
     // User IDs — populated by the repository/Map method
     public Guid BuyerId { get; init; }
     public Guid SellerId { get; init; }
+
+    // ── Reputation sponsorship (spec §17, roadmap D-3) ────────────────
+    // The sponsor is a DISTINCT role — never a participant. Populated by the
+    // repository/Map method (IDs) and the controller (SponsorName, after Identity lookup).
+    public Guid? SponsorUserId { get; init; }
+    public Guid? DelegationId { get; init; }
+    public Guid? CreatedByUserId { get; init; }
+    public string? SponsorName { get; init; }
 
     // User info — populated by controller after fetching from Identity
     public string? BuyerName { get; init; }
@@ -133,8 +147,17 @@ public record TransactionDetailResult(
     IReadOnlyList<EventResult> Events,
     decimal DeliveryFee = 0,
     int SellerFeeBps = 100,
-    decimal EscrowAmount = 0)
+    decimal EscrowAmount = 0,
+    Guid? SponsorUserId = null,
+    Guid? DelegationId = null,
+    Guid? CreatedByUserId = null)
 {
+    // ── Reputation sponsorship (spec §17, roadmap D-3) ────────────────
+    // The sponsor is a DISTINCT role — never a participant. SponsorUserId/DelegationId/
+    // CreatedByUserId come from the entity (MapDetail); SponsorName is enriched by the
+    // controller after an Identity lookup.
+    public string? SponsorName { get; init; }
+
     // User info — populated by controller after fetching from Identity
     public string? SellerName { get; init; }
     public string? SellerPhone { get; init; }

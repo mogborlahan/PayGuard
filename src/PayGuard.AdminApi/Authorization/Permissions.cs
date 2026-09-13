@@ -63,4 +63,11 @@ public static class Permissions
     // Maker-Checker (§9.2)
     public const string MakerCheckerApprove = "MakerChecker.Approve";
     public const string MakerCheckerThreshold = "MakerChecker.Threshold";
+
+    // Delegations (G-2, spec §16/§27.12)
+    public const string DelegationsView = "Delegations.View";
+    public const string DelegationsRevoke = "Delegations.Revoke";
+
+    // Credential rotation on behalf of a user (T-2, spec §7/§30/§27.12)
+    public const string CredentialRotation = "Credentials.RotateOnBehalf";
 }

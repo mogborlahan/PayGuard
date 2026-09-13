@@ -78,5 +78,15 @@ public enum LinkAccessResult
     /// lost concurrent claim). Tracked for brute-force lockout on OPEN links (spec
     /// §6.3, §36).
     /// </summary>
-    FailedRedeem = 6
+    FailedRedeem = 6,
+
+    /// <summary>
+    /// A redemption attempt was rejected by the per-link lockout gate (spec §6.3),
+    /// either because the failure threshold was reached or because the counter
+    /// could not be read and the gate failed closed (roadmap R-3). Audited for
+    /// completeness but deliberately NOT counted toward the lockout threshold
+    /// (the counter only sums FailedRedeem), so lockout rejections and telemetry
+    /// outages cannot extend the window indefinitely.
+    /// </summary>
+    RateLimited = 7
 }

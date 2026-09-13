@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using PayGuard.Escrow.Application;
 using PayGuard.Escrow.Domain;
 using PayGuard.Escrow.Infrastructure;
+using PayGuard.Identity.Application;
 using PayGuard.Identity.Domain;
 using PayGuard.Payments.Application;
 using PayGuard.Payments.Domain;
@@ -17,6 +18,8 @@ using PayGuard.Web.Middleware;
 using PayGuard.Web.Models;
 using System.Security.Cryptography;
 using System.Text;
+using PayGuard.Admin.Domain;
+using PayGuard.Admin.Infrastructure;
 
 namespace PayGuard.Web.Controllers;
 
@@ -33,6 +36,8 @@ public class PaymentLinksController : BaseController
     private readonly EscrowService _escrowService;
     private readonly EscrowRepository _escrowRepository;
     private readonly UserManager<ApplicationUser> _userManager;
+    private readonly PayGuard.Admin.Infrastructure.AdminRepository _adminAudit;
+    private readonly DelegationService _delegationService;
     private readonly ILogger<PaymentLinksController> _logger;
 
     public PaymentLinksController(
@@ -40,12 +45,16 @@ public class PaymentLinksController : BaseController
         EscrowService escrowService,
         EscrowRepository escrowRepository,
         UserManager<ApplicationUser> userManager,
+        PayGuard.Admin.Infrastructure.AdminRepository adminAudit,
+        DelegationService delegationService,
         ILogger<PaymentLinksController> logger)
     {
         _paymentLinkService = paymentLinkService;
         _escrowService = escrowService;
         _escrowRepository = escrowRepository;
         _userManager = userManager;
+        _adminAudit = adminAudit;
+        _delegationService = delegationService;
         _logger = logger;
     }
 
@@ -124,6 +133,7 @@ public class PaymentLinksController : BaseController
             user.Id,
             user.FirstName,
             user.LastName,
+            user.Username ?? user.Id.ToString()[..8],
             band,
             user.TrustScore));
     }
@@ -187,6 +197,32 @@ public class PaymentLinksController : BaseController
             intendedBuyerId = buyer.Id;
         }
 
+        // ── Reputation sponsorship (spec §17/§18, roadmap D-2/D-3/D-4) ────────
+        // When the client submits a sponsor's PUBLIC Escrow ID, the server resolves
+        // the sponsor and runs the full §18 validation chain (CreateEscrowLink scope)
+        // BEFORE any sponsorship attaches (§25 pattern). ANY failed check blocks
+        // creation (§33). The validated delegation is stamped on the link so a later
+        // delegation revocation invalidates un-redeemed sponsored links (D-4).
+        DelegationService.ValidatedDelegation? sponsorValidation = null;
+        if (!string.IsNullOrWhiteSpace(request.SponsorPublicId))
+        {
+            var validation = await _delegationService.ValidateForOperationAsync(
+                new DelegationService.ValidateForOperationCommand(
+                    DelegateUserId: userId,
+                    SponsorPublicId: request.SponsorPublicId,
+                    RequiredScope: DelegationScope.CreateEscrowLink));
+            if (validation.IsFailure)
+                return BadRequest(new ErrorResponse(validation.Error!, 400));
+            sponsorValidation = validation.Value!;
+
+            _logger.LogInformation(
+                "Escrow link creation sponsored: delegate={DelegateId}, sponsor={SponsorId}, " +
+                "delegation={DelegationId}, authorizationVersion={Version}",
+                userId, sponsorValidation.SponsorUserId,
+                sponsorValidation.Delegation.Id,
+                sponsorValidation.Delegation.AuthorizationVersion);
+        }
+
         var command = new CreatePaymentLinkCommand(
             userId, request.Description, request.DetailedDescription, request.Category,
             request.Quantity, request.UnitPrice, request.Currency ?? "NGN",
@@ -200,14 +236,55 @@ public class PaymentLinksController : BaseController
             LockedBuyerId = intendedBuyerId,
             // Snapshot the creator's authorization version so credential rotation
             // can invalidate this link if it is still outstanding (spec §7.2).
-            AuthorizationVersion = seller.CredentialVersion
+            AuthorizationVersion = seller.CredentialVersion,
+            // D-3/D-4: the validated delegation stamps the sponsor + delegation id
+            // so the link truthfully labels sponsor ≠ participant and the revocation
+            // cascade can invalidate it while outstanding.
+            SponsorUserId = sponsorValidation?.SponsorUserId,
+            DelegationId = sponsorValidation?.Delegation.Id
         };
 
         var result = await _paymentLinkService.CreateLinkAsync(command);
         if (result.IsFailure)
             return BadRequest(new ErrorResponse(result.Error!, 400));
 
-        return Ok(result.Value!);
+        // ── §19 authorization-chain audit (roadmap D-3) ────────────────
+        // Explicit domain audit event (roadmap R-6, spec §28): escrow-link creation
+        // including link type (directed/open), the authorization version minted into
+        // the link, and — when sponsored — the delegation that authorized it.
+        var auditDetails = $"linkType={command.LinkType}; creator={userId}; authorizationVersion={command.AuthorizationVersion}; " +
+            $"lockedBuyer={(command.LockedBuyerId?.ToString() ?? "none")}; expiresAt={result.Value!.ExpiresAt:O}";
+        if (sponsorValidation is not null)
+        {
+            auditDetails += $"; sponsor={sponsorValidation.SponsorUserId}; delegation={sponsorValidation.Delegation.Id}";
+
+            // §16 "whenever it is exercised": the reputation owner is notified so an
+            // abused sponsorship is detected quickly. Best-effort, detection aid only.
+            await _delegationService.NotifyExercisedAsync(
+                sponsorValidation, Guid.Empty, $"link:{result.Value!.Id}");
+        }
+
+        await WriteLinkAuditAsync(
+            "PaymentLinkCreated",
+            result.Value!.Id,
+            auditDetails);
+
+        // §27.11/T-1: user-facing anti-phishing guidance on directed-link creation.
+        // A directed link is bound to the intended buyer, so it must be sent ONLY to
+        // them — a forwarded directed link is worthless to a non-intended recipient
+        // (identity match) but the guidance reduces the phishing surface anyway.
+        var created = result.Value!;
+        if (linkType == PayGuard.Payments.Domain.EscrowLinkType.Directed)
+        {
+            created = created with
+            {
+                CreationNotice =
+                    "This is a directed link — send it ONLY to the intended buyer. " +
+                    "If forwarded, only the intended buyer can open or redeem it."
+            };
+        }
+
+        return Ok(created);
     }
 
     /// <summary>
@@ -257,7 +334,6 @@ public class PaymentLinksController : BaseController
     [EnableRateLimiting("PayLink")]
     [ProducesResponseType(typeof(object), 200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
-    [ProducesResponseType(typeof(ErrorResponse), 403)]
     public async Task<IActionResult> RedeemLink(string token)
     {
         var buyerId = GetUserId();
@@ -279,33 +355,61 @@ public class PaymentLinksController : BaseController
 
         var link = await _paymentLinkService.GetLinkAsync(token);
         if (link.IsFailure)
-            return BadRequest(new ErrorResponse(link.Error!, 400));
+        {
+            await RecordRedemptionRejection(
+                token, null, buyerId, LinkAccessResult.FailedRedeem, "link_not_found");
+            return RedemptionRejected();
+        }
 
         var linkData = link.Value!;
+
+        // ── Redemption failure homogeneity (spec §29, Test 21; roadmap R-4) ──
+        // Every rejection below returns the SAME generic status + body via
+        // RedemptionRejected(). The true reason is audited via RecordRedemptionRejection
+        // (which wraps the append-only LinkAccessAttempt path) and is visible only to
+        // operators. Distinguishable responses (400 not-found vs 403 mismatch vs 400
+        // stale …) would be a credential-probing oracle — an attacker could classify
+        // tokens without ever redeeming one.
 
         // Buyer lock check (§4): verify the authenticated user is the locked buyer
         var lockedBuyerId = await _paymentLinkService.GetLockedBuyerIdAsync(token);
         if (lockedBuyerId.HasValue && lockedBuyerId.Value != buyerId)
         {
             _logger.LogWarning(
-                "Payment link {Token} redemption attempt by non-locked buyer {BuyerId}. Locked to {LockedBuyerId}",
-                token, buyerId, lockedBuyerId.Value);
-            return StatusCode(403, new ErrorResponse("This link is not provisioned for you", 403));
+                "Payment link {TokenHashPrefix} redemption attempt by non-locked buyer {BuyerId}. Locked to {LockedBuyerId}",
+                ComputeTokenHash(token)[..12], buyerId, lockedBuyerId.Value);
+            await RecordRedemptionRejection(
+                token, linkData.TransactionId, buyerId, LinkAccessResult.Mismatch, "buyer_lock_mismatch");
+            return RedemptionRejected();
         }
 
         // If the seller is redeeming their own link, reject it
         if (buyerId == linkData.SellerUserId)
-            return BadRequest(new ErrorResponse("You cannot redeem your own payment link", 400));
+        {
+            await RecordRedemptionRejection(
+                token, linkData.TransactionId, buyerId, LinkAccessResult.FailedRedeem, "own_link");
+            return RedemptionRejected();
+        }
 
         // OPEN links must not be own-link-redeemable either, and carry stricter
         // brute-force resistance (spec §5.3/§6.3) — track + throttle redemption
         // failures per link so a guessed credential can never be mass-tried.
+        // R-3: the gate FAILS CLOSED — if the attempt counter cannot be read, all
+        // redemption attempts on this link are rejected until the counter read
+        // recovers (first successful read reopens redemption). Failing open on a
+        // telemetry outage would leave OPEN links — the only surface with no
+        // identity backstop — unthrottled (spec §6.3 MUST, roadmap R-3).
         var isOpenLink = linkData.LinkType == "Open";
-        if (isOpenLink && await IsRedeemRateLimited(token))
+        if (isOpenLink)
         {
-            await RecordRedeemFailure(token, linkData, buyerId, "rate_limited");
-            return StatusCode(429, new ErrorResponse(
-                "Too many failed redemption attempts for this link. Please try again later.", 429));
+            var (lockoutEngaged, counterReadable) = await IsRedeemRateLimited(token);
+            if (lockoutEngaged || !counterReadable)
+            {
+                await RecordRedemptionRejection(
+                    token, linkData.TransactionId, buyerId, LinkAccessResult.RateLimited,
+                    counterReadable ? "rate_limited" : "lockout_counter_unreadable_fail_closed");
+                return RedemptionRejected();
+            }
         }
 
         // Stale-authorization gate (spec §7.2/§23): if the creator rotated their
@@ -316,16 +420,19 @@ public class PaymentLinksController : BaseController
         if (seller is not null && linkData.AuthorizationVersion < seller.CredentialVersion)
         {
             await _paymentLinkService.RevokeLinkAsync(linkData.Id, linkData.SellerUserId);
-            await RecordRedeemFailure(token, linkData, buyerId, "stale_authorization");
-            return BadRequest(new ErrorResponse(
-                "This payment link is no longer available — the seller rotated their escrow credentials after creating it.", 400));
+            await RecordRedemptionRejection(
+                token, linkData.TransactionId, buyerId, LinkAccessResult.FailedRedeem, "stale_authorization");
+            return RedemptionRejected();
         }
 
         // If the linked transaction was cancelled (e.g. auto-cancelled while unfunded),
         // the link is dead — disable it and refuse redemption.
         if (await IsLinkedTransactionCancelled(linkData, token))
-            return BadRequest(new ErrorResponse(
-                "This payment link is no longer available — the associated escrow transaction was cancelled", 400));
+        {
+            await RecordRedemptionRejection(
+                token, linkData.TransactionId, buyerId, LinkAccessResult.Cancelled, "linked_transaction_cancelled");
+            return RedemptionRejected();
+        }
 
         // Create an escrow transaction for the FULL amount the buyer pays (escrow + buyer fee + delivery fee).
         // The delivery fee is collected into escrow at funding so it can be settled to the seller at release,
@@ -358,14 +465,23 @@ public class PaymentLinksController : BaseController
         if (claimResult.IsFailure)
         {
             await CancelUnclaimedTransactionAsync(txn.Id, buyerId);
-            await RecordRedeemFailure(token, linkData, buyerId, "lost_claim");
-            return StatusCode(409, new ErrorResponse(
-                "This payment link was just redeemed by someone else. Only one buyer can claim it.", 409));
+            await RecordRedemptionRejection(
+                token, linkData.TransactionId, buyerId, LinkAccessResult.FailedRedeem, "lost_claim");
+            return RedemptionRejected();
         }
 
         _logger.LogInformation(
-            "Payment link {Token} redeemed ({LinkType}): Transaction={TxnId}, Buyer={BuyerId}, Seller={SellerId}, Amount={Amount}",
-            token, linkData.LinkType, txn.Id, buyerId, linkData.SellerUserId, linkData.TotalPrice);
+            "Payment link {TokenHashPrefix} redeemed ({LinkType}): Transaction={TxnId}, Buyer={BuyerId}, Seller={SellerId}, Amount={Amount}",
+            PaymentLink.ComputeTokenHash(token)[..12], linkData.LinkType, txn.Id, buyerId, linkData.SellerUserId, linkData.TotalPrice);
+
+        // Explicit domain audit event (roadmap R-6, spec §28): escrow-link redemption,
+        // including the claimant (the redeeming buyer) for open links — the §5.3
+        // "claimedByUserId" forensics live here, keyed by link id.
+        await WriteLinkAuditAsync(
+            "PaymentLinkRedeemed",
+            linkData.Id,
+            $"linkType={linkData.LinkType}; claimant={buyerId}; transaction={txn.Id}; creator={linkData.SellerUserId}; " +
+            $"amount={linkData.TotalPrice} {linkData.Currency}");
 
         var isFormPost = Request.HasFormContentType;
         if (isFormPost)
@@ -408,7 +524,8 @@ public class PaymentLinksController : BaseController
         if (result.IsFailure)
             return BadRequest(new ErrorResponse(result.Error!, 400));
 
-        _logger.LogInformation("Payment link {Token} declined by buyer {BuyerId}", token, buyerId);
+        _logger.LogInformation("Payment link declined by buyer {BuyerId}, LinkHashPrefix={TokenHashPrefix}",
+            buyerId, PaymentLink.ComputeTokenHash(token)[..12]);
         return Ok(new { message = "Payment link declined" });
     }
 
@@ -420,7 +537,40 @@ public class PaymentLinksController : BaseController
     {
         var userId = GetUserId();
         var result = await _paymentLinkService.GetSellerLinksAsync(userId, status);
-        return Ok(result.Value!);
+
+        // §27.11/T-1: seller-visible mismatch handling — enrich each DIRECTED link
+        // with the number of wrong-recipient access attempts (from the append-only
+        // LinkAccessAttempt audit rows). The buyer never sees this; the seller does,
+        // so a forwarded/mishandled link surfaces as a red flag instead of staying
+        // invisible until someone reports it.
+        var links = result.Value!;
+        var tokenHashes = links
+            .Where(l => l.LinkType == "Directed" && l.ShareUrl.Contains('/'))
+            .Select(l => ComputeTokenHash(l.ShareUrl.Split('/').Last()))
+            .Distinct()
+            .ToList();
+
+        IReadOnlyDictionary<string, int> mismatchCounts =
+            new Dictionary<string, int>();
+        try
+        {
+            mismatchCounts = await _escrowRepository.CountLinkAccessAttemptsByTokenHashesAsync(
+                tokenHashes, PayGuard.Escrow.Domain.LinkAccessResult.Mismatch);
+        }
+        catch (Exception ex)
+        {
+            // Best-effort enrichment — link listing must never fail because the
+            // attempt counter is unavailable.
+            _logger.LogWarning(ex, "Failed to enrich seller links with mismatch counts");
+        }
+
+        var enriched = links
+            .Select(l => l.LinkType == "Directed" && l.ShareUrl.Contains('/')
+                ? l with { MismatchAttemptCount = mismatchCounts.GetValueOrDefault(ComputeTokenHash(l.ShareUrl.Split('/').Last())) }
+                : l)
+            .ToList();
+
+        return Ok(enriched);
     }
 
     /// <summary>Returns analytics for the authenticated user's payment links.</summary>
@@ -658,7 +808,13 @@ public class PaymentLinksController : BaseController
     /// redemption is locked out regardless of identity — no identity check backstops
     /// a guessed credential on an OPEN link.
     /// </summary>
-    private async Task<bool> IsRedeemRateLimited(string token)
+    /// <returns>
+    /// (lockoutEngaged, counterReadable). lockoutEngaged = threshold reached.
+    /// counterReadable = false means the attempt counter could not be read — the
+    /// caller MUST fail closed (reject redemption) rather than allow an unthrottled
+    /// attempt (roadmap R-3 decision, spec §6.3).
+    /// </returns>
+    private async Task<(bool lockoutEngaged, bool counterReadable)> IsRedeemRateLimited(string token)
     {
         const int MaxFailedRedeemAttemptsPerWindow = 10;
         try
@@ -666,34 +822,72 @@ public class PaymentLinksController : BaseController
             var since = DateTime.UtcNow.AddMinutes(-5);
             var failures = await _escrowRepository.CountRecentLinkAttemptsAsync(
                 ComputeTokenHash(token), PayGuard.Escrow.Domain.LinkAccessResult.FailedRedeem, since);
-            return failures >= MaxFailedRedeemAttemptsPerWindow;
+            return (failures >= MaxFailedRedeemAttemptsPerWindow, counterReadable: true);
         }
         catch (Exception ex)
         {
-            // Fail open on telemetry errors — never block legitimate redemption
-            // because the attempt counter could not be read.
-            _logger.LogWarning(ex, "Failed to read redemption attempt counter for open link");
-            return false;
+            // R-3 fail-closed: an unreadable counter means the brute-force gate is
+            // unavailable, so the caller rejects attempts until the read recovers.
+            // Logged at Error — this is a security-control outage, not noise.
+            _logger.LogError(ex, "Failed to read redemption attempt counter for open link — lockout gate failing CLOSED");            return (lockoutEngaged: false, counterReadable: false);
         }
     }
 
     /// <summary>
-    /// Records a failed redemption attempt (audit + brute-force input for the open
-    /// link lockout). Best-effort: append-only audit must never fail the request.
+    /// The single generic response for every failed redemption (roadmap R-4, spec
+    /// §29/Test 21): identical status and body regardless of the underlying reason.
+    /// The true reason lives in the append-only audit row, not the response.
     /// </summary>
-    private async Task RecordRedeemFailure(string token, PaymentLinkResult linkData, Guid? buyerId, string reason)
+    private static IActionResult RedemptionRejected() =>
+        new BadRequestObjectResult(new ErrorResponse(
+            "This payment link cannot be redeemed", 400));
+
+    /// <summary>
+    /// Writes a hash-chained audit row for a link lifecycle event (roadmap R-6, spec §28):
+    /// creation (with link type + authorization version), redemption (with claimant),
+    /// and revocation fallout. ActorType="User" — the actor is the authenticated
+    /// account holder. Best-effort: an audit failure must never fail the user's operation.
+    /// </summary>
+    private async Task WriteLinkAuditAsync(string action, Guid linkId, string details)
+    {
+        try
+        {
+            await _adminAudit.AddAuditLogAsync(new AuditLog(
+                adminId: GetUserId(),
+                action: action,
+                entityType: "PaymentLink",
+                entityId: linkId.ToString(),
+                details: details,
+                actorType: "User"));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to write {Action} audit event for link {LinkId}", action, linkId);
+        }
+    }
+
+    /// <summary>
+    /// Records a failed/filtered redemption attempt for audit and brute-force
+    /// resistance (best-effort — audit must never fail the request). The reason is
+    /// an operator-facing classification only; it never reaches the HTTP response
+    /// (roadmap R-4). The audit result feeds the OPEN-link lockout counter only
+    /// via FailedRedeem — RateLimited/lockout rejections are audited but not
+    /// counted, so lockout cannot extend its own window.
+    /// </summary>
+    private async Task RecordRedemptionRejection(
+        string token, Guid? transactionId, Guid? buyerId,
+        PayGuard.Escrow.Domain.LinkAccessResult result, string reason)
     {
         try
         {
             var attempt = new PayGuard.Escrow.Domain.LinkAccessAttempt(
-                ComputeTokenHash(token), linkData.TransactionId, buyerId,
-                PayGuard.Escrow.Domain.LinkAccessResult.FailedRedeem,
+                ComputeTokenHash(token), transactionId, buyerId, result,
                 HttpContext.Connection.RemoteIpAddress?.ToString(),
                 Request.Headers.UserAgent.ToString());
             await _escrowRepository.AddLinkAccessAttemptAsync(attempt);
             _logger.LogInformation(
-                "Redemption attempt failed for link {TokenHashPrefix}: {Reason}, Buyer={BuyerId}",
-                attempt.TokenHash[..12], reason, buyerId);
+                "Redemption rejected for link {TokenHashPrefix}: {Reason}, Buyer={BuyerId}, AuditResult={AuditResult}",
+                attempt.TokenHash[..12], reason, buyerId, result);
         }
         catch (Exception ex)
         {
@@ -762,7 +956,8 @@ public class PaymentLinksController : BaseController
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Failed to check linked transaction status for payment link {Token}", token);
+            _logger.LogWarning(ex, "Failed to check linked transaction status for payment link {TokenHashPrefix}",
+                ComputeTokenHash(token)[..12]);
         }
 
         return false;

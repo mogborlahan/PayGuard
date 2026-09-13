@@ -113,6 +113,9 @@ namespace PayGuard.Admin.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
 
+                    b.Property<Guid?>("OnBehalfOfUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("PreviousHash")
                         .HasColumnType("text");
 
@@ -132,6 +135,8 @@ namespace PayGuard.Admin.Migrations
                     b.HasIndex("AdminId");
 
                     b.HasIndex("CreatedAt");
+
+                    b.HasIndex("OnBehalfOfUserId");
 
                     b.ToTable("audit_logs", "admin");
                 });

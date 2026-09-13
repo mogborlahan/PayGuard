@@ -371,6 +371,66 @@ namespace PayGuard.Identity.Migrations
                     b.ToTable("consent_acceptances", "identity");
                 });
 
+            modelBuilder.Entity("PayGuard.Identity.Domain.Delegation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("AllowRedelegation")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("AuthorizationVersion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DelegateUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("DelegatorUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ParentDelegationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Scope")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("ParentDelegationId")
+                        .HasFilter("\"ParentDelegationId\" IS NOT NULL");
+
+                    b.HasIndex("DelegateUserId", "Status");
+
+                    b.HasIndex("DelegatorUserId", "Status");
+
+                    b.ToTable("delegations", "identity");
+                });
+
             modelBuilder.Entity("PayGuard.Identity.Domain.RefreshTokenUsageLog", b =>
                 {
                     b.Property<Guid>("Id")

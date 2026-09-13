@@ -38,6 +38,14 @@ public interface IPaymentLinkRepository
     /// </summary>
     Task<int> RevokeStaleByCreatorAsync(Guid creatorUserId, int newAuthorizationVersion);
 
+    /// <summary>
+    /// Revokes outstanding (ACTIVE, un-redeemed) links created under the given
+    /// delegation (roadmap D-4 disposition on delegation revocation, spec §14).
+    /// Redeemed/paid/expired/cancelled links are historical records and are never
+    /// touched (§7.4). Returns the number of links revoked.
+    /// </summary>
+    Task<int> RevokeActiveByDelegationAsync(Guid delegationId);
+
     Task<int> GetViewCountAsync(Guid id);
     Task<int> GetConversionCountAsync(Guid sellerUserId);
     Task<decimal> GetTotalVolumeAsync(Guid sellerUserId);

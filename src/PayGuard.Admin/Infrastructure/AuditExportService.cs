@@ -68,7 +68,8 @@ public class AuditExportService
         foreach (var r in records)
         {
             var expected = AuditLog.ComputeHash(
-                r.AdminId, r.Action, r.EntityType, r.EntityId, r.Details, r.ActorType, previousHash);
+                r.AdminId, r.Action, r.EntityType, r.EntityId, r.Details, r.ActorType, previousHash,
+                r.OnBehalfOfUserId);
 
             if (string.Equals(expected, r.RecordHash, StringComparison.OrdinalIgnoreCase))
                 verified++;
@@ -110,7 +111,7 @@ public class AuditExportService
 
         var exportRecords = records.Select(r => new AuditExportRecord(
             r.Id, r.AdminId, r.Action, r.EntityType, r.EntityId, r.Details, r.ActorType, r.CreatedAt,
-            r.PreviousHash, r.RecordHash)).ToList();
+            r.PreviousHash, r.RecordHash, r.OnBehalfOfUserId)).ToList();
 
         var exportId = $"audit-{DateTime.UtcNow:yyyyMMddHHmmss}-{Guid.NewGuid():N}";
 

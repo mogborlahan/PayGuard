@@ -132,6 +132,33 @@ public class PaymentLinkRepository : IPaymentLinkRepository
             new NpgsqlParameter { ParameterName = "newAuthorizationVersion", Value = newAuthorizationVersion });
     }
 
+    /// <summary>
+    /// Revokes outstanding ACTIVE links created under the given delegation (roadmap
+    /// D-4: delegation revocation invalidates un-redeemed sponsored links). Terminal
+    /// links (used/expired/cancelled/revoked) are historical records and are never
+    /// touched (§7.4) — a redeemed link's transaction stays governed by its own
+    /// state machine (Test 16).
+    ///
+    /// Provider-agnostic (works on Npgsql AND the EF InMemory test provider): a
+    /// filtered tracked update through the entity's <see cref="PaymentLink.Revoke"/>
+    /// — the Active-only WHERE semantics are identical to the previous raw-SQL form,
+    /// and going through the entity keeps the B-1 transition validator in the loop.
+    /// </summary>
+    public async Task<int> RevokeActiveByDelegationAsync(Guid delegationId)
+    {
+        var active = await _context.PaymentLinks
+            .Where(p => p.DelegationId == delegationId && p.Status == PaymentLinkStatus.Active)
+            .ToListAsync();
+
+        foreach (var link in active)
+            link.Revoke(); // entity guard: no-ops on non-Active (belt-and-braces on the WHERE)
+
+        if (active.Count > 0)
+            await _context.SaveChangesAsync();
+
+        return active.Count;
+    }
+
     public async Task<int> GetViewCountAsync(Guid id)
     {
         var link = await _context.PaymentLinks

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Security.Claims;
+using System.Text.RegularExpressions;
 using PayGuard.Admin.Domain;
 using PayGuard.Admin.Infrastructure;
 
@@ -13,6 +14,20 @@ namespace PayGuard.Web.Middleware;
 /// meaningful user decisions, not just data fetches.
 /// Placed after UseAuthentication/UseAuthorization so actor identity is available.
 /// </summary>
+/// <remarks>
+/// §28 audit-inventory map (hardening roadmap R-6) — where each named event class is recorded:
+/// <list type="bullet">
+/// <item>Escrow-link creation (incl. directed/open type, authorization version) → PaymentLinksController "PaymentLinkCreated" row.</item>
+/// <item>Escrow-link redemption (incl. open-link claimant) → PaymentLinksController "PaymentLinkRedeemed" row.</item>
+/// <item>Escrow-link expiration → PaymentLinkService.ProcessExpiredLinksAsync marks links Expired; the creation row's expiresAt is the audit trail anchor.</item>
+/// <item>Credential/authorization-version rotation → KYCController "CredentialsRotated" row (user-attributable per §27.12).</item>
+/// <item>Transport facts (who called which mutating route, HTTP result, latency) → this middleware, one row per audited request.</item>
+/// <item>Failed redemption attempts / lockout rejections → append-only LinkAccessAttempt rows (Escrow DbContext), not this chain.</item>
+/// <item>Admin/operator actions → Admin API's AuditLoggingMiddleware (ActorType="Admin").</item>
+/// </list>
+/// §29: audit action strings carry route SHAPES, never secrets — payment-link tokens are
+/// redacted to "&lt;redacted&gt;" below before a row is written.
+/// </remarks>
 public class UserAuditLoggingMiddleware
 {
     private readonly RequestDelegate _next;
@@ -89,7 +104,8 @@ public class UserAuditLoggingMiddleware
         {
             sw.Stop();
             var statusCode = context.Response.StatusCode;
-            var action = $"{method} {path}";
+            var redactedPath = RedactLinkTokens(path);
+            var action = $"{method} {redactedPath}";
             var details = $"HTTP {statusCode} ({sw.ElapsedMilliseconds}ms)";
 
             // The repository transaction durably enqueues immutable delivery work.
@@ -97,6 +113,20 @@ public class UserAuditLoggingMiddleware
             await WriteAuditLogAsync(scope, actorId, action, entityType, entityId, details);
         }
     }
+
+    /// <summary>
+    /// §29: payment-link tokens are 64-char lowercase hex (256-bit secrets, spec §6.1).
+    /// A raw token arriving in a request path (redeem/decline/view routes, the hosted
+    /// landing form) must never enter the hash-chained audit log — the chain is
+    /// tamper-resistant and append-only, so a leaked secret could not even be edited
+    /// out afterwards. The route shape (which is what operators need) is preserved.
+    /// </summary>
+    private static readonly Regex LinkTokenInPath = new(
+        @"(?:/api/v1/payment-links/|/pay/)(?<token>[0-9a-f]{64})(?![0-9a-f])",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    internal static string RedactLinkTokens(string path) =>
+        LinkTokenInPath.Replace(path, m => m.Value[..^64] + "<redacted>");
 
     private async Task WriteAuditLogAsync(
         IServiceScope scope,

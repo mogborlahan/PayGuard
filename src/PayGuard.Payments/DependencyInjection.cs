@@ -12,6 +12,21 @@ using Polly.Extensions.Http;
 
 namespace PayGuard.Payments;
 
+/// <summary>
+/// Optional platform-level governance for payment-link creation (spec §5.3 SHOULD).
+/// When <c>AllowOpenLinks</c> is false, open-link creation is rejected outright —
+/// the platform prefers directed links and disables the higher-risk open-link mode.
+/// </summary>
+public sealed class PaymentLinksOptions
+{
+    /// <summary>
+    /// When true (default), sellers may create both Directed and Open links.
+    /// When false, only Directed links are allowed — Open link creation returns a
+    /// clear rejection error.
+    /// </summary>
+    public bool AllowOpenLinks { get; set; } = true;
+}
+
 public static class DependencyInjection
 {
     public static IServiceCollection AddPaymentsModule(
@@ -232,9 +247,34 @@ public static class DependencyInjection
         services.AddSingleton<IWebhookSignatureVerifier, HmacWebhookSignatureVerifier>();
         services.AddScoped<PaymentService>();
         services.AddScoped<IPaymentLinkRepository, PaymentLinkRepository>();
-        services.AddScoped<PaymentLinkService>();
+        services.AddScoped<PaymentLinkService>(sp =>
+        {
+            var options = sp.GetService<Microsoft.Extensions.Options.IOptions<PaymentLinksOptions>>()?.Value;
+            // The constructor already has an optional paymentLinksOptions param —
+            // but since DI resolves by signature match, we need to pass it explicitly.
+            // Register a factory that supplies the 6th param.
+            return new PaymentLinkService(
+                sp.GetRequiredService<IPaymentLinkRepository>(),
+                sp.GetRequiredService<IEventBus>(),
+                sp.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>(),
+                sp.GetRequiredService<AdapterConfigurationProvider>(),
+                sp.GetRequiredService<ILogger<PaymentLinkService>>(),
+                options);
+        });
         services.AddScoped<TransferService>();
         services.AddScoped<ISettlementService, SettlementService>();
+
+        // §5.3/SHOULD: platform-level toggle to disable open-link creation entirely.
+        // When false, any attempt to create an Open link is rejected with a clear error
+        // rather than silently falling back to Directed. Administrators control this via
+        // the config key; individual sellers who don't need open links simply never select
+        // the Open option.
+        services.Configure<PaymentLinksOptions>(configuration.GetSection("PaymentLinks"));
+        services.AddSingleton(sp =>
+        {
+            var opts = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<PaymentLinksOptions>>().Value;
+            return opts;
+        });
 
         services.AddHostedService<PendingPaymentReminderService>();
         services.AddHostedService<PaymentLinkExpiryService>();

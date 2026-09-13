@@ -386,7 +386,7 @@ Platform Revenue = Buyer Fee + Seller Fee
 | `"Buyer not found"` | Invalid EscrowID | Check EscrowID format (9 chars with checksum) |
 | `"Seller must complete KYC"` | Seller not verified | Complete NIN + Face verification |
 | `"Buyer must complete KYC"` | Buyer not verified | Buyer must complete NIN + Face |
-| `"This link is not provisioned for you"` | Wrong buyer accessing link | Link was created for a different buyer |
+| `"This payment link cannot be redeemed"` | Redemption rejected (generic — R-4) | True reason (buyer mismatch, own-link, stale, lockout…) is in the LinkAccessAttempt audit row, not the response |
 | `"Payment link expired"` | Link past expiry | Seller can extend expiry via `/extend` |
 
 ---

@@ -13,6 +13,7 @@ using PayGuard.KYC.Infrastructure;
 using PayGuard.Notifications.Infrastructure;
 using PayGuard.Payments.Infrastructure;
 using PayGuard.Shared.Abstractions;
+using RabbitMQ.Client;
 using StackExchange.Redis;
 
 namespace PayGuard.AdminApi.Tests.IntegrationTests;
@@ -56,6 +57,27 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
 
             services.AddScoped<ITokenBlacklistService>(_ => new NoOpTokenBlacklistService());
             services.AddScoped<IDistributedLockService>(_ => new NoOpDistributedLockService());
+
+            // ── RabbitMQ/event bus + hosted services ──
+            // AddEscrowModule registers IConnection as a singleton factory that EAGERLY
+            // connects to RabbitMQ (4 attempts, ~38s without a broker), and Program.cs
+            // registers several hosted services that consume it. Without replacing both,
+            // the host hangs at startup and the factory surfaces ObjectDisposedException
+            // on the service provider during teardown. Mirrors PayGuard.Web.Tests'
+            // CustomWebApplicationFactory (which passes for the same reason).
+            var originalConnection = services.FirstOrDefault(d => d.ServiceType == typeof(IConnection));
+            if (originalConnection is not null)
+                services.Remove(originalConnection);
+            var connectionMock = new Mock<IConnection>();
+            connectionMock.Setup(c => c.IsOpen).Returns(false);
+            services.AddSingleton(connectionMock.Object);
+            services.AddSingleton<IEventBus>(_ => new Mock<IEventBus>().Object);
+
+            var hostedServices = services
+                .Where(d => d.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService))
+                .ToList();
+            foreach (var d in hostedServices)
+                services.Remove(d);
 
             // Register TestAuthHandler
             services.AddAuthentication()

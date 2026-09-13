@@ -33,6 +33,9 @@ public class AdminDbContext : DbContext
             entity.HasIndex(l => l.Action);
             entity.HasIndex(l => l.CreatedAt);
             entity.HasIndex(l => l.ActorType);
+            // §27.12/T-2: operator actions performed on behalf of a user are filterable
+            // by the subject without scanning the whole append-only trail.
+            entity.HasIndex(l => l.OnBehalfOfUserId);
         });
 
         builder.Entity<SystemConfiguration>(entity =>

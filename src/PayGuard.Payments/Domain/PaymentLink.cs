@@ -27,6 +27,12 @@ public class PaymentLink : BaseEntity
     public decimal TotalPrice { get; private set; }
     public string Currency { get; private set; }
     public PaymentLinkStatus Status { get; private set; }
+    /// <summary>
+    /// The raw redemption credential. R-7 decision (roadmap §9 F-2): retaining the
+    /// raw token in the DB is a DOCUMENTED §6.2 deviation — it is required to
+    /// re-render the owner's share URL. It is never logged (§29) and redemption
+    /// authenticates exclusively via <see cref="TokenHash"/>.
+    /// </summary>
     public string Token { get; private set; }
     public int ViewCount { get; private set; }
     public DateTime ExpiresAt { get; private set; }
@@ -85,6 +91,21 @@ public class PaymentLink : BaseEntity
     /// </summary>
     public int AuthorizationVersion { get; private set; }
 
+    // ── Reputation sponsorship (EscrowID_Hardening §17–§19, roadmap D-3/D-4) ──
+    /// <summary>
+    /// The trusted user whose reputation backs this link ("Reputation Sponsor").
+    /// Null for unsupported links. Set at creation only. When the delegating
+    /// sponsor revokes the delegation, outstanding (un-redeemed) links created
+    /// under it are invalidated (roadmap D-4 disposition).
+    /// </summary>
+    public Guid? SponsorUserId { get; private set; }
+
+    /// <summary>
+    /// The delegation that authorized the link's creation (§18/§19). Immutable
+    /// anchor for the authorization chain; the revocation cascade keys on it.
+    /// </summary>
+    public Guid? DelegationId { get; private set; }
+
     /// <summary>Product image URLs (data URLs or hosted URLs).</summary>
     [NotMapped]
     public IReadOnlyList<string> ImageUrls { get; private set; } = [];
@@ -116,7 +137,9 @@ public class PaymentLink : BaseEntity
         int buyerFeeBps = 100,
         int sellerFeeBps = 100,
         EscrowLinkType linkType = EscrowLinkType.Directed,
-        int authorizationVersion = 1)
+        int authorizationVersion = 1,
+        Guid? sponsorUserId = null,
+        Guid? delegationId = null)
     {
         if (linkType == EscrowLinkType.Open && lockedBuyerId.HasValue)
             throw new ArgumentException("An OPEN escrow link cannot be created with a locked buyer", nameof(lockedBuyerId));
@@ -138,6 +161,13 @@ public class PaymentLink : BaseEntity
         LinkType = linkType;
         LockedBuyerId = linkType == EscrowLinkType.Directed ? lockedBuyerId : null;
         AuthorizationVersion = Math.Max(authorizationVersion, 1);
+
+        // Reputation sponsorship (§17–§19, roadmap D-3/D-4): stamped once, at creation,
+        // from the validated delegation. Creation-only — a later revocation never
+        // mutates redeemed/paid links (§14 historical validity); it only invalidates
+        // outstanding ACTIVE ones via the revocation cascade (D-4).
+        SponsorUserId = sponsorUserId;
+        DelegationId = delegationId;
 
         // The redemption credential is a CSPRNG value of >= 256 bits (spec §6.1) —
         // never derived from user IDs, escrow identities, or any predictable input.
@@ -173,6 +203,7 @@ public class PaymentLink : BaseEntity
 
     public void MarkRedeemed(Guid buyerUserId, Guid transactionId)
     {
+        EnsureCanTransition(PaymentLinkStatus.Used);
         BuyerUserId = buyerUserId;
         TransactionId = transactionId;
         Status = PaymentLinkStatus.Used;
@@ -187,6 +218,10 @@ public class PaymentLink : BaseEntity
 
     public void Cancel()
     {
+        // Idempotent: re-cancel is a no-op, not an error.
+        if (Status == PaymentLinkStatus.Cancelled)
+            return;
+        EnsureCanTransition(PaymentLinkStatus.Cancelled);
         Status = PaymentLinkStatus.Cancelled;
         UpdatedAt = DateTime.UtcNow;
     }
@@ -205,6 +240,7 @@ public class PaymentLink : BaseEntity
 
     public void MarkExpired()
     {
+        EnsureCanTransition(PaymentLinkStatus.Expired);
         Status = PaymentLinkStatus.Expired;
         UpdatedAt = DateTime.UtcNow;
     }
@@ -218,6 +254,39 @@ public class PaymentLink : BaseEntity
     public bool IsExpired => DateTime.UtcNow > ExpiresAt && Status == PaymentLinkStatus.Active;
 
     public bool IsRedeemable => Status == PaymentLinkStatus.Active && !IsExpired;
+
+    // ── State machine (EscrowID_Hardening spec §21) ─────────────────────
+
+    /// <summary>
+    /// Allowed link-status transitions (spec §21 — transitions MUST be validated).
+    /// Redeemed (Used), Expired and Revoked links can never return to Active, so a
+    /// spent credential can never be resurrected; Used links may only be cancelled
+    /// (when their escrow transaction is cancelled — CancelLinkByTransactionAsync).
+    /// Cancelling is idempotent and tolerated from Expired/Revoked (cleanup of dead
+    /// links must not throw), but a PAID link can never be cancelled.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<PaymentLinkStatus, PaymentLinkStatus[]> AllowedTransitions =
+        new Dictionary<PaymentLinkStatus, PaymentLinkStatus[]>
+        {
+            [PaymentLinkStatus.Active] =
+                [PaymentLinkStatus.Used, PaymentLinkStatus.Expired, PaymentLinkStatus.Cancelled, PaymentLinkStatus.Revoked],
+            [PaymentLinkStatus.Used] = [PaymentLinkStatus.Cancelled],
+            [PaymentLinkStatus.Expired] = [PaymentLinkStatus.Cancelled],
+            [PaymentLinkStatus.Cancelled] = [],            [PaymentLinkStatus.Revoked] = [PaymentLinkStatus.Cancelled],
+        };
+
+    /// <summary>
+    /// Throws unless the current status may legally transition to <paramref name="target"/>
+    /// (spec §21 — illegal transitions are programming errors and are unrepresentable).
+    /// </summary>
+    private void EnsureCanTransition(PaymentLinkStatus target,
+        [System.Runtime.CompilerServices.CallerMemberName] string operation = "")
+    {
+        if (!AllowedTransitions.TryGetValue(Status, out var allowed) || !allowed.Contains(target))
+            throw new InvalidOperationException(
+                $"Illegal payment-link state transition {Status} -> {target} via {operation} " +
+                "(spec §21): spent/expired links cannot be resurrected and self-transitions are rejected.");
+    }
 
     /// <summary>
     /// True when the link was minted under a credential/authorization version older

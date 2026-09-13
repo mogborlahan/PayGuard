@@ -147,6 +147,15 @@ public static class DependencyInjection
         // Register KYC status check abstraction for cross-module enforcement (§2, §7)
         services.AddScoped<IKycStatusCheck, KycStatusCheck>();
 
+        // Delegation persistence (EscrowID_Hardening §10/§31, roadmap D-0) —
+        // validation chain (D-2), issuance (D-1), and cascade revocation (D-5) build on this.
+        services.AddScoped<DelegationRepository>();
+
+        // Delegation issuance (roadmap D-1, spec §11/§12/§16): authenticated delegator-only
+        // creation with expiry ceiling, concurrent-active cap, and delegator notification.
+        services.Configure<DelegationIssuanceOptions>(configuration.GetSection(DelegationIssuanceOptions.SectionName));
+        services.AddScoped<DelegationService>();
+
         return services;
     }
 }

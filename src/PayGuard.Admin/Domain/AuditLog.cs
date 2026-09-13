@@ -12,6 +12,12 @@ public class AuditLog : BaseEntity
     public string EntityId { get; private set; }
     public string? Details { get; private set; }
     public string ActorType { get; private set; }
+    /// <summary>
+    /// Subject on whose behalf an operator action was performed (§27.12, roadmap T-2).
+    /// Null for ordinary user/self actions. Hashed into <see cref="RecordHash"/> so
+    /// the operator/subject pair is tamper-evident, never just a details string.
+    /// </summary>
+    public Guid? OnBehalfOfUserId { get; private set; }
     /// <summary>Hash of the previous audit record in the chain (SHA-256 hex). Null for first record.</summary>
     public string? PreviousHash { get; private set; }
     /// <summary>Hash of (this record's content + PreviousHash) for tamper detection.</summary>
@@ -36,7 +42,8 @@ public class AuditLog : BaseEntity
     /// <param name="details">Optional details about the action.</param>
     /// <param name="previousHash">Hash of the previous audit record, or null if first record.</param>
     /// <param name="actorType">The type of actor: "Admin", "User", or "System". Defaults to "Admin" for backward compatibility.</param>
-    public AuditLog(Guid adminId, string action, string entityType, string entityId, string? details = null, string? previousHash = null, string actorType = "Admin")
+    /// <param name="onBehalfOfUserId">Subject on whose behalf the action was performed (§27.12, T-2). Null for self actions.</param>
+    public AuditLog(Guid adminId, string action, string entityType, string entityId, string? details = null, string? previousHash = null, string actorType = "Admin", Guid? onBehalfOfUserId = null)
     {
         AdminId = adminId;
         Action = action;
@@ -44,17 +51,24 @@ public class AuditLog : BaseEntity
         EntityId = entityId;
         Details = details;
         ActorType = actorType;
+        OnBehalfOfUserId = onBehalfOfUserId;
         PreviousHash = string.IsNullOrEmpty(previousHash) ? null : previousHash;
-        RecordHash = ComputeHash(adminId, action, entityType, entityId, details, actorType, PreviousHash);
+        RecordHash = ComputeHash(adminId, action, entityType, entityId, details, actorType, PreviousHash, onBehalfOfUserId);
     }
 
     /// <summary>
     /// Computes the SHA-256 hash for this audit record.
     /// The hash includes all content fields plus the previous record's hash.
+    ///
+    /// §27.12/T-2: the on-behalf-of subject is hashed in when present (a NULL subject
+    /// contributes nothing, so every existing chain stays byte-identical — only
+    /// on-behalf rows change their canonical string). A tampered/forged subject is
+    /// therefore tamper-evident, and the operator/subject pair is never editable
+    /// without breaking the chain.
     /// </summary>
     public static string ComputeHash(
         Guid adminId, string action, string entityType, string entityId,
-        string? details, string? actorType, string? previousHash)
+        string? details, string? actorType, string? previousHash, Guid? onBehalfOfUserId = null)
     {
         var sb = new StringBuilder();
         sb.Append(adminId.ToString("N"));
@@ -63,6 +77,8 @@ public class AuditLog : BaseEntity
         sb.Append('|').Append(entityId ?? "");
         sb.Append('|').Append(details ?? "");
         sb.Append('|').Append(actorType ?? "Admin");
+        if (onBehalfOfUserId.HasValue)
+            sb.Append('|').Append(onBehalfOfUserId.Value.ToString("N"));
         sb.Append('|').Append(previousHash ?? "");
 
         var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()));
@@ -78,6 +94,6 @@ public class AuditLog : BaseEntity
     public void Rechain(string? previousHash)
     {
         PreviousHash = string.IsNullOrEmpty(previousHash) ? null : previousHash;
-        RecordHash = ComputeHash(AdminId, Action, EntityType, EntityId, Details, ActorType, PreviousHash);
+        RecordHash = ComputeHash(AdminId, Action, EntityType, EntityId, Details, ActorType, PreviousHash, OnBehalfOfUserId);
     }
 }
