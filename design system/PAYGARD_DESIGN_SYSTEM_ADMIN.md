@@ -78,7 +78,23 @@ Identical to web app — see web design system §2.6-2.9.
 
 ## 3. Typography
 
-Identical to web app — see web design system §3.
+Identical to web app — see web design system §3 — with one addition:
+
+**Brand font (logo only):** Gibed, self-hosted at `fonts/gibed.otf`. Renders the lowercase `pg` mark and `payguard` wordmark in the sidebar brand and login card. Weight 400 only (single-weight display face — never synthesize bold), lowercase, letter-spacing 0.01em.
+
+```css
+.sidebar-brand .logo-icon,
+.sidebar-brand .brand-word,
+.login-card .logo-icon,
+.login-card .brand-word {
+    font-family: 'Gibed', 'Comfortaa', 'Comfortaa Local', sans-serif;
+    font-weight: 400;
+    text-transform: lowercase;
+    letter-spacing: 0.01em;
+}
+```
+
+The React admin (`PayGuard.AdminWeb`) bundles the same font via Vite from `src/styles/fonts/gibed.otf`.
 
 ---
 
@@ -95,7 +111,7 @@ Same layout as web app (sidebar 240px + main content), with these differences:
 ### 4.2 Sidebar Differences from Web
 
 - `.sidebar` uses `overflow: hidden` instead of `overflow-y: auto`
-- Logo: text only "PayGuard Admin" (no icon square with letter)
+- Logo: `pg` mark + lowercase "payguard" wordmark in Gibed (React admin); vanilla SPA uses "pg · payguard admin" text
 - Additional `.sidebar-refresh-row` for manual data refresh
 - `.sidebar-nav` preserves scroll position across re-renders via `requestAnimationFrame`
 - Nav items organized in labeled sections: MAIN, USERS, SETTINGS

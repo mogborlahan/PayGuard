@@ -14,6 +14,16 @@
     <title>@ViewData["Title"]</title>
     <link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
     <style>
+        /* Gibed — brand logo font (self-hosted, same origin as app.css) */
+        @@font-face {
+            font-family: 'Gibed';
+            font-style: normal;
+            font-weight: 400;
+            font-display: swap;
+            src: url('/app/fonts/gibed.otf') format('opentype');
+        }
+    </style>
+    <style>
         :root {
             --bg: #080c18;
             --bg-surface: #0f1525;
@@ -77,9 +87,10 @@
             justify-content: center;
             gap: 10px;
             font-size: 22px;
-            font-weight: 700;
+            font-weight: 400;
             color: var(--text);
-            letter-spacing: -0.02em;
+            letter-spacing: 0.01em;
+            font-family: 'Gibed', 'Comfortaa', sans-serif;
             margin-bottom: 6px;
         }
         .header .logo-mark {
@@ -90,8 +101,8 @@
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            font-size: 12px;
-            font-weight: 800;
+            font-size: 15px;
+            font-weight: 400;
             color: #fff;
         }
         .header .subtitle { font-size: 13px; color: var(--text-muted); }
@@ -226,7 +237,7 @@
     <div class="container">
         <div class="card">
             <div class="header">
-                <div class="logo"><span class="logo-mark">PG</span>PayGuard</div>
+                <div class="logo"><span class="logo-mark">pg</span>payguard</div>
                 <div class="subtitle">Secure Escrow Transaction</div>
             </div>
 

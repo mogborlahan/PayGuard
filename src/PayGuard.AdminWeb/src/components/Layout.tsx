@@ -110,9 +110,9 @@ export default function Layout({
       <aside className="sidebar">
         <div className={`env-banner ${banner.cls}`}>{banner.text}</div>
         <div className="sidebar-brand">
-          <div className="logo-icon">PG</div>
+          <div className="logo-icon">pg</div>
           <div>
-            <div style={{ fontWeight: 700, fontSize: 14 }}>PayGuard</div>
+            <div className="brand-word" style={{ fontWeight: 400, fontSize: 14 }}>payguard</div>
             <div style={{ fontSize: 10, opacity: 0.7 }}>Admin · React</div>
           </div>
         </div>

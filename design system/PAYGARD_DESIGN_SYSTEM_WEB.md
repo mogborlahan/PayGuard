@@ -145,6 +145,30 @@ font-family: 'Comfortaa', sans-serif;
 
 Comfortaa is the primary font. System fonts as fallback.
 
+**Brand font (logo only):**
+
+```css
+@font-face {
+    font-family: 'Gibed';
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url('fonts/gibed.otf') format('opentype');
+}
+
+/* logo mark + wordmark surfaces */
+.sidebar-logo-icon,
+.sidebar-logo-text,
+.login-card .brand-word {
+    font-family: 'Gibed', 'Comfortaa', sans-serif;
+    font-weight: 400;              /* single weight — never synthesize bold */
+    text-transform: lowercase;
+    letter-spacing: 0.01em;
+}
+```
+
+Gibed is self-hosted at `fonts/gibed.otf` (master copy: `design system/gibed-font/`). It renders the lowercase `pg` mark and `payguard` wordmark only — never use it for UI text, and never pair it with a weight above 400 or negative letter-spacing.
+
 **Monospace:**
 ```css
 font-family: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;

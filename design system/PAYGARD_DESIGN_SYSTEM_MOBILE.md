@@ -89,7 +89,10 @@ regular: 'Comfortaa-Regular'
 medium:  'Comfortaa-Medium'
 bold:    'Comfortaa-Bold'
 mono:    'SF Mono, JetBrains Mono, Fira Code, monospace' (system fonts)
+brand:   'Gibed-Regular'  (logo mark + wordmark only)
 ```
+
+**Brand font:** Gibed (`assets/fonts/Gibed-Regular.otf`), registered in `app.json` (expo-font plugin) and loaded in `App.tsx` via `useFonts`. Exposed as `FontFamily.brand`. Used exclusively for the lowercase `pg` logo mark and `payguard` wordmark (Login, Register, About, AcceptanceContract screens). Weight 400 only — never pair with `fontWeight` > '400' (synthetic bolding distorts the single-weight display face). Master copy: `design system/gibed-font/gibed.otf`.
 
 ### 5.2 Font Size Scale
 

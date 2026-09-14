@@ -80,6 +80,46 @@
          url('fonts/jetbrains-mono-600.ttf') format('truetype');
 }
 
+/* Gibed — brand logo font ("pg" mark + "payguard" wordmark, lowercase) */
+@font-face {
+    font-family: 'Gibed';
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url('fonts/gibed.otf') format('opentype');
+}
+
+/* Brand surfaces always render in Gibed. Gibed ships a single weight;
+   font-weight: 400 prevents synthetic bolding of the display font. */
+.sidebar-logo-icon,
+.sidebar-logo-text,
+.sidebar-brand .logo-icon,
+.sidebar-brand .brand-word,
+.login-card .logo-icon,
+.login-card .brand-word {
+    font-family: 'Gibed', 'Comfortaa', 'Comfortaa Local', sans-serif;
+    font-weight: 400;
+    text-transform: lowercase;
+    letter-spacing: 0.01em;
+}
+
+.sidebar-brand .brand-word {
+    font-size: 14px;
+}
+
+.login-card .brand-word {
+    font-size: 24px;
+}
+
+.login-card .brand-word small {
+    display: block;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-muted);
+    letter-spacing: 0.02em;
+    margin-top: 2px;
+}
+
 /* ── Design Tokens ──────────────────────── */
 :root {
     /* Background layers — intentional depth, not flat */
@@ -221,17 +261,17 @@ body {
     display: flex;
     align-items: center;
     justify-content: center;
-    font-weight: 800;
-    font-size: 13px;
+    font-weight: 400;
+    font-size: 15px;
     color: #121212;
-    letter-spacing: -0.02em;
+    letter-spacing: 0.01em;
 }
 
 .sidebar-logo-text {
     font-size: 16px;
-    font-weight: 700;
+    font-weight: 400;
     color: var(--text);
-    letter-spacing: -0.02em;
+    letter-spacing: 0.01em;
 }
 
 .sidebar-logo-badge {
@@ -400,8 +440,8 @@ body {
     display: flex;
     align-items: center;
     justify-content: center;
-    font-weight: 800;
-    font-size: 15px;
+    font-weight: 400;
+    font-size: 17px;
     color: #121212;
 }
 

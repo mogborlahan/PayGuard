@@ -134,7 +134,7 @@ function renderChangePassword() {
     document.getElementById('app').innerHTML = `
         <div class="login-page">
             <div class="login-card">
-                <div class="logo"><div class="logo-icon">PG</div></div>
+                <div class="logo"><div class="logo-icon">pg</div></div>
                 <h1>Update Password</h1>
                 <p class="subtitle">You must set a new password before continuing</p>
                 <form id="changePasswordForm">
@@ -185,8 +185,8 @@ function renderLogin() {
     document.getElementById('app').innerHTML = `
         <div class="login-page">
             <div class="login-card">
-                <div class="logo"><div class="logo-icon">PG</div></div>
-                <h1>PayGuard Admin</h1>
+                <div class="logo"><div class="logo-icon">pg</div></div>
+                <h1 class="brand-word" style="text-align:center">payguard <small>admin</small></h1>
                 <p class="subtitle">Sign in to manage the platform</p>
                 <form id="loginForm">
                     <div class="form-group">
@@ -298,7 +298,7 @@ function renderSidebar() {
     const sidebarHtml = `
         <aside class="sidebar">
             ${envHtml}
-            <div class="sidebar-logo">PayGuard Admin</div>
+            <div class="sidebar-logo">pg · payguard admin</div>
             <div class="sidebar-refresh-row">
                 <button class="sidebar-link" onclick="refreshView()">
                     ${sidebarIcon('<polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>')} Refresh current view

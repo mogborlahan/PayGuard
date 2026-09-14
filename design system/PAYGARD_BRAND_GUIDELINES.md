@@ -1,8 +1,8 @@
 # PayGuard — Unified Brand Guidelines
 
-> **Version:** 1.0
+> **Version:** 1.1
 > **Covers:** Web User App, Admin Portal, Mobile App
-> **Last updated:** July 29, 2026
+> **Last updated:** September 14, 2026 (Gibed brand font + lowercase logo rebrand)
 
 ---
 
@@ -25,21 +25,29 @@ PayGuard is a fintech escrow platform that enables secure peer-to-peer transacti
 
 ### 2.1 Primary Logo Mark
 
-The PayGuard logo consists of the lettermark "PG" rendered in a rounded square:
+The PayGuard logo consists of the lowercase lettermark "pg" rendered in a rounded square:
 - Dimensions: 32x32 (sidebar/web), 40x40 (login card), 80x80 (mobile profile)
 - Background: accent color (varies by app)
-- Text: bold 800 weight, letter-spacing -0.02em
-- Text color: white on indigo (web app), `#121212` on gold (admin), black on gold (mobile)
+- **Typeface: Gibed** (brand display font) — always lowercase, weight 400 (Gibed ships a single weight; never synthesize bold)
+- Text color: white on gold (web app), `#121212` on gold (admin), black on gold (mobile)
 
-### 2.2 Logo Placement
+### 2.2 Wordmark
+
+The wordmark is lowercase **"payguard"** in Gibed, set beside or below the mark:
+- Never render the wordmark in Comfortaa or any system font
+- Letter-spacing 0.01em (slightly positive — the display font is tight by design)
+- CSS `text-transform: lowercase` is applied as a safety net; source text should already be lowercase
+- Optional sub-label (e.g. `payguard <small>admin</small>` / `<small>test app</small>`) renders muted at ~50% of wordmark size
+
+### 2.3 Logo Placement
 
 | Location    | Web App                  | Admin Portal             | Mobile                  |
 |-------------|--------------------------|--------------------------|-------------------------|
-| Top-left    | PG icon + "PayGuard"     | Text: "PayGuard Admin"   | None (nav header)       |
-| Login page  | PG icon + "PayGuard"     | PG icon (no wordmark)    | App icon (native)       |
+| Top-left    | pg icon + "payguard"     | pg icon + "payguard" (Admin React) | None (nav header)       |
+| Login page  | pg icon + "payguard"     | pg icon + "payguard admin" | App icon (native)       |
 | Badge       | "v2" in accent-light     | None                     | None                    |
 
-### 2.3 Clear Space
+### 2.4 Clear Space
 
 Minimum clear space around the logo: 8px on all sides. Logo should never be rotated, recolored, or distorted.
 
@@ -98,21 +106,30 @@ These colors are identical across all three platforms:
 
 ## 4. Typography
 
-### 4.1 Primary Font
+### 4.1 Brand / Display Font
 
-**Comfortaa** — Rounded geometric sans-serif, warm and approachable yet premium.
+**Gibed** — geometric sans-serif logo font, used exclusively for the logo mark and wordmark across all platforms. Lowercase only; single weight (400). Self-hosted — never loaded from a CDN.
 
 ```css
-/* Web */
-font-family: 'Comfortaa', sans-serif;
+/* Web / Admin */
+@font-face {
+    font-family: 'Gibed';
+    font-weight: 400;
+    src: url('fonts/gibed.otf') format('opentype');
+}
+font-family: 'Gibed', 'Comfortaa', sans-serif;
 
 /* Mobile (React Native) */
-regular: 'Comfortaa-Regular'
-medium:  'Comfortaa-Medium'
-bold:    'Comfortaa-Bold'
+brand: 'Gibed-Regular'  /* assets/fonts/Gibed-Regular.otf via expo-font */
 ```
 
-### 4.2 Monospace Font
+Master file: `design system/gibed-font/gibed.otf`. Bundled copies live in each app's font directory — keep them in sync when the master is updated. Gibed is a commercial typeface (Envato); verify the license covers app bundling before shipping.
+
+### 4.2 Primary Font
+
+**Comfortaa** — Rounded geometric sans-serif, warm and approachable yet premium. All text *except* the logo.
+
+### 4.3 Monospace Font
 
 **JetBrains Mono** — for code, references, and financial amounts.
 
@@ -120,7 +137,7 @@ bold:    'Comfortaa-Bold'
 font-family: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
 ```
 
-### 4.3 Type Scale
+### 4.4 Type Scale
 
 | Name     | Size  | Weight | Letter-spacing | Usage                         |
 |----------|-------|--------|----------------|-------------------------------|
@@ -136,12 +153,14 @@ font-family: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
 | Tiny     | 10px  | 600    | 0.5px          | Table headers (uppercase)     |
 | Mini     | 9px   | 600-700| 0.8px          | Sidebar sections (uppercase)  |
 
-### 4.4 Typography Rules
+### 4.5 Typography Rules
 
 1. Uppercase text should use `letter-spacing` for readability
 2. Negative `letter-spacing` only for heading weights (700+), never for body text
 3. Monospace for: reference IDs, financial amounts, configuration keys, code
 4. Line-height: 1.5 (web), 1.4-1.6 (mobile native)
+5. **Gibed never takes a weight above 400 and never applies negative letter-spacing** — it is a single-weight display face; synthetic bolding distorts it
+6. **Gibed is reserved for brand surfaces** (logo mark, wordmark, favicon); never use it for headings, buttons, or body text
 
 ---
 
