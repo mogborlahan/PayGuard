@@ -13,10 +13,19 @@ interface DegradedDep {
   status?: string;
 }
 
-export default function Dashboard({ onOpenDisputes }: { onOpenDisputes: () => void }) {
+// Result of GET /audit-logs/verify-chain (AuditChainVerificationResult).
+interface ChainStatus {
+  isValid: boolean;
+  totalRecords: number;
+  verifiedRecords: number;
+  mismatchedRecords: number;
+}
+
+export default function Dashboard({ onOpenDisputes, onOpenAudit }: { onOpenDisputes: () => void; onOpenAudit: () => void }) {
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
   const [errorTrends, setErrorTrends] = useState<ErrorTrends | null>(null);
   const [degraded, setDegraded] = useState<DegradedDep[]>([]);
+  const [chain, setChain] = useState<ChainStatus | null>(null);
 
   useEffect(() => {
     void (async () => {
@@ -35,6 +44,13 @@ export default function Dashboard({ onOpenDisputes }: { onOpenDisputes: () => vo
         setDegraded(d?.degraded || d?.dependencies || []);
       } catch {
         /* degraded section is best-effort */
+      }
+      try {
+        // Verifies the full hash chain server-side; requires the AuditView permission,
+        // so the card is silently absent for operators without audit access.
+        setChain(await api.get<ChainStatus>('/audit-logs/verify-chain'));
+      } catch {
+        /* chain card is best-effort */
       }
     })();
   }, []);
@@ -71,6 +87,13 @@ export default function Dashboard({ onOpenDisputes }: { onOpenDisputes: () => vo
             metrics.averageSettlementVelocityHours < 24 ? 'green' : metrics.averageSettlementVelocityHours < 72 ? 'yellow' : 'red')
         )}
         {stat('Active Sessions', metrics.activeSessions ?? 0, 'Live sessions passing the session check', 'blue')}
+        {chain && stat(
+          'Audit Chain',
+          chain.isValid ? `${chain.verifiedRecords} / ${chain.totalRecords}` : `${chain.mismatchedRecords} mismatched`,
+          chain.isValid ? 'Hash-chain verified — no tampering detected' : `of ${chain.totalRecords} records — investigate immediately`,
+          chain.isValid ? 'green' : 'red',
+          onOpenAudit,
+        )}
         {metrics.pendingPayouts !== undefined && metrics.pendingPayouts > 0 && (
           stat('Pending Payouts', metrics.pendingPayouts, `${money(metrics.pendingPayoutVolume)} in flight`, 'yellow')
         )}
