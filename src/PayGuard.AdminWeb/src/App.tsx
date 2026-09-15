@@ -105,9 +105,13 @@ export default function App() {
       case 'approvals': return <Approvals />;
       case 'rules': return <Rules />;
       case 'appusers': return <AppUsers isSenior={isSenior} onOpenAudit={(s) => { setAuditInitialSearch(s); setView('audit'); }} />;
-      case 'sessions': return <Sessions />;
+      case 'sessions': return <Sessions onOpenAudit={(s) => { setAuditInitialSearch(s); setView('audit'); }} />;
       case 'teams': return <Teams isSenior={isSenior} onOpenAudit={(s) => { setAuditInitialSearch(s); setView('audit'); }} />;
       case 'mock': return <MockMode />;
+      // Lockdown view deep-links aspect toggles to lockdown.{aspect}. The global
+      // lockdown endpoint (/lockdown/global) is API-only — no admin UI caller — and
+      // its GlobalLockdown audit row (EntityId = lockdown.global) is reachable via
+      // manual audit search.
       case 'lockdown': return <Lockdown onOpenAudit={(s) => { setAuditInitialSearch(s); setView('audit'); }} />;
       case 'audit': return <AuditLogs key={auditInitialSearch} initialSearch={auditInitialSearch} />;
       case 'config': return <Config />;

@@ -1273,7 +1273,7 @@ async function revokeUserSession(id, email) {
     if (!confirm(`Revoke this session for ${email}? The user will be logged out on their next request.`)) return;
     const reason = prompt('Reason for revocation (optional):', '') || 'Revoked by admin';
     const res = await apiPost(`/sessions/${id}/revoke`, { reason });
-    if (res) { toast('Session revoked', 'success'); loadSessions(); }
+    if (res) { toast('Session revoked', 'success', auditToastAction(id)); loadSessions(); }
 }
 
 // ── Transactions ──────────────────────────────────────

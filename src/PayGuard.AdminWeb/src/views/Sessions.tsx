@@ -21,7 +21,7 @@ function sessionBadge(status: string) {
   return <Badge className="badge-gray">{esc(status)}</Badge>;
 }
 
-export default function Sessions() {
+export default function Sessions({ onOpenAudit }: { onOpenAudit?: (search: string) => void } = {}) {
   const [items, setItems] = useState<SessionInfo[] | null>(null);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
@@ -51,7 +51,10 @@ export default function Sessions() {
     const reason = window.prompt('Reason for revocation (optional):', '') || 'Revoked by admin';
     try {
       await api.post(`/sessions/${s.id}/revoke`, { reason });
-      toast('Session revoked', 'success');
+      // RevokeUserSession logs EntityId = session id (§5.4 contract) — deep-link hits the entry.
+      toast('Session revoked', 'success', onOpenAudit
+        ? { label: 'View audit log', onClick: () => onOpenAudit(s.id) }
+        : undefined);
       await load();
     } catch {
       toast('Failed to revoke session', 'error');

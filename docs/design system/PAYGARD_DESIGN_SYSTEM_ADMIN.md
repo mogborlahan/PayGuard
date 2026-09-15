@@ -408,18 +408,17 @@ and `Details`):
 | Disable / enable user | `DisableUser` / `EnableUser` | user GUID | ✅ React + vanilla |
 | Revoke all tokens | `RevokeUserTokens` | user GUID | ✅ React + vanilla |
 | Clear device binding | `ClearDeviceBinding` | user GUID | ✅ React + vanilla |
-| Revoke one session | `RevokeUserSession` | session id | — |
+| Revoke one session | `RevokeUserSession` | session id | ✅ React + vanilla |
 | Lockdown aspect toggle | `ToggleLockdown` | `lockdown.{aspect}` | ✅ React + vanilla |
-| Global lockdown | `GlobalLockdown` | `lockdown.global` | — |
+| Global lockdown | `GlobalLockdown` | `lockdown.global` | n/a — API-only endpoint (no admin UI caller); row reachable via manual audit search |
 | Break-glass activate | `ActivateBreakGlass` | **aspect** (string, not the session id) | ✅ React + vanilla |
 | Break-glass revoke | `RevokeBreakGlass` | access (session) id | ✅ React + vanilla |
 | KYC approve / reject | `ApproveKycDocument` / `RejectKycDocument` | document GUID | ✅ React + vanilla |
 | Ruling proposed / approved / rejected | `DisputeResolutionProposed` / `Approved` / `Rejected` | dispute GUID | ✅ React + vanilla |
 | Dispute escalate / dismiss | `EscalateDispute` / `DismissDispute` | dispute GUID | ✅ React + vanilla |
 
-Known gaps (acceptable for now, documented per the §5.4 rule that a missing
-audit row is a bug in the action, not the view):
-- `RevokeUserSession` / `GlobalLockdown` toasts are not yet wired in either UI.
+All destructive/admin-action toasts in both UIs now carry the deep-link; there
+are no known wiring gaps left.
 
 When adding a new destructive action: log the entity's stable ID as `EntityId`
 so the deep-link key is predictable, then pass that same key to
