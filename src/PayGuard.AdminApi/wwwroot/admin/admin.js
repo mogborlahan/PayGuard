@@ -56,10 +56,20 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 // ── Toast ────────────────────────────────────────────
-function toast(message, type = 'info') {
+// Mirrors the React admin's toast-action pattern (design-system §4.21): an
+// optional action renders a small underlined button after the message — used
+// for the "View audit log" deep-link on destructive-action confirmations.
+function toast(message, type = 'info', action = null) {
     const el = document.createElement('div');
     el.className = `toast ${type}`;
-    el.textContent = message;
+    el.innerHTML = `<span>${escapeHtml(message)}</span>`;
+    if (action && action.label && typeof action.onClick === 'function') {
+        const btn = document.createElement('button');
+        btn.textContent = action.label;
+        btn.style.cssText = 'margin-left:10px;background:none;border:none;color:inherit;text-decoration:underline;cursor:pointer;font:inherit;padding:0';
+        btn.addEventListener('click', action.onClick);
+        el.appendChild(btn);
+    }
     toastContainer.appendChild(el);
     setTimeout(() => el.remove(), 3000);
 }
@@ -416,6 +426,27 @@ function openErrorEvents(source, status) {
     clearAutoRefresh();
     renderSidebar();
     loadErrorEvents();
+}
+
+// Opens the Audit Logs view pre-filtered by search key (deep-link target for the
+// "View audit log" toast action — design-system §4.21/§5.4). The key MUST match
+// the audit record's EntityId (user GUID, dispute GUID, lockdown.{aspect}, …).
+function openAudit(searchKey) {
+    state.view = 'audit';
+    state.page = 1;
+    state.auditSearch = searchKey || '';
+    state.auditActorType = '';
+    state.auditEntityType = '';
+    state.auditFromDate = '';
+    state.auditToDate = '';
+    clearAutoRefresh();
+    renderSidebar();
+    loadAuditLogs();
+}
+
+// Convenience: audit deep-link action object for toast() — pass as its 3rd arg.
+function auditToastAction(searchKey) {
+    return { label: 'View audit log', onClick: () => openAudit(searchKey) };
 }
 
 function refreshView() {
@@ -1048,7 +1079,7 @@ async function showUserDetail(id) {
         '<div class="user-trust-block">' +
         '<div class="detail-block-title">Trust Score</div>' +
         '<div class="user-trust-ring" style="--trust: ' + (trustColor ?? 0) + '; --trust-color: ' + trustRingColor + '">' +
-        '<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="42" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="10"/><circle class="user-trust-ring-fill" cx="50" cy="50" r="42" fill="none" stroke="var(--trust-color)" stroke-width="10" stroke-linecap="round" stroke-dasharray="263.89" stroke-dashoffset="' + (trustColor == null ? 263.89 : (263.89 * (1 - (trustColor / 100))) + '" /></svg>' +
+        '<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="42" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="10"/><circle class="user-trust-ring-fill" cx="50" cy="50" r="42" fill="none" stroke="var(--trust-color)" stroke-width="10" stroke-linecap="round" stroke-dasharray="263.89" stroke-dashoffset="' + (trustColor == null ? 263.89 : (263.89 * (1 - (trustColor / 100)))) + '" /></svg>' +
         '<div class="user-trust-ring-score">' + (trustColor == null ? '—' : trustColor) + '</div>' +
         '</div>' +
         '<div class="user-trust-meta">' +
@@ -1136,13 +1167,13 @@ async function showUserDetail(id) {
 async function disableUser(id) {
     if (!confirm('Disable this user?')) return;
     await apiPost(`/users/${id}/disable`, { reason: 'Disabled by admin' });
-    toast('User disabled', 'success');
+    toast('User disabled', 'success', auditToastAction(id));
     if (state.view === 'teams') { loadTeams(); } else { loadAppUsers(); }
 }
 
 async function enableUser(id) {
     await apiPost(`/users/${id}/enable`);
-    toast('User enabled', 'success');
+    toast('User enabled', 'success', auditToastAction(id));
     if (state.view === 'teams') { loadTeams(); } else { loadAppUsers(); }
 }
 
@@ -1548,7 +1579,7 @@ async function loadKyc() {
 async function approveKyc(id) {
     if (!confirm('Approve this KYC document?')) return;
     await apiPost(`/kyc/${id}/approve`);
-    toast('KYC approved', 'success');
+    toast('KYC approved', 'success', auditToastAction(id));
     loadKyc();
 }
 
@@ -1556,7 +1587,7 @@ async function rejectKyc(id) {
     const reason = prompt('Rejection reason:');
     if (!reason) return;
     await apiPost(`/kyc/${id}/reject`, { approved: false, rejectionReason: reason, notes: reason });
-    toast('KYC rejected', 'success');
+    toast('KYC rejected', 'success', auditToastAction(id));
     loadKyc();
 }
 
@@ -1823,11 +1854,11 @@ function renderDisputeWorkspace(d) {
             `<div class="text-muted" style="font-size:11.5px;padding:2px 0">Proposed ${pr.createdAt ? new Date(pr.createdAt).toLocaleString() : ''}${pr.isMine ? ' — by you' : ''}</div>` +
             `<div style="display:flex;gap:8px;margin-top:8px">` +
             (pr.isMine
-                ? `<button class="btn btn-sm btn-outline" onclick="rejectRuling('${pr.id}')">Withdraw proposal</button>`
+                ? `<button class="btn btn-sm btn-outline" onclick="rejectRuling('${pr.id}', '${d.id}')">Withdraw proposal</button>`
                 : d.escalated && !isSeniorAdmin()
                     ? `<span class="text-muted" style="font-size:12px;padding:6px 0">⏳ Awaiting a senior admin (SuperAdmin) to approve — escalated rulings are senior-only.</span>`
-                    : `<button class="btn btn-sm btn-primary" onclick="confirmRuling('${pr.id}')">Confirm ruling (approval ${pr.approvalCount + 1} of ${pr.requiredApprovals})</button>
-                   <button class="btn btn-sm btn-outline" onclick="rejectRuling('${pr.id}')">Reject</button>`
+                    : `<button class="btn btn-sm btn-primary" onclick="confirmRuling('${pr.id}', '${d.id}')">Confirm ruling (approval ${pr.approvalCount + 1} of ${pr.requiredApprovals})</button>
+                   <button class="btn btn-sm btn-outline" onclick="rejectRuling('${pr.id}', '${d.id}')">Reject</button>`
             ) +
             `</div></div>`;
     }
@@ -2373,7 +2404,7 @@ async function submitRuleDispute(id) {
     if (!res) return;
     document.querySelector('.modal-overlay')?.remove();
     if (res.disputeId) {
-        toast(res.manualStep ? `Ruling applied — ${res.manualStep}` : 'Ruling applied — escrow money moved', 'success');
+        toast(res.manualStep ? `Ruling applied — ${res.manualStep}` : 'Ruling applied — escrow money moved', 'success', auditToastAction(id));
     } else if (res.id) {
         const needed = Math.max(0, (res.requiredApprovals || 2) - (res.approvalCount || 1));
         toast(`Ruling proposed — ${needed} more approval${needed === 1 ? '' : 's'} required before it applies`, 'info');
@@ -2399,21 +2430,21 @@ async function verifyEvidence(disputeId, evidenceId) {
     }
 }
 
-async function confirmRuling(rulingId) {
+async function confirmRuling(rulingId, disputeId) {
     if (!confirm('Confirm this ruling? Once the required number of distinct admins have approved it, the dispute is resolved and the escrowed money is moved.')) return;
     const res = await apiRequest('POST', `${API_BASE}/rulings/${rulingId}/confirm`, {});
     if (!res) return;
-    toast(res.manualStep ? `Ruling confirmed — ${res.manualStep}` : 'Ruling confirmed — escrow moved and dispute resolved', 'success');
+    toast(res.manualStep ? `Ruling confirmed — ${res.manualStep}` : 'Ruling confirmed — escrow moved and dispute resolved', 'success', disputeId ? auditToastAction(disputeId) : undefined);
     if (state.openDisputeId) await refreshDisputeWorkspace(state.openDisputeId);
     loadDisputes();
 }
 
-async function rejectRuling(rulingId) {
+async function rejectRuling(rulingId, disputeId) {
     const note = prompt('Reason for rejecting/withdrawing this ruling (optional):');
     if (note === null) return;
     const res = await apiRequest('POST', `${API_BASE}/rulings/${rulingId}/reject`, { Note: note || null });
     if (!res) return;
-    toast('Ruling rejected / withdrawn', 'success');
+    toast('Ruling rejected / withdrawn', 'success', disputeId ? auditToastAction(disputeId) : undefined);
     if (state.openDisputeId) await refreshDisputeWorkspace(state.openDisputeId);
     loadDisputes();
 }
@@ -3525,13 +3556,13 @@ async function manageUserRoles(id, currentRoles) {
 async function revokeUserTokens(id) {
     if (!confirm('Revoke ALL tokens for this user? They will be logged out everywhere.')) return;
     var res = await apiPost('/users/' + id + '/revoke-tokens');
-    if (res) { toast('All tokens revoked', 'success'); }
+    if (res) { toast('All tokens revoked', 'success', auditToastAction(id)); }
 }
 
 async function clearUserDevice(id) {
     if (!confirm('Clear all registered devices for this user?')) return;
     var res = await apiPost('/users/' + id + '/clear-device');
-    if (res) { toast('Device(s) cleared', 'success'); }
+    if (res) { toast('Device(s) cleared', 'success', auditToastAction(id)); }
 }
 
 async function deleteUser(id) {
@@ -3539,7 +3570,7 @@ async function deleteUser(id) {
     if (!reason) return;
     if (!confirm('Are you SURE you want to delete this user? This action can be reversed by re-enabling the account.')) return;
     var res = await apiDel('/users/' + id);
-    if (res) { toast('User deleted (soft)', 'success'); var m = document.querySelector('.modal-overlay'); if (m) m.remove(); if (state.view === 'teams') { loadTeams(); } else { loadAppUsers(); } }
+    if (res) { toast('User deleted (soft)', 'success', auditToastAction(id)); var m = document.querySelector('.modal-overlay'); if (m) m.remove(); if (state.view === 'teams') { loadTeams(); } else { loadAppUsers(); } }
 }
 
 // ── Lockdown Mode ─────────────────────────────────────────
@@ -3772,7 +3803,7 @@ async function toggleLockdown(aspect, enable) {
     var reason = prompt('Reason for ' + (enable ? 'enabling' : 'disabling') + ' lockdown on \'' + aspect + '\':');
     if (reason === null) { loadLockdown(); return; }
     var res = await apiPost('/lockdown/toggle', { aspect: aspect, enable: enable, reason: reason || 'Toggle via admin panel' });
-    if (res) { toast(res.message || 'Lockdown ' + (enable ? 'activated' : 'deactivated'), enable ? 'error' : 'success'); loadLockdown(); }
+    if (res) { toast(res.message || 'Lockdown ' + (enable ? 'activated' : 'deactivated'), enable ? 'error' : 'success', auditToastAction('lockdown.' + aspect)); loadLockdown(); }
 }
 
 async function setLockdownBypassToken() {
@@ -4338,7 +4369,8 @@ async function activateBreakGlass() {
         isDrill: isDrill
     });
     if (res) {
-        toast('Break-glass activated for ' + aspect, 'warning');
+        // ActivateBreakGlass logs EntityId = aspect (not the session id) — §5.4 contract.
+        toast('Break-glass activated for ' + aspect, 'warning', auditToastAction(aspect));
         loadBreakGlass();
     }
 }
@@ -4348,7 +4380,7 @@ async function revokeBreakGlass(id) {
     if (!reason) return;
     var res = await apiPost('/break-glass/' + id + '/revoke', { reason: reason });
     if (res) {
-        toast('Break-glass session revoked', 'info');
+        toast('Break-glass session revoked', 'info', auditToastAction(id));
         loadBreakGlass();
     }
 }

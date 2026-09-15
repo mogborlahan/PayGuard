@@ -54,12 +54,16 @@ export default function DisputeWorkspace({
   isSenior,
   onClose,
   onChanged,
+  onOpenAudit,
 }: {
   disputeId: string;
   adminId: string;
   isSenior: boolean;
   onClose: () => void;
   onChanged: () => void;
+  // Navigate to Audit Logs pre-filtered (wired from App.tsx) — used by ruling
+  // toasts (audit rows log EntityId = dispute id).
+  onOpenAudit?: (search: string) => void;
 }) {
   const [d, setD] = useState<DisputeDetail | null>(null);
   const [modal, setModal] = useState<
@@ -244,7 +248,7 @@ export default function DisputeWorkspace({
 
           {/* pending ruling dual control */}
           {d.pendingRuling && (
-            <PendingRulingCard pr={d.pendingRuling} escalated={!!d.escalated} isSenior={isSenior} onChanged={refresh} />
+            <PendingRulingCard pr={d.pendingRuling} escalated={!!d.escalated} isSenior={isSenior} onChanged={refresh} onOpenAudit={onOpenAudit} disputeId={disputeId} />
           )}
 
           {/* terminal outcome */}
@@ -383,7 +387,7 @@ export default function DisputeWorkspace({
         </div>
       </div>
 
-      {modal === 'rule' && <RuleModal disputeId={disputeId} escalated={!!d.escalated} onClose={() => setModal(null)} onDone={refresh} />}
+      {modal === 'rule' && <RuleModal disputeId={disputeId} escalated={!!d.escalated} onClose={() => setModal(null)} onDone={refresh} onOpenAudit={onOpenAudit} />}
       {modal === 'escalate' && <EscalateModal disputeId={disputeId} onClose={() => setModal(null)} onDone={refresh} />}
       {modal === 'dismiss' && <DismissModal disputeId={disputeId} onClose={() => setModal(null)} onDone={refresh} />}
       {modal === 'assign' && <AssignModal disputeId={disputeId} onClose={() => setModal(null)} onDone={refresh} />}
@@ -425,19 +429,27 @@ function MessageBubble({ m }: { m: ChatMessage }) {
 }
 
 function PendingRulingCard({
-  pr, escalated, isSenior, onChanged,
+  pr, escalated, isSenior, onChanged, onOpenAudit, disputeId,
 }: {
   pr: DisputeDetail['pendingRuling'] & object;
   escalated: boolean;
   isSenior: boolean;
   onChanged: () => void;
+  onOpenAudit?: (search: string) => void;
+  disputeId: string;
 }) {
   const needed = Math.max(0, pr.requiredApprovals - pr.approvalCount);
+  // Rulings audit rows log EntityId = the dispute's id (RulingsController §5.4),
+  // so confirm/withdraw toasts deep-link with the dispute id (passed as a prop —
+  // the pendingRuling payload doesn't carry it).
+  const auditAction = onOpenAudit
+    ? { label: 'View audit log', onClick: () => onOpenAudit(disputeId) }
+    : undefined;
   async function confirm() {
     if (!window.confirm('Confirm this ruling? Once the required number of distinct admins have approved it, the dispute is resolved and the escrowed money is moved.')) return;
     try {
       const res = await api.post<{ manualStep?: string }>(`/rulings/${pr.id}/confirm`, {});
-      toast(res.manualStep ? `Ruling confirmed — ${res.manualStep}` : 'Ruling confirmed — escrow moved and dispute resolved', 'success');
+      toast(res.manualStep ? `Ruling confirmed — ${res.manualStep}` : 'Ruling confirmed — escrow moved and dispute resolved', 'success', auditAction);
       await onChanged();
     } catch {
       toast('Failed to confirm ruling', 'error');
@@ -448,7 +460,7 @@ function PendingRulingCard({
     if (note === null) return;
     try {
       await api.post(`/rulings/${pr.id}/reject`, { Note: note || null });
-      toast('Ruling rejected / withdrawn', 'success');
+      toast('Ruling rejected / withdrawn', 'success', auditAction);
       await onChanged();
     } catch {
       toast('Failed to reject ruling', 'error');
@@ -469,13 +481,12 @@ function PendingRulingCard({
       <div className="text-muted" style={{ fontSize: 11.5, padding: '2px 0' }}>
         Proposed {pr.createdAt ? local(pr.createdAt) : ''}{pr.isMine ? ' — by you' : ''}
       </div>
-      <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-        {pr.isMine ? (
-          <button className="btn btn-sm btn-outline" onClick={reject}>Withdraw proposal</button>
-        ) : escalated && !isSenior ? (
-          <span className="text-muted" style={{ fontSize: 12, padding: '6px 0' }}>
-            ⏳ Awaiting a senior admin (SuperAdmin) to approve — escalated rulings are senior-only.
-          </span>
+      <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>          {pr.isMine ? (
+            <button className="btn btn-sm btn-outline" onClick={reject}>Withdraw proposal</button>
+          ) : escalated && !isSenior ? (
+            <span className="text-muted" style={{ fontSize: 12, padding: '6px 0' }}>
+              ⏳ Awaiting a senior admin (SuperAdmin) to approve — escalated rulings are senior-only.
+            </span>
         ) : (
           <>
             <button className="btn btn-sm btn-primary" onClick={confirm}>
@@ -491,7 +502,7 @@ function PendingRulingCard({
 
 // ── modals ───────────────────────────────────────────────────────────────────
 
-function RuleModal({ disputeId, escalated, onClose, onDone }: { disputeId: string; escalated: boolean; onClose: () => void; onDone: () => void }) {
+function RuleModal({ disputeId, escalated, onClose, onDone, onOpenAudit }: { disputeId: string; escalated: boolean; onClose: () => void; onDone: () => void; onOpenAudit?: (search: string) => void }) {
   const [type, setType] = useState(1);
   const [buyerPct, setBuyerPct] = useState(50);
   const [sellerPct, setSellerPct] = useState(50);
@@ -526,7 +537,9 @@ function RuleModal({ disputeId, escalated, onClose, onDone }: { disputeId: strin
         },
       );
       if (res.disputeId) {
-        toast(res.manualStep ? `Ruling applied — ${res.manualStep}` : 'Ruling applied — escrow money moved', 'success');
+        toast(res.manualStep ? `Ruling applied — ${res.manualStep}` : 'Ruling applied — escrow money moved', 'success', onOpenAudit
+          ? { label: 'View audit log', onClick: () => onOpenAudit(disputeId) }
+          : undefined);
       } else if (res.id) {
         const needed = Math.max(0, (res.requiredApprovals || 2) - (res.approvalCount || 1));
         toast(`Ruling proposed — ${needed} more approval${needed === 1 ? '' : 's'} required before it applies`, 'info');

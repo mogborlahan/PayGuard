@@ -99,7 +99,7 @@ export default function App() {
       case 'disputes': return <Disputes onOpen={setOpenDisputeId} />;
       case 'paymentops': return <PaymentOps />;
       case 'transactions': return <Transactions />;
-      case 'kyc': return <Kyc />;
+      case 'kyc': return <Kyc onOpenAudit={(s) => { setAuditInitialSearch(s); setView('audit'); }} />;
       case 'payments': return <Payments />;
       case 'kyb': return <Kyb />;
       case 'approvals': return <Approvals />;
@@ -112,7 +112,7 @@ export default function App() {
       case 'audit': return <AuditLogs key={auditInitialSearch} initialSearch={auditInitialSearch} />;
       case 'config': return <Config />;
       case 'adapters': return <Adapters />;
-      case 'breakglass': return <BreakGlass />;
+      case 'breakglass': return <BreakGlass onOpenAudit={(s) => { setAuditInitialSearch(s); setView('audit'); }} />;
       case 'errorevents': return <ErrorEvents />;
       default: return <Dashboard onOpenDisputes={() => setView('disputes')} onOpenAudit={() => setView('audit')} />;
     }
@@ -130,6 +130,7 @@ export default function App() {
           isSenior={isSenior}
           onClose={() => setOpenDisputeId(null)}
           onChanged={() => setView('disputes')}
+          onOpenAudit={(s) => { setAuditInitialSearch(s); setView('audit'); }}
         />
       )}
       <Toaster />

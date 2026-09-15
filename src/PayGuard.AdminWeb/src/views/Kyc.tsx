@@ -6,7 +6,13 @@ import { esc, local } from '../lib/format';
 import type { KycDocument } from '../lib/types';
 import { Badge, Spinner, toast } from '../components/ui';
 
-export default function Kyc() {
+interface KycProps {
+  // Navigate to Audit Logs pre-filtered (wired from App.tsx) — KYC reviews log
+  // EntityId = document id, so the deep-link search hits the entry directly.
+  onOpenAudit?: (search: string) => void;
+}
+
+export default function Kyc({ onOpenAudit }: KycProps = {}) {
   const [docs, setDocs] = useState<KycDocument[] | null>(null);
 
   const load = useCallback(async () => {
@@ -25,7 +31,9 @@ export default function Kyc() {
     if (!window.confirm('Approve this KYC document?')) return;
     try {
       await api.post(`/kyc/${id}/approve`);
-      toast('KYC approved', 'success');
+      toast('KYC approved', 'success', onOpenAudit
+        ? { label: 'View audit log', onClick: () => onOpenAudit(id) }
+        : undefined);
       await load();
     } catch {
       toast('Failed to approve KYC', 'error');
@@ -37,7 +45,9 @@ export default function Kyc() {
     if (!reason) return;
     try {
       await api.post(`/kyc/${id}/reject`, { approved: false, rejectionReason: reason, notes: reason });
-      toast('KYC rejected', 'success');
+      toast('KYC rejected', 'success', onOpenAudit
+        ? { label: 'View audit log', onClick: () => onOpenAudit(id) }
+        : undefined);
       await load();
     } catch {
       toast('Failed to reject KYC', 'error');

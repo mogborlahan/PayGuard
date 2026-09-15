@@ -8,7 +8,7 @@ import { Badge, Spinner, toast } from '../components/ui';
 
 const ASPECTS = ['All', 'Registration', 'Transactions', 'Withdrawals', 'KycVendor', 'PaymentVendor', 'IvrVendor', 'LockdownOverride'];
 
-function SessionCard({ s, onRevoked }: { s: BreakGlassSession; onRevoked: () => void }) {
+function SessionCard({ s, onRevoked, onOpenAudit }: { s: BreakGlassSession; onRevoked: () => void; onOpenAudit?: (search: string) => void }) {
   const expiresIn = new Date(s.expiresAt || Date.now() + 1).getTime() - Date.now();
   const expiresStr = expiresIn > 0 ? `${Math.ceil(expiresIn / 60000)} min remaining` : 'Expired';
   async function revoke() {
@@ -16,7 +16,9 @@ function SessionCard({ s, onRevoked }: { s: BreakGlassSession; onRevoked: () => 
     if (!reason) return;
     try {
       await api.post(`/break-glass/${s.id}/revoke`, { reason });
-      toast('Break-glass session revoked', 'info');
+      toast('Break-glass session revoked', 'info', onOpenAudit
+        ? { label: 'View audit log', onClick: () => onOpenAudit(s.id) }
+        : undefined);
       onRevoked();
     } catch {
       toast('Failed to revoke', 'error');
@@ -42,7 +44,14 @@ function SessionCard({ s, onRevoked }: { s: BreakGlassSession; onRevoked: () => 
   );
 }
 
-export default function BreakGlass() {
+interface BreakGlassProps {
+  // Navigate to Audit Logs pre-filtered (wired from App.tsx). Note the server
+  // contract (§5.4): ActivateBreakGlass logs EntityId = aspect (a string), while
+  // RevokeBreakGlass logs EntityId = session id.
+  onOpenAudit?: (search: string) => void;
+}
+
+export default function BreakGlass({ onOpenAudit }: BreakGlassProps = {}) {
   const [active, setActive] = useState<BreakGlassSession[] | null>(null);
   const [history, setHistory] = useState<BreakGlassSession[] | null>(null);
   const [aspect, setAspect] = useState('Registration');
@@ -76,7 +85,10 @@ export default function BreakGlass() {
     if (!isDrill && !window.confirm(`Are you sure you want to activate break-glass for ${aspect}? This bypasses normal system controls. All SuperAdmins will be notified.`)) return;
     try {
       await api.post('/break-glass/activate', { aspect, reason: reason.trim(), durationMinutes: duration, isDrill });
-      toast('Break-glass activated for ' + aspect, 'warning');
+      // ActivateBreakGlass logs EntityId = aspect (not the session id) — §5.4 contract.
+      toast('Break-glass activated for ' + aspect, 'warning', onOpenAudit
+        ? { label: 'View audit log', onClick: () => onOpenAudit(aspect) }
+        : undefined);
       setReason('');
       await load();
     } catch {
@@ -122,7 +134,7 @@ export default function BreakGlass() {
       {!active ? <Spinner /> : active.length === 0 ? (
         <p className="text-muted">No active break-glass sessions</p>
       ) : (
-        <div className="stats-grid" style={{ marginBottom: 20 }}>{active.map((s) => <SessionCard key={s.id} s={s} onRevoked={load} />)}</div>
+        <div className="stats-grid" style={{ marginBottom: 20 }}>{active.map((s) => <SessionCard key={s.id} s={s} onRevoked={load} onOpenAudit={onOpenAudit} />)}</div>
       )}
 
       <div className="section-header"><h3>History</h3></div>
