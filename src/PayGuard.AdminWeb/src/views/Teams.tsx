@@ -15,7 +15,16 @@ function roleBadge(roles?: string[]) {
   return <Badge className={cls}>{role}</Badge>;
 }
 
-export default function Teams() {
+interface TeamsProps {
+  // True when the signed-in admin holds SuperAdmin — gates the Delete action in
+  // the shared user detail modal (same policy as App Users).
+  isSenior?: boolean;
+  // Navigate to Audit Logs pre-filtered (wired from App.tsx) — used by the
+  // deletion confirmation toast's "View audit log" deep-link.
+  onOpenAudit?: (search: string) => void;
+}
+
+export default function Teams({ isSenior = false, onOpenAudit }: TeamsProps = {}) {
   const [items, setItems] = useState<AppUser[] | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
@@ -63,7 +72,15 @@ export default function Teams() {
           </table>
         </div>
       )}
-      {detailId && <UserDetailModal id={detailId} onClose={() => setDetailId(null)} onChanged={load} />}
+      {detailId && (
+        <UserDetailModal
+          id={detailId}
+          onClose={() => setDetailId(null)}
+          onChanged={load}
+          isSenior={isSenior}
+          onOpenAudit={onOpenAudit}
+        />
+      )}
       {showCreate && <CreateTeamMemberModal onClose={() => setShowCreate(false)} onCreated={load} />}
     </div>
   );

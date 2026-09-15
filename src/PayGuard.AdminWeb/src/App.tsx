@@ -46,6 +46,9 @@ export default function App() {
   const [auth, setAuth] = useState<AuthState>({ phase: 'loading' });
   const [view, setView] = useState<ViewId>('dashboard');
   const [openDisputeId, setOpenDisputeId] = useState<string | null>(null);
+  // Preloaded filter for the Audit Logs view — set by deep-links such as the
+  // "View audit log" action on a user-deletion confirmation toast.
+  const [auditInitialSearch, setAuditInitialSearch] = useState<string>('');
 
   useEffect(() => {
     void (async () => {
@@ -101,12 +104,12 @@ export default function App() {
       case 'kyb': return <Kyb />;
       case 'approvals': return <Approvals />;
       case 'rules': return <Rules />;
-      case 'appusers': return <AppUsers isSenior={isSenior} />;
+      case 'appusers': return <AppUsers isSenior={isSenior} onOpenAudit={(s) => { setAuditInitialSearch(s); setView('audit'); }} />;
       case 'sessions': return <Sessions />;
-      case 'teams': return <Teams />;
+      case 'teams': return <Teams isSenior={isSenior} onOpenAudit={(s) => { setAuditInitialSearch(s); setView('audit'); }} />;
       case 'mock': return <MockMode />;
       case 'lockdown': return <Lockdown />;
-      case 'audit': return <AuditLogs />;
+      case 'audit': return <AuditLogs key={auditInitialSearch} initialSearch={auditInitialSearch} />;
       case 'config': return <Config />;
       case 'adapters': return <Adapters />;
       case 'breakglass': return <BreakGlass />;

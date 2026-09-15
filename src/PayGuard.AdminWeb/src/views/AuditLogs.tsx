@@ -8,13 +8,19 @@ import type { AuditChainVerification, AuditExportResult, AuditLogEntry, AuditRet
 import { Icon } from '../lib/icons';
 import { Spinner, toast } from '../components/ui';
 
-export default function AuditLogs() {
+interface AuditLogsProps {
+  // Optional search to preload (e.g. a user ID deep-linked from a deletion
+  // confirmation toast). Applied once on mount, editable afterwards.
+  initialSearch?: string;
+}
+
+export default function AuditLogs({ initialSearch = '' }: AuditLogsProps) {
   const [items, setItems] = useState<AuditLogEntry[] | null>(null);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
   const [retention, setRetention] = useState<AuditRetention | null>(null);
   const [verify, setVerify] = useState<AuditChainVerification | null>(null);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(initialSearch);
   const [actorType, setActorType] = useState('');
   const [entityType, setEntityType] = useState('');
   const [fromDate, setFromDate] = useState('');

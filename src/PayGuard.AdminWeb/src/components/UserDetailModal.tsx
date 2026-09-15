@@ -14,9 +14,12 @@ interface UserDetailModalProps {
   // True when the signed-in admin holds SuperAdmin — the only role granted
   // Users.Delete, so it is the only case in which the Delete action renders.
   isSenior?: boolean;
+  // Navigate to the Audit Logs view (wired from App.tsx). When provided, the
+  // deletion success toast carries a "View audit log" deep-link.
+  onOpenAudit?: (search: string) => void;
 }
 
-export default function UserDetailModal({ id, onClose, onChanged, isSenior = false }: UserDetailModalProps) {
+export default function UserDetailModal({ id, onClose, onChanged, isSenior = false, onOpenAudit }: UserDetailModalProps) {
   const [u, setU] = useState<AppUser | null>(null);
 
   useEffect(() => {
@@ -54,7 +57,9 @@ export default function UserDetailModal({ id, onClose, onChanged, isSenior = fal
     }
     try {
       const res = await api.del<{ message: string }>(`/users/${user.id}`, { reason: 'Deleted via admin UI' });
-      toast(res.message || 'User deleted', 'success');
+      toast(res.message || 'User deleted', 'success', onOpenAudit
+        ? { label: 'View audit log', onClick: () => onOpenAudit(user.id) }
+        : undefined);
       onChanged();
       onClose();
     } catch {

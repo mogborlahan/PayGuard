@@ -12,9 +12,12 @@ interface AppUsersProps {
   // Users.Delete (deletion is destructive; SupportAgent/FraudAnalyst only get
   // Users.Suspend and must not even see the control).
   isSenior?: boolean;
+  // Navigate to Audit Logs pre-filtered (wired from App.tsx) — used by the
+  // deletion confirmation toast's "View audit log" deep-link.
+  onOpenAudit?: (search: string) => void;
 }
 
-export default function AppUsers({ isSenior = false }: AppUsersProps) {
+export default function AppUsers({ isSenior = false, onOpenAudit }: AppUsersProps) {
   const [items, setItems] = useState<AppUser[] | null>(null);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
@@ -46,25 +49,6 @@ export default function AppUsers({ isSenior = false }: AppUsersProps) {
       await load();
     } catch {
       toast('Action failed', 'error');
-    }
-  }
-
-  // Deliberately terse prompt — the operator must type the exact verb. Confirms
-  // intent without leaking the user's email into a place they might paste it.
-  async function deleteUser(u: AppUser) {
-    const typed = window.prompt(
-      `Permanently delete ${esc(u.email)}?\n\nThis revokes all sessions and tokens. If existing records reference this user, the account is disabled and anonymized instead of removed.\n\nType DELETE to confirm.`,
-    );
-    if (typed !== 'DELETE') {
-      if (typed !== null) toast('Deletion cancelled — confirmation did not match', 'error');
-      return;
-    }
-    try {
-      const res = await api.del<{ message: string }>(`/users/${u.id}`, { reason: 'Deleted via admin UI' });
-      toast(res.message || 'User deleted', 'success');
-      await load();
-    } catch {
-      toast('Delete failed', 'error');
     }
   }
 
@@ -100,15 +84,6 @@ export default function AppUsers({ isSenior = false }: AppUsersProps) {
                       >
                         {u.isDisabled ? 'Enable' : 'Disable'}
                       </button>
-                      {isSenior && (
-                        <button
-                          className="btn btn-sm btn-danger"
-                          style={{ marginLeft: 6 }}
-                          onClick={() => void deleteUser(u)}
-                        >
-                          Delete
-                        </button>
-                      )}
                     </td>
                   </tr>
                 ))}
@@ -124,7 +99,15 @@ export default function AppUsers({ isSenior = false }: AppUsersProps) {
           )}
         </>
       )}
-      {detailId && <UserDetailModal id={detailId} onClose={() => setDetailId(null)} onChanged={load} isSenior={isSenior} />}
+      {detailId && (
+        <UserDetailModal
+          id={detailId}
+          onClose={() => setDetailId(null)}
+          onChanged={load}
+          isSenior={isSenior}
+          onOpenAudit={onOpenAudit}
+        />
+      )}
     </div>
   );
 }

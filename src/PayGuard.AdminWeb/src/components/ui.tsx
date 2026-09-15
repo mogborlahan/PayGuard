@@ -36,12 +36,15 @@ export function Modal({
   );
 }
 
-// Tiny toast host. Imperative API keeps call sites simple.
-type Toast = { id: number; message: string; kind: 'info' | 'success' | 'error' | 'warning' };
+// Tiny toast host. Imperative API keeps call sites simple. An optional action
+// renders a clickable link inside the toast (e.g. "View audit log" after a
+// destructive action), so confirmation and follow-up stay one click apart.
+type ToastAction = { label: string; onClick: () => void };
+type Toast = { id: number; message: string; kind: 'info' | 'success' | 'error' | 'warning'; action?: ToastAction };
 let pushToast: ((t: Omit<Toast, 'id'>) => void) | null = null;
 
-export function toast(message: string, kind: Toast['kind'] = 'info') {
-  pushToast?.({ message, kind });
+export function toast(message: string, kind: Toast['kind'] = 'info', action?: ToastAction) {
+  pushToast?.({ message, kind, action });
 }
 
 export function Toaster() {
@@ -60,7 +63,18 @@ export function Toaster() {
   return (
     <div className="toast-container">
       {items.map((t) => (
-        <div key={t.id} className={`toast ${t.kind}`}>{t.message}</div>
+        <div key={t.id} className={`toast ${t.kind}`}>
+          <span>{t.message}</span>
+          {t.action && (
+            <button
+              className="toast-action"
+              style={{ marginLeft: 10, background: 'none', border: 'none', color: 'inherit', textDecoration: 'underline', cursor: 'pointer', font: 'inherit', padding: 0 }}
+              onClick={t.action.onClick}
+            >
+              {t.action.label}
+            </button>
+          )}
+        </div>
       ))}
     </div>
   );
