@@ -130,6 +130,13 @@ services:
       - .env
     environment:
       - ASPNETCORE_ENVIRONMENT=Staging
+      # .env ships dev-shaped endpoints (Host=localhost) — rebind to staging
+      # service names (environment beats env_file), mirroring the audit-worker.
+      - CONNECTIONSTRINGS__DEFAULT=Host=postgres;Port=5432;Database=${POSTGRES_DB:-payguard};Username=${POSTGRES_USER:-payguard};Password=${POSTGRES_PASSWORD:-payguard_staging};Pooling=true
+      - CONNECTIONSTRINGS__REDIS=redis:6379,password=${REDIS_PASSWORD:-payguard_staging},abortConnect=False
+      - CONNECTIONSTRINGS__RABBITMQ=amqp://${RABBITMQ_USER:-payguard}:${RABBITMQ_PASSWORD:-payguard_staging}@rabbitmq:5672/%2F
+      # Fresh staging DB: reconcile EF migrations on first boot.
+      - Database__ApplyMigrationsOnStartup=true
       # Immutable audit store — service name, NOT localhost (localhost = this container)
       - ImmuDb__BaseUrl=http://immudb:8080
       - ImmuDb__Username=${IMMUDB_USER:-immudb}
@@ -169,6 +176,10 @@ services:
       - .env
     environment:
       - ASPNETCORE_ENVIRONMENT=Staging
+      # Same rebinding as payguard-api — .env alone points these at localhost.
+      - CONNECTIONSTRINGS__DEFAULT=Host=postgres;Port=5432;Database=${POSTGRES_DB:-payguard};Username=${POSTGRES_USER:-payguard};Password=${POSTGRES_PASSWORD:-payguard_staging};Pooling=true
+      - CONNECTIONSTRINGS__REDIS=redis:6379,password=${REDIS_PASSWORD:-payguard_staging},abortConnect=False
+      - CONNECTIONSTRINGS__RABBITMQ=amqp://${RABBITMQ_USER:-payguard}:${RABBITMQ_PASSWORD:-payguard_staging}@rabbitmq:5672/%2F
       # Immutable audit store — service name, NOT localhost
       - ImmuDb__BaseUrl=http://immudb:8080
       - ImmuDb__Username=${IMMUDB_USER:-immudb}

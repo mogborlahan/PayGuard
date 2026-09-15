@@ -48,24 +48,59 @@ namespace PayGuard.Identity.Migrations
             // surface here as a unique-constraint failure on the index below and require
             // manual resolution (regenerate the colliding row's identity).
             //
+            // The legacy source columns only exist on databases bootstrapped before the
+            // consolidation (raw-SQL bootstrap / earlier out-of-band history). A fresh
+            // EF-migrated database never had them, so the backfill is gated on their
+            // existence: nothing to consolidate there. Without the gate the UPDATE fails
+            // with 42703 (column does not exist) and every fresh database fails to boot.
+            //
             // Legacy seed rows may carry out-of-band placeholder identifiers longer than
             // the 9-character escrow-identity format; those cannot fit the new column, so
             // they are left NULL and the KYC/profile self-heal mints a fresh canonical ID
             // on the user's next read instead of failing the migration with
             // "value too long for type character varying(9)".
             migrationBuilder.Sql(@"
-                UPDATE identity.""AspNetUsers""
-                SET ""EscrowIdentityId"" = CASE
-                        WHEN LENGTH(COALESCE(""BuyerEscrowId"", '')) <= 9
-                             AND COALESCE(NULLIF(""BuyerEscrowId"", ''), NULLIF(""EscrowId"", '')) IS NOT NULL
-                            THEN COALESCE(NULLIF(""BuyerEscrowId"", ''), NULLIF(""EscrowId"", ''))
-                        WHEN LENGTH(COALESCE(""EscrowId"", '')) <= 9
-                             AND NULLIF(""EscrowId"", '') IS NOT NULL
-                            THEN NULLIF(""EscrowId"", '')
-                        ELSE NULL
-                    END
-                WHERE ""EscrowIdentityId"" IS NULL
-                  AND (COALESCE(""BuyerEscrowId"", ""EscrowId"") IS NOT NULL)");
+                DO $EF$
+                BEGIN
+                    IF EXISTS (SELECT 1 FROM information_schema.columns
+                               WHERE table_schema = 'identity'
+                                 AND table_name = 'AspNetUsers'
+                                 AND column_name = 'BuyerEscrowId')
+                       AND EXISTS (SELECT 1 FROM information_schema.columns
+                               WHERE table_schema = 'identity'
+                                 AND table_name = 'AspNetUsers'
+                                 AND column_name = 'EscrowId')
+                    THEN
+                        UPDATE identity.""AspNetUsers""
+                        SET ""EscrowIdentityId"" = CASE
+                                WHEN LENGTH(COALESCE(""BuyerEscrowId"", '')) <= 9
+                                     AND COALESCE(NULLIF(""BuyerEscrowId"", ''), NULLIF(""EscrowId"", '')) IS NOT NULL
+                                    THEN COALESCE(NULLIF(""BuyerEscrowId"", ''), NULLIF(""EscrowId"", ''))
+                                WHEN LENGTH(COALESCE(""EscrowId"", '')) <= 9
+                                     AND NULLIF(""EscrowId"", '') IS NOT NULL
+                                    THEN NULLIF(""EscrowId"", '')
+                                ELSE NULL
+                            END
+                        WHERE ""EscrowIdentityId"" IS NULL
+                          AND (COALESCE(""BuyerEscrowId"", ""EscrowId"") IS NOT NULL);
+                    ELSIF EXISTS (SELECT 1 FROM information_schema.columns
+                               WHERE table_schema = 'identity'
+                                 AND table_name = 'AspNetUsers'
+                                 AND column_name = 'EscrowId')
+                    THEN
+                        UPDATE identity.""AspNetUsers""
+                        SET ""EscrowIdentityId"" = CASE
+                                WHEN LENGTH(COALESCE(""EscrowId"", '')) <= 9
+                                     AND NULLIF(""EscrowId"", '') IS NOT NULL
+                                    THEN NULLIF(""EscrowId"", '')
+                                ELSE NULL
+                            END
+                        WHERE ""EscrowIdentityId"" IS NULL
+                          AND ""EscrowId"" IS NOT NULL;
+                    END IF;
+                    -- Neither legacy column exists (fresh database): nothing to backfill.
+                END $EF$;
+            ");
 
             migrationBuilder.Sql(@"
                 ALTER TABLE identity.""AspNetUsers""
