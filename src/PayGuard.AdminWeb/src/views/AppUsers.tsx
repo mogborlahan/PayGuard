@@ -124,7 +124,7 @@ export default function AppUsers({ isSenior = false }: AppUsersProps) {
           )}
         </>
       )}
-      {detailId && <UserDetailModal id={detailId} onClose={() => setDetailId(null)} onChanged={load} />}
+      {detailId && <UserDetailModal id={detailId} onClose={() => setDetailId(null)} onChanged={load} isSenior={isSenior} />}
     </div>
   );
 }

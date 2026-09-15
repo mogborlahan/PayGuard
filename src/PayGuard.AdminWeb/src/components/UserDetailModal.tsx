@@ -7,7 +7,16 @@ import { esc, local, shortId } from '../lib/format';
 import type { AppUser } from '../lib/types';
 import { Badge, Modal, Spinner, toast } from './ui';
 
-export default function UserDetailModal({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
+interface UserDetailModalProps {
+  id: string;
+  onClose: () => void;
+  onChanged: () => void;
+  // True when the signed-in admin holds SuperAdmin — the only role granted
+  // Users.Delete, so it is the only case in which the Delete action renders.
+  isSenior?: boolean;
+}
+
+export default function UserDetailModal({ id, onClose, onChanged, isSenior = false }: UserDetailModalProps) {
   const [u, setU] = useState<AppUser | null>(null);
 
   useEffect(() => {
@@ -30,6 +39,26 @@ export default function UserDetailModal({ id, onClose, onChanged }: { id: string
       onChanged();
     } catch {
       toast('Action failed', 'error');
+    }
+  }
+
+  // Permanent deletion — SuperAdmin only (Users.Delete). The operator must type
+  // the exact verb DELETE; on success the modal closes because the record is gone.
+  async function deleteUser(user: AppUser) {
+    const typed = window.prompt(
+      `Permanently delete ${user.email}?\n\nThis revokes all sessions and tokens. If existing records reference this user, the account is disabled and anonymized instead of removed.\n\nType DELETE to confirm.`,
+    );
+    if (typed !== 'DELETE') {
+      if (typed !== null) toast('Deletion cancelled — confirmation did not match', 'error');
+      return;
+    }
+    try {
+      const res = await api.del<{ message: string }>(`/users/${user.id}`, { reason: 'Deleted via admin UI' });
+      toast(res.message || 'User deleted', 'success');
+      onChanged();
+      onClose();
+    } catch {
+      toast('Delete failed', 'error');
     }
   }
 
@@ -88,7 +117,17 @@ export default function UserDetailModal({ id, onClose, onChanged }: { id: string
             if (window.confirm('Clear all registered devices for this user?'))
               void act(() => api.post(`/users/${u.id}/clear-device`), 'Device(s) cleared');
           }}>Clear Device</button>
+          {isSenior && (
+            <button className="btn btn-sm btn-danger" onClick={() => void deleteUser(u)}>
+              Delete User
+            </button>
+          )}
         </div>
+        {isSenior && (
+          <p className="text-muted" style={{ fontSize: 11, marginTop: 6 }}>
+            Delete is permanent: sessions and tokens are revoked; the account is removed, or disabled + anonymized if other records still reference it.
+          </p>
+        )}
         <p className="text-muted" style={{ fontSize: 11, marginTop: 8 }}>ID: {shortId(u.id)}</p>
       </div>
       <div className="modal-actions"><button className="btn btn-outline" onClick={onClose}>Close</button></div>
