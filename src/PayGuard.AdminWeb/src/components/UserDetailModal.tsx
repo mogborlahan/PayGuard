@@ -33,10 +33,17 @@ export default function UserDetailModal({ id, onClose, onChanged, isSenior = fal
     })();
   }, [id]);
 
-  async function act(fn: () => Promise<unknown>, msg: string) {
+  // Shared action runner. When the caller provides an audit search key and the
+  // audit deep-link is wired, the success toast carries a "View audit log"
+  // action that jumps into Audit Logs pre-filtered to the entity's EntityId
+  // (user-scoped actions log EntityId = user id).
+  async function act(fn: () => Promise<unknown>, msg: string, auditSearch?: string) {
     try {
       await fn();
-      toast(msg, 'success');
+      const action = auditSearch && onOpenAudit
+        ? { label: 'View audit log', onClick: () => onOpenAudit(auditSearch) }
+        : undefined;
+      toast(msg, 'success', action);
       const user = await api.get<AppUser>(`/users/${id}`);
       setU(user);
       onChanged();
@@ -96,9 +103,9 @@ export default function UserDetailModal({ id, onClose, onChanged, isSenior = fal
         <h4 style={{ margin: '0 0 10px', fontSize: 14 }}>Account Actions</h4>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           {u.isDisabled ? (
-            <button className="btn btn-sm btn-primary" onClick={() => void act(() => api.post(`/users/${u.id}/enable`), 'User enabled')}>Enable User</button>
+            <button className="btn btn-sm btn-primary" onClick={() => void act(() => api.post(`/users/${u.id}/enable`), 'User enabled', u.id)}>Enable User</button>
           ) : (
-            <button className="btn btn-sm btn-danger" onClick={() => void act(() => api.post(`/users/${u.id}/disable`, { reason: 'Disabled by admin' }), 'User disabled')}>Disable User</button>
+            <button className="btn btn-sm btn-danger" onClick={() => void act(() => api.post(`/users/${u.id}/disable`, { reason: 'Disabled by admin' }), 'User disabled', u.id)}>Disable User</button>
           )}
           <button className="btn btn-sm btn-outline" onClick={() => {
             const statuses = ['Unverified', 'Pending', 'Verified', 'Rejected'];
@@ -116,11 +123,11 @@ export default function UserDetailModal({ id, onClose, onChanged, isSenior = fal
           }}>Add Role</button>
           <button className="btn btn-sm btn-danger" onClick={() => {
             if (window.confirm('Revoke ALL tokens for this user? They will be logged out everywhere.'))
-              void act(() => api.post(`/users/${u.id}/revoke-tokens`), 'All tokens revoked');
+              void act(() => api.post(`/users/${u.id}/revoke-tokens`), 'All tokens revoked', u.id);
           }}>Revoke Tokens</button>
           <button className="btn btn-sm btn-danger" onClick={() => {
             if (window.confirm('Clear all registered devices for this user?'))
-              void act(() => api.post(`/users/${u.id}/clear-device`), 'Device(s) cleared');
+              void act(() => api.post(`/users/${u.id}/clear-device`), 'Device(s) cleared', u.id);
           }}>Clear Device</button>
           {isSenior && (
             <button className="btn btn-sm btn-danger" onClick={() => void deleteUser(u)}>

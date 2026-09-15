@@ -308,6 +308,62 @@ Identical to web app. See web design system section 5.10.
 .btn-icon-muted:hover { color: var(--text); }
 ```
 
+### 4.21 Toast with Action (Audit Deep-Link)
+
+Toasts may carry one optional **action** — a small underlined button rendered
+after the message (same color as the toast text; inherits `font: inherit`).
+The canonical action is **"View audit log"**: it deep-links into the Audit Logs
+view with the search box pre-filled so the just-written audit entry is the top
+result. Uses the `auditInitialSearch` state in `App.tsx` (keyed remount via
+`<AuditLogs key=…>`) and the `onOpenAudit(search)` prop chain.
+
+```tsx
+// components/ui.tsx
+export function toast(message: string, kind: ToastKind = 'info',
+                      action?: { label: string; onClick: () => void }) { … }
+
+// View wiring (App.tsx)
+case 'appusers': return <AppUsers isSenior={isSenior}
+    onOpenAudit={(s) => { setAuditInitialSearch(s); setView('audit'); }} />;
+
+// Usage — the search key MUST match the audit record's EntityId
+// (see §4.22 for the server-side contract)
+toast('User disabled', 'success',
+    { label: 'View audit log', onClick: () => onOpenAudit(user.id) });
+```
+
+Rules:
+- One action per toast, maximum — a toast is a glanceable confirmation, not a menu.
+- Actions are ephemeral (toast lifetime ≈ 3.2 s); never put navigation that
+  cannot be missed inside a toast action — repeat it in the target view.
+- Destructive-action confirmations SHOULD always carry the audit deep-link.
+
+### 4.22 Modal-Only Destructive Actions
+
+Destructive, irreversible, or account-terminating operations (delete user,
+revoke all tokens, clear device binding, lockdown toggles) MUST NOT be exposed
+as one-click buttons in table rows — the click target is too small and the
+context (which user? what state?) is invisible. They live inside the **detail
+modal** (`UserDetailModal`), where the full record (email, roles, KYC, status)
+is on screen before the operator acts, and confirmation requires typing the
+exact verb (e.g. `DELETE`) rather than clicking through a generic dialog.
+
+```tsx
+// The ONLY delete entry point (App Users + Teams share UserDetailModal):
+{isSenior && (
+  <button className="btn btn-sm btn-danger" onClick={() => void deleteUser(u)}>
+    Delete User
+  </button>
+)}
+// deleteUser() prompts: Type DELETE to confirm. — row buttons never delete.
+```
+
+Rules:
+- Permission-gate visibility (`isSenior` / role check) — a hidden control, not a disabled one.
+- The success toast carries the audit deep-link (§4.21).
+- Server-side authorization is the real gate (e.g. `Users.Delete` is
+  SuperAdmin-only in `RolePermissions`); the UI gating is defense-in-depth.
+
 ---
 
 ## 5. Admin-Specific Features
@@ -338,6 +394,30 @@ Identical to web app. See web design system section 5.10.
 .restricted-state { text-align: center; padding: 32px; }
 .restricted-state .lock-icon { font-size: 40px; margin-bottom: 8px; }
 ```
+
+### 5.4 Audit Deep-Link Search Keys (server contract)
+
+The "View audit log" toast action (§4.21) only works if the search key matches
+what the backend actually wrote. Contract (all searchable via the audit
+`search` filter, which matches `AdminId`, `Action`, `EntityType`, `EntityId`,
+and `Details`):
+
+| Operation | Audit Action | EntityId (search key) |
+|---|---|---|
+| Delete user (hard or soft) | `DeleteUser` | user GUID |
+| Disable / enable user | `DisableUser` / `EnableUser` | user GUID |
+| Revoke all tokens | `RevokeUserTokens` | user GUID |
+| Clear device binding | `ClearDeviceBinding` | user GUID |
+| Revoke one session | `RevokeUserSession` | session id |
+| Lockdown aspect toggle | `ToggleLockdown` | `lockdown.{aspect}` |
+| Global lockdown | `GlobalLockdown` | `lockdown.global` |
+| Break-glass activate/revoke | `ActivateBreakGlass` / `RevokeBreakGlass` | access id |
+
+When adding a new destructive action: log the entity's stable ID as `EntityId`
+so the deep-link key is predictable, then pass that same key to
+`onOpenAudit(...)`. If the audit write is missing or the EntityId shape is
+wrong, the deep-link silently searches to an empty result — treat that as a bug
+in the action, not in the audit view.
 
 ---
 

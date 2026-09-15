@@ -108,7 +108,7 @@ export default function App() {
       case 'sessions': return <Sessions />;
       case 'teams': return <Teams isSenior={isSenior} onOpenAudit={(s) => { setAuditInitialSearch(s); setView('audit'); }} />;
       case 'mock': return <MockMode />;
-      case 'lockdown': return <Lockdown />;
+      case 'lockdown': return <Lockdown onOpenAudit={(s) => { setAuditInitialSearch(s); setView('audit'); }} />;
       case 'audit': return <AuditLogs key={auditInitialSearch} initialSearch={auditInitialSearch} />;
       case 'config': return <Config />;
       case 'adapters': return <Adapters />;

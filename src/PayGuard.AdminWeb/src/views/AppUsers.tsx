@@ -42,10 +42,13 @@ export default function AppUsers({ isSenior = false, onOpenAudit }: AppUsersProp
   useEffect(() => { void load(); }, [load]);
 
   async function toggleDisabled(u: AppUser) {
+    const auditAction = onOpenAudit
+      ? { label: 'View audit log', onClick: () => onOpenAudit(u.id) }
+      : undefined;
     try {
       if (u.isDisabled) await api.post(`/users/${u.id}/enable`);
       else await api.post(`/users/${u.id}/disable`, { reason: 'Disabled by admin' });
-      toast(u.isDisabled ? 'User enabled' : 'User disabled', 'success');
+      toast(u.isDisabled ? 'User enabled' : 'User disabled', 'success', auditAction);
       await load();
     } catch {
       toast('Action failed', 'error');

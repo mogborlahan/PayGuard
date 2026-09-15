@@ -13,7 +13,13 @@ const ASPECTS = [
   { key: 'withdrawals', label: 'Withdrawals' },
 ];
 
-export default function Lockdown() {
+interface LockdownProps {
+  // Navigate to Audit Logs pre-filtered (wired from App.tsx) — toggles log
+  // EntityId = "lockdown.{aspect}", so the deep-link search hits the entry.
+  onOpenAudit?: (search: string) => void;
+}
+
+export default function Lockdown({ onOpenAudit }: LockdownProps = {}) {
   const [status, setStatus] = useState<LockdownStatus | null>(null);
   const [bypassToken, setBypassToken] = useState('');
 
@@ -33,7 +39,11 @@ export default function Lockdown() {
     if (reason === null) return;
     try {
       const res = await api.post<{ message?: string }>('/lockdown/toggle', { aspect, enable, reason: reason || 'Toggle via admin panel' });
-      toast(res?.message || `Lockdown ${enable ? 'activated' : 'deactivated'}`, enable ? 'error' : 'success');
+      toast(
+        res?.message || `Lockdown ${enable ? 'activated' : 'deactivated'}`,
+        enable ? 'error' : 'success',
+        onOpenAudit ? { label: 'View audit log', onClick: () => onOpenAudit(`lockdown.${aspect}`) } : undefined,
+      );
       await load();
     } catch {
       toast('Failed to toggle lockdown', 'error');
