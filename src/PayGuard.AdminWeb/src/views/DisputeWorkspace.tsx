@@ -388,8 +388,8 @@ export default function DisputeWorkspace({
       </div>
 
       {modal === 'rule' && <RuleModal disputeId={disputeId} escalated={!!d.escalated} onClose={() => setModal(null)} onDone={refresh} onOpenAudit={onOpenAudit} />}
-      {modal === 'escalate' && <EscalateModal disputeId={disputeId} onClose={() => setModal(null)} onDone={refresh} />}
-      {modal === 'dismiss' && <DismissModal disputeId={disputeId} onClose={() => setModal(null)} onDone={refresh} />}
+      {modal === 'escalate' && <EscalateModal disputeId={disputeId} onClose={() => setModal(null)} onDone={refresh} onOpenAudit={onOpenAudit} />}
+      {modal === 'dismiss' && <DismissModal disputeId={disputeId} onClose={() => setModal(null)} onDone={refresh} onOpenAudit={onOpenAudit} />}
       {modal === 'assign' && <AssignModal disputeId={disputeId} onClose={() => setModal(null)} onDone={refresh} />}
       {modal === 'audit' && <AuditModal disputeId={disputeId} onClose={() => setModal(null)} />}
       {modal === 'settle' && <SettleBondModal disputeId={disputeId} onClose={() => setModal(null)} onDone={refresh} />}
@@ -616,7 +616,7 @@ function RuleModal({ disputeId, escalated, onClose, onDone, onOpenAudit }: { dis
   );
 }
 
-function EscalateModal({ disputeId, onClose, onDone }: { disputeId: string; onClose: () => void; onDone: () => void }) {
+function EscalateModal({ disputeId, onClose, onDone, onOpenAudit }: { disputeId: string; onClose: () => void; onDone: () => void; onOpenAudit?: (search: string) => void }) {
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
   async function submit(e: FormEvent) {
@@ -624,7 +624,9 @@ function EscalateModal({ disputeId, onClose, onDone }: { disputeId: string; onCl
     setBusy(true);
     try {
       await api.post(`/disputes/${disputeId}/escalate`, { Notes: notes });
-      toast('Dispute escalated — senior review tier. Its ruling is final and requires a senior admin.', 'success');
+      toast('Dispute escalated — senior review tier. Its ruling is final and requires a senior admin.', 'success', onOpenAudit
+        ? { label: 'View audit log', onClick: () => onOpenAudit(disputeId) }
+        : undefined);
       onClose();
       await onDone();
     } catch {
@@ -653,7 +655,7 @@ function EscalateModal({ disputeId, onClose, onDone }: { disputeId: string; onCl
   );
 }
 
-function DismissModal({ disputeId, onClose, onDone }: { disputeId: string; onClose: () => void; onDone: () => void }) {
+function DismissModal({ disputeId, onClose, onDone, onOpenAudit }: { disputeId: string; onClose: () => void; onDone: () => void; onOpenAudit?: (search: string) => void }) {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   async function submit(e: FormEvent) {
@@ -662,7 +664,9 @@ function DismissModal({ disputeId, onClose, onDone }: { disputeId: string; onClo
     setBusy(true);
     try {
       await api.post(`/disputes/${disputeId}/dismiss`, { Reason: reason, Notes: reason });
-      toast('Dispute dismissed', 'success');
+      toast('Dispute dismissed', 'success', onOpenAudit
+        ? { label: 'View audit log', onClick: () => onOpenAudit(disputeId) }
+        : undefined);
       onClose();
       await onDone();
     } catch {

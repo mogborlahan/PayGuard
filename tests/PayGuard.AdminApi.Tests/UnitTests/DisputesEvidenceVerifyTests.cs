@@ -42,6 +42,7 @@ public class DisputesEvidenceVerifyTests : IDisposable
             disputeService: null!,
             disputeRepository: _repository,
             escrowService: null!,
+            adminService: null!,
             userManager: null!,
             configuration: null!,
             logger: Mock.Of<ILogger<DisputesController>>(),

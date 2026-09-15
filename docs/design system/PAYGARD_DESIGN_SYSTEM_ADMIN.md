@@ -415,13 +415,10 @@ and `Details`):
 | Break-glass revoke | `RevokeBreakGlass` | access (session) id | ✅ React + vanilla |
 | KYC approve / reject | `ApproveKycDocument` / `RejectKycDocument` | document GUID | ✅ React + vanilla |
 | Ruling proposed / approved / rejected | `DisputeResolutionProposed` / `Approved` / `Rejected` | dispute GUID | ✅ React + vanilla |
-| Dispute escalate / dismiss | *(no admin-audit row — ILogger only)* | n/a | ❌ gap: see note |
+| Dispute escalate / dismiss | `EscalateDispute` / `DismissDispute` | dispute GUID | ✅ React + vanilla |
 
 Known gaps (acceptable for now, documented per the §5.4 rule that a missing
 audit row is a bug in the action, not the view):
-- **Dispute escalate / dismiss** write no `AuditLog` row (only application
-  logging), so there is nothing to deep-link to. If audit coverage is added
-  server-side, wire the toast action with `EntityId = dispute id`.
 - `RevokeUserSession` / `GlobalLockdown` toasts are not yet wired in either UI.
 
 When adding a new destructive action: log the entity's stable ID as `EntityId`

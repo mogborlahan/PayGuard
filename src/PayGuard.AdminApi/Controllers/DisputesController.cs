@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using PayGuard.Admin.Application;
+using PayGuard.Admin.Infrastructure;
 using PayGuard.Dispute.Application;
 using PayGuard.Dispute.Infrastructure;
 using PayGuard.Escrow.Application;
@@ -30,6 +32,7 @@ public class DisputesController : AdminBaseController
     private readonly DisputeService _disputeService;
     private readonly DisputeRepository _disputeRepository;
     private readonly EscrowService _escrowService;
+    private readonly AdminService _adminService;
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly IConfiguration _configuration;
     private readonly HttpClient? _httpClient;
@@ -39,6 +42,7 @@ public class DisputesController : AdminBaseController
         DisputeService disputeService,
         DisputeRepository disputeRepository,
         EscrowService escrowService,
+        AdminService adminService,
         UserManager<ApplicationUser> userManager,
         IConfiguration configuration,
         ILogger<DisputesController> logger,
@@ -47,6 +51,7 @@ public class DisputesController : AdminBaseController
         _disputeService = disputeService;
         _disputeRepository = disputeRepository;
         _escrowService = escrowService;
+        _adminService = adminService;
         _userManager = userManager;
         _configuration = configuration;
         _httpClient = httpClient;
@@ -270,6 +275,19 @@ public class DisputesController : AdminBaseController
             if (result.IsFailure)
                 return BadRequest(new { message = result.Error ?? "Failed to escalate dispute" });
 
+            // Admin-audit row (§28 audit trail) — EntityId = dispute id so the
+            // escalation toast's "View audit log" deep-link hits this entry.
+            try
+            {
+                await _adminService.LogAdminActionAsync(new LogAdminActionCommand(
+                    adminId, "EscalateDispute", "Dispute", id.ToString(),
+                    request.Notes ?? "Escalated to the senior review tier"));
+            }
+            catch (Exception auditEx)
+            {
+                _logger.LogWarning(auditEx, "Failed to write audit row for dispute escalation {DisputeId} (non-critical)", id);
+            }
+
             _logger.LogInformation("Admin {AdminId} escalated dispute {Id} with notes: {Notes}", adminId, id, request.Notes);
             return Ok(result.Value);
         }
@@ -358,6 +376,19 @@ public class DisputesController : AdminBaseController
 
             if (result.IsFailure)
                 return BadRequest(new { message = result.Error ?? "Failed to dismiss dispute" });
+
+            // Admin-audit row (§28 audit trail) — EntityId = dispute id so the
+            // dismissal toast's "View audit log" deep-link hits this entry.
+            try
+            {
+                await _adminService.LogAdminActionAsync(new LogAdminActionCommand(
+                    adminId, "DismissDispute", "Dispute", id.ToString(),
+                    request.Reason ?? "Dismissed without assigning fault"));
+            }
+            catch (Exception auditEx)
+            {
+                _logger.LogWarning(auditEx, "Failed to write audit row for dispute dismissal {DisputeId} (non-critical)", id);
+            }
 
             return Ok(result.Value);
         }

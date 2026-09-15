@@ -2483,7 +2483,7 @@ async function submitDismissDispute(id) {
         AdminNotes: (document.getElementById('dismissNotes')?.value || '').trim() || null
     });
     if (!res) return;
-    toast('Dispute dismissed', 'success');
+    toast('Dispute dismissed', 'success', auditToastAction(id));
     document.querySelector('.modal-overlay')?.remove();
     await refreshDisputeWorkspace(id);
     loadDisputes();
@@ -2515,7 +2515,7 @@ async function submitEscalateDispute(id) {
     // AdminApi binds these positional-record DTOs case-sensitively — payload keys must be PascalCase.
     const res = await apiPost(`/disputes/${id}/escalate`, { Notes: notes });
     if (!res) return;
-    toast('Dispute escalated to the senior review tier', 'success');
+    toast('Dispute escalated to the senior review tier', 'success', auditToastAction(id));
     document.querySelector('.modal-overlay')?.remove();
     await refreshDisputeWorkspace(id);
     loadDisputes();
