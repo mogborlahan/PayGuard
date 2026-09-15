@@ -432,15 +432,32 @@ public class AdminController : AdminBaseController
     }
 
     [HttpDelete("users/{id:guid}")]
-    [Authorize(Policy = Permissions.UsersSuspend)]
+    [Authorize(Policy = Permissions.UsersDelete)]
     [ProducesResponseType(200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
     [ProducesResponseType(typeof(ErrorResponse), 404)]
-    public async Task<IActionResult> DeleteUser(Guid id)
+    public async Task<IActionResult> DeleteUser(Guid id, [FromBody] DeleteUserRequest? request)
     {
+        // Users.Delete is granted ONLY to SuperAdmin (RolePermissions) — deletion is
+        // destructive and must never be reachable by the SupportAgent/FraudAnalyst
+        // roles that hold Users.Suspend.
+        var adminId = GetUserId();
+
+        if (adminId == id)
+            return BadRequest(new ErrorResponse("You cannot delete your own account.", 400));
+
         var user = await _userManager.FindByIdAsync(id.ToString());
         if (user is null)
             return NotFound(new ErrorResponse("User not found", 404));
+
+        // Never allow deleting the last SuperAdmin — that would lock every
+        // SuperAdmin-only capability (config governance, kill switch, deletion).
+        if (await _userManager.IsInRoleAsync(user, "SuperAdmin"))
+        {
+            var superAdmins = await _userManager.GetUsersInRoleAsync("SuperAdmin");
+            if (superAdmins.Count <= 1)
+                return BadRequest(new ErrorResponse("Cannot delete the last SuperAdmin. Promote another SuperAdmin first.", 400));
+        }
 
         var email = user.Email ?? id.ToString();
 
@@ -463,7 +480,7 @@ public class AdminController : AdminBaseController
                 user.LastName = "User";
                 await _userManager.UpdateAsync(user);
 
-                await LogAsync(GetUserId(), "DeleteUser", "ApplicationUser", id.ToString(), $"Soft-delete user {email} (FK constraints prevented hard delete)");
+                await LogAsync(adminId, "DeleteUser", "ApplicationUser", id.ToString(), $"Soft-delete user {email} (FK constraints prevented hard delete)");
                 return Ok(new { message = $"User {email} has been disabled and anonymized (hard delete blocked by existing references)" });
             }
         }
@@ -480,11 +497,12 @@ public class AdminController : AdminBaseController
             user.LastName = "User";
             await _userManager.UpdateAsync(user);
 
-            await LogAsync(GetUserId(), "DeleteUser", "ApplicationUser", id.ToString(), $"Soft-delete user {email} (hard delete failed: {ex.Message})");
+            await LogAsync(adminId, "DeleteUser", "ApplicationUser", id.ToString(), $"Soft-delete user {email} (hard delete failed: {ex.Message})");
             return Ok(new { message = $"User {email} has been disabled and anonymized (hard delete unavailable)" });
         }
 
-        await LogAsync(GetUserId(), "DeleteUser", "ApplicationUser", id.ToString(), $"Permanent delete of user {email}");
+        await LogAsync(adminId, "DeleteUser", "ApplicationUser", id.ToString(),
+            $"Permanent delete of user {email}. Reason: {request?.Reason ?? "not provided"}");
 
         return Ok(new { message = $"User {email} has been permanently deleted" });
     }

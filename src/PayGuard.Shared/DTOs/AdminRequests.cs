@@ -64,6 +64,13 @@ public record SetConfigRequest(
 public record DisableUserRequest(
     [StringLength(1000)] string? Reason);
 
+/// <summary>
+/// SuperAdmin-only destructive action (Users.Delete). Reason is optional but
+/// strongly recommended — it lands in the audit log alongside the deletion.
+/// </summary>
+public record DeleteUserRequest(
+    [StringLength(1000)] string? Reason = null);
+
 public record SetNotificationPreferenceRequest(
     [Required, StringLength(100)] string EventType,
     [Required, StringLength(20)] string Channel,

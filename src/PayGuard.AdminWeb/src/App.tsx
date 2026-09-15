@@ -101,7 +101,7 @@ export default function App() {
       case 'kyb': return <Kyb />;
       case 'approvals': return <Approvals />;
       case 'rules': return <Rules />;
-      case 'appusers': return <AppUsers />;
+      case 'appusers': return <AppUsers isSenior={isSenior} />;
       case 'sessions': return <Sessions />;
       case 'teams': return <Teams />;
       case 'mock': return <MockMode />;

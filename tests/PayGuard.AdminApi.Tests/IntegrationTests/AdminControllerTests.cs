@@ -1,4 +1,7 @@
 using System.Diagnostics;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using PayGuard.Identity.Domain;
@@ -68,6 +71,183 @@ public class AdminControllerTests : IntegrationTestBase
 
         Assert.True(sw.ElapsedMilliseconds < 10000,
             $"GetUsers took {sw.ElapsedMilliseconds}ms, expected < 10000ms");
+    }
+
+    // ── User deletion (SuperAdmin-only, Users.Delete) ──────────────
+
+    private HttpClient CreateClientForRole(string role)
+    {
+        var client = Factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false
+        });
+
+        var claims = new TestAuthClaims
+        {
+            UserId = Guid.NewGuid(),
+            Role = role,
+            Claims = []
+        };
+
+        var json = JsonSerializer.Serialize(claims, JsonOptions);
+        var base64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(json));
+
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue(TestAuthHandler.SchemeName, base64);
+
+        return client;
+    }
+
+    private async Task<Guid> SeedDeletableUserAsync(string email)
+    {
+        var userId = Guid.NewGuid();
+        using var scope = Factory.Services.CreateScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var user = new ApplicationUser
+        {
+            Id = userId,
+            UserName = email,
+            Email = email,
+            FirstName = "Deletable",
+            LastName = "User",
+            EmailConfirmed = true,
+            CreatedAt = DateTime.UtcNow
+        };
+        var result = await userManager.CreateAsync(user, "Test@1234567");
+        Assert.True(result.Succeeded, string.Join("; ", result.Errors.Select(e => e.Description)));
+        return userId;
+    }
+
+    [Fact]
+    public async Task DeleteUser_WithSupportAgent_ReturnsForbidden()
+    {
+        // SupportAgent holds Users.Suspend (the old policy on this endpoint) —
+        // deletion must be reserved for Users.Delete (SuperAdmin only).
+        var target = await SeedDeletableUserAsync($"del-sa-{Guid.NewGuid():N}@test.com");
+        var client = CreateClientForRole("SupportAgent");
+
+        var response = await client.DeleteAsync($"/api/v1/admin/users/{target}");
+
+        Assert.Equal(System.Net.HttpStatusCode.Forbidden, response.StatusCode);
+
+        // And the user is untouched.
+        using var scope = Factory.Services.CreateScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        Assert.NotNull(await userManager.FindByIdAsync(target.ToString()));
+    }
+
+    [Fact]
+    public async Task DeleteUser_WithAdminRole_ReturnsForbidden()
+    {
+        var target = await SeedDeletableUserAsync($"del-admin-{Guid.NewGuid():N}@test.com");
+
+        var response = await AdminClient.DeleteAsync($"/api/v1/admin/users/{target}");
+
+        Assert.Equal(System.Net.HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task DeleteUser_WithSuperAdmin_RemovesUser()
+    {
+        var email = $"del-ok-{Guid.NewGuid():N}@test.com";
+        var target = await SeedDeletableUserAsync(email);
+        var superAdminClient = CreateClientForRole("SuperAdmin");
+
+        var response = await superAdminClient.DeleteAsync($"/api/v1/admin/users/{target}");
+
+        response.EnsureSuccessStatusCode();
+
+        using var scope = Factory.Services.CreateScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        Assert.Null(await userManager.FindByIdAsync(target.ToString()));
+    }
+
+    [Fact]
+    public async Task DeleteUser_SelfDeletion_ReturnsBadRequest()
+    {
+        var superAdminId = Guid.NewGuid();
+        var email = $"del-self-{Guid.NewGuid():N}@test.com";
+
+        // Seed the SuperAdmin as an actual user so the self-check sees it.
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = new ApplicationUser
+            {
+                Id = superAdminId,
+                UserName = email,
+                Email = email,
+                FirstName = "Self",
+                LastName = "Admin",
+                EmailConfirmed = true,
+                CreatedAt = DateTime.UtcNow
+            };
+            await userManager.CreateAsync(user, "Test@1234567");
+        }
+
+        var client = CreateClientForRole("SuperAdmin");
+        // Re-point the client's identity at the seeded user.
+        client.DefaultRequestHeaders.Authorization = null;
+        var claims = new TestAuthClaims
+        {
+            UserId = superAdminId,
+            Role = "SuperAdmin",
+            Claims = []
+        };
+        var json = JsonSerializer.Serialize(claims, JsonOptions);
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue(TestAuthHandler.SchemeName, Convert.ToBase64String(Encoding.UTF8.GetBytes(json)));
+
+        var response = await client.DeleteAsync($"/api/v1/admin/users/{superAdminId}");
+
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task DeleteUser_LastSuperAdmin_ReturnsBadRequest()
+    {
+        // Make this user the ONLY SuperAdmin (demote everyone else), then attempt
+        // deletion — must be refused so the system never loses all SuperAdmin capability.
+        var superAdminId = Guid.NewGuid();
+        var email = $"del-last-{Guid.NewGuid():N}@test.com";
+
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = new ApplicationUser
+            {
+                Id = superAdminId,
+                UserName = email,
+                Email = email,
+                FirstName = "Last",
+                LastName = "Admin",
+                EmailConfirmed = true,
+                CreatedAt = DateTime.UtcNow
+            };
+            var create = await userManager.CreateAsync(user, "Test@1234567");
+            Assert.True(create.Succeeded, string.Join("; ", create.Errors.Select(e => e.Description)));
+            var addRole = await userManager.AddToRoleAsync(user, "SuperAdmin");
+            Assert.True(addRole.Succeeded, string.Join("; ", addRole.Errors.Select(e => e.Description)));
+
+            foreach (var other in await userManager.GetUsersInRoleAsync("SuperAdmin"))
+            {
+                if (other.Id != superAdminId)
+                    await userManager.RemoveFromRoleAsync(other, "SuperAdmin");
+            }
+        }
+
+        var client = CreateClientForRole("SuperAdmin");
+
+        var response = await client.DeleteAsync($"/api/v1/admin/users/{superAdminId}");
+
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
+
+        // And the last SuperAdmin still exists.
+        using (var verifyScope = Factory.Services.CreateScope())
+        {
+            var userManager = verifyScope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            Assert.NotNull(await userManager.FindByIdAsync(superAdminId.ToString()));
+        }
     }
 
     /// <summary>
