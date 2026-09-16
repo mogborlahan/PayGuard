@@ -270,6 +270,19 @@ public class DelegationService
             delegation.Id, delegator.Id, delegateUser.Id, command.Scope,
             delegation.AuthorizationVersion, delegation.ExpiresAt);
 
+        // §28 audit row with EntityId = delegation id (admin deep-link contract,
+        // design-system §5.4): the middleware path audits the HTTP request but can't
+        // capture the newly minted delegation's id, so the service writes the
+        // hash-chained row itself when the sink is available. Best-effort — an audit
+        // failure never fails the grant (the domain state change is critical).
+        RecordDelegationAudit(
+            adminId: delegator.Id,
+            action: "CreateDelegation",
+            delegation: delegation,
+            delegateUserId: delegateUser.Id,
+            extra: $"purpose={purpose}, allowRedelegation={command.AllowRedelegation}" +
+                   (parentId is { } pid ? $", parentDelegation={pid:N} (re-delegation, §15)" : ""));
+
         // §16/§28: delegator notification on creation — a hijacked session creating a
         // delegation is far more likely to be reported quickly when the real owner
         // receives an email for every grant made in their name.
@@ -534,6 +547,38 @@ public class DelegationService
     }
 
     /// <summary>
+    /// §28: writes the delegation create/revoke audit row through the hash-chained
+    /// AdminRepository with <c>EntityId = delegation id</c> — the admin audit
+    /// deep-link contract (design-system §5.4), matching RevokeUserTokens and
+    /// friends. Delegator is recorded as the acting admin (ActorType "User"); the
+    /// delegate is hashed into the details. Best-effort: audit failure never fails
+    /// the domain operation.
+    /// </summary>
+    private void RecordDelegationAudit(
+        Guid adminId, string action, Delegation delegation,
+        Guid delegateUserId, string extra)
+    {
+        if (_adminAudit is null) return;
+        try
+        {
+            _adminAudit.AddAuditLogAsync(new PayGuard.Admin.Domain.AuditLog(
+                adminId: adminId,
+                action: action,
+                entityType: "Delegation",
+                entityId: delegation.Id.ToString(),
+                details: $"delegator={delegation.DelegatorUserId:N}, delegate={delegateUserId:N}, " +
+                         $"scope={delegation.Scope}, authorizationVersion={delegation.AuthorizationVersion}, {extra}",
+                actorType: "User")).Wait();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex,
+                "Failed to write {Action} audit row for delegation {DelegationId}",
+                action, delegation.Id);
+        }
+    }
+
+    /// <summary>
     /// Delegate-minting (creation) notification: when a delegation is first created
     /// under a delegator's account, the delegator is notified best-effort so an
     /// abused/hijacked-session grant is detected quickly (§16).
@@ -734,6 +779,15 @@ public class DelegationService
             _logger.LogInformation(
                 "Delegation {DelegationId} revoked by delegator {DelegatorId}",
                 delegation.Id, actingUserId);
+
+            // §28 audit row with EntityId = delegation id (deep-link contract, §5.4).
+            RecordDelegationAudit(
+                adminId: actingUserId,
+                action: "RevokeDelegation",
+                delegation: delegation,
+                delegateUserId: delegation.DelegateUserId,
+                extra: "revoked by delegator");
+
             await PublishEventAsync("delegation.revoked", delegation);
 
             // §15 cascade: BFS over the re-delegation subtree — every descendant

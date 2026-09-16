@@ -442,23 +442,25 @@ Mobile action → audit row mapping (from `src/PayGuard.Mobile/src/api/*`):
 | Mobile action | Route (shape) | Audit EntityId | Deep-linkable |
 |---|---|---|---|
 | Revoke delegation (`DelegationsScreen`) | `DELETE /api/v1/delegations/{id}` | delegation GUID | ✅ search the GUID |
-| Issue delegation (incl. step-up) | `POST /api/v1/delegations` | **empty** — no GUID in path | ⚠️ gap — see below |
+| Issue delegation (incl. step-up) | `POST /api/v1/delegations` | delegation GUID via explicit `CreateDelegation` row (§5.4 contract) | ✅ search the GUID |
 | Create escrow / transitions | `POST /api/v1/escrow/…` | transaction GUID (when in path) | ✅ |
 | Create / redeem payment link | `POST /api/v1/payment-links/…` | link GUID; 64-hex token redacted | ✅ |
 | Dispute open / messages | `POST /api/v1/disputes/…` | dispute GUID (when in path) | ✅ |
 | KYC upload | `POST /api/v1/kyc/…` | document GUID (when in path) | ✅ |
 
-**Known server-side gaps (planned follow-ups, not UI work):**
+**Former server-side gaps — both closed:**
 
-1. `POST /api/v1/delegations` writes a row with an empty `EntityId` (no GUID
-   in the path). Fix belongs in `DelegationsController`/`DelegationService`:
-   write an explicit `CreateDelegation` row with `EntityId` = the new
-   delegation's id (mirroring `RulingsController`), so a delegation issued
-   from mobile is deep-linkable the moment it exists.
-2. `UserAuditLoggingMiddleware` has no dedicated unit tests (redaction, GUID
-   extraction, skip-prefix behavior are only exercised transitively). Add
+1. ~~`POST /api/v1/delegations` writes a row with an empty `EntityId`~~ —
+   closed: `DelegationService.CreateAsync` now writes an explicit
+   `CreateDelegation` audit row through the hash-chained `AdminRepository`
+   with `EntityId` = the new delegation's id (`RevokeDelegation` likewise on
+   revoke). Best-effort, mirroring `RulingsController`; the middleware row
+   (empty `EntityId`, HTTP transport facts) still accompanies it.
+2. ~~`UserAuditLoggingMiddleware` has no dedicated unit tests~~ — closed:
    `tests/PayGuard.Web.Tests/Middleware/UserAuditLoggingMiddlewareTests.cs`
-   before extending the route tables.
+   covers redaction (§29), GUID/`EntityId` extraction, route filtering
+   (skip prefixes + audited GETs), empty-actor fallback, and the
+   "audit-write failure never fails the request" guarantee.
 
 Rule for future mobile features: if the action is mutating, the middleware
 row comes for free — but if admins will need to *find* it, make sure the

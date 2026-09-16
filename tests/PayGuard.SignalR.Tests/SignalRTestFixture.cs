@@ -3,6 +3,8 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
+using Moq;
+using RabbitMQ.Client;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR;
@@ -104,6 +106,28 @@ public class SignalRTestFixture : IAsyncLifetime
         // Register NoOp services
         services.AddScoped<ITokenBlacklistService>(_ => new NoOpTokenBlacklistService());
         services.AddScoped<IDistributedLockService>(_ => new NoOpDistributedLockService());
+
+        // ── RabbitMQ/event bus + hosted services ──
+        // AddEscrowModule registers IConnection as a singleton factory that EAGERLY
+        // connects to RabbitMQ (4 attempts, ~38s without a broker), and both hosts
+        // register hosted services that consume it. Without replacing both, the host
+        // dies at startup and the factory surfaces only a secondary
+        // ObjectDisposedException on the service provider during teardown. Mirrors
+        // PayGuard.AdminApi.Tests' CustomWebApplicationFactory (which passes for
+        // exactly this reason).
+        var originalConnection = services.FirstOrDefault(d => d.ServiceType == typeof(IConnection));
+        if (originalConnection is not null)
+            services.Remove(originalConnection);
+        var connectionMock = new Mock<IConnection>();
+        connectionMock.Setup(c => c.IsOpen).Returns(false);
+        services.AddSingleton(connectionMock.Object);
+        services.AddSingleton<IEventBus>(_ => new Mock<IEventBus>().Object);
+
+        var hostedServices = services
+            .Where(d => d.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService))
+            .ToList();
+        foreach (var d in hostedServices)
+            services.Remove(d);
 
         // Register TestAuthHandler as an optional scheme alongside JWT
         services.AddAuthentication()

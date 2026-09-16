@@ -925,5 +925,12 @@ try
     Log.Information("PayGuard starting up");
     app.Run();
 }
-catch (Exception ex) { Log.Fatal(ex, "PayGuard failed to start"); }
+// Rethrow in non-production hosts (integration tests drive this entry point via
+// WebApplicationFactory): swallowing the exception here leaves the factory with
+// only a secondary ObjectDisposedException, hiding the real startup failure.
+catch (Exception ex) when (app.Environment.IsProduction() || !string.Equals(
+    Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"), "Test", StringComparison.OrdinalIgnoreCase))
+{
+    Log.Fatal(ex, "PayGuard failed to start");
+}
 finally { Log.CloseAndFlush(); }
