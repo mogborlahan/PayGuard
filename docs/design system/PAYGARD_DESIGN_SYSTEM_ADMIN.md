@@ -472,6 +472,19 @@ Mobile E2E hooks live in `scripts/qa-mobile-e2e.cjs` and
 (`scripts/staging-admin-smoke-test.sh`) covers the admin-side consumption of
 these rows.
 
+**Staging verification (2026-09-16).** The delegation mapping above was
+verified end-to-end against staging by
+`scripts/staging-delegation-e2e.sh`: two fresh users complete the full
+register → email/phone OTP → credentials → BVN/bank KYC flow (OTP codes read
+from Redis because staging's email adapter is misrouted — see the script
+header), the delegator issues a `CreateEscrowLink` delegation to the
+delegate's escrow id, revokes it, and the admin audit search on the
+delegation GUID returns all three rows: the middleware transport row,
+`CreateDelegation`, and `RevokeDelegation` — exactly the contract in §5.4.
+Operational notes baked into the script: `AuthRegister` is limited to
+3/min (the script retries 429s with a 65s backoff) and KYC field lengths
+are enforced server-side (BVN 11 digits, account number 10).
+
 ---
 
 ## 6. Layout Patterns
