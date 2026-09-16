@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\PayGuard.Identity\PayGuard.Identity.csproj" />
+    <ProjectReference Include="..\..\src\PayGuard.Admin\PayGuard.Admin.csproj" />
     <ProjectReference Include="..\..\src\PayGuard.Shared\PayGuard.Shared.csproj" />
   </ItemGroup>
 
