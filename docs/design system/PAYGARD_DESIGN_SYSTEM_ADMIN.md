@@ -427,6 +427,49 @@ audit write is missing or the EntityId shape is wrong, the deep-link silently
 searches to an empty result — treat that as a bug in the action, not in the
 audit view.
 
+### 5.5 Mobile App Coverage (PayGuard.Mobile submodule)
+
+The mobile app (React Native, `src/PayGuard.Mobile` submodule) has no admin
+UI and no in-app audit viewer — its audit coverage is **server-side**: every
+mutating call it makes flows through `PayGuard.Web`, where
+`UserAuditLoggingMiddleware` writes one row per mutating `/api/v1/` request
+(`ActorType='User'`, `Action = "METHOD path-shape"`, `EntityId` = first GUID
+path segment, link tokens redacted per §29 of the hardening spec). Admins
+deep-link into those rows from this UI using the same audit search box.
+
+Mobile action → audit row mapping (from `src/PayGuard.Mobile/src/api/*`):
+
+| Mobile action | Route (shape) | Audit EntityId | Deep-linkable |
+|---|---|---|---|
+| Revoke delegation (`DelegationsScreen`) | `DELETE /api/v1/delegations/{id}` | delegation GUID | ✅ search the GUID |
+| Issue delegation (incl. step-up) | `POST /api/v1/delegations` | **empty** — no GUID in path | ⚠️ gap — see below |
+| Create escrow / transitions | `POST /api/v1/escrow/…` | transaction GUID (when in path) | ✅ |
+| Create / redeem payment link | `POST /api/v1/payment-links/…` | link GUID; 64-hex token redacted | ✅ |
+| Dispute open / messages | `POST /api/v1/disputes/…` | dispute GUID (when in path) | ✅ |
+| KYC upload | `POST /api/v1/kyc/…` | document GUID (when in path) | ✅ |
+
+**Known server-side gaps (planned follow-ups, not UI work):**
+
+1. `POST /api/v1/delegations` writes a row with an empty `EntityId` (no GUID
+   in the path). Fix belongs in `DelegationsController`/`DelegationService`:
+   write an explicit `CreateDelegation` row with `EntityId` = the new
+   delegation's id (mirroring `RulingsController`), so a delegation issued
+   from mobile is deep-linkable the moment it exists.
+2. `UserAuditLoggingMiddleware` has no dedicated unit tests (redaction, GUID
+   extraction, skip-prefix behavior are only exercised transitively). Add
+   `tests/PayGuard.Web.Tests/Middleware/UserAuditLoggingMiddlewareTests.cs`
+   before extending the route tables.
+
+Rule for future mobile features: if the action is mutating, the middleware
+row comes for free — but if admins will need to *find* it, make sure the
+route carries the entity's GUID (or add an explicit audit row server-side),
+and add the mapping to this table.
+
+Mobile E2E hooks live in `scripts/qa-mobile-e2e.cjs` and
+`scripts/e2e-mobile-flow-test.js`; the staging smoke test
+(`scripts/staging-admin-smoke-test.sh`) covers the admin-side consumption of
+these rows.
+
 ---
 
 ## 6. Layout Patterns
