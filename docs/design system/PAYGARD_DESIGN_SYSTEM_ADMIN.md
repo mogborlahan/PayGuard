@@ -485,6 +485,32 @@ Operational notes baked into the script: `AuthRegister` is limited to
 3/min (the script retries 429s with a 65s backoff) and KYC field lengths
 are enforced server-side (BVN 11 digits, account number 10).
 
+**Follow-up verification (2026-09-17).** Three findings from that run were
+resolved and re-verified by the mobile-contract harness
+`scripts/mobile-delegation-e2e.cjs` (pure HTTP; uses the mock OTP `111111`,
+so no Redis access needed):
+
+1. **Staging email adapter fixed** — staging compose now runs its own
+   Mailpit (`MAILPIT__HOST` env on both api containers, host port 8026),
+   and registration OTP emails are confirmed arriving via Mailpit's REST
+   API. The Redis OTP workaround in the bash script is no longer required
+   on fresh deployments.
+2. **Spurious 409 on `GET /delegations/granted` fixed** —
+   `DelegationService.RecordExpiredDelegations` abandoned its
+   `GetRecentlyExpiredDelegations` query fire-and-forget (the
+   `IsCompletedSuccessfully` early-return never fires against a real
+   database), so the next awaited EF call raced it on the shared scoped
+   context and the exception middleware mapped the
+   `InvalidOperationException` to 409. It is now a properly awaited
+   `RecordExpiredDelegationsAsync` (InMemory-based tests completed
+   synchronously, which is why the suite never caught it). Also asserted
+   live: re-revoke stays idempotent per spec §14 — HTTP 200 and exactly
+   one `RevokeDelegation` audit row.
+3. **Mobile contract coverage** — the harness drives the app's exact
+   `delegationApi` contract (create → granted → revoke → re-revoke →
+   audit deep-link → SuperAdmin cleanup) and cleans up its test users,
+   each deletion audited.
+
 ---
 
 ## 6. Layout Patterns

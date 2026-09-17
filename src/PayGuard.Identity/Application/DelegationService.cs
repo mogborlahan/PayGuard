@@ -515,28 +515,32 @@ public class DelegationService
     /// important event, and a tamper-evident "delegation X expired at time T" row
     /// strengthens the chain. Best-effort — audit failure never fails the sweep.
     /// </summary>
-    private void RecordExpiredDelegations()
+    private async Task RecordExpiredDelegationsAsync()
     {
         if (_adminAudit is null) return;
         // Re-read to capture what ExpireDueAsync just flipped — the repository's bulk
         // update bypasses the change tracker, so we query for recently-expired rows.
-        var expiredTask = _repository.GetRecentlyExpiredDelegations();
-        if (!expiredTask.IsCompletedSuccessfully) return;
-        var justExpired = expiredTask.Result;
+        // NOTE: this MUST be awaited. The previous fire-and-forget variant abandoned
+        // the query on the shared scoped DbContext whenever it did not complete
+        // synchronously (i.e. against any real database), so the next awaited EF call
+        // raced it and threw "A second operation was started on this context instance"
+        // — which the exception middleware surfaced as a spurious 409 on
+        // GET /api/v1/delegations/granted (§23 of the middleware's status map).
+        var justExpired = await _repository.GetRecentlyExpiredDelegations();
         if (justExpired is null || justExpired.Count == 0) return;
 
         foreach (var d in justExpired)
         {
             try
             {
-                _adminAudit.AddAuditLogAsync(new PayGuard.Admin.Domain.AuditLog(
+                await _adminAudit.AddAuditLogAsync(new PayGuard.Admin.Domain.AuditLog(
                     adminId: d.DelegatorUserId,
                     action: "DelegationExpired",
                     entityType: "Delegation",
                     entityId: d.Id.ToString(),
                     details: $"delegator={d.DelegatorUserId:N}, delegate={d.DelegateUserId:N}, scope={d.Scope}, expiredAt={d.ExpiresAt:O}",
                     actorType: "System",
-                    onBehalfOfUserId: null)).Wait();
+                    onBehalfOfUserId: null));
             }
             catch (Exception ex)
             {
@@ -630,7 +634,7 @@ public class DelegationService
 
         // Lazy expiry on read (§33): a listing never shows stale Active rows.
         await _repository.ExpireDueAsync();
-        RecordExpiredDelegations();
+        await RecordExpiredDelegationsAsync();
 
         var granted = await _repository.GetGrantedByAsync(delegatorUserId);
         var results = new List<DelegationResult>(granted.Count);
@@ -650,7 +654,7 @@ public class DelegationService
             return Result.Failure<IReadOnlyList<DelegationResult>>("Account not found");
 
         await _repository.ExpireDueAsync();
-        RecordExpiredDelegations();
+        await RecordExpiredDelegationsAsync();
 
         var received = await _repository.GetReceivedByAsync(delegateUserId);
         var results = new List<DelegationResult>(received.Count);
@@ -670,7 +674,7 @@ public class DelegationService
     public virtual async Task<Result<IReadOnlyList<DelegationResult>>> GetAllAsync(Guid? userId = null)
     {
         await _repository.ExpireDueAsync();
-        RecordExpiredDelegations();
+        await RecordExpiredDelegationsAsync();
 
         IReadOnlyList<Delegation> rows;
         if (userId.HasValue)

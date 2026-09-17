@@ -97,6 +97,24 @@ services:
       - staging_immudb_data:/var/lib/immudb
     restart: unless-stopped
 
+  # Local SMTP capture — staging's MailpitEmailService reads Mailpit__Host;
+  # without it the adapter silently falls back to stub mode (emails only hit
+  # the log, OTP codes never leave the container). Host port 8026 avoids the
+  # dev stack's 8025.
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: payguard-staging-mailpit
+    restart: unless-stopped
+    ports:
+      - "${MAILPIT_UI_PORT:-8026}:8025"   # Web UI + REST API (GET /api/v1/messages)
+    volumes:
+      - staging_mailpit_data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:8025/readyz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
   payguard-audit-worker:
     build:
       context: .
@@ -141,6 +159,9 @@ services:
       - ImmuDb__BaseUrl=http://immudb:8080
       - ImmuDb__Username=${IMMUDB_USER:-immudb}
       - ImmuDb__Password=${IMMUDB_PASSWORD:-payguard_staging}
+      # Email capture — service name, NOT localhost (stub mode without it)
+      - Mailpit__Host=mailpit
+      - Mailpit__Port=1025
     depends_on:
       postgres:
         condition: service_healthy
@@ -184,6 +205,9 @@ services:
       - ImmuDb__BaseUrl=http://immudb:8080
       - ImmuDb__Username=${IMMUDB_USER:-immudb}
       - ImmuDb__Password=${IMMUDB_PASSWORD:-payguard_staging}
+      # Email capture — service name, NOT localhost (stub mode without it)
+      - Mailpit__Host=mailpit
+      - Mailpit__Port=1025
     depends_on:
       postgres:
         condition: service_healthy
@@ -210,3 +234,4 @@ volumes:
   staging_rabbitmq_data:
   staging_minio_data:
   staging_immudb_data:
+  staging_mailpit_data:
