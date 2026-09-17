@@ -36,7 +36,7 @@ public sealed class ErrorEventPersistWorker : BackgroundService
     {
         while (!stoppingToken.IsCancellationRequested)
         {
-            TryDrain(stoppingToken);
+            await TryDrainAsync(stoppingToken);
 
             try
             {
@@ -45,13 +45,20 @@ public sealed class ErrorEventPersistWorker : BackgroundService
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 // Best-effort flush of anything left in the queue on a graceful stop.
-                TryDrain(CancellationToken.None);
+                await TryDrainAsync(CancellationToken.None);
                 break;
             }
         }
     }
 
-    private void TryDrain(CancellationToken cancellationToken)
+    /// <summary>
+    /// Single-threaded drain (only <see cref="ExecuteAsync"/> calls it), so there is no
+    /// concurrent-context risk — but the persistence calls are still awaited rather
+    /// than blocked via <c>GetAwaiter().GetResult()</c>: blocking a thread-pool thread
+    /// per batch is exactly the sync-over-async pattern that hides latency and
+    /// deadlocks under synchronization-context changes.
+    /// </summary>
+    private async Task TryDrainAsync(CancellationToken cancellationToken)
     {
         if (_queue.IsEmpty)
             return;
@@ -65,14 +72,14 @@ public sealed class ErrorEventPersistWorker : BackgroundService
             using (var scope = _scopeFactory.CreateScope())
             {
                 var repository = scope.ServiceProvider.GetRequiredService<AdminRepository>();
-                var persisted = repository.PersistErrorEvents(entries, cancellationToken).GetAwaiter().GetResult();
+                var persisted = await repository.PersistErrorEvents(entries, cancellationToken);
 
                 // Mirror the same events (same GUIDs) into the immutable immudb store —
                 // the admin Error Events section reads from it. Best-effort: the store
                 // never throws and logs at Warning, so an immudb outage can't loop this
                 // worker or roll back the PostgreSQL write.
                 var immudbStore = scope.ServiceProvider.GetRequiredService<ImmuDbErrorEventStore>();
-                immudbStore.AppendBatchAsync(persisted, cancellationToken).GetAwaiter().GetResult();
+                await immudbStore.AppendBatchAsync(persisted, cancellationToken);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

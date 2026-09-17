@@ -275,7 +275,7 @@ public class DelegationService
         // capture the newly minted delegation's id, so the service writes the
         // hash-chained row itself when the sink is available. Best-effort — an audit
         // failure never fails the grant (the domain state change is critical).
-        RecordDelegationAudit(
+        await RecordDelegationAuditAsync(
             adminId: delegator.Id,
             action: "CreateDelegation",
             delegation: delegation,
@@ -558,21 +558,24 @@ public class DelegationService
     /// delegate is hashed into the details. Best-effort: audit failure never fails
     /// the domain operation.
     /// </summary>
-    private void RecordDelegationAudit(
+    private async Task RecordDelegationAuditAsync(
         Guid adminId, string action, Delegation delegation,
         Guid delegateUserId, string extra)
     {
         if (_adminAudit is null) return;
         try
         {
-            _adminAudit.AddAuditLogAsync(new PayGuard.Admin.Domain.AuditLog(
+            // Awaited (not .Wait()): sync-over-async here would block a request thread
+            // and, worse, set the same fire-and-forget precedent that caused the
+            // spurious 409 on GET /delegations/granted (see RecordExpiredDelegationsAsync).
+            await _adminAudit.AddAuditLogAsync(new PayGuard.Admin.Domain.AuditLog(
                 adminId: adminId,
                 action: action,
                 entityType: "Delegation",
                 entityId: delegation.Id.ToString(),
                 details: $"delegator={delegation.DelegatorUserId:N}, delegate={delegateUserId:N}, " +
                          $"scope={delegation.Scope}, authorizationVersion={delegation.AuthorizationVersion}, {extra}",
-                actorType: "User")).Wait();
+                actorType: "User"));
         }
         catch (Exception ex)
         {
@@ -785,7 +788,7 @@ public class DelegationService
                 delegation.Id, actingUserId);
 
             // §28 audit row with EntityId = delegation id (deep-link contract, §5.4).
-            RecordDelegationAudit(
+            await RecordDelegationAuditAsync(
                 adminId: actingUserId,
                 action: "RevokeDelegation",
                 delegation: delegation,

@@ -185,4 +185,78 @@ public class DelegationAuditContractTests
         public override Task AddAuditLogAsync(AuditLog log)
             => throw new InvalidOperationException("audit sink down");
     }
+
+    /// <summary>
+    /// Regression test for the spurious 409 on GET /api/v1/delegations/granted
+    /// (roadmap item 27b): RecordExpiredDelegations used to fire its
+    /// GetRecentlyExpiredDelegations query fire-and-forget — an
+    /// <c>IsCompletedSuccessfully</c> early-return that abandons the query against any
+    /// REAL database (which never completes synchronously), leaving the next awaited
+    /// EF call to race it on the shared scoped context. InMemory providers complete
+    /// synchronously, which is exactly why the whole suite missed it.
+    /// This fake repository forces asynchronous completion so the orphaned-task window
+    /// exists here too: with the fixed (awaited) code the query is observed and
+    /// nothing races; with the old code this test is flaky-by-design — the orphaned
+    /// query surfaces as an AggregateException/InvalidOperationException on the
+    /// service's subsequent repository call.
+    /// </summary>
+    [Fact]
+    public async Task GetGrantedAsync_AsyncCompletingRepository_DoesNotOrphanQueries()
+    {
+        var adminDb = new AdminDbContext(new DbContextOptionsBuilder<AdminDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var delayedRepo = new AsyncOnlyDelegationRepository(_identityDb);
+
+        var service = new DelegationService(
+            delayedRepo,
+            WiredUserManager(),
+            Mock.Of<IEmailService>(),
+            Mock.Of<IEventBus>(),
+            Options.Create(new DelegationIssuanceOptions { NotifyDelegator = false }),
+            Mock.Of<ILogger<DelegationService>>(),
+            new AdminRepository(adminDb, Mock.Of<ILogger<AdminRepository>>()));
+
+        // GetGrantedAsync internally runs the lazy-expiry sweep + audit re-query;
+        // with the pre-fix code the sweep's re-query is abandoned mid-flight here.
+        var result = await service.GetGrantedAsync(DelegatorId);
+
+        Assert.True(result.IsSuccess, result.Error ?? "unexpected failure");
+        Assert.Empty(result.Value);
+    }
+
+    /// <summary>Repository whose queries never complete synchronously — mirrors a
+    /// real database provider (Npgsql) where every EF call yields to the IO thread.
+    /// ExpireDueAsync is overridden with the entity's lazy <see cref="Delegation.ExpireIfDue"/>
+    /// semantics because the InMemory provider cannot translate ExecuteUpdateAsync
+    /// (the real sweep's bulk-update primitive).</summary>
+    private sealed class AsyncOnlyDelegationRepository(IdentityDbContext context)
+        : DelegationRepository(context)
+    {
+        public override async Task<int> ExpireDueAsync(DateTime? asOf = null)
+        {
+            await Task.Delay(1);
+            var now = asOf ?? DateTime.UtcNow;
+            var due = await context.Delegations
+                .Where(d => d.Status == DelegationStatus.Active && d.ExpiresAt <= now)
+                .ToListAsync();
+            foreach (var d in due)
+            {
+                d.ExpireIfDue(now); // same transition as the bulk update (§13)
+            }
+            await context.SaveChangesAsync();
+            return due.Count;
+        }
+
+        public override async Task<IReadOnlyList<Delegation>> GetRecentlyExpiredDelegations(DateTime? asOf = null)
+        {
+            await Task.Delay(1);
+            return await base.GetRecentlyExpiredDelegations(asOf);
+        }
+
+        public override async Task<IReadOnlyList<Delegation>> GetGrantedByAsync(Guid delegatorUserId)
+        {
+            await Task.Delay(1);
+            return await base.GetGrantedByAsync(delegatorUserId);
+        }
+    }
 }
