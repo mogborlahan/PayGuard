@@ -95,17 +95,25 @@ public static partial class ErrorEventTriageClassifier
     /// <summary>Aggregates events into per-group time-to-fix stats, in priority order (groups with no data omitted).</summary>
     public static IReadOnlyList<TimeToFixGroup> Summarize(IEnumerable<Domain.ErrorEvent> events)
     {
-        var buckets = new Dictionary<string, (double TotalHours, int Fixed, int Open)>();
+        var buckets = new Dictionary<string, (double TotalHours, int Fixed, int Open, int WithFixDate)>();
         foreach (var e in events)
         {
             var group = Classify(e);
             if (!buckets.TryGetValue(group, out var b))
-                b = (0, 0, 0);
+                b = (0, 0, 0, 0);
 
-            if (e.IsResolved && e.FixedAt.HasValue)
-                b = (b.TotalHours + (e.FixedAt.Value - e.CreatedAt).TotalHours, b.Fixed + 1, b.Open);
+            if (e.IsResolved)
+            {
+                // Fixed = every resolved event. The average includes only rows that
+                // carry a FixedAt — events resolved before the FixedAt feature shipped
+                // have no true fix date and must not skew the average, but they are
+                // still fixed and must not be reported as open backlog.
+                var withFixDate = e.FixedAt.HasValue ? 1 : 0;
+                var hours = e.FixedAt.HasValue ? (e.FixedAt.Value - e.CreatedAt).TotalHours : 0;
+                b = (b.TotalHours + hours, b.Fixed + 1, b.Open, b.WithFixDate + withFixDate);
+            }
             else
-                b = (b.TotalHours, b.Fixed, b.Open + 1);
+                b = (b.TotalHours, b.Fixed, b.Open + 1, b.WithFixDate);
 
             buckets[group] = b;
         }
@@ -114,10 +122,10 @@ public static partial class ErrorEventTriageClassifier
             .Where(buckets.ContainsKey)
             .Select(g =>
             {
-                var (total, fixedCount, open) = buckets[g];
+                var (total, fixedCount, open, withFixDate) = buckets[g];
                 return new TimeToFixGroup(
                     g,
-                    fixedCount > 0 ? total / fixedCount : null,
+                    withFixDate > 0 ? total / withFixDate : null,
                     fixedCount,
                     open);
             })

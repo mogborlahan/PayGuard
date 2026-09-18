@@ -27,6 +27,31 @@ public class ErrorEventTriageClassifierTests
         return e;
     }
 
+    [Fact]
+    public void Summarize_ResolvedWithoutFixedAt_CountsAsFixedNotOpen()
+    {
+        // Events resolved before the FixedAt feature shipped have no fix date; they
+        // must not be reported as open backlog nor inflate the average — they
+        // contribute FixedCount only.
+        var e = new ErrorEvent(
+            ErrorSource.AdminApi,
+            ErrorCategory.Unknown,
+            ErrorSeverity.Error,
+            "2201X: OFFSET must not be negative");
+        e.Resolve(Guid.NewGuid());
+        // Simulate a legacy row resolved before the FixedAt feature existed (the
+        // domain method always stamps FixedAt; DB rows from that era have it NULL).
+        typeof(ErrorEvent).GetProperty(nameof(ErrorEvent.FixedAt))!.SetValue(e, null);
+
+        var result = ErrorEventTriageClassifier.Summarize(new[] { e });
+
+        var group = Assert.Single(result);
+        Assert.Equal("P2 negative-offset", group.Group);
+        Assert.Equal(1, group.FixedCount);
+        Assert.Equal(0, group.OpenCount);
+        Assert.Null(group.AvgTimeToFixHours);
+    }
+
     [Theory]
     [InlineData("Critical: AUDIT CHAIN INTEGRITY BREACH: 3,638 of 3,639 record(s) failed verification", "P1 audit-chain")]
     [InlineData("2201X: OFFSET must not be negative", "P2 negative-offset")]

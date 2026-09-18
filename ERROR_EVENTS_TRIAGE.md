@@ -85,7 +85,7 @@ WHERE NOT "IsResolved" AND "Message" LIKE '%OFFSET must not be negative%';
 
 ---
 
-## P3 — 09-14 PostgreSQL credential storm (≈766 × Error) — environmental, self-extinguished
+## P3 — 09-14 PostgreSQL credential storm (≈766 × Error) — ✅ FIXED + RESOLVED (environmental, self-extinguished)
 
 **Membership:** `"CreatedAt"::date BETWEEN '2026-09-13' AND '2026-09-15' AND "Message" NOT LIKE '%OFFSET must not be negative%'`
 
@@ -101,6 +101,8 @@ Constituents (some events match several patterns):
 **Background-worker fallout (same incident, include in the bulk-resolve):** the storm also surfaced as wrapped messages from background services — `52` × "Error in payment operation executor loop", `8` × delivered-transactions processor, `8` × expired-transactions processor, `5` × expired-disputes, `5` × expired appeal windows, `4` × "Failed to fetch dispute …", plus ~116 bare `Failed executing DbCommand` rows (inner cause 28P01). Classify these into P3 (window 09-13 → 09-15) or P4 (window 09-07) **by date**; the handful dated 09-03 belong to the same environmental DB-instability family (resolve alongside).
 
 **Action:** confirm current health (`/api/health/ready` on :5001 and :5002 — green as of 2026-09-18), then bulk-resolve the window as "env incident, fixed by compose merge".
+
+> **✅ FIXED + RESOLVED (2026-09-18).** Health verified green on both APIs, all 13 containers healthy, and **zero storm-type events since 09-14** — the compose merge (`652af6b`, 2026-09-18 00:50Z) removed the second stack and its mismatched password for good. Bulk-resolved **756** window rows via the audited resolve endpoint with `fixedAt=2026-09-18T00:50:05Z` (the merge moment = true fix), including the P6-in-window rows and all 12 P9 RabbitMQ reconnect rows. **Honesty split:** 3 "Unhandled exception" rows in the window looked like P3 but their stack traces contained `2201X` — they were **P2 stragglers** and were resolved separately with P2's true fix date. Predicate over unresolved rows: **0**; widget shows P3 630 fixed / 0 open (avg 80h — merge-to-event distance). Widget aggregation fix in the same pass: `Summarize()` previously counted resolved-without-FixedAt rows as *open* backlog; now FixedCount counts every resolved event while the average uses only rows carrying a true fix date (19 classifier tests green).
 
 ---
 
@@ -165,11 +167,13 @@ Two "input is not a valid Base-64 string" + one unhandled with correlation id `e
 
 ---
 
-## P9 — RabbitMQ consumer reconnects (12 × Error)
+## P9 — RabbitMQ consumer reconnects (12 × Error) — ✅ RESOLVED
 
 **Membership:** `"ExceptionType" = 'AlreadyClosedException'`
 
 "Consumer connection lost. Reconnecting in 10 seconds..." — all on 09-14 (broker restart during the merge work), auto-recovery worked as designed. Resolve with the P3 bulk statement; no code change needed.
+
+> **✅ RESOLVED (2026-09-18)** with the P3 window bulk (`fixedAt=2026-09-18T00:50:05Z`) — 12 fixed / 0 open on the widget.
 
 ---
 
