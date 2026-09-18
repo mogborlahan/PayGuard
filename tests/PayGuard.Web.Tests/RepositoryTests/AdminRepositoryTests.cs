@@ -35,6 +35,56 @@ public class AdminRepositoryTests
     }
 
     [Fact]
+    public async Task AddAuditLogAsync_StampsCreatedAtStrictlyAboveTail()
+    {
+        // P1 regression (2026-09-18): the chain walk orders by (CreatedAt, Id); if a
+        // concurrent writer's CreatedAt (stamped at construction) lands EARLIER than a
+        // row appended just before it, correctly-linked rows read as forked and the
+        // integrity worker raises false AUDIT CHAIN INTEGRITY BREACH Criticals.
+        // AddAuditLogAsync must re-stamp CreatedAt with the tail's stamp as a floor.
+        using var ctx = CreateDbContext(nameof(AddAuditLogAsync_StampsCreatedAtStrictlyAboveTail));
+        var repo = CreateRepo(ctx);
+
+        // A tail stamped 5s in the "future" — the next append must land strictly after
+        // it even though the wall clock has not advanced that far.
+        var tail = new AuditLog(Guid.NewGuid(), "Tail", "Entity", "0");
+        tail.StampAppendedAtUtc(DateTime.UtcNow.AddSeconds(5));
+        ctx.AuditLogs.Add(tail);
+        await ctx.SaveChangesAsync();
+
+        var appended = new AuditLog(Guid.NewGuid(), "AfterFutureTail", "Entity", "1");
+        await repo.AddAuditLogAsync(appended);
+
+        Assert.True(appended.CreatedAt > tail.CreatedAt,
+            $"appended {appended.CreatedAt:O} must be strictly above tail {tail.CreatedAt:O}");
+        // And the link must reflect the real tail, not the construction-time chain.
+        Assert.Equal(tail.RecordHash, appended.PreviousHash);
+    }
+
+    [Fact]
+    public async Task AddAuditLogAsync_RapidAppends_ProduceStrictlyIncreasingCreatedAt()
+    {
+        // Even without lock contention, consecutive appends within one clock tick must
+        // get distinct, increasing stamps (tail+1ms floor) — the (CreatedAt, Id) walk's
+        // Id tiebreak is a random Guid and cannot be trusted to order ties.
+        using var ctx = CreateDbContext(nameof(AddAuditLogAsync_RapidAppends_ProduceStrictlyIncreasingCreatedAt));
+        var repo = CreateRepo(ctx);
+
+        for (var i = 0; i < 5; i++)
+            await repo.AddAuditLogAsync(new AuditLog(Guid.NewGuid(), $"Action-{i}", "Entity", $"{i}"));
+
+        var rows = await ctx.AuditLogs.OrderBy(l => l.CreatedAt).ToListAsync();
+        Assert.Equal(5, rows.Count);
+        for (var i = 1; i < rows.Count; i++)
+            Assert.True(rows[i].CreatedAt > rows[i - 1].CreatedAt,
+                $"row {i} CreatedAt {rows[i].CreatedAt:O} not strictly above predecessor {rows[i - 1].CreatedAt:O}");
+        // Chain integrity holds after re-stamping (CreatedAt is not part of RecordHash).
+        Assert.Null(rows[0].PreviousHash);
+        for (var i = 1; i < rows.Count; i++)
+            Assert.Equal(rows[i - 1].RecordHash, rows[i].PreviousHash);
+    }
+
+    [Fact]
     public async Task GetAuditLogsAsync_ReturnsPaginatedLogs()
     {
         using var ctx = CreateDbContext(nameof(GetAuditLogsAsync_ReturnsPaginatedLogs));

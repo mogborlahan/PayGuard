@@ -1,0 +1,215 @@
+# Error Events Triage — Grouped Unresolved Errors
+
+**Generated:** 2026-09-18 · **Source:** `admin.error_events` (PostgreSQL mirror of the immutable immudb store), unified `payguard` stack
+**Scope:** every row with `IsResolved = false` — **1,377 events** (20 Critical, 1,357 Error), 2026-09-01 → 2026-09-15
+**Purpose:** resolve in the order below. Each group lists its membership predicate (the same WHERE clause doubles as the bulk-resolve statement once the underlying issue is fixed and verified).
+
+> **Resolution semantics:** a row is resolved via `IsResolved = true` + `ResolvedBy` + `ResolvedAt` (see `ErrorEvent` / admin Error Events UI). Resolving does **not** touch the immudb mirror — that copy is immutable by design.
+>
+> **Event-volume day distribution:** 09-01: 6 · 09-03: 59 · 09-04: 118 · 09-05: 13 · 09-06: 28 · **09-07: 369** · 09-08: 5 · 09-09: 1 · 09-13: 35 · **09-14: 731** · 09-15: 12. Two giant one-day storms dominate (09-07 immudb stall, 09-14 DB credential storm) plus three recurring code bugs that are still live.
+
+---
+
+## Priority order (resolve top → bottom)
+
+| # | Group | Sev | Events | Window | Status |
+|---|---|---|---|---|---|
+| P1 | Audit hash-chain "integrity breach" storms | **Critical** | 20 | 09-04 → 09-14 | **✅ FIXED + RESOLVED 2026-09-18** |
+| P2 | `2201X: OFFSET must not be negative` pagination | Error | 28 | 09-04, 09-06, 09-15 | **recurring — live bug** |
+| P3 | 09-14 DB credential storm (28P01) + background-worker fallout | Error | ~740 | 09-13 → 09-15 (+ 09-03 stragglers) | environmental — verify & bulk-resolve |
+| P4 | 09-07 immudb stall (health checks >100 s) | Error | ~373 | 09-07 | environmental — verify & bulk-resolve |
+| P5 | Migration bootstrap races (`dispute_rulings` "already exists") | Error | 27 | 09-04 → 09-13 | code smell — idempotency fix |
+| P6 | EF query-iteration failures across contexts | Error | ~61 | 09-03 → 09-15 | mixed — mostly P3 fallout, watch for recurrence |
+| P7 | Mobile `TypeError: balance of undefined` (DashboardScreen) | Error | 2 | 09-03 | code fix (small) |
+| P8 | Base-64 FormatException on credential input | Error | 6 | 09-03 | code fix (small) |
+| P9 | RabbitMQ consumer reconnects | Error | 12 | 09-14 | environmental — resolve with P3 |
+| P10 | `DbUpdateConcurrencyException` (expected conflicts) | Error | 2 | 09-04 | document/ignore |
+| P11 | Residual incident stragglers + 2 small distinct bugs | Error | 112 | scattered | triage individually (2 bugs), rest bulk-resolve |
+
+---
+
+## P1 — Audit hash-chain "integrity breach" (20 × Critical) — **✅ FIXED + RESOLVED (2026-09-18)**
+
+**Membership:** `Severity = 3 AND "Message" LIKE '%AUDIT CHAIN INTEGRITY BREACH%'` (all Source = AdminApi)
+
+Two patterns:
+1. **09-04 burst:** `3,638 of 3,639 record(s) failed` — a wholesale verification failure right after the chain was backfilled/migrated (chain seed/genesis mismatch, not tampering).
+2. **Steady-state:** `9 of ~4,100 record(s) failed`, the **same 9 IDs every run**, recurring daily 09-05 → 09-14.
+
+**Root cause (evidence, not guesswork):** the 9 persistent failing rows are **concurrent-write clusters** — all `/hubs/*` negotiate rows and `payment-links/analytics` GET audit entries inserted microseconds apart (e.g. `01:04:05.736082` + `01:04:05.736118`; two rows even share `.438161`/`.438581`). The chain writer computes `hash = H(prev_tail ‖ row)` via read-tail → compute → insert without any serialization, so two concurrent writers (SignalR negotiate + the audit middleware) chain off a stale tail and both "win" — permanently poisoning the chain for every later verification.
+
+**This is the system's core tamper-evidence guarantee (spec §28) crying wolf.** While these fire, a *real* breach is indistinguishable from noise — treat as the top priority.
+
+**Fix direction:**
+- Serialize appends: take `pg_advisory_xact_lock(hashtext('admin.audit_logs'))` around read-tail + insert, or make the append a single statement (`INSERT ... SELECT COALESCE(MAX(...))`) so the tail read and write are atomic.
+- Consider a unique index that makes double-chaining impossible (e.g. unique `PreviousHash`), turning the race into a retry instead of a silent fork.
+- Repair the existing fork: re-verify all rows, re-chain the 9 affected rows (they are mundane hub/analytics entries — safe to re-hash in a maintenance script), so verification goes back to 0 failures.
+- The 09-04 wholesale burst needs a separate look at the genesis row / chain-seed logic.
+
+**Bulk-resolve (only after the chain verifies clean):**
+```sql
+UPDATE admin.error_events SET "IsResolved" = true, "ResolvedAt" = now(), "ResolvedBy" = '<adminUserId>'
+WHERE NOT "IsResolved" AND "Message" LIKE '%AUDIT CHAIN INTEGRITY BREACH%';
+```
+
+**✅ Resolution record (2026-09-18):**
+- The advisory-lock serialization already shipped (commit `5a32fea`, Sep 7) and repair migration `RechainPreLockAuditRows` (Sep 14) had repaired the original 9 forked rows — verification over all 4,188 rows showed **0 content + 0 link failures** before any new work. The 20 Criticals were stale events from before those fixes.
+- **Residual bug found & fixed live:** the lock serializes appends, but `CreatedAt` was stamped at *construction* time — under concurrent bursts, append order could invert vs `(CreatedAt, Id)` walk order, producing **2 new false breaches during stress testing** (rows ~6ms apart). Fix: `AuditLog.StampAppendedAtUtc(tailCreatedAt)` re-stamps under the lock with the tail stamp as a floor (strictly increasing CreatedAt; `CreatedAt` is not part of `RecordHash`, so links stay valid). Applied in both Npgsql and InMemory branches of `AdminRepository.AddAuditLogAsync`; single insert path confirmed.
+- Repaired the 2 false-breach rows via the migration's guarded procedure (content tripwire → rechain walk under the advisory lock).
+- **Verified:** 30-way concurrent lockdown-toggle burst (the exact original race shape) → **0 forks**; system worker: `Audit chain verification: 4,254/4,254 records verified, 0 mismatch(es)`; 227 audit-related tests green incl. 2 new regression tests (`AddAuditLogAsync_StampsCreatedAtStrictlyAboveTail`, `AddAuditLogAsync_RapidAppends_ProduceStrictlyIncreasingCreatedAt`).
+- All 20 Critical events resolved via `POST /api/v1/admin/error-events/{id}/resolve` (each resolution itself audited).
+
+---
+
+## P2 — `2201X: OFFSET must not be negative` (~28 × Error) — **live recurring bug**
+
+**Membership:** `"Message" LIKE '%OFFSET must not be negative%'` (Source = AdminApi; 10 on 09-04, 12 on 09-06, **6 on 09-15**)
+
+**Root cause:** the immudb query path clamps (`skip = Math.Max(skip, 0)` in `ImmuDbErrorEventStore.QueryAsync`), but the PostgreSQL fallback path / admin listing endpoints compute `skip = (page - 1) * pageSize` from unvalidated `page` (admin UI sending `page=0`). The immudb error events endpoint was hit with a negative offset repeatedly, most recently **09-15 — after the stack merge**, so this is still live.
+
+**Fix:** clamp `page >= 1` server-side wherever `Skip((page - 1) * pageSize)` appears (`AdminController`, `ConsolidatedAuditService`, error-events mirror query), and add the same `Math.Max(skip, 0)` guard to the PG-mirror query path that the immudb path already has.
+
+**Bulk-resolve after fix:**
+```sql
+UPDATE admin.error_events SET "IsResolved" = true, "ResolvedAt" = now(), "ResolvedBy" = '<adminUserId>'
+WHERE NOT "IsResolved" AND "Message" LIKE '%OFFSET must not be negative%';
+```
+
+---
+
+## P3 — 09-14 PostgreSQL credential storm (≈766 × Error) — environmental, self-extinguished
+
+**Membership:** `"CreatedAt"::date BETWEEN '2026-09-13' AND '2026-09-15' AND "Message" NOT LIKE '%OFFSET must not be negative%'`
+
+Constituents (some events match several patterns):
+- `309` × WebApi "An error occurred using the connection to database 'payguard' on server 'tcp://postgres:5432'"
+- `252` × AdminDbContext save failures with inner `28P01: password authentication failed for user "payguard"` (health checks logging the auth failure)
+- `~160` × `Failed executing DbCommand` (same 28P01 inner cause)
+- `52` × "Error in payment operation executor loop", `16` × delivered/expired transaction processors, `10+` × dispute/appeal-window processors — all downstream of the auth failures
+- `12` × RabbitMQ "Consumer connection lost. Reconnecting in 10 seconds..." (P9, same incident window)
+
+**Diagnosis:** the payguard-staging recreation on 09-14 recreated the postgres container with a different effective password than the app containers were using (`payguard_staging` default vs `payguard_dev`), and every app/health-check/worker retry logged an event. Zero recurrences after the **unified-compose merge (2026-09-18, commit `652af6b`)** removed the second stack.
+
+**Background-worker fallout (same incident, include in the bulk-resolve):** the storm also surfaced as wrapped messages from background services — `52` × "Error in payment operation executor loop", `8` × delivered-transactions processor, `8` × expired-transactions processor, `5` × expired-disputes, `5` × expired appeal windows, `4` × "Failed to fetch dispute …", plus ~116 bare `Failed executing DbCommand` rows (inner cause 28P01). Classify these into P3 (window 09-13 → 09-15) or P4 (window 09-07) **by date**; the handful dated 09-03 belong to the same environmental DB-instability family (resolve alongside).
+
+**Action:** confirm current health (`/api/health/ready` on :5001 and :5002 — green as of 2026-09-18), then bulk-resolve the window as "env incident, fixed by compose merge".
+
+---
+
+## P4 — 09-07 immudb stall (~369 × Error) — environmental
+
+**Membership:** `"CreatedAt"::date = '2026-09-07' AND "Message" NOT LIKE '%AUDIT CHAIN%'`
+
+`Health check "immudb" with status Unhealthy completed after 100528ms` (and similar) — the immudb web-console port was contended between the two stacks that day (staging immudb held :3322/:8082). All EF command failures and chain-verification timeouts that day are downstream of the store being unreachable for 100+ seconds.
+
+**Action:** immudb is healthy on the unified stack (`payguard-immudb: healthy`); verify the immudb health check now completes in milliseconds, then bulk-resolve the day. Optionally reduce the health-check timeout so a real stall fails fast (100 s × many checks amplified the noise).
+
+---
+
+## P5 — Migration bootstrap races: `dispute_rulings` "already exists" (~19 × Error)
+
+**Membership:** `"Message" LIKE '%AddDisputeRulings%' OR "Message" LIKE '%CREATE TABLE dispute.dispute_rulings%'`
+
+The startup bootstrap (defensive `CREATE TABLE`/column adds, which several containers run) races the EF migration `20260904005802_AddDisputeRulings` when admin-api, web, and audit-worker boot simultaneously; the migration then retries on 09-04 → 09-13 whenever history wasn't stamped.
+
+**Fix:** single migration owner per boot (e.g. only audit-worker applies migrations, others wait on a health gate), or make the bootstrap idempotent via `to_regclass()` guard and stamp the migration row (`INSERT INTO "__EFMigrationsHistory" ON CONFLICT DO NOTHING`).
+
+---
+
+## P6 — EF query-iteration failures across contexts (~130 × Error) — watch, don't bulk-resolve blindly
+
+**Membership:** `"Message" LIKE '%exception occurred while iterating over the results of a query%' AND NOT (P3 window)`
+
+Escrow 76 · Dispute 36 · Identity 8 · Admin 7 · Payments 3, spanning 09-03 → 09-15. Most fall inside the P3 storm window (connection-level failures), but Identity/Admin rows persist to 09-15. **If new rows appear after 2026-09-18 (post-merge), investigate per-context** — the delegation-service DbContext race fixed in `d080c82` (fire-and-forget sweep → spurious 409) is the template; check each context for split-query + concurrent call patterns.
+
+---
+
+## P7 — Mobile dashboard crash: `balance of undefined` (2 × Error)
+
+**Membership:** `"ExceptionType" = 'TypeError'`
+
+`Unhandled JS exception in PayGuard.Mobile: Cannot read property "balance" of undefined at renderDashboard (DashboardScreen.js:42)`. Dashboard rendered before the balance payload arrived.
+
+**Fix (small):** optional-chain the balance access / render a loading skeleton in `DashboardScreen`. Bonus: this proves the mobile error-reporting pipeline works end-to-end — keep it.
+
+---
+
+## P8 — Base-64 FormatException on credential input (3 × Error)
+
+**Membership:** `"ExceptionType" = 'FormatException'`
+
+Two "input is not a valid Base-64 string" + one unhandled with correlation id `ee2e5e9e...` (09-03). A decode of client-supplied credential/token data runs unprotected.
+
+**Fix (small):** wrap the decode, return 400 on malformed input, and log at Warning (client error, not server error) — this also stops polluting the server-error dashboard with attacker-controlled input.
+
+---
+
+## P9 — RabbitMQ consumer reconnects (12 × Error)
+
+**Membership:** `"ExceptionType" = 'AlreadyClosedException'`
+
+"Consumer connection lost. Reconnecting in 10 seconds..." — all on 09-14 (broker restart during the merge work), auto-recovery worked as designed. Resolve with the P3 bulk statement; no code change needed.
+
+---
+
+## P10 — Expected optimistic-concurrency conflicts (2 × Error)
+
+**Membership:** `"ExceptionType" = 'DbUpdateConcurrencyException'` (09-04)
+
+These map to the designed 409 responses; two in two weeks is noise. Either mark resolved with a note, or downgrade the sink to log them as Info/Warning so they stop surfacing as errors (ExceptionHandlingMiddleware classifies them today).
+
+---
+
+## P11 — Residual stragglers (112 × Error) — 2 real bugs, rest incident noise
+
+**Membership:** everything not matched above (see the classifier SQL at the bottom — `ELSE 'P11 residual'` branch).
+
+Composition:
+- **Real bug A (3 events, 09-05):** `22021: invalid byte sequence for encoding "UTF8": 0x00` — somewhere a string containing a NUL byte is inserted into PostgreSQL (likely user-controlled text, e.g. device/user-agent or a note field). Fix: strip `\0` at the boundary or parameter validation; NULs are illegal in PG text.
+- **Real bug B (2 events, 09-03):** `42703: column t.DeliveryFee does not exist` — schema drift between a query and the DB (the bootstrap column-add path should cover it; verify the column exists and the drift detector runs before queries).
+- Incident stragglers (bulk-resolve by date): `Health check "redis" Unhealthy` (~09-14), `Failed to invoke hub method JoinDisputeGroup` (09-04), `DbUpdateException`/`InvalidOperationException` saves (09-13/14), `ledger sweep loop` errors (09-14), `expired payment links` processor (09-01), and a handful of unhandled exceptions with only a correlation id (pull full stack traces from immudb by CorrelationId when triaging).
+
+---
+
+## Definition of done
+
+1. P1 chain verification runs clean (0 failing records) — then resolve P1.
+2. P2 negative-offset fix deployed and no new `2201X` events for a week — then resolve P2.
+3. P3/P4/P9 windows bulk-resolved after health verification (statements above).
+4. P5–P8 fixed in code; resolve their events as fixes deploy.
+5. **Target state: unresolved = 0**, with the degraded-dependencies dashboard watching for *new* arrivals instead of a backlog of stale ones.
+
+## Reproducing the grouping
+
+```sql
+-- severity/day overview
+SELECT "CreatedAt"::date, "Severity", COUNT(*) FROM admin.error_events
+WHERE NOT "IsResolved" GROUP BY 1,2 ORDER BY 1;
+
+-- exception-type groups
+SELECT COALESCE(NULLIF("ExceptionType",''),'(none)') exc, COUNT(*) FROM admin.error_events
+WHERE NOT "IsResolved" GROUP BY 1 ORDER BY 2 DESC;
+
+-- message-family groups (LIKE patterns from this doc)
+SELECT CASE
+  WHEN "Message" LIKE '%AUDIT CHAIN%' THEN 'P1 audit-chain'
+  WHEN "Message" LIKE '%OFFSET must not%' THEN 'P2 negative-offset'
+  WHEN ("Message" LIKE '%28P01%' OR "Message" LIKE '%using the connection to database%') THEN 'P3 db-cred-storm'
+  WHEN "Message" ILIKE '%dispute_rulings%' OR "Message" LIKE '%AddDisputeRulings%' THEN 'P5 migration-race'
+  WHEN ("Message" LIKE '%payment operation executor%' OR "Message" LIKE '%processing delivered transactions%'
+        OR "Message" LIKE '%processing expired transactions%' OR "Message" LIKE '%processing expired disputes%'
+        OR "Message" LIKE '%processing expired appeal windows%' OR "Message" LIKE '%Failed to fetch dispute%'
+        OR "Message" LIKE '%ledger sweep%' OR "Message" LIKE '%Failed executing DbCommand%')
+       AND ("CreatedAt"::date >= DATE '2026-09-13' OR "CreatedAt"::date IN (DATE '2026-09-03', DATE '2026-09-01')) THEN 'P3 db-cred-storm'
+  WHEN ("Message" LIKE '%payment operation executor%' OR "Message" LIKE '%Failed executing DbCommand%')
+       AND "CreatedAt"::date = DATE '2026-09-07' THEN 'P4 immudb-stall'
+  WHEN "Message" LIKE '%immudb%' THEN 'P4 immudb-stall'
+  WHEN "Message" LIKE '%AddDisputeRulings%' OR "Message" LIKE '%dispute_rulings%' THEN 'P5 migration-race'
+  WHEN "Message" LIKE '%iterating over the results%' THEN 'P6 ef-iteration'
+  WHEN "ExceptionType"='TypeError' THEN 'P7 mobile-typeerror'
+  WHEN "ExceptionType"='FormatException' THEN 'P8 base64'
+  WHEN "ExceptionType"='AlreadyClosedException' THEN 'P9 rabbitmq'
+  WHEN "ExceptionType"='DbUpdateConcurrencyException' THEN 'P10 concurrency'
+  ELSE 'P11 residual' END grp, COUNT(*)
+FROM admin.error_events WHERE NOT "IsResolved" GROUP BY 1 ORDER BY 2 DESC;
+```

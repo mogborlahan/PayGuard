@@ -96,4 +96,29 @@ public class AuditLog : BaseEntity
         PreviousHash = string.IsNullOrEmpty(previousHash) ? null : previousHash;
         RecordHash = ComputeHash(AdminId, Action, EntityType, EntityId, Details, ActorType, PreviousHash, OnBehalfOfUserId);
     }
+
+    /// <summary>
+    /// Re-stamps CreatedAt/UpdatedAt. Called by <see cref="AdminRepository.AddAuditLogAsync"/>
+    /// immediately before chaining so that CreatedAt order equals chain-append order.
+    ///
+    /// Why: the advisory lock serializes appends, but CreatedAt was historically stamped at
+    /// construction time — a writer that acquired the lock later could carry an EARLIER
+    /// timestamp than a row appended just before it, so the (CreatedAt, Id) chain walk read
+    /// those correctly-linked rows as forks (two such false breaches observed live 2026-09-18,
+    /// rows appended ~6ms apart during a concurrent-lockdown burst). CreatedAt is NOT part of
+    /// <see cref="RecordHash"/>, so re-stamping never invalidates a link.
+    ///
+    /// When <paramref name="notBeforeUtc"/> (the current tail's CreatedAt) is supplied and
+    /// the clock has not advanced past it, the stamp becomes tail + 1ms: CreatedAt is
+    /// strictly increasing across the trail, so the (CreatedAt, Id) walk — whose Id
+    /// tiebreak is a random Guid — can never see a tie to mis-order.
+    /// </summary>
+    public void StampAppendedAtUtc(DateTime? notBeforeUtc = null)
+    {
+        var now = DateTime.UtcNow;
+        if (notBeforeUtc.HasValue && notBeforeUtc.Value >= now)
+            now = notBeforeUtc.Value.AddMilliseconds(1);
+        CreatedAt = now;
+        UpdatedAt = now;
+    }
 }

@@ -84,7 +84,15 @@ public class AdminRepository
             try
             {
                 await _context.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(hashtext('pg_audit_chain'))");
-                log.Rechain(await GetLastAuditRecordHashAsync());
+                // Stamp AFTER acquiring the lock so CreatedAt order == append order —
+                // the chain walk (CreatedAt, Id) would otherwise misread correctly-linked
+                // rows as forks when lock acquisition inverts vs construction timestamps
+                // (see AuditLog.StampAppendedAtUtc). The tail's CreatedAt floor keeps
+                // stamps strictly increasing, eliminating ties whose random-Guid
+                // tiebreak could mis-order.
+                var (tailHash, tailCreatedAt) = await GetLastAuditRecordAsync();
+                log.StampAppendedAtUtc(tailCreatedAt);
+                log.Rechain(tailHash);
                 await _context.AuditLogs.AddAsync(log);
                 await _context.ImmutableAuditOutbox.AddAsync(new ImmutableAuditOutbox(log));
                 await _context.SaveChangesAsync();
@@ -101,22 +109,26 @@ public class AdminRepository
         }
         else
         {
-            log.Rechain(await GetLastAuditRecordHashAsync());
+            // Same stamping contract as the Npgsql branch: append order == CreatedAt order.
+            var (tailHash, tailCreatedAt) = await GetLastAuditRecordAsync();
+            log.StampAppendedAtUtc(tailCreatedAt);
+            log.Rechain(tailHash);
             await _context.AuditLogs.AddAsync(log);
             await _context.ImmutableAuditOutbox.AddAsync(new ImmutableAuditOutbox(log));
             await _context.SaveChangesAsync();
         }
     }
 
-    /// <summary>Hash of the current tail record — the hash the next record must chain onto.</summary>
-    private async Task<string?> GetLastAuditRecordHashAsync(CancellationToken ct = default)
+    /// <summary>Hash + CreatedAt of the current tail record — the hash the next record
+    /// must chain onto, and the floor for the next record's strictly-increasing stamp.</summary>
+    private async Task<(string? Hash, DateTime? CreatedAt)> GetLastAuditRecordAsync(CancellationToken ct = default)
     {
-        var hash = await _context.AuditLogs
+        var tail = await _context.AuditLogs
             .OrderByDescending(l => l.CreatedAt)
             .ThenByDescending(l => l.Id)
-            .Select(l => l.RecordHash)
+            .Select(l => new { l.RecordHash, l.CreatedAt })
             .FirstOrDefaultAsync(ct);
-        return string.IsNullOrEmpty(hash) ? null : hash;
+        return (string.IsNullOrEmpty(tail?.RecordHash) ? null : tail.RecordHash, tail?.CreatedAt);
     }
 
     /// <summary>
