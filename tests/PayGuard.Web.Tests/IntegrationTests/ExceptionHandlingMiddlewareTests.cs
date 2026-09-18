@@ -2,8 +2,8 @@ using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Hosting;
 using Xunit;
 
 namespace PayGuard.Web.Tests.IntegrationTests;
@@ -16,58 +16,83 @@ namespace PayGuard.Web.Tests.IntegrationTests;
 /// </summary>
 public class ExceptionHandlingMiddlewareTests
 {
-    private static TestServer CreateServer()
+    private static async Task<(IHost Host, HttpClient Client)> CreateHostAsync()
     {
-        var builder = new WebHostBuilder()
-            .Configure(app =>
+        var host = new HostBuilder()
+            .ConfigureWebHost(webBuilder =>
             {
-                // The real middleware from the app pipeline.
-                app.UseMiddleware<PayGuard.Web.Middleware.ExceptionHandlingMiddleware>();
-                app.Run(ctx =>
+                webBuilder.UseTestServer();
+                webBuilder.ConfigureServices(services => { });
+                webBuilder.Configure(app =>
                 {
-                    // Minimal stand-in for the credential-decode path that produced the
-                    // 09-03 incident: decode client input without validation.
-                    _ = Convert.FromBase64String(ctx.Request.Query["data"].ToString());
-                    return Task.CompletedTask;
+                    // The real middleware from the app pipeline.
+                    app.UseMiddleware<PayGuard.Web.Middleware.ExceptionHandlingMiddleware>();
+                    app.Run(ctx =>
+                    {
+                        // Minimal stand-in for the credential-decode path that produced the
+                        // 09-03 incident: decode client input without validation.
+                        _ = Convert.FromBase64String(ctx.Request.Query["data"].ToString());
+                        return Task.CompletedTask;
+                    });
                 });
-            });
-        return new TestServer(builder);
+            })
+            .Build();
+        await host.StartAsync();
+        return (host, host.GetTestClient());
     }
 
     [Fact]
     public async Task FormatException_FromClientInput_Returns400Not500()
     {
-        using var server = CreateServer();
-        using var client = server.CreateClient();
+        var (host, client) = await CreateHostAsync();
+        try
+        {
+            using var _ = host;
+            using var response = await client.GetAsync("/decode?data=not-valid-base64!!!");
 
-        var response = await client.GetAsync("/decode?data=not-valid-base64!!!");
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+        finally
+        {
+            await host.StopAsync();
+        }
     }
 
     [Fact]
     public async Task FormatException_ResponseCarriesCatalogShape()
     {
-        using var server = CreateServer();
-        using var client = server.CreateClient();
+        var (host, client) = await CreateHostAsync();
+        try
+        {
+            using var _ = host;
+            using var response = await client.GetAsync("/decode?data=@@@");
+            var body = await response.Content.ReadAsStringAsync();
 
-        var response = await client.GetAsync("/decode?data=@@@");
-        var body = await response.Content.ReadAsStringAsync();
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("BAD_REQUEST", body);
-        Assert.Contains("correlationId", body);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Contains("BAD_REQUEST", body);
+            Assert.Contains("correlationId", body);
+        }
+        finally
+        {
+            await host.StopAsync();
+        }
     }
 
     [Fact]
     public async Task ValidInput_PassesThrough()
     {
-        using var server = CreateServer();
-        using var client = server.CreateClient();
+        var (host, client) = await CreateHostAsync();
+        try
+        {
+            using var _ = host;
+            // "aGVsbG8=" == "hello" — valid base64, must not throw.
+            using var response = await client.GetAsync("/decode?data=aGVsbG8=");
 
-        // "aGVsbG8=" == "hello" — valid base64, must not throw.
-        var response = await client.GetAsync("/decode?data=aGVsbG8=");
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+        finally
+        {
+            await host.StopAsync();
+        }
     }
 }
