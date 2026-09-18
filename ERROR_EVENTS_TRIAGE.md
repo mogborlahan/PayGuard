@@ -106,13 +106,15 @@ Constituents (some events match several patterns):
 
 ---
 
-## P4 — 09-07 immudb stall (~369 × Error) — environmental
+## P4 — 09-07 immudb stall (~369 × Error) — ✅ FIXED + RESOLVED (environmental)
 
 **Membership:** `"CreatedAt"::date = '2026-09-07' AND "Message" NOT LIKE '%AUDIT CHAIN%'`
 
 `Health check "immudb" with status Unhealthy completed after 100528ms` (and similar) — the immudb web-console port was contended between the two stacks that day (staging immudb held :3322/:8082). All EF command failures and chain-verification timeouts that day are downstream of the store being unreachable for 100+ seconds.
 
 **Action:** immudb is healthy on the unified stack (`payguard-immudb: healthy`); verify the immudb health check now completes in milliseconds, then bulk-resolve the day. Optionally reduce the health-check timeout so a real stall fails fast (100 s × many checks amplified the noise).
+
+> **✅ FIXED + RESOLVED (2026-09-18).** Root cause extinguished by the compose merge (`652af6b`) — second stack gone, `payguard-immudb` healthy 17h+, console port responds in ms. **Hardening shipped** (the doc's optional item): `ImmuDbHealthCheck` now fail-fasts via a linked `CancellationTokenSource` with a 5s ceiling covering the **connection phase** — the old `HttpClient.Timeout` only bounded the response phase, which is why stalled checks reported ~98s durations and one stall amplified into 359 events. Health endpoint verified: 200 in 93ms after deploy. **359 immudb rows** resolved with `fixedAt=2026-09-18T00:50:05Z` (merge moment = true fix); the **4 non-immudb rows** in the window were the same `dispute.admin_accounts` drift family P6 documented (object verified present) and were resolved with P5's drift-fix date. Predicate over unresolved rows: **0**; widget shows P4 373 fixed / 0 open (avg 254.1h).
 
 ---
 

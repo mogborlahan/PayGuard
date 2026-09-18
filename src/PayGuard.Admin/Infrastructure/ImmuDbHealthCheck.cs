@@ -28,6 +28,14 @@ public class ImmuDbHealthCheck : IHealthCheck
         HealthCheckContext context,
         CancellationToken cancellationToken = default)
     {
+        // P4 hardening: during the 09-07 stall each check reported ~98s durations
+        // because HttpClient.Timeout only bounds the response phase, while the
+        // health-check pipeline waited on the connection phase unbounded. The check
+        // must fail fast: a 5s ceiling total — immudb session-open is a local call
+        // that normally completes in milliseconds, and 100s × repeated checks is
+        // what amplified one stall into 359 error events.
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(TimeSpan.FromSeconds(5));
         try
         {
             var baseUrl = ResolveBaseUrl();
@@ -41,11 +49,15 @@ public class ImmuDbHealthCheck : IHealthCheck
             using var response = await http.PostAsJsonAsync(
                 $"{baseUrl}/api/v2/authorization/session/open",
                 new { username, password, database },
-                cancellationToken);
+                timeoutCts.Token);
 
             return response.IsSuccessStatusCode
                 ? HealthCheckResult.Healthy($"immudb is reachable at {baseUrl}")
                 : HealthCheckResult.Unhealthy($"immudb session open returned {response.StatusCode} at {baseUrl}");
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return HealthCheckResult.Unhealthy("immudb health check timed out after 5s (fail-fast)");
         }
         catch (Exception ex)
         {
