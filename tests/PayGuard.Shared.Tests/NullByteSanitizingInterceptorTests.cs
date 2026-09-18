@@ -70,11 +70,11 @@ public class NullByteSanitizingInterceptorTests
     }
 
     [Fact]
-    public void AsyncVariants_StripsNul()
+    public async Task AsyncVariants_StripsNul()
     {
         using var command = MakeCommand(("v", "x\0y"));
 
-        Interceptor.ReaderExecutingAsync(command, EventData(), new InterceptionResult<DbDataReader>()).AsTask().GetAwaiter().GetResult();
+        await Interceptor.ReaderExecutingAsync(command, EventData(), new InterceptionResult<DbDataReader>());
         Assert.Equal("xy", command.Parameters[0].Value);
     }
 
