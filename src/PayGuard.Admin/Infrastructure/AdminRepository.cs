@@ -13,10 +13,9 @@ public class AdminRepository
     {
         _context = context;
         _logger = logger;
-    }
-
-    public async Task<IReadOnlyList<AuditLog>> GetAuditLogsAsync(
+    }    public async Task<IReadOnlyList<AuditLog>> GetAuditLogsAsync(
         int skip,
+
         int take,
         string? entityType = null,
         string? action = null,
@@ -26,6 +25,9 @@ public class AdminRepository
         string? actorType = null,
         string? search = null)
     {
+        // P2 regression guard (2201X): negative OFFSET is a Postgres-level error.
+        skip = Math.Max(skip, 0);
+
         IQueryable<AuditLog> query = _context.AuditLogs;
 
         if (!string.IsNullOrWhiteSpace(entityType))
@@ -227,6 +229,8 @@ public class AdminRepository
 
     public async Task<IReadOnlyList<ApprovalRequest>> GetPendingApprovalRequestsAsync(int skip, int take)
     {
+        // P2 regression guard (2201X): negative OFFSET is a Postgres-level error.
+        skip = Math.Max(skip, 0);
         return await _context.ApprovalRequests
             .Where(a => a.Status == ApprovalStatus.Pending)
             .OrderByDescending(a => a.CreatedAt)
@@ -304,6 +308,8 @@ public class AdminRepository
     public async Task<IReadOnlyList<SystemConfigurationHistory>> GetConfigurationHistoryAsync(
         string key, int skip, int take)
     {
+        // P2 regression guard (2201X): negative OFFSET is a Postgres-level error.
+        skip = Math.Max(skip, 0);
         return await _context.ConfigurationHistory
             .Where(h => h.Key == key)
             .OrderByDescending(h => h.ChangedAt)
@@ -345,6 +351,8 @@ public class AdminRepository
 
     public async Task<IReadOnlyList<BreakGlassAccess>> GetAllBreakGlassSessionsAsync(int skip, int take)
     {
+        // P2 regression guard (2201X): negative OFFSET is a Postgres-level error.
+        skip = Math.Max(skip, 0);
         return await _context.BreakGlassAccesses
             .OrderByDescending(b => b.CreatedAt)
             .Skip(skip)
@@ -492,6 +500,8 @@ public class AdminRepository
         DateTime? toDate = null,
         bool? fixedOnly = null)
     {
+        // P2 regression guard (2201X): negative OFFSET is a Postgres-level error.
+        skip = Math.Max(skip, 0);
         var query = ApplyErrorEventFilters(
             _context.ErrorEvents, minSeverity, source, category,
             unresolvedOnly, fromDate, toDate, fixedOnly);

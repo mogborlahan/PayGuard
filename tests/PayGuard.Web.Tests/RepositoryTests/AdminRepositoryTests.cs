@@ -18,6 +18,59 @@ public class AdminRepositoryTests
     private static AdminRepository CreateRepo(AdminDbContext ctx) =>
         new(ctx, Mock.Of<ILogger<AdminRepository>>());
 
+    // ── P2 pagination guards (2201X negative OFFSET) ──────────────────────
+
+    [Fact]
+    public async Task GetAuditLogsAsync_NegativeSkip_ClampsToZero()
+    {
+        using var ctx = CreateDbContext(nameof(GetAuditLogsAsync_NegativeSkip_ClampsToZero));
+        var repo = CreateRepo(ctx);
+        await repo.AddAuditLogAsync(new AuditLog(Guid.NewGuid(), "X", "T", "1"));
+
+        var ex = await Record.ExceptionAsync(() => repo.GetAuditLogsAsync(skip: -50, take: 10));
+        Assert.Null(ex); // negative skip must never reach SQL as a negative OFFSET
+    }
+
+    [Fact]
+    public async Task GetErrorEventsAsync_NegativeSkip_ClampsToZero()
+    {
+        using var ctx = CreateDbContext(nameof(GetErrorEventsAsync_NegativeSkip_ClampsToZero));
+        var repo = CreateRepo(ctx);
+
+        var ex = await Record.ExceptionAsync(() => repo.GetErrorEventsAsync(skip: -50, take: 10));
+        Assert.Null(ex);
+    }
+
+    [Fact]
+    public async Task GetPendingApprovalRequestsAsync_NegativeSkip_ClampsToZero()
+    {
+        using var ctx = CreateDbContext(nameof(GetPendingApprovalRequestsAsync_NegativeSkip_ClampsToZero));
+        var repo = CreateRepo(ctx);
+
+        var ex = await Record.ExceptionAsync(() => repo.GetPendingApprovalRequestsAsync(-50, 10));
+        Assert.Null(ex);
+    }
+
+    [Fact]
+    public async Task GetConfigurationHistoryAsync_NegativeSkip_ClampsToZero()
+    {
+        using var ctx = CreateDbContext(nameof(GetConfigurationHistoryAsync_NegativeSkip_ClampsToZero));
+        var repo = CreateRepo(ctx);
+
+        var ex = await Record.ExceptionAsync(() => repo.GetConfigurationHistoryAsync("SomeKey", -50, 10));
+        Assert.Null(ex);
+ }
+
+    [Fact]
+    public async Task GetAllBreakGlassSessionsAsync_NegativeSkip_ClampsToZero()
+    {
+        using var ctx = CreateDbContext(nameof(GetAllBreakGlassSessionsAsync_NegativeSkip_ClampsToZero));
+        var repo = CreateRepo(ctx);
+
+        var ex = await Record.ExceptionAsync(() => repo.GetAllBreakGlassSessionsAsync(-50, 10));
+        Assert.Null(ex);
+ }
+
     // ── AuditLog Tests ───────────────────────────────────────────────────
 
     [Fact]

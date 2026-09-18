@@ -67,7 +67,7 @@ public class NotificationService
     public async Task<Result<IReadOnlyList<NotificationResult>>> GetUserNotificationsAsync(
         Guid userId, bool unreadOnly = false, int page = 1, int pageSize = 50)
     {
-        var skip = (page - 1) * pageSize;
+        var skip = (Math.Max(page, 1) - 1) * pageSize;
         var notifications = await _repository.GetByUserAsync(userId, unreadOnly, skip, pageSize);
         return Result.Success<IReadOnlyList<NotificationResult>>(
             notifications.Select(Map).ToList());

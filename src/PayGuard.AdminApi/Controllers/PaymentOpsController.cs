@@ -32,6 +32,7 @@ public class PaymentOpsController : AdminBaseController
         [FromQuery] int pageSize = 50)
     {
         pageSize = Math.Clamp(pageSize, 1, 200);
+        var safePage = Math.Max(page, 1);
         var query = _db.PendingPaymentOperations.AsNoTracking().AsQueryable();
 
         if (!string.IsNullOrEmpty(status) && Enum.TryParse<PaymentOpStatus>(status, ignoreCase: true, out var statusEnum))
@@ -43,7 +44,7 @@ public class PaymentOpsController : AdminBaseController
         var total = await query.CountAsync();
         var items = await query
             .OrderByDescending(o => o.CreatedAt)
-            .Skip((page - 1) * pageSize)
+            .Skip((safePage - 1) * pageSize)
             .Take(pageSize)
             .Select(o => new PaymentOpDto
             {

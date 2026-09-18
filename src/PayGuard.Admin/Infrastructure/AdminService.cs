@@ -24,7 +24,7 @@ public class AdminService
         string? actorType = null,
         string? search = null)
     {
-        var skip = (page - 1) * pageSize;
+        var skip = (Math.Max(page, 1) - 1) * pageSize;
         var logs = await _repository.GetAuditLogsAsync(skip, pageSize, entityType, action, adminId, fromDate, toDate, actorType, search);
         return Result.Success<IReadOnlyList<AuditLogResult>>(
             logs.Select(l => new AuditLogResult(

@@ -73,7 +73,7 @@ public class UserSessionAdminService
         var items = await query
             .OrderBy(s => s.Status == "Active" ? 0 : 1)
             .ThenByDescending(s => s.CreatedAt)
-            .Skip((page - 1) * pageSize)
+            .Skip((Math.Max(page, 1) - 1) * pageSize)
             .Take(pageSize)
             .Select(s => new UserSessionAdminResult(
                 s.Id,

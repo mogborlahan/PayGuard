@@ -17,7 +17,7 @@
 | P1 | Audit hash-chain "integrity breach" storms | **Critical** | 20 | 09-04 → 09-14 | **✅ FIXED + RESOLVED 2026-09-18** |
 | — | *Trackability feature: `FixedAt` column added 2026-09-18 (domain + PG migration + immutable-store `fixed_at` + API `fixedAt` on both resolve endpoints + admin UI time-to-fix; P1 rows backfilled to the true fix date 09-14 13:12Z). Time-to-fix is now first-class: `FixedAt − CreatedAt`. See roadmap item 31.* |
 | — | *Dashboard widget (2026-09-18): "Time to Fix by Priority Group" on the admin dashboard (`GET /error-events/time-to-fix` → avg of FixedAt − CreatedAt per group + Fixed/Open counts; React dashboard + vanilla SPA fallback; 18 classifier tests). Groups use the durable structural subset of the classifier below — the date-anchored P3/P4 branches stay SQL-only for the one-time backlog split.* | — | — | — | **✅ SHIPPED 2026-09-18** |
-| P2 | `2201X: OFFSET must not be negative` pagination | Error | 28 | 09-04, 09-06, 09-15 | **recurring — live bug** |
+| P2 | `2201X: OFFSET must not be negative` pagination | Error | 28 | 09-04, 09-06, 09-15 | **✅ FIXED + RESOLVED 2026-09-18** |
 | P3 | 09-14 DB credential storm (28P01) + background-worker fallout | Error | ~740 | 09-13 → 09-15 (+ 09-03 stragglers) | environmental — verify & bulk-resolve |
 | P4 | 09-07 immudb stall (health checks >100 s) | Error | ~373 | 09-07 | environmental — verify & bulk-resolve |
 | P5 | Migration bootstrap races (`dispute_rulings` "already exists") | Error | 27 | 09-04 → 09-13 | code smell — idempotency fix |
@@ -64,13 +64,18 @@ WHERE NOT "IsResolved" AND "Message" LIKE '%AUDIT CHAIN INTEGRITY BREACH%';
 
 ---
 
-## P2 — `2201X: OFFSET must not be negative` (~28 × Error) — **live recurring bug**
+## P2 — `2201X: OFFSET must not be negative` (~28 × Error) — **✅ FIXED + RESOLVED (2026-09-18)**
 
 **Membership:** `"Message" LIKE '%OFFSET must not be negative%'` (Source = AdminApi; 10 on 09-04, 12 on 09-06, **6 on 09-15**)
 
-**Root cause:** the immudb query path clamps (`skip = Math.Max(skip, 0)` in `ImmuDbErrorEventStore.QueryAsync`), but the PostgreSQL fallback path / admin listing endpoints compute `skip = (page - 1) * pageSize` from unvalidated `page` (admin UI sending `page=0`). The immudb error events endpoint was hit with a negative offset repeatedly, most recently **09-15 — after the stack merge**, so this is still live.
+**Root cause:** server-side pagination computed `skip = (page − 1) × pageSize` from unvalidated `page` (e.g. a client sending `page=0`), producing negative OFFSETs. Evidence: the 28 events hit **three DbContexts** (Admin, Escrow, Identity — the Escrow rows predate that path's clamp), proving a shared server-side pattern rather than one endpoint. The immudb path already clamped (`ImmuDbErrorEventStore.QueryAsync`).
 
-**Fix:** clamp `page >= 1` server-side wherever `Skip((page - 1) * pageSize)` appears (`AdminController`, `ConsolidatedAuditService`, error-events mirror query), and add the same `Math.Max(skip, 0)` guard to the PG-mirror query path that the immudb path already has.
+**✅ Fix shipped (2026-09-18):**
+- Every remaining `(page − 1) × pageSize` site clamped: `AdminService.GetAuditLogsAsync`, `UserSessionAdminService.GetSessionsAsync` (IdentityDbContext), `PaymentOpsController.ListOperations`, `NotificationService.GetUserNotificationsAsync`.
+- Belt-and-braces `skip = Math.Max(skip, 0)` guards at the `AdminRepository` query chokepoints (audit logs, error events, approval requests, config history, break-glass sessions) so future callers cannot regress it.
+- 5 new regression tests (`*_NegativeSkip_ClampsToZero`) — 16 AdminRepository tests green.
+- Deployed to the unified stack; live probe of 8 admin list endpoints with `page=0` / negative pages → all 200, **0 new 2201X events**.
+- All 28 events resolved via `POST /error-events/{id}/resolve?fixedAt=2026-09-18T06:04:32Z` (audited, true fix date recorded — widget: P2 avg 242.8h, 28 fixed / 0 open).
 
 **Bulk-resolve after fix:**
 ```sql
