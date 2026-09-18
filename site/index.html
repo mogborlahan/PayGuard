@@ -217,16 +217,8 @@
     .nav-logo-icon {
       width: 36px;
       height: 36px;
-      background: linear-gradient(135deg, var(--indigo), var(--purple));
+      display: block;
       border-radius: 10px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-family: var(--font-display);
-      font-weight: 700;
-      font-size: 18px;
-      color: white;
-      box-shadow: var(--shadow-glow);
     }
 
     .nav-logo-text {
@@ -1645,7 +1637,7 @@
   <nav id="navbar" aria-label="Main navigation">
     <div class="nav-inner">
       <a href="#" class="nav-logo" aria-label="PayGuard Home">
-        <div class="nav-logo-icon" aria-hidden="true">P</div>
+        <img class="nav-logo-icon" src="assets/payguard-logo.svg" alt="" width="36" height="36" aria-hidden="true">
         <span class="nav-logo-text">PayGuard</span>
       </a>
 
@@ -2190,7 +2182,7 @@
       <div class="footer-grid">
         <div class="footer-brand">
           <a href="#" class="nav-logo" aria-label="PayGuard Home">
-            <div class="nav-logo-icon" style="width:32px;height:32px;font-size:16px;" aria-hidden="true">P</div>
+            <img class="nav-logo-icon" style="width:32px;height:32px;" src="assets/payguard-logo.svg" alt="" width="32" height="32" aria-hidden="true">
             <span class="nav-logo-text" style="color:var(--white);">PayGuard</span>
           </a>
           <p>Nigeria's most trusted transaction protection platform. Enabling individuals and businesses to buy and sell online with confidence, transparency, and security.</p>

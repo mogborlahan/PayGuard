@@ -36,7 +36,7 @@
     nav { position: fixed; top: 0; left: 0; right: 0; z-index: 100; padding: 16px 20px; background: rgba(255,255,255,0.92); backdrop-filter: blur(20px); border-bottom: 1px solid var(--slate-100); }
     .nav-inner { max-width: 1100px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; }
     .nav-logo { display: flex; align-items: center; gap: 10px; text-decoration: none; }
-    .nav-logo-icon { width: 36px; height: 36px; background: linear-gradient(135deg, var(--indigo), var(--purple)); border-radius: 10px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 18px; color: white; }
+    .nav-logo-icon { width: 36px; height: 36px; display: block; border-radius: 10px; }
     .nav-logo-text { font-weight: 700; font-size: 20px; color: var(--navy); }
     .nav-links { display: flex; gap: 28px; list-style: none; }
     .nav-links a { font-size: 14px; font-weight: 500; color: var(--slate-600); }
@@ -102,7 +102,7 @@
   <nav>
     <div class="nav-inner">
       <a href="/" class="nav-logo">
-        <div class="nav-logo-icon">P</div>
+        <img class="nav-logo-icon" src="assets/payguard-logo.svg" alt="" width="36" height="36">
         <span class="nav-logo-text">PayGuard</span>
       </a>
       <ul class="nav-links">
