@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # ═══════════════════════════════════════════════════════════════════════
-# PayGuard — Staging Admin Smoke Test (mustChangePassword-aware)
+# PayGuard — Admin Smoke Test (mustChangePassword-aware)
+# (named "staging" for history; works against the unified "payguard" compose
+# project — the former "payguard-staging" stack was merged into it, roadmap
+# item 29. Default admin-api port is 5002.)
 #
 # Verifies the admin surface on a staging deployment WITHOUT mutating
 # credentials:

@@ -1,5 +1,11 @@
-# This file is for LOCAL DEVELOPMENT only.
-# All infrastructure (postgres, redis, mailpit) runs inside this compose stack.
+# PayGuard — single unified Docker stack (dev + integration testing).
+# All infrastructure (postgres, redis, rabbitmq, minio, immudb, mailpit) runs
+# inside this compose project ("payguard"). The former docker-compose.staging.yml
+# project ("payguard-staging") was merged into this file — its only meaningful
+# differences (Mailpit host wiring on admin-api, E2E/mock-validation flags) live
+# here now; see roadmap §10 item 29.
+# Host-port map: web 5001 (+5105 tunnel), admin-api 5002, mailpit 8025,
+# postgres 5432, redis 6379, rabbitmq 5672, minio 9000, immudb 3322.
 
 services:
   rabbitmq:
@@ -137,6 +143,11 @@ services:
       # Dedicated audit database — must exist in immudb (created via /api/db/sqlexec,
       # see scripts/verify-immudb-audit.sh). Without it, session/open returns 500.
       - ImmuDb__Database=${IMMUDB_DATABASE:-audit_db}
+      # Email capture — service name, NOT localhost (stub mode without it).
+      # Same Mailpit as payguard-web: OTP/invite emails are inspectable at
+      # http://localhost:8025 (or via GET :8025/api/v1/messages).
+      - Mailpit__Host=mailpit
+      - Mailpit__Port=1025
       - ASTERISK__SPOOLDIRECTORY=/var/spool/asterisk/outgoing   # IVR lab: shared .call spool
       - ASTERISK__DEFAULTENDPOINT=rider-phone
     depends_on:

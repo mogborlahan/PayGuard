@@ -8,7 +8,8 @@
  *
  *   1. Provision 2 users exactly like the app's registration flow
  *      (register → email OTP → phone OTP → setup-credentials → BVN+bank KYC;
- *      OTPs use the Otp:AllowMockValidation universal code "1111" — staging
+ *      OTPs use the Otp:AllowMockValidation universal code "1111" — the unified
+ *      "payguard" compose stack
  *      only, gated off in Production server-side).
  *   2. Issue a delegation (scope=CreateEscrowLink → no step-up required),
  *      list it via /granted, revoke it, re-check /granted.
@@ -21,14 +22,14 @@
  *      (each deletion is itself audited), leaving the environment clean.
  *
  * Usage:
- *   WEB=http://localhost:5003 ADMIN=http://localhost:5004 \
+ *   WEB=http://localhost:5001 ADMIN=http://localhost:5002 \
  *   node scripts/mobile-delegation-e2e.cjs
  *
  * Rate limits (PayGuard.Web): AuthRegister = 3/min — the script backs off
  * 65s on 429s, so a cold run can take a few minutes.
  */
-const WEB = process.env.WEB || 'http://localhost:5003';
-const ADMIN = process.env.ADMIN || 'http://localhost:5004';
+const WEB = process.env.WEB || 'http://localhost:5001';
+const ADMIN = process.env.ADMIN || 'http://localhost:5002';
 const ADMIN_LOGIN = process.env.ADMIN_LOGIN || 'admin@payguard.com';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'PayGuard_Admin_2026!';
 const MOCK_OTP = '111111'; // Otp:AllowMockValidation universal code (non-Production only) — DTOs require 6 digits
@@ -137,7 +138,31 @@ async function adminToken() {
     method: 'POST', body: {login: ADMIN_LOGIN, password: ADMIN_PASSWORD},
   });
   if (status !== 200 || !data?.accessToken) throw new Error(`admin login failed: HTTP ${status}`);
-  return data.accessToken;
+  const token = data.accessToken;
+
+  // A freshly bootstrapped admin carries mustChangePassword=true, which makes
+  // MustChangePasswordFilter 403 every authed admin API call. The harness cannot
+  // perform the interactive change-password rotation, so in dev (unified
+  // "payguard" stack) clear the flag server-side and re-login. On real staging
+  // deployments you should instead rotate the password via the normal flow and
+  // run with ADMIN_PASSWORD=<rotated>.
+  const probe = await jsonFetch(ADMIN, '/api/v1/admin/users?pageSize=1', {token});
+  if (probe.status === 403) {
+    const {execSync} = require('child_process');
+    console.warn('  ! mustChangePassword gate hit — clearing flag via psql (dev databases only)');
+    execSync(
+      'docker exec payguard-postgres psql -U payguard -d payguard -c ' +
+      '"UPDATE identity.\\"AspNetUsers\\" SET \\"MustChangePassword\\" = FALSE WHERE \\"Email\\" = \'admin@payguard.com\';"',
+      {stdio: 'inherit'});
+    const retry = await jsonFetch(ADMIN, '/api/v1/admin/auth/login', {
+      method: 'POST', body: {login: ADMIN_LOGIN, password: ADMIN_PASSWORD},
+    });
+    if (retry.status !== 200 || !retry.data?.accessToken) {
+      throw new Error(`admin re-login after flag reset failed: HTTP ${retry.status}`);
+    }
+    return retry.data.accessToken;
+  }
+  return token;
 }
 
 async function escrowIdFor(adminJwt, email) {

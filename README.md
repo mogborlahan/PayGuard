@@ -205,8 +205,7 @@ PayGuard/
 ├── PayGuard.slnx                      # Monolithic solution (everything)
 ├── PayGuard.User.slnx                 # User API + shared modules + user tests
 ├── PayGuard.Admin.slnx                # Admin API + shared modules + admin tests
-├── docker-compose.yml                 # Dev infrastructure
-├── docker-compose.staging.yml         # Staging infrastructure
+├── docker-compose.yml                 # Unified stack (dev + integration testing)
 ├── docker-compose.prod.yml            # Production infrastructure
 ├── Dockerfile                         # Multi-stage build for production (User API)
 ├── Dockerfile.admin                   # Multi-stage build for Admin API

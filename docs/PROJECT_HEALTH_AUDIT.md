@@ -25,7 +25,7 @@ The local base and staging Compose definitions parse. The mobile Compose definit
 | Mobile Jest | **FAIL** | 12 suites passed, 1 failed, 1 skipped; 93 tests passed, 5 failed, 2 skipped. All failures are in `__tests__/ToastContext.test.tsx` |
 | Mobile ESLint | **FAIL** | 23 errors and 132 warnings (155 total problems) |
 | Base Docker Compose | **PASS parse** | `docker compose -f docker-compose.yml config --quiet` |
-| Staging Docker Compose | **PASS parse** | `docker compose -f docker-compose.staging.yml config --quiet` (Docker also reports the obsolete `version` attribute warning) |
+| ~~Staging Docker Compose~~ | **REMOVED** | `docker-compose.staging.yml` was merged into `docker-compose.yml` (single "payguard" project; roadmap item 29) |
 | Mobile Docker Compose | **BLOCKED** | Missing required `src/PayGuard.Mobile/.env` |
 | Production Docker Compose by itself | **FAIL parse** | `payguard-admin-api` depends on undefined service `postgres`; use the intended deployment overlay or correct the dependency definition before treating this file as standalone-valid |
 | Root Asterisk smoke Compose path | **UNVERIFIED/FAIL** | `asterisk-smoke.compose.yml` is absent at the repository root; the CI workflow references `.github/asterisk-smoke.compose.yml` instead |

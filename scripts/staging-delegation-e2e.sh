@@ -1,26 +1,30 @@
 #!/bin/bash
 # ═══════════════════════════════════════════════════════════════════════
-# PayGuard — Staging Delegation E2E (audit deep-link verification)
+# PayGuard — Delegation E2E (audit deep-link verification)
+# (named "staging" for history; now targets the unified "payguard" compose
+# project — web :5001, admin-api :5002 — after the payguard-staging merge,
+# roadmap item 29.)
 #
-# Drives the full delegation lifecycle on staging and proves the audit
+# Drives the full delegation lifecycle and proves the audit
 # contract from docs/design system/PAYGARD_DESIGN_SYSTEM_ADMIN.md §5.4/§5.5:
 #
-#   register 2 users → email+phone OTP (codes read from REDIS: staging's
-#   email adapter is misrouted and never delivers to Mailpit) →
+#   register 2 users → email+phone OTP (codes read from REDIS fallback:
+#   Mailpit delivers on this stack, but Redis still works when the email
+#   adapter is switched away from Mailpit) →
 #   setup-credentials → BVN+bank KYC for BOTH users (escrow ids are minted
 #   by the KYC flow) → create delegation (scope=2 CreateEscrowLink) →
 #   revoke → admin audit search on the delegation GUID must return the
 #   middleware transport row + CreateDelegation + RevokeDelegation.
 #
-# Prereqs: staging stack up (ports 5003 web / 5004 admin-api per
-#   docker-compose override), admin bootstrap credentials in the script
-#   body, and docker CLI access for redis/psql OTP + escrow lookups.
+# Prereqs: the payguard compose stack up (web :5001, admin-api :5002),
+#   admin bootstrap credentials in the script body, and docker CLI access
+#   for redis/psql OTP + escrow lookups.
 # Note: AuthRegister is rate-limited to 3/min — the script backs off 65s
 #   on 429s, so a cold run can take several minutes.
 # ═══════════════════════════════════════════════════════════════════════
 set -u
-WEB=http://localhost:5003
-API=http://localhost:5004
+WEB=http://localhost:5001
+API=http://localhost:5002
 TS=$(date +%H%M%S)
 PASS="E2ePass!2026x"
 NIN_DELG="77${TS}000"
@@ -29,7 +33,7 @@ EMAIL_D=e2e-delg-$TS@test.payguard.local
 EMAIL_R=e2e-delr-$TS@test.payguard.local
 PHONE_D=0809$TS$(printf %02d $((TS%90)))
 PHONE_R=0808$TS$(printf %02d $((TS%80+7)))
-RD="docker exec payguard-staging-redis redis-cli -a payguard_staging --no-auth-warning"
+RD="docker exec payguard-redis redis-cli -a payguard_dev --no-auth-warning"
 step() { echo "== $1"; }
 jpost() { curl -s -X POST "$1$2" -H "Content-Type: application/json" -d "$3"; }
 apost() { curl -s -X POST $WEB$1 -H "Authorization: Bearer $2" -H "Content-Type: application/json" -d "$3"; }
@@ -96,8 +100,8 @@ echo "delegate:";  kycuser $JWT2 "${TS}2"
 sleep 1
 
 step "5. escrow ids from DB (by email)"
-ESCROW1=$(docker exec payguard-staging-postgres psql -U payguard -d payguard -tAc "SELECT \"EscrowIdentityId\" FROM identity.\"AspNetUsers\" WHERE \"Email\"='$EMAIL_D'" 2>/dev/null | tr -d '[:space:]')
-ESCROW2=$(docker exec payguard-staging-postgres psql -U payguard -d payguard -tAc "SELECT \"EscrowIdentityId\" FROM identity.\"AspNetUsers\" WHERE \"Email\"='$EMAIL_R'" 2>/dev/null | tr -d '[:space:]')
+ESCROW1=$(docker exec payguard-postgres psql -U payguard -d payguard -tAc "SELECT \"EscrowIdentityId\" FROM identity.\"AspNetUsers\" WHERE \"Email\"='$EMAIL_D'" 2>/dev/null | tr -d '[:space:]')
+ESCROW2=$(docker exec payguard-postgres psql -U payguard -d payguard -tAc "SELECT \"EscrowIdentityId\" FROM identity.\"AspNetUsers\" WHERE \"Email\"='$EMAIL_R'" 2>/dev/null | tr -d '[:space:]')
 if [ -z "$ESCROW1" ] || [ -z "$ESCROW2" ]; then echo "FAIL escrow lookup ($ESCROW1|$ESCROW2)"; exit 1; fi
 echo "delegator escrow: $ESCROW1 | delegate escrow: $ESCROW2"
 
