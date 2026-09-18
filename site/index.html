@@ -3,25 +3,23 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PayGuard — Pay First, Without Risk | Escrow Platform Nigeria</title>
-  <meta name="description" content="Nigeria's most trusted escrow platform. Secure your transactions with verified identity, smart escrow, and instant dispute resolution. Join the waitlist." />
+  <title>PayGuard: Pay First, Without Risk | Non-Custodial Escrow for Nigeria</title>
+  <meta name="description" content="PayGuard is a non-custodial escrow coordinator for peer-to-peer commerce in Nigeria. Partner-held funds, a 13-state F# escrow engine, NIN and BVN verified identity, and time-boxed dispute resolution. Pre-launch, in active development." />
   <meta name="robots" content="index, follow" />
   <link rel="canonical" href="https://payguard-escrow.netlify.app" />
 
   <!-- Open Graph -->
-  <meta property="og:title" content="PayGuard — Pay First, Without Risk" />
-  <meta property="og:description" content="Nigeria's most trusted escrow platform. Secure your transactions with verified identity, smart escrow, and instant dispute resolution." />
+  <meta property="og:title" content="PayGuard: Pay First, Without Risk" />
+  <meta property="og:description" content="Non-custodial escrow coordination for peer-to-peer commerce in Nigeria. Partner-held funds, a 13-state F# escrow engine, and NIN/BVN verified identity. Pre-launch, in active development." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://payguard-escrow.netlify.app" />
-  <meta property="og:image" content="https://payguard-escrow.netlify.app/og-image.png" />
   <meta property="og:site_name" content="PayGuard" />
   <meta property="og:locale" content="en_NG" />
 
   <!-- Twitter Card -->
-  <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="PayGuard — Pay First, Without Risk" />
-  <meta name="twitter:description" content="Nigeria's most trusted escrow platform. Secure your transactions with verified identity, smart escrow, and instant dispute resolution." />
-  <meta name="twitter:image" content="https://payguard-escrow.netlify.app/twitter-image.png" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="PayGuard: Pay First, Without Risk" />
+  <meta name="twitter:description" content="Non-custodial escrow coordination for Nigerian peer-to-peer commerce. A 13-state F# escrow engine and NIN/BVN verified identity. Pre-launch, in active development." />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -691,10 +689,6 @@
       color: var(--slate-300);
       letter-spacing: -0.01em;
     }
-
-    .trust-bar-logos span:nth-child(1) { color: #0057B7; }
-    .trust-bar-logos span:nth-child(2) { color: var(--purple); }
-    .trust-bar-logos span:nth-child(3) { color: #FF6B35; }
 
     @media (max-width: 768px) {
       .trust-bar-inner { flex-direction: column; align-items: flex-start; }
@@ -1643,9 +1637,10 @@
 
       <ul class="nav-links">
         <li><a href="#how-it-works">How It Works</a></li>
-        <li><a href="#features">Features</a></li>
+        <li><a href="#features">Platform</a></li>
+        <li><a href="#technology">Technology</a></li>
         <li><a href="#security">Security</a></li>
-        <li><a href="#kyc">KYC</a></li>
+        <li><a href="#kyc">Identity</a></li>
         <li><a href="https://mogborlahan.netlify.app">Portfolio</a></li>
       </ul>
 
@@ -1665,9 +1660,10 @@
   <!-- Mobile Menu -->
   <div class="mobile-menu" id="mobileMenu" role="dialog" aria-modal="true" aria-label="Navigation menu">
     <a href="#how-it-works" class="mobile-link">How It Works</a>
-    <a href="#features" class="mobile-link">Features</a>
+    <a href="#features" class="mobile-link">Platform</a>
+    <a href="#technology" class="mobile-link">Technology</a>
     <a href="#security" class="mobile-link">Security</a>
-    <a href="#kyc" class="mobile-link">KYC</a>
+    <a href="#kyc" class="mobile-link">Identity</a>
     <a href="https://mogborlahan.netlify.app" class="mobile-link">Portfolio</a>
     <a href="#waitlist" class="mobile-link" style="color:var(--indigo);">Join Waitlist</a>
   </div>
@@ -1686,21 +1682,21 @@
         <div class="hero-content">
           <div class="eyebrow">
             <span class="dot" aria-hidden="true"></span>
-            Nigeria's Trusted Escrow Platform
+            Non-Custodial Escrow for Nigerian Commerce
           </div>
           <h1 id="hero-title" class="display-lg">
             Pay First,<br />
             <span class="text-gradient">Without Risk</span>
           </h1>
           <p>
-            PayGuard is the transaction protection layer for Nigerian commerce. 
-            Buyers pay with confidence, sellers get paid on delivery, and every 
-            transaction is secured by verified identity, smart escrow, and 
-            instant dispute resolution.
+            PayGuard coordinates escrow for peer-to-peer commerce in Nigeria without
+            ever holding the money itself. Funds sit in licensed partner rails, release
+            is gated by verified NIN and BVN identity, and every step runs through a
+            13-state F# escrow engine. Pre-launch and in active development.
           </p>
           <div class="hero-actions">
             <a href="#waitlist" class="btn-primary">
-              Get Early Access
+              Request Early Access
               <span class="icon-wrap" aria-hidden="true">→</span>
             </a>
             <a href="#how-it-works" class="btn-secondary">
@@ -1709,48 +1705,48 @@
           </div>
         </div>
 
-        <div class="hero-visual" aria-label="Demo transaction showing escrow timeline">
-          <div class="hero-card-demo" role="figure" aria-label="Escrow transaction example">
+        <div class="hero-visual" aria-label="Illustration of the implemented escrow state machine">
+          <div class="hero-card-demo" role="figure" aria-label="Escrow lifecycle states implemented in the F# escrow engine">
             <div class="hero-card-header">
-              <h3>Transaction #PG-7F3A2B1C</h3>
+              <h3>Escrow State Machine</h3>
               <div class="status-badge">
                 <span class="dot" aria-hidden="true"></span>
-                Secured in Escrow
+                F# Engine
               </div>
             </div>
             <div class="hero-timeline">
               <div class="timeline-item">
                 <div class="timeline-dot completed" aria-hidden="true"></div>
                 <div class="timeline-content">
-                  <h4>Payment Verified</h4>
-                  <p>&#x20A6;500,000 secured in escrow</p>
+                  <h4>Created &#8594; AwaitingFunding</h4>
+                  <p>Seller opens an escrow or shares a payment link</p>
+                </div>
+              </div>
+              <div class="timeline-item">
+                <div class="timeline-dot completed" aria-hidden="true"></div>
+                <div class="timeline-content">
+                  <h4>Funded</h4>
+                  <p>Buyer pays through the partner, who holds the funds</p>
                 </div>
               </div>
               <div class="timeline-item">
                 <div class="timeline-dot active" aria-hidden="true"></div>
                 <div class="timeline-content">
-                  <h4>Awaiting Delivery</h4>
-                  <p>Seller has 7 days to dispatch</p>
+                  <h4>InProgress &#8594; Delivered</h4>
+                  <p>Two-step PIN dispatch, then buyer confirmation</p>
                 </div>
               </div>
               <div class="timeline-item">
                 <div class="timeline-dot pending" aria-hidden="true"></div>
                 <div class="timeline-content">
-                  <h4>Inspection Window</h4>
-                  <p>48 hours to confirm satisfaction</p>
-                </div>
-              </div>
-              <div class="timeline-item">
-                <div class="timeline-dot pending" aria-hidden="true"></div>
-                <div class="timeline-content">
-                  <h4>Funds Released</h4>
-                  <p>Automatic payout to seller</p>
+                  <h4>Released</h4>
+                  <p>Payout instruction, or Refunded / Cancelled</p>
                 </div>
               </div>
             </div>
             <div class="hero-amount">
-              <span class="hero-amount-label">Protected Amount</span>
-              <span class="hero-amount-value">&#x20A6;500,000 <small>NGN</small></span>
+              <span class="hero-amount-label">Implemented in code</span>
+              <span class="hero-amount-value">13 states <small>&middot; 11 transitions</small></span>
             </div>
           </div>
         </div>
@@ -1761,15 +1757,21 @@
   <!-- ============================================
        TRUST BAR
        ============================================ -->
-  <section class="trust-bar" aria-label="Powered by">
+  <section class="trust-bar" aria-label="Integrations and infrastructure">
     <div class="container">
       <div class="trust-bar-inner">
-        <span class="trust-bar-label">Powered by</span>
+        <span class="trust-bar-label">Built on</span>
         <div class="trust-bar-logos">
           <span>Paystack</span>
           <span>Prembly</span>
-          <span>Flutterwave</span>
           <span>Africa's Talking</span>
+          <span>.NET 10</span>
+          <span>F#</span>
+          <span>PostgreSQL</span>
+          <span>Redis</span>
+          <span>RabbitMQ</span>
+          <span>SignalR</span>
+          <span>immudb</span>
         </div>
       </div>
     </div>
@@ -1783,10 +1785,10 @@
       <div class="section-header reveal">
         <div class="eyebrow">
           <span class="dot" aria-hidden="true"></span>
-          Simple 3-Step Flow
+          Escrow in Three Steps
         </div>
         <h2 id="hiw-title" class="display-md">How PayGuard Works</h2>
-        <p>From payment to payout, every transaction follows a secure, transparent path designed to protect both buyers and sellers.</p>
+        <p>PayGuard never holds your money. It coordinates a partner-held escrow and releases funds only when the buyer confirms satisfaction, or when the inspection window closes without a dispute.</p>
       </div>
 
       <div class="steps-grid">
@@ -1798,8 +1800,8 @@
             </svg>
           </div>
           <div class="step-number" aria-hidden="true">01</div>
-          <h3>Buyer Pays Into Escrow</h3>
-          <p>Buyer funds the transaction through Paystack. Funds are immediately secured in escrow — neither party can access them unilaterally.</p>
+          <h3>Seller Opens an Escrow</h3>
+          <p>The seller creates an escrow or shares a tokenised payment link. The amount, buyer and seller fees (1% each by default), and the delivery fee are snapshotted up front.</p>
         </div>
 
         <div class="step-card reveal reveal-delay-2">
@@ -1809,8 +1811,8 @@
             </svg>
           </div>
           <div class="step-number" aria-hidden="true">02</div>
-          <h3>Seller Delivers &amp; Buyer Confirms</h3>
-          <p>Seller dispatches the item. Buyer receives and confirms satisfaction during the inspection window. PIN-based delivery verification ensures secure handoff.</p>
+          <h3>Buyer Funds Through a Partner</h3>
+          <p>The buyer pays through Paystack checkout or a dedicated virtual account. The money sits in the partner's escrow ledger, and PayGuard records the hold and the release instruction.</p>
         </div>
 
         <div class="step-card reveal reveal-delay-3">
@@ -1820,8 +1822,8 @@
             </svg>
           </div>
           <div class="step-number" aria-hidden="true">03</div>
-          <h3>Funds Released to Seller</h3>
-          <p>Confirmation triggers automatic payout to the seller's bank account via Paystack Transfer API. No delays, no manual processing.</p>
+          <h3>Delivery, Confirmation, Release</h3>
+          <p>Dispatch is tracked with a two-step PIN flow over voice and DTMF. Buyer confirmation, or the auto-release window, sends the payout instruction to the seller.</p>
         </div>
       </div>
     </div>
@@ -1835,10 +1837,10 @@
       <div class="section-header reveal">
         <div class="eyebrow">
           <span class="dot" aria-hidden="true"></span>
-          Everything You Need
+          Platform Capabilities
         </div>
-        <h2 id="features-title" class="display-md">Built for Trust,<br />Engineered for Scale</h2>
-        <p>Every feature is designed to prevent fraud, resolve disputes fairly, and keep both parties protected throughout the transaction lifecycle.</p>
+        <h2 id="features-title" class="display-md">Everything Needed to<br />Make a Stranger Safe to Pay</h2>
+        <p>Each capability below is implemented in the codebase: an F# escrow engine, an F# fraud engine, partner-routed payments, multi-provider identity verification, and a two-axis trust score.</p>
       </div>
 
       <div class="features-grid">
@@ -1850,7 +1852,7 @@
             </svg>
           </div>
           <h3>Verified Identity</h3>
-          <p>Every user is verified through NIN, BVN, and face match via our Prembly integration. No anonymous actors, no fake accounts.</p>
+          <p>NIN and BVN verification with face match and liveness through Prembly. NIN and BVN are validated as exactly 11 digits, and a face match must clear an 80% confidence threshold.</p>
         </div>
 
         <div class="feature-card reveal reveal-delay-2">
@@ -1859,8 +1861,8 @@
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
             </svg>
           </div>
-          <h3>Smart Escrow Engine</h3>
-          <p>F#-powered state machine enforces every transaction transition. Funds move only when all conditions are met — no exceptions.</p>
+          <h3>Escrow State Machine</h3>
+          <p>A 13-state F# engine with 11 legal transitions. Invalid states are unrepresentable, and payout sub-states are modelled explicitly rather than hidden.</p>
         </div>
 
         <div class="feature-card reveal reveal-delay-3">
@@ -1873,8 +1875,8 @@
               <path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/>
             </svg>
           </div>
-          <h3>Fair Dispute Resolution</h3>
-          <p>Built-in dispute system with evidence management, threaded messaging, and admin review. Auto-escalation after 7 days ensures timely resolution.</p>
+          <h3>Non-Custodial by Design</h3>
+          <p>Funds stay in escrow ledgers operated by licensed partners. PayGuard records the hold and sends release, refund, and split instructions through an idempotent outbox.</p>
         </div>
 
         <div class="feature-card reveal reveal-delay-4">
@@ -1883,8 +1885,8 @@
               <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
             </svg>
           </div>
-          <h3>PIN-Based Delivery</h3>
-          <p>IVR-powered delivery confirmation replaces manual processes. Riders verify via phone call with a split PIN code — tamper-proof handoff.</p>
+          <h3>Dispute Resolution</h3>
+          <p>Self-serve evidence, threaded chat, split rulings in basis points, and fault attribution. Evidence windows run 72 hours and disputes auto-escalate after 7 days.</p>
         </div>
 
         <div class="feature-card reveal reveal-delay-5">
@@ -1894,8 +1896,8 @@
               <polyline points="12 6 12 12 16 14"/>
             </svg>
           </div>
-          <h3>Real-Time Tracking</h3>
-          <p>SignalR-powered live updates. Transaction status, delivery progress, and notifications all arrive instantly — no polling, no delays.</p>
+          <h3>Real-Time Updates</h3>
+          <p>SignalR hubs stream transaction, notification, and dispute-chat events to the web and mobile clients with no polling and no refresh delay.</p>
         </div>
 
         <div class="feature-card reveal reveal-delay-6">
@@ -1904,8 +1906,92 @@
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
             </svg>
           </div>
-          <h3>Trust Score System</h3>
-          <p>Two-axis scoring (Experience + Standing) helps you evaluate who you're transacting with. Verified history, dispute-aware, and fully transparent.</p>
+          <h3>Fraud and Trust Screening</h3>
+          <p>An F# fraud engine scores every transaction at create, fund, and release, while a two-axis trust score tracks experience and standing over time.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================
+       TECHNOLOGY
+       ============================================ -->
+  <section class="features" id="technology" aria-labelledby="technology-title">
+    <div class="container">
+      <div class="section-header reveal">
+        <div class="eyebrow">
+          <span class="dot" aria-hidden="true"></span>
+          Under the Hood
+        </div>
+        <h2 id="technology-title" class="display-md">The Stack Behind the Escrow</h2>
+        <p>PayGuard is a modular .NET monolith with two F# engines, a partner-adapter layer, and an append-only audit trail. These are the components running today.</p>
+      </div>
+
+      <div class="features-grid">
+        <div class="feature-card reveal reveal-delay-1">
+          <div class="feature-icon indigo" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#635BFF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+            </svg>
+          </div>
+          <h3>Modular Backend</h3>
+          <p>.NET 10 and ASP.NET Core, built as a modular monolith. 19 controllers and 133 endpoints serve the consumer app; 17 admin controllers and 135 endpoints power operations.</p>
+        </div>
+
+        <div class="feature-card reveal reveal-delay-2">
+          <div class="feature-icon emerald" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#10B981" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            </svg>
+          </div>
+          <h3>Two F# Engines</h3>
+          <p>The escrow lifecycle and the fraud scoring model are written in F# 10. The fraud engine returns a 0 to 100 score mapped to an action band from Allow through Block.</p>
+        </div>
+
+        <div class="feature-card reveal reveal-delay-3">
+          <div class="feature-icon amber" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#F59E0B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/>
+              <path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/>
+              <path d="M7 21h10"/>
+              <path d="M12 3v18"/>
+              <path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/>
+            </svg>
+          </div>
+          <h3>Data and Messaging</h3>
+          <p>PostgreSQL 16 across 8 schemas and 53 EF Core migrations, with Redis for sessions and locks, RabbitMQ for messaging, and MinIO for object storage.</p>
+        </div>
+
+        <div class="feature-card reveal reveal-delay-4">
+          <div class="feature-icon white" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+            </svg>
+          </div>
+          <h3>Payments and Identity Adapters</h3>
+          <p>A provider-adapter layer with Paystack as the default payment rail and Prembly for identity, plus configured adapters for VFD, SunTrust, Anchor, Providus, Mono, and Flutterwave.</p>
+        </div>
+
+        <div class="feature-card reveal reveal-delay-5">
+          <div class="feature-icon purple-bg" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#7C3AED" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"/>
+              <polyline points="12 6 12 12 16 14"/>
+            </svg>
+          </div>
+          <h3>Real-Time Clients</h3>
+          <p>A React 19 admin SPA, a React Native 0.86 and Expo 57 mobile app, and a companion web SPA, all driven by the same APIs and SignalR hubs.</p>
+        </div>
+
+        <div class="feature-card reveal reveal-delay-6">
+          <div class="feature-icon red" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#EF4444" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            </svg>
+          </div>
+          <h3>Reliability and Governance</h3>
+          <p>An idempotent payment outbox, a ledger reconciliation sweep, a SHA-256 hash-chained audit trail mirrored to immudb, and dual-control admin approvals.</p>
         </div>
       </div>
     </div>
@@ -1918,20 +2004,20 @@
     <div class="container">
       <div class="stats-grid">
         <div class="stat-item reveal reveal-delay-1">
-          <h3>114</h3>
-          <p>Backend Features Delivered</p>
+          <h3>13</h3>
+          <p>Escrow States Modelled in F#</p>
         </div>
         <div class="stat-item reveal reveal-delay-2">
-          <h3>1,000+</h3>
-          <p>Automated Tests Passing</p>
+          <h3>8</h3>
+          <p>PostgreSQL Schemas</p>
         </div>
         <div class="stat-item reveal reveal-delay-3">
-          <h3>8</h3>
-          <p>Integrated Providers</p>
+          <h3>53</h3>
+          <p>EF Core Migrations</p>
         </div>
         <div class="stat-item reveal reveal-delay-4">
-          <h3>12</h3>
-          <p>Sprints to Launch</p>
+          <h3>268</h3>
+          <p>API Endpoints Across Two Services</p>
         </div>
       </div>
     </div>
@@ -1946,38 +2032,38 @@
         <div class="security-content reveal">
           <div class="eyebrow">
             <span class="dot" aria-hidden="true"></span>
-            Enterprise-Grade Security
+            Security Architecture
           </div>
           <h2 id="security-title" class="display-md">Your Money,<br />Your Data, Protected</h2>
-          <p>Every layer of PayGuard is hardened against fraud, tampering, and unauthorized access. We built security into the architecture from day one.</p>
+          <p>Security is part of the architecture: partner-held funds, field-level encryption for PII, a tamper-evident audit chain, and tiered admin governance. PayGuard is pre-launch, so this reflects what is implemented in code today.</p>
 
           <div class="security-list">
             <div class="security-item">
               <div class="security-item-check" aria-hidden="true">✓</div>
               <div>
                 <h4>F# State Machine Enforcement</h4>
-                <p>Invalid transaction states are impossible at compile time, not just checked at runtime.</p>
+                <p>Escrow transitions are validated by an F# engine, so invalid states are unrepresentable rather than merely checked at runtime.</p>
               </div>
             </div>
             <div class="security-item">
               <div class="security-item-check" aria-hidden="true">✓</div>
               <div>
-                <h4>Single Device Session Lock</h4>
-                <p>One active session per user with instant revocation. Stolen tokens are detected and killed within milliseconds.</p>
+                <h4>Single Active Session</h4>
+                <p>One active session per user with rotating, single-use refresh tokens. Reuse of a refresh token revokes the whole token family.</p>
               </div>
             </div>
             <div class="security-item">
               <div class="security-item-check" aria-hidden="true">✓</div>
               <div>
-                <h4>Append-Only Audit Trail</h4>
-                <p>Immutable, hash-chained audit logs. Every event is recorded and tamper-evident — even database admins cannot alter history.</p>
+                <h4>Hash-Chained Audit Trail</h4>
+                <p>Admin and user actions are appended to a SHA-256 hash chain, verified on a schedule and mirrored to immudb. Append-only is enforced at the database grant level.</p>
               </div>
             </div>
             <div class="security-item">
               <div class="security-item-check" aria-hidden="true">✓</div>
               <div>
                 <h4>Step-Up Authentication</h4>
-                <p>Fund releases and payout changes require fresh OTP verification, even for logged-in sessions.</p>
+                <p>Sensitive operations such as releasing funds and managing virtual accounts require fresh OTP verification, even inside a logged-in session.</p>
               </div>
             </div>
           </div>
@@ -1986,23 +2072,23 @@
         <div class="security-visual reveal reveal-delay-2">
           <div class="security-badge">
             <div class="security-badge-icon" aria-hidden="true" role="img" aria-label="lock">&#x1f510;</div>
-            <h4>End-to-End Encryption</h4>
-            <p>TLS + field-level encryption for all PII</p>
+            <h4>AES-256-GCM Field Encryption</h4>
+            <p>NIN and bank details encrypted when the PII key is configured</p>
           </div>
           <div class="security-badge">
             <div class="security-badge-icon" aria-hidden="true" role="img" aria-label="shield">&#x1f6e1;</div>
             <h4>Rate Limited</h4>
-            <p>6 policies protecting every endpoint</p>
+            <p>Per-route policies on auth, webhooks, payment links, and more</p>
           </div>
           <div class="security-badge">
             <div class="security-badge-icon" aria-hidden="true" role="img" aria-label="magnifying glass">&#x1f50d;</div>
-            <h4>Real-Time Fraud Detection</h4>
-            <p>F# risk engine analyzes transaction patterns</p>
+            <h4>Fraud Detection in the Escrow Flow</h4>
+            <p>F# risk engine evaluated at create, fund, and release</p>
           </div>
           <div class="security-badge">
             <div class="security-badge-icon" aria-hidden="true" role="img" aria-label="checkmark">&#x2714;</div>
-            <h4>NIN/BVN Verified</h4>
-            <p>Every user identity is verified through Prembly</p>
+            <h4>Maker-Checker Governance</h4>
+            <p>Sensitive config changes need a second SuperAdmin approval</p>
           </div>
         </div>
       </div>
@@ -2018,31 +2104,31 @@
         <div class="kyc-content reveal">
           <div class="eyebrow">
             <span class="dot" aria-hidden="true"></span>
-            Verified Identity, Verified Trust
+            Identity and Trust
           </div>
           <h2 id="kyc-title" class="display-md">Know Who You're Trading With</h2>
-          <p>Every user builds a verified identity through our multi-layered KYC system. Trust scores give you instant confidence before any transaction.</p>
+          <p>Before anyone can transact, PayGuard verifies NIN and BVN through Prembly, checks each is exactly 11 digits, and requires a face match with liveness. Trust is tracked on two separate axes: experience and standing.</p>
 
           <div class="kyc-steps">
             <div class="kyc-step">
               <div class="kyc-step-icon purple" aria-hidden="true">&#x1f4c4;</div>
               <div class="kyc-step-text">
                 <h4>NIN Verification</h4>
-                <p>+20 trust points — National Identity Number verified via Prembly</p>
+                <p>National Identity Number checked against Prembly and validated as exactly 11 digits.</p>
               </div>
             </div>
             <div class="kyc-step">
               <div class="kyc-step-icon green" aria-hidden="true">&#x1f3e6;</div>
               <div class="kyc-step-text">
-                <h4>BVN Verification</h4>
-                <p>+50 trust points — Bank Verification Number with face match</p>
+                <h4>BVN Verification and Bank Link</h4>
+                <p>Bank Verification Number verified, then a payout bank account (10-digit account number) is linked and an Escrow ID is minted.</p>
               </div>
             </div>
             <div class="kyc-step">
               <div class="kyc-step-icon amber-icon" aria-hidden="true">&#x1f4f8;</div>
               <div class="kyc-step-text">
-                <h4>Face Match &amp; Liveness</h4>
-                <p>+20 trust points — Biometric verification ensures real identity</p>
+                <h4>Face Match and Liveness</h4>
+                <p>A face match must clear an 80% confidence threshold, with liveness checks to block spoofed photos.</p>
               </div>
             </div>
           </div>
@@ -2050,37 +2136,37 @@
 
         <div class="kyc-score-card reveal reveal-delay-2">
           <div class="kyc-score-header">
-            <h3>Trust Score Breakdown</h3>
-            <span class="kyc-total">100</span>
+            <h3>Verification Requirements</h3>
+            <span class="kyc-total">KYC</span>
           </div>
           <div class="kyc-score-bars">
             <div class="kyc-bar-item">
-              <span class="kyc-bar-label">BVN</span>
-              <div class="kyc-bar-track">
-                <div class="kyc-bar-fill emerald" style="width: 50%;"></div>
-              </div>
-              <span class="kyc-bar-value">50</span>
-            </div>
-            <div class="kyc-bar-item">
               <span class="kyc-bar-label">NIN</span>
               <div class="kyc-bar-track">
-                <div class="kyc-bar-fill amber" style="width: 20%;"></div>
+                <div class="kyc-bar-fill amber" style="width: 100%;"></div>
               </div>
-              <span class="kyc-bar-value">20</span>
+              <span class="kyc-bar-value">11 digits</span>
             </div>
             <div class="kyc-bar-item">
-              <span class="kyc-bar-label">Face Match</span>
+              <span class="kyc-bar-label">BVN</span>
               <div class="kyc-bar-track">
-                <div class="kyc-bar-fill indigo" style="width: 20%;"></div>
+                <div class="kyc-bar-fill emerald" style="width: 100%;"></div>
               </div>
-              <span class="kyc-bar-value">20</span>
+              <span class="kyc-bar-value">11 digits</span>
             </div>
             <div class="kyc-bar-item">
-              <span class="kyc-bar-label">Phone</span>
+              <span class="kyc-bar-label">Face</span>
               <div class="kyc-bar-track">
-                <div class="kyc-bar-fill indigo" style="width: 10%;"></div>
+                <div class="kyc-bar-fill indigo" style="width: 80%;"></div>
               </div>
-              <span class="kyc-bar-value">10</span>
+              <span class="kyc-bar-value">80%</span>
+            </div>
+            <div class="kyc-bar-item">
+              <span class="kyc-bar-label">Bank</span>
+              <div class="kyc-bar-track">
+                <div class="kyc-bar-fill indigo" style="width: 100%;"></div>
+              </div>
+              <span class="kyc-bar-value">10 digits</span>
             </div>
           </div>
         </div>
@@ -2096,10 +2182,10 @@
       <div class="section-header reveal">
         <div class="eyebrow" style="background: rgba(99, 91, 255, 0.15); color: var(--indigo-light);">
           <span class="dot" style="background: var(--indigo-light);"></span>
-          Limited Early Access
+          Pre-Launch Waitlist
         </div>
         <h2 id="waitlist-title" class="display-md">Get Early Access to PayGuard</h2>
-        <p>Be among the first to experience Nigeria's most secure transaction platform. Join the waitlist and we'll notify you the moment we launch.</p>
+        <p>PayGuard is still in development. Join the waitlist and you'll be contacted directly when early access opens, starting with a small group of buyers and sellers.</p>
       </div>
 
       <div class="waitlist-form-wrap reveal reveal-delay-2">
@@ -2153,21 +2239,21 @@
         <div class="waitlist-success" id="waitlistSuccess" role="status">
           <div class="waitlist-success-icon" aria-hidden="true">✓</div>
           <h3 class="display-sm">You're on the List!</h3>
-          <p>Thank you for joining the PayGuard waitlist. We'll notify you as soon as we launch — and you'll get priority access as an early adopter.</p>
+          <p>Thank you for joining the PayGuard waitlist. You'll be contacted directly when early access opens.</p>
         </div>
 
         <div class="waitlist-count reveal reveal-delay-3">
           <div class="waitlist-count-item">
-            <h4>500+</h4>
-            <p>Early Signups</p>
+            <h4>1% + 1%</h4>
+            <p>Buyer and Seller Fees</p>
           </div>
           <div class="waitlist-count-item">
-            <h4>Q4 2026</h4>
-            <p>Expected Launch</p>
+            <h4>14 days</h4>
+            <p>Auto-Release Window</p>
           </div>
           <div class="waitlist-count-item">
-            <h4>Free Tier</h4>
-            <p>Available at Launch</p>
+            <h4>72 hours</h4>
+            <p>Dispute Evidence Window</p>
           </div>
         </div>
       </div>
@@ -2185,14 +2271,15 @@
             <img class="nav-logo-icon" style="width:32px;height:32px;" src="assets/payguard-logo.svg" alt="" width="32" height="32" aria-hidden="true">
             <span class="nav-logo-text" style="color:var(--white);">PayGuard</span>
           </a>
-          <p>Nigeria's most trusted transaction protection platform. Enabling individuals and businesses to buy and sell online with confidence, transparency, and security.</p>
+          <p>Non-custodial escrow for Nigerian commerce. PayGuard coordinates partner-held funds and verified identity so strangers can transact with confidence. Pre-launch and in active development.</p>
         </div>
         <div class="footer-col">
           <h4>Product</h4>
           <a href="#how-it-works">How It Works</a>
-          <a href="#features">Features</a>
+          <a href="#features">Platform</a>
+          <a href="#technology">Technology</a>
           <a href="#security">Security</a>
-          <a href="#kyc">KYC &amp; Trust</a>
+          <a href="#kyc">Identity</a>
         </div>
         <div class="footer-col">
           <h4>Company</h4>

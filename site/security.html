@@ -3,8 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Security — PayGuard | How We Protect Your Money & Data</title>
-  <meta name="description" content="PayGuard's security architecture: end-to-end encryption, verified identity, F# state machine enforcement, real-time fraud detection, and regulatory compliance." />
+  <title>Security | PayGuard - How Your Money and Data Are Protected</title>
+  <meta name="description" content="PayGuard security architecture: non-custodial partner-held funds, AES-256-GCM PII encryption, a SHA-256 hash-chained audit trail, refresh-token rotation, and tiered admin governance. Pre-launch, reflecting what is implemented in code today." />
+  <link rel="canonical" href="https://payguard-escrow.netlify.app/security.html" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -45,7 +46,7 @@
     /* Hero */
     .hero { padding-top: 120px; padding-bottom: 60px; background: linear-gradient(180deg, var(--navy) 0%, #0D2E5C 100%); color: white; text-align: center; }
     .hero h1 { color: white; font-size: clamp(2rem, 5vw, 3.5rem); margin-bottom: 16px; }
-    .hero p { color: var(--slate-300); font-size: 1.1rem; max-width: 600px; margin: 0 auto; }
+    .hero p { color: var(--slate-300); font-size: 1.1rem; max-width: 640px; margin: 0 auto; }
     .eyebrow { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; color: var(--indigo-light); background: rgba(99,91,255,0.15); padding: 6px 14px; border-radius: var(--radius-full); margin-bottom: 16px; }
 
     /* Cards */
@@ -64,7 +65,7 @@
     /* Stats */
     .stats-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; background: white; border-radius: var(--radius-lg); padding: 40px; border: 1px solid var(--slate-100); margin: 40px 0; }
     .stat { text-align: center; }
-    .stat h3 { font-size: 2rem; background: linear-gradient(135deg, var(--indigo), var(--purple)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+    .stat h3 { font-size: 1.6rem; background: linear-gradient(135deg, var(--indigo), var(--purple)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
     .stat p { font-size: 13px; color: var(--slate-500); }
 
     /* Table */
@@ -107,9 +108,10 @@
       </a>
       <ul class="nav-links">
         <li><a href="/#how-it-works">How It Works</a></li>
-        <li><a href="/#features">Features</a></li>
+        <li><a href="/#features">Platform</a></li>
+        <li><a href="/#technology">Technology</a></li>
         <li><a href="/security.html">Security</a></li>
-        <li><a href="/#kyc">KYC</a></li>
+        <li><a href="/#kyc">Identity</a></li>
         <li><a href="/#waitlist">Join Waitlist</a></li>
       </ul>
     </div>
@@ -119,241 +121,241 @@
   <section class="hero">
     <div class="container">
       <div class="eyebrow"><span style="width:5px;height:5px;border-radius:50%;background:var(--indigo-light);display:inline-block;"></span> Security Architecture</div>
-      <h1>How We Protect Your<br/>Money & Data</h1>
-      <p>PayGuard is built on a 13-layer security architecture. Every transaction, every piece of data, and every API request is hardened against fraud and unauthorized access.</p>
+      <h1>How Your Money and Data<br/>Are Protected</h1>
+      <p>PayGuard is pre-launch and in active development. This page describes the security controls that are implemented in the codebase today, and the few that are still on the roadmap.</p>
     </div>
   </section>
 
-  <!-- Audit Stats -->
+  <!-- Stats -->
   <section style="padding-top:0;">
     <div class="container">
       <div class="stats-bar">
-        <div class="stat"><h3>13</h3><p>Security Audit Layers</p></div>
-        <div class="stat"><h3>0</h3><p>Critical Vulnerabilities</p></div>
-        <div class="stat"><h3>8.6/10</h3><p>Overall Security Score</p></div>
-        <div class="stat"><h3>1,004</h3><p>Automated Tests Passing</p></div>
+        <div class="stat"><h3>AES-256-GCM</h3><p>PII Field Encryption</p></div>
+        <div class="stat"><h3>SHA-256</h3><p>Hash-Chained Audit Trail</p></div>
+        <div class="stat"><h3>60 min</h3><p>Access Token Lifetime</p></div>
+        <div class="stat"><h3>5 / 15 min</h3><p>Lockout After Failed Logins</p></div>
       </div>
     </div>
   </section>
 
-  <!-- 13-Layer Architecture -->
+  <!-- Security layers -->
   <section style="background:white;">
     <div class="container">
-      <h2 style="text-align:center;margin-bottom:12px;">13-Layer Security Architecture</h2>
-      <p style="text-align:center;color:var(--slate-500);max-width:600px;margin:0 auto 48px;">Every layer is independently audited and tested. No single point of failure.</p>
+      <h2 style="text-align:center;margin-bottom:12px;">Defence in Depth</h2>
+      <p style="text-align:center;color:var(--slate-500);max-width:640px;margin:0 auto 48px;">Thirteen control areas, from the transport edge down to business logic. Each one reflects a real implementation, not an aspiration.</p>
 
       <div class="card-grid">
         <div class="card">
           <div class="card-icon indigo">&#x1f310;</div>
-          <h3>1. Network & Transport</h3>
-          <p>TLS 1.3 enforced on all connections. HSTS headers prevent downgrade attacks. Certificate pinning on mobile. No plaintext traffic.</p>
+          <h3>1. Network and Transport</h3>
+          <p>TLS is enforced on all external calls and on the platform edge. HSTS headers and mobile certificate pinning are tracked as planned hardening, not yet enabled.</p>
         </div>
         <div class="card">
           <div class="card-icon emerald">&#x1f511;</div>
           <h3>2. Authentication</h3>
-          <p>JWT with cryptographic signing, refresh token rotation, reuse detection, and single-session enforcement. 12-character password policy with complexity requirements.</p>
+          <p>JWTs with a 60-minute access lifetime and 7-day single-use refresh tokens. Refresh reuse revokes the token family. One active session per user, and 5 failed logins trigger a 15-minute lockout tracked in Redis.</p>
         </div>
         <div class="card">
           <div class="card-icon amber">&#x1f6e1;</div>
           <h3>3. Authorization</h3>
-          <p>Role-based access control with 7 distinct policies. Step-up authentication for high-risk operations. Buyer-locked payment links.</p>
+          <p>Role-based access control with step-up OTP for high-risk operations, tokenised single-buyer payment links, tiered maker-checker approval, break-glass access that auto-expires, and a platform lockdown mode.</p>
         </div>
         <div class="card">
           <div class="card-icon red">&#x1f6a7;</div>
           <h3>4. Input Validation</h3>
-          <p>Global XSS sanitization on all inputs. Parameterized SQL queries throughout (no string concatenation). Regex validation on all user-facing fields.</p>
+          <p>Global sanitisation of user input, parameterised queries through EF Core with no string concatenation, and explicit validation on all user-facing fields.</p>
         </div>
         <div class="card">
           <div class="card-icon purple">&#x1f510;</div>
           <h3>5. Cryptography</h3>
-          <p>Hardware-backed random number generation for all secrets. HMAC-SHA256 for webhook verification. SHA-256 for token hashing. No custom crypto.</p>
+          <p>AES-256-GCM for PII fields, HMAC-SHA256 for webhook verification, and SHA-256 for token hashing and the audit hash chain. No custom cryptography.</p>
         </div>
         <div class="card">
           <div class="card-icon indigo">&#x1f4be;</div>
           <h3>6. Data at Rest</h3>
-          <p>Database encrypted at disk level (Supabase TDE). Passwords hashed with PBKDF2 (600K iterations). Sensitive configs encrypted in admin system.</p>
+          <p>PostgreSQL 16 with EF Core across 8 schemas and 53 migrations. Passwords are hashed with the ASP.NET Core Identity password hasher, and NIN and bank details are encrypted with AES-256-GCM when the PII key is configured.</p>
         </div>
         <div class="card">
           <div class="card-icon emerald">&#x1f4e6;</div>
           <h3>7. Data in Transit</h3>
-          <p>All external API calls use HTTPS. Database connections use SSL VerifyFull. Redis and RabbitMQ connections encrypted.</p>
+          <p>External provider calls use HTTPS, database connections use SSL, and Redis and RabbitMQ connections are configured with transport encryption.</p>
         </div>
         <div class="card">
           <div class="card-icon amber">&#x1f680;</div>
           <h3>8. API Security</h3>
-          <p>Sliding-window rate limiting on every endpoint. Request size limits. CORS fail-closed policy. Webhook signature verification.</p>
+          <p>Per-route sliding-window rate limiting on auth, webhooks, payment links, and other sensitive endpoints. Request size limits, a fail-closed CORS policy, and HMAC webhook verification.</p>
         </div>
         <div class="card">
           <div class="card-icon red">&#x1f3d7;</div>
           <h3>9. Infrastructure</h3>
-          <p>Non-root Docker containers. Secrets in environment variables (not code). Network isolation between services. Minimal base images.</p>
+          <p>Containerised services built from minimal base images, secrets supplied through configuration and environment rather than committed to code, and network isolation between services.</p>
         </div>
         <div class="card">
           <div class="card-icon purple">&#x1f4cb;</div>
-          <h3>10. Logging & Monitoring</h3>
-          <p>Structured logging with correlation IDs. Sensitive data scrubbed from logs. Error trend analysis. Audit trail on every mutation.</p>
+          <h3>10. Logging and Monitoring</h3>
+          <p>Structured logging with Serilog and correlation IDs, PII scrubbing, OpenTelemetry traces, and a hash-chained audit trail on every sensitive mutation.</p>
         </div>
         <div class="card">
           <div class="card-icon indigo">&#x1f3af;</div>
           <h3>11. Business Logic</h3>
-          <p>F# state machine prevents invalid transaction states at compile time. Distributed locks prevent double-spend. Fraud scoring on fund/release.</p>
+          <p>An F# escrow engine where invalid transitions are unrepresentable, distributed locks that prevent double-spend, and an F# fraud score evaluated at create, fund, and release.</p>
         </div>
         <div class="card">
           <div class="card-icon emerald">&#x1f4f1;</div>
           <h3>12. Mobile Security</h3>
-          <p>Tokens stored in hardware-backed secure enclave (Keychain/EncryptedSharedPreferences). Session timeout. Secure API communication.</p>
+          <p>The React Native client stores tokens in platform-backed secure storage, applies session timeouts, and talks to the API over TLS only.</p>
         </div>
         <div class="card">
           <div class="card-icon amber">&#x2696;</div>
-          <h3>13. Compliance & Governance</h3>
-          <p>CBN Tier 3 volume limits. NDPR consent tracking. Config change governance with maker-checker approval. Break-glass emergency access with audit trail.</p>
+          <h3>13. Governance</h3>
+          <p>Maker-checker approval for sensitive configuration, audited break-glass emergency access with automatic expiry, and a lockdown switch that halts new escrows and disbursements.</p>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- Detailed Audit Results -->
+  <!-- Controls status -->
   <section>
     <div class="container">
-      <h2 style="text-align:center;margin-bottom:12px;">Security Audit Results</h2>
-      <p style="text-align:center;color:var(--slate-500);max-width:600px;margin:0 auto 40px;">Full results from our 13-layer code-level security audit (August 2026).</p>
+      <h2 style="text-align:center;margin-bottom:12px;">Controls Implemented</h2>
+      <p style="text-align:center;color:var(--slate-500);max-width:640px;margin:0 auto 40px;">An honest status view as of this build. Implemented means it is present in the codebase and covered by tests; planned means it is not advertised as protection yet.</p>
 
       <table class="audit-table">
         <thead>
-          <tr><th>Layer</th><th>Score</th><th>Critical</th><th>High</th><th>Medium</th><th>Low</th></tr>
+          <tr><th>Control</th><th>Status</th><th>Notes</th></tr>
         </thead>
         <tbody>
-          <tr><td>1. Network & Transport</td><td><span class="badge pass">8/10</span></td><td>0</td><td>0</td><td>2</td><td>0</td></tr>
-          <tr><td>2. Authentication</td><td><span class="badge pass">10/10</span></td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
-          <tr><td>3. Authorization</td><td><span class="badge pass">10/10</span></td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
-          <tr><td>4. Input Validation</td><td><span class="badge pass">10/10</span></td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
-          <tr><td>5. Cryptography</td><td><span class="badge pass">9/10</span></td><td>0</td><td>0</td><td>1</td><td>0</td></tr>
-          <tr><td>6. Data at Rest</td><td><span class="badge warn">7/10</span></td><td>0</td><td>0</td><td>2</td><td>1</td></tr>
-          <tr><td>7. Data in Transit</td><td><span class="badge pass">9/10</span></td><td>0</td><td>0</td><td>1</td><td>0</td></tr>
-          <tr><td>8. API Security</td><td><span class="badge pass">9/10</span></td><td>0</td><td>0</td><td>1</td><td>0</td></tr>
-          <tr><td>9. Infrastructure</td><td><span class="badge pass">8/10</span></td><td>0</td><td>0</td><td>2</td><td>1</td></tr>
-          <tr><td>10. Logging</td><td><span class="badge pass">8/10</span></td><td>0</td><td>0</td><td>2</td><td>0</td></tr>
-          <tr><td>11. Business Logic</td><td><span class="badge pass">10/10</span></td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
-          <tr><td>12. Mobile Security</td><td><span class="badge warn">6/10</span></td><td>0</td><td>0</td><td>4</td><td>0</td></tr>
-          <tr><td>13. Compliance</td><td><span class="badge warn">7/10</span></td><td>0</td><td>0</td><td>2</td><td>1</td></tr>
-          <tr style="font-weight:700;background:var(--slate-50);"><td>Overall</td><td><span class="badge pass">8.6/10</span></td><td>0</td><td>0</td><td>17</td><td>3</td></tr>
+          <tr><td>PII field encryption</td><td><span class="badge pass">Implemented</span></td><td>AES-256-GCM, applied when the PII key is configured</td></tr>
+          <tr><td>Audit hash chain</td><td><span class="badge pass">Implemented</span></td><td>SHA-256 chain, mirrored to immudb, verified on a schedule</td></tr>
+          <tr><td>Refresh token rotation</td><td><span class="badge pass">Implemented</span></td><td>Single-use tokens with reuse detection</td></tr>
+          <tr><td>Single active session</td><td><span class="badge pass">Implemented</span></td><td>New sign-in revokes prior sessions</td></tr>
+          <tr><td>Account lockout</td><td><span class="badge pass">Implemented</span></td><td>5 failed attempts, 15-minute window, tracked in Redis</td></tr>
+          <tr><td>Step-up authentication</td><td><span class="badge pass">Implemented</span></td><td>Fresh OTP for releases and virtual account changes</td></tr>
+          <tr><td>Maker-checker approvals</td><td><span class="badge pass">Implemented</span></td><td>Tiered approval for sensitive configuration</td></tr>
+          <tr><td>Rate limiting</td><td><span class="badge pass">Implemented</span></td><td>Per-route sliding window on sensitive endpoints</td></tr>
+          <tr><td>Webhook HMAC verification</td><td><span class="badge pass">Implemented</span></td><td>Signatures checked before processing</td></tr>
+          <tr><td>Fraud scoring</td><td><span class="badge pass">Implemented</span></td><td>F# engine scoring 0 to 100 at create, fund, and release</td></tr>
+          <tr><td>Multi-factor authentication</td><td><span class="badge warn">Planned</span></td><td>Not yet available for general user accounts</td></tr>
+          <tr><td>HSTS headers</td><td><span class="badge warn">Planned</span></td><td>Transport hardening for the public edge</td></tr>
+          <tr><td>Certificate pinning</td><td><span class="badge warn">Planned</span></td><td>Mobile transport hardening</td></tr>
+          <tr><td>Delivery PIN hashing</td><td><span class="badge warn">In progress</span></td><td>PIN halves are currently stored in plaintext</td></tr>
         </tbody>
       </table>
     </div>
   </section>
 
-  <!-- How Your Data Is Protected -->
+  <!-- How your data is protected -->
   <section style="background:white;">
     <div class="container">
       <h2 style="text-align:center;margin-bottom:12px;">How Your Data Is Protected</h2>
-      <p style="text-align:center;color:var(--slate-500);max-width:600px;margin:0 auto 48px;">From the moment you sign up to every transaction you make.</p>
+      <p style="text-align:center;color:var(--slate-500);max-width:640px;margin:0 auto 48px;">From the moment you sign up to every transaction you make.</p>
 
       <div class="card-grid" style="grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));">
         <div class="card">
           <h3>&#x1f512; Passwords</h3>
-          <p>Hashed with PBKDF2 (600,000 iterations) using ASP.NET Identity v3 format. Never stored in plaintext. Minimum 12 characters with uppercase, lowercase, digit, and special character.</p>
+          <p>Hashed with the ASP.NET Core Identity password hasher using PBKDF2. Never stored in plaintext and never logged.</p>
         </div>
         <div class="card">
-          <h3>&#x1f4c4; KYC Documents</h3>
-          <p>NIN, BVN, and face-match data verified through Prembly and stored encrypted at rest via Supabase Storage. Bank account numbers masked on all API responses.</p>
+          <h3>&#x1f4c4; KYC Data</h3>
+          <p>NIN and BVN are verified through Prembly, validated as exactly 11 digits, and stored as AES-256-GCM encrypted fields. Bank account numbers are masked in API responses.</p>
         </div>
         <div class="card">
           <h3>&#x1f4b3; Financial Data</h3>
-          <p>Transaction amounts and payment references encrypted in transit (TLS 1.3) and at rest (database TDE). Settlement references stored as opaque tokens, never raw card data.</p>
+          <p>Transaction amounts move over TLS in transit. Card details never reach PayGuard: Paystack handles card processing, so there is no cardholder data in our systems.</p>
         </div>
         <div class="card">
           <h3>&#x1f510; Authentication Tokens</h3>
-          <p>JWT access tokens expire in 60 minutes. Refresh tokens are single-use with rotation. All tokens stored in hardware-backed secure storage on mobile devices.</p>
+          <p>JWTs signed by the API, expiring in 60 minutes. Refresh tokens are single-use with rotation, and the mobile client stores them in platform-backed secure storage.</p>
         </div>
         <div class="card">
           <h3>&#x1f4dd; Audit Logs</h3>
-          <p>Every system mutation is recorded in an append-only audit trail with correlation IDs. Admin configuration changes require maker-checker approval from two SuperAdmins.</p>
+          <p>Every sensitive mutation is appended to a SHA-256 hash chain mirrored to immudb. Admin configuration changes require a second SuperAdmin approval.</p>
         </div>
         <div class="card">
           <h3>&#x1f6e1; API Communication</h3>
-          <p>All API requests authenticated with JWT bearer tokens. Webhook callbacks verified via HMAC-SHA256 signature. Rate limiting prevents abuse.</p>
+          <p>API requests are authenticated with bearer tokens, provider webhooks are verified with HMAC-SHA256 signatures, and per-route rate limits absorb abuse.</p>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- Compliance -->
+  <!-- Compliance and posture -->
   <section>
     <div class="container">
-      <h2 style="text-align:center;margin-bottom:12px;">Regulatory Compliance</h2>
-      <p style="text-align:center;color:var(--slate-500);max-width:600px;margin:0 auto 48px;">Built to meet Nigerian financial and data protection regulations.</p>
+      <h2 style="text-align:center;margin-bottom:12px;">Regulatory Posture</h2>
+      <p style="text-align:center;color:var(--slate-500);max-width:640px;margin:0 auto 48px;">PayGuard is not a licensed financial institution and does not hold customer funds. It is designed to work through regulated partners.</p>
 
       <div class="compliance-grid">
         <div class="compliance-card">
           <div class="icon">&#x1f1f3;&#x1f1ec;</div>
-          <h4>NDPR Compliant</h4>
-          <p>Nigeria Data Protection Regulation — consent tracking, data minimization, right to erasure</p>
+          <h4>NDPR-Aware</h4>
+          <p>Data handled on NDPR principles: only what is needed for verification and settlement is collected, and PII is encrypted at rest</p>
         </div>
         <div class="compliance-card">
           <div class="icon">&#x1f3e6;</div>
-          <h4>CBN Tier 3</h4>
-          <p>Central Bank of Nigeria — transaction limits, KYC requirements, volume caps for unverified sellers</p>
+          <h4>Non-Custodial</h4>
+          <p>Customer funds sit in partner-held escrow ledgers. PayGuard issues instructions but never takes custody</p>
+        </div>
+        <div class="compliance-card">
+          <div class="icon">&#x1f4b3;</div>
+          <h4>No Card Data</h4>
+          <p>Card processing is delegated to Paystack, so no cardholder data is stored or transmitted by PayGuard</p>
         </div>
         <div class="compliance-card">
           <div class="icon">&#x1f4ca;</div>
-          <h4>AML/KYC</h4>
-          <p>Anti-Money Laundering — NIN/BVN verification, fraud scoring, suspicious activity monitoring</p>
+          <h4>AML/KYC Controls</h4>
+          <p>NIN and BVN verification, face match with liveness, and fraud scoring on every transaction stage</p>
         </div>
         <div class="compliance-card">
           <div class="icon">&#x1f510;</div>
-          <h4>PCI DSS Aligned</h4>
-          <p>Payment Card Industry — no card data stored, Paystack handles all card processing</p>
+          <h4>Tamper-Evident Audit</h4>
+          <p>SHA-256 hash-chained logs mirrored to immudb, with append-only enforced at the database grant level</p>
         </div>
         <div class="compliance-card">
           <div class="icon">&#x2696;</div>
-          <h4>Escrow Act</h4>
-          <p>Nigerian Escrow Act — funds held in trust, automatic release, dispute resolution</p>
-        </div>
-        <div class="compliance-card">
-          <div class="icon">&#x1f4dd;</div>
-          <h4>Audit Trail</h4>
-          <p>Immutable, hash-chained audit logs — every transaction and admin action is recorded</p>
+          <h4>Not Yet Externally Audited</h4>
+          <p>PayGuard is pre-launch. An independent security review is planned before public launch</p>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- Security Features -->
+  <!-- Security features -->
   <section style="background:white;">
     <div class="container">
-      <h2 style="text-align:center;margin-bottom:12px;">Security Features</h2>
-      <p style="text-align:center;color:var(--slate-500);max-width:600px;margin:0 auto 48px;">Built-in protections that work automatically.</p>
+      <h2 style="text-align:center;margin-bottom:12px;">Built-In Protections</h2>
+      <p style="text-align:center;color:var(--slate-500);max-width:640px;margin:0 auto 48px;">Controls that work automatically once a transaction is live.</p>
 
       <div class="card-grid" style="grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));">
         <div class="card">
           <div class="card-icon indigo">&#x1f3af;</div>
           <h3>Fraud Detection</h3>
-          <p>Real-time risk scoring analyzes transaction patterns, velocity, and amounts. High-risk transactions are automatically flagged for admin review.</p>
+          <p>An F# engine scores each transaction from 0 to 100 at create, fund, and release, mapping the score to an action band from allow through block.</p>
         </div>
         <div class="card">
           <div class="card-icon emerald">&#x26d4;</div>
-          <h3>Kill Switch</h3>
-          <p>Emergency shutdown capability halts all new escrows and disbursements with a single admin action. Activated during security incidents.</p>
+          <h3>Lockdown Mode</h3>
+          <p>An admin action that halts new escrows and disbursements during an incident. The action itself is recorded on the audit chain.</p>
         </div>
         <div class="card">
           <div class="card-icon amber">&#x1f504;</div>
           <h3>Break-Glass Access</h3>
-          <p>Time-limited emergency access bypasses normal controls. All activations are audited, notified to all SuperAdmins, and auto-expire.</p>
+          <p>Time-limited emergency access that bypasses normal controls. Every activation is audited, notified to SuperAdmins, and auto-expires.</p>
         </div>
         <div class="card">
           <div class="card-icon red">&#x1f6a8;</div>
           <h3>Account Lockout</h3>
-          <p>5 failed login attempts trigger a 15-minute lockout. Failed attempts tracked per-user in Redis with sliding window.</p>
+          <p>Five failed login attempts trigger a 15-minute lockout. Attempts are tracked per user in Redis with a sliding window.</p>
         </div>
         <div class="card">
-          <div class="card-icon purple">&#x1f310;</div>
-          <h3>VPN Detection</h3>
-          <p>IP classification via ipapi.co detects VPN, proxy, and TOR exit nodes. Configurable response: monitor, block, or require step-up auth.</p>
+          <div class="card-icon purple">&#x1f4e1;</div>
+          <h3>Webhook Verification</h3>
+          <p>Every provider callback is checked against an HMAC-SHA256 signature before it can change the state of an escrow.</p>
         </div>
         <div class="card">
           <div class="card-icon indigo">&#x1f4ca;</div>
           <h3>Rate Limiting</h3>
-          <p>Sliding-window rate limiters protect every endpoint: login (5/min), register (3/min), webhooks (100/min), global (200/min).</p>
+          <p>Sliding-window limiters protect authentication, webhooks, payment links, and other sensitive routes from brute force and abuse.</p>
         </div>
       </div>
     </div>
@@ -363,17 +365,17 @@
   <section>
     <div class="container" style="max-width:700px;text-align:center;">
       <h2 style="margin-bottom:12px;">Vulnerability Disclosure</h2>
-      <p style="color:var(--slate-500);margin-bottom:24px;">We take security seriously. If you discover a vulnerability, please report it responsibly.</p>
+      <p style="color:var(--slate-500);margin-bottom:24px;">If you discover a vulnerability, please report it responsibly and give us a chance to fix it before disclosure.</p>
       <div class="card" style="text-align:left;">
         <h3>Report a Vulnerability</h3>
-        <p style="margin-bottom:16px;">Email <a href="mailto:security@payguard.com">security@payguard.com</a> with:</p>
+        <p style="margin-bottom:16px;">Email <a href="mailto:gbolahan.folarin@outlook.com">gbolahan.folarin@outlook.com</a> with:</p>
         <ul style="font-size:14px;color:var(--slate-600);padding-left:20px;line-height:2;">
           <li>Description of the vulnerability</li>
           <li>Steps to reproduce</li>
           <li>Potential impact assessment</li>
           <li>Suggested fix (if any)</li>
         </ul>
-        <p style="margin-top:16px;font-size:13px;color:var(--slate-400);">We respond within 24 hours and aim to resolve critical issues within 72 hours.</p>
+        <p style="margin-top:16px;font-size:13px;color:var(--slate-400);">This is an independent pre-launch project, so responses are best-effort and usually within a few days.</p>
       </div>
     </div>
   </section>
@@ -382,11 +384,11 @@
   <footer>
     <div class="container">
       <div class="footer-inner">
-        <p>&copy; 2026 PayGuard. All rights reserved.</p>
+        <p>&copy; 2026 PayGuard. All rights reserved. Built by Gbolahan Folarin.</p>
         <div style="display:flex;gap:20px;">
           <a href="/">Home</a>
-          <a href="/security.html">Security</a>
-          <a href="mailto:security@payguard.com">Report Vulnerability</a>
+          <a href="https://mogborlahan.netlify.app">Portfolio</a>
+          <a href="mailto:gbolahan.folarin@outlook.com">Report Vulnerability</a>
         </div>
       </div>
     </div>
