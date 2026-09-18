@@ -117,7 +117,7 @@ public class DelegationAuditContractTests
         var result = await _service.CreateAsync(NewCommand());
 
         Assert.True(result.IsSuccess, result.Error);
-        var rows = await GetRowsAsync("CreateDelegation", result.Value.Id.ToString());
+        var rows = await GetRowsAsync("CreateDelegation", result.Value!.Id.ToString());
         var row = Assert.Single(rows);
         Assert.Equal("Delegation", row.EntityType);
         Assert.Equal("User", row.ActorType);
@@ -131,10 +131,10 @@ public class DelegationAuditContractTests
         var created = await _service.CreateAsync(NewCommand());
         Assert.True(created.IsSuccess, created.Error);
 
-        var result = await _service.RevokeAsync(created.Value.Id, DelegatorId);
+        var result = await _service.RevokeAsync(created.Value!.Id, DelegatorId);
 
         Assert.True(result.IsSuccess);
-        var rows = await GetRowsAsync("RevokeDelegation", created.Value.Id.ToString());
+        var rows = await GetRowsAsync("RevokeDelegation", created.Value!.Id.ToString());
         var row = Assert.Single(rows);
         Assert.Equal("Delegation", row.EntityType);
         Assert.Equal(DelegatorId, row.AdminId);
@@ -148,7 +148,7 @@ public class DelegationAuditContractTests
         var created = await _service.CreateAsync(NewCommand());
         Assert.True(created.IsSuccess, created.Error);
 
-        await _service.RevokeAsync(created.Value.Id, Guid.NewGuid());
+        await _service.RevokeAsync(created.Value!.Id, Guid.NewGuid());
 
         Assert.Empty(await GetRowsAsync("RevokeDelegation", created.Value.Id.ToString()));
     }
@@ -174,7 +174,7 @@ public class DelegationAuditContractTests
         var result = await service.CreateAsync(NewCommand());
 
         Assert.True(result.IsSuccess, result.Error);
-        var delegationId = result.Value.Id.ToString();
+        var delegationId = result.Value!.Id.ToString();
         Assert.Empty(await _adminDb.AuditLogs
             .Where(l => l.EntityId == delegationId).ToListAsync());
     }
@@ -221,7 +221,7 @@ public class DelegationAuditContractTests
         var result = await service.GetGrantedAsync(DelegatorId);
 
         Assert.True(result.IsSuccess, result.Error ?? "unexpected failure");
-        Assert.Empty(result.Value);
+        Assert.Empty(result.Value!);
     }
 
     /// <summary>Repository whose queries never complete synchronously — mirrors a
@@ -229,21 +229,27 @@ public class DelegationAuditContractTests
     /// ExpireDueAsync is overridden with the entity's lazy <see cref="Delegation.ExpireIfDue"/>
     /// semantics because the InMemory provider cannot translate ExecuteUpdateAsync
     /// (the real sweep's bulk-update primitive).</summary>
-    private sealed class AsyncOnlyDelegationRepository(IdentityDbContext context)
-        : DelegationRepository(context)
+    private sealed class AsyncOnlyDelegationRepository : DelegationRepository
     {
+        // Classic constructor (not a primary one): the context is both captured into
+        // this state and passed to the base class, which CS9107 flags for primary
+        // constructors as a possible double-capture.
+        private readonly IdentityDbContext _ctx;
+
+        public AsyncOnlyDelegationRepository(IdentityDbContext context) : base(context)
+            => _ctx = context;
         public override async Task<int> ExpireDueAsync(DateTime? asOf = null)
         {
             await Task.Delay(1);
             var now = asOf ?? DateTime.UtcNow;
-            var due = await context.Delegations
+            var due = await _ctx.Delegations
                 .Where(d => d.Status == DelegationStatus.Active && d.ExpiresAt <= now)
                 .ToListAsync();
             foreach (var d in due)
             {
                 d.ExpireIfDue(now); // same transition as the bulk update (§13)
             }
-            await context.SaveChangesAsync();
+            await _ctx.SaveChangesAsync();
             return due.Count;
         }
 
