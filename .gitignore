@@ -68,6 +68,9 @@ output.txt
 swagger-debug.log
 logs/
 
+# ── Netlify ──────────────────────────────────────────────
+.netlify/
+
 # ── OS files ─────────────────────────────────────────────
 .DS_Store
 Thumbs.db
