@@ -98,7 +98,7 @@ public class AuditLog : BaseEntity
     }
 
     /// <summary>
-    /// Re-stamps CreatedAt/UpdatedAt. Called by <see cref="AdminRepository.AddAuditLogAsync"/>
+    /// Re-stamps CreatedAt/UpdatedAt. Called by AdminRepository.AddAuditLogAsync
     /// immediately before chaining so that CreatedAt order equals chain-append order.
     ///
     /// Why: the advisory lock serializes appends, but CreatedAt was historically stamped at
