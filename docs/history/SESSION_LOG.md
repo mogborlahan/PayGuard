@@ -4,6 +4,29 @@
 
 ---
 
+## Session 2026-09-18 — Error-triage closure (P2–P11), docs reorganization, doc-sync
+
+### Completed this session
+1. **Error-event backlog cleared to ZERO (1,377 → 0).** Continued from the P1/P2/P5 closures earlier in the week: **P6–P8** closed (`aca7b14` — sink unwrap of EF query-iteration wrappers, `FormatException` → 400 with 4xx logged at Warning, mobile trustDetail hardening); **P3** resolved (756 window rows + 3 P2 stragglers, true fix date = compose merge `652af6b`, 2026-09-18T00:50Z — `b93191f` also fixed the widget's open-count semantics: resolved-without-FixedAt rows no longer counted as open); **P4** resolved (359 immudb rows + 4 drift rows; `ImmuDbHealthCheck` fail-fasts the connection phase via linked CTS, 5s ceiling — was ~98s unbounded; `7e6e7be`); **P10 + P11 + stragglers** resolved (`8d30256` — real bug A: `NullByteSanitizingInterceptor` on all 7 module DbContexts strips NUL from string command parameters, live-verified 401-instead-of-500 on a `\u0000` login; real bug B: schema drift confirmed healed by the P5 reconciler fix). Final widget state: all 11 groups 0 open with per-group time-to-fix.
+2. **Documentation reorganization (`999d9ce`).** Every loose document in the repo root (`ERROR_EVENTS_TRIAGE.md`, `PRODUCT.md`, `PROJECT_DOCUMENTATION.md`, `Suggested Followups.md`) and the `docs/` root moved into dedicated topic folders — `api/`, `operations/`, `security/`, `escrow-hardening/`, `ui/`, `architecture/`, `product/`, `history/` — with `docs/README.md` as the index and a no-loose-files convention. All referencing paths updated (README, CI QA checklist echo, 3 scripts, issue template, code XML docs, admin widgets); `.gitignore` now covers regenerable HTML mirrors at any docs depth while keeping hand-crafted HTML tracked; admin React bundle rebuilt so the widget reference ships. All 38 moves preserved as git renames.
+3. **Doc-sync (this session).** Living documents updated to reflect the September implementation state: `ERROR_EVENTS_TRIAGE.md` header now records the final zero-backlog state and the P3–P11 status column marks each group fixed/resolved with its fix commit; `PROJECT_DOCUMENTATION.md` gains a 2026-09-18 status refresh, a current project-structure tree, test-matrix note (10 test projects, ~1,500 tests), and per-gap status annotations; `SYSTEM_AS_BUILT.md` gains a "September 3–18, 2026" changelog addendum (triage closure, FixedAt + widget, unified stack, reconciler hardening, delegation/audit program, NUL interceptor, health fail-fast, docs reorg); `PROJECT_HEALTH_AUDIT.md` gains a re-audit addendum superseding the August 7 findings (mobile suite green, unified stack healthy, live probes verified) with carried-forward actions.
+- **Tests/builds:** touched C# projects compile clean (Admin, AdminApi, Shared); full-suite green state carried from `8d30256` (Web.Tests 425, Identity 254, Shared 58; mobile 18/18 suites).
+
+### Follow-ups (open)
+1. **Kobo migration** — awaiting product decision (see `docs/product/KOBO_MONEY_MIGRATION_DECISION.md`).
+2. **Telephony credentials** — set `AfricaTalking__ApiKey` / `Twilio__AuthToken` in prod `.env`.
+3. **Run `scripts/validate-production-readiness.sh`** on the real prod env before cutover.
+4. **Mobile lint** — reduce the 23 ESLint errors (132 warnings) flagged in the health-audit addendum.
+5. **Chart-segment drill-down** — dashboard Error Trends by Source bars clickable into a date-filtered Error Events list (backend list already accepts `fromDate`/`toDate`; needs UI wiring).
+6. **Standing rule** — new followups append to `docs/escrow-hardening/ESCROWID_HARDENING_ROADMAP.md` §9 (escrow-hardening) or this file (everything else), never only in a chat log.
+
+### Commit refs
+- `999d9ce` — docs reorganization into topic folders + admin bundle rebuild
+- `8d30256`, `7e6e7be`, `b93191f`, `aca7b14`, `96c55cd`, `6e27f91` — P-group closures (this session's code fixes; full per-group detail in `docs/operations/ERROR_EVENTS_TRIAGE.md`)
+- this commit — doc-sync: triage doc final state, PROJECT_DOCUMENTATION refresh, SYSTEM_AS_BUILT + PROJECT_HEALTH_AUDIT addenda, this entry
+
+---
+
 ## Session 2026-09-03 (cont. 8) — Mobile dashboard/escrow UX batch (7 items)
 
 ### Completed this session

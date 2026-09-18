@@ -90,3 +90,27 @@ The following documentation was corrected to distinguish implementation from ver
 4. Add or document the correct Asterisk Compose overlay path consistently (`.github/asterisk-smoke.compose.yml` versus the absent root path).
 5. Restore the Dev Tunnel/API and rerun readiness, Swagger, SignalR negotiate, and live E2E probes.
 6. Update the audit date and rerun this report after any of the above changes; do not reuse these results as a production readiness sign-off.
+
+---
+
+## Re-audit addendum — September 18, 2026
+
+> This addendum supersedes the August 7 findings below where they overlap. It records the state after the September hardening program (error-triage closure, audit-chain fixes, unified Docker stack, docs reorganization). Method: full-solution builds, targeted test-suite runs, live container/health probes, and live API verification on the unified `payguard` stack.
+
+### Current state (verified 2026-09-18)
+
+| Area | August 7 finding | September 18 state |
+|---|---|---|
+| Mobile Jest suite | 5 failures in `ToastContext.test.tsx` | ✅ Green — 18/18 suites (127 passed, 2 skipped live-network); `maxWorkers=2` pinned to stop Windows worker-contention flakes (submodule commit `3de5a75`) |
+| Mobile lint errors | 23 errors, 132 warnings | Not fully re-baselined this cycle — still tracked in the remediation plan |
+| .NET build/tests | Green (Release, warnings-as-errors) | ✅ Still green and grown: 10 test projects, ~1,500 .NET tests (Web.Tests 425, Identity 254, AdminApi 205, Shared 58, …) |
+| Compose definitions | staging file referenced undefined service; prod file standalone-parse issues | ✅ Simplified — `docker-compose.staging.yml` deleted; single unified `payguard` stack (compose merge `652af6b`) parses and runs healthy (13 containers) |
+| Live readiness probes | Dev Tunnel timed out — not verified | ✅ Verified on the unified local stack: both health endpoints 200 (web :5001, admin-api :5002), immudb health fail-fast verified 200-in-93ms, admin smoke 14/14, mobile-contract delegation E2E green incl. audit deep-link |
+| Error-event backlog | (feature did not exist) | ✅ `admin.error_events` triaged 1,377 → **0 unresolved** across 11 groups; time-to-fix dashboard widget live; per-group history in `ERROR_EVENTS_TRIAGE.md` |
+| Audit hash chain | (pre-hardening) | ✅ 0 forks under 30-way concurrent append bursts; worker verifies 4,254/4,254 records; `FixedAt` trackability shipped |
+
+### Carried-forward actions
+
+1. Mobile lint errors/warnings reduction (item 2 above) — still open.
+2. Production cutover still requires running `scripts/validate-production-readiness.sh` against the real production environment; the unified-stack probes above do not constitute a production sign-off.
+3. Telephony credentials (`AfricaTalking__ApiKey` / `Twilio__AuthToken`) still required in prod `.env` (gap flags in SYSTEM_AS_BUILT §13).

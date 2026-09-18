@@ -1,7 +1,7 @@
 # Error Events Triage — Grouped Unresolved Errors
 
 **Generated:** 2026-09-18 · **Source:** `admin.error_events` (PostgreSQL mirror of the immutable immudb store), unified `payguard` stack
-**Scope:** every row with `IsResolved = false` — **1,377 events** (20 Critical, 1,357 Error), 2026-09-01 → 2026-09-15
+**Original scope:** every row with `IsResolved = false` — **1,377 events** (20 Critical, 1,357 Error), 2026-09-01 → 2026-09-15. **Final state (2026-09-18): backlog fully cleared — all 11 groups fixed, verified, and bulk-resolved; 0 unresolved events remain.** This document is retained as the historical classification record and per-group fix guidance; new incoming events are classified live by `ErrorEventTriageClassifier` (durable structural predicates) on the dashboard Time-to-Fix widget.
 **Purpose:** resolve in the order below. Each group lists its membership predicate (the same WHERE clause doubles as the bulk-resolve statement once the underlying issue is fixed and verified).
 
 > **Resolution semantics:** a row is resolved via `IsResolved = true` + `ResolvedBy` + `ResolvedAt` (see `ErrorEvent` / admin Error Events UI). Resolving does **not** touch the immudb mirror — that copy is immutable by design.
@@ -18,15 +18,15 @@
 | — | *Trackability feature: `FixedAt` column added 2026-09-18 (domain + PG migration + immutable-store `fixed_at` + API `fixedAt` on both resolve endpoints + admin UI time-to-fix; P1 rows backfilled to the true fix date 09-14 13:12Z). Time-to-fix is now first-class: `FixedAt − CreatedAt`. See roadmap item 31.* |
 | — | *Dashboard widget (2026-09-18): "Time to Fix by Priority Group" on the admin dashboard (`GET /error-events/time-to-fix` → avg of FixedAt − CreatedAt per group + Fixed/Open counts; React dashboard + vanilla SPA fallback; 18 classifier tests). Groups use the durable structural subset of the classifier below — the date-anchored P3/P4 branches stay SQL-only for the one-time backlog split.* | — | — | — | **✅ SHIPPED 2026-09-18** |
 | P2 | `2201X: OFFSET must not be negative` pagination | Error | 28 | 09-04, 09-06, 09-15 | **✅ FIXED + RESOLVED 2026-09-18** |
-| P3 | 09-14 DB credential storm (28P01) + background-worker fallout | Error | ~740 | 09-13 → 09-15 (+ 09-03 stragglers) | environmental — verify & bulk-resolve |
-| P4 | 09-07 immudb stall (health checks >100 s) | Error | ~373 | 09-07 | environmental — verify & bulk-resolve |
-| P5 | Migration bootstrap races (`dispute_rulings` "already exists") | Error | 27 | 09-04 → 09-13 | code smell — idempotency fix |
-| P6 | EF query-iteration failures across contexts | Error | ~61 | 09-03 → 09-15 | mixed — mostly P3 fallout, watch for recurrence |
-| P7 | Mobile `TypeError: balance of undefined` (DashboardScreen) | Error | 2 | 09-03 | code fix (small) |
-| P8 | Base-64 FormatException on credential input | Error | 6 | 09-03 | code fix (small) |
-| P9 | RabbitMQ consumer reconnects | Error | 12 | 09-14 | environmental — resolve with P3 |
-| P10 | `DbUpdateConcurrencyException` (expected conflicts) | Error | 2 | 09-04 | document/ignore |
-| P11 | Residual incident stragglers + 2 small distinct bugs | Error | 112 | scattered | triage individually (2 bugs), rest bulk-resolve |
+| P3 | 09-14 DB credential storm (28P01) + background-worker fallout | Error | ~740 | 09-13 → 09-15 (+ 09-03 stragglers) | **✅ FIXED (compose merge `652af6b`) + RESOLVED 2026-09-18** |
+| P4 | 09-07 immudb stall (health checks >100 s) | Error | ~373 | 09-07 | **✅ FIXED (compose merge + fail-fast health check) + RESOLVED 2026-09-18** |
+| P5 | Migration bootstrap races (`dispute_rulings` "already exists") | Error | 27 | 09-04 → 09-13 | **✅ FIXED (`253e647` + reconciler PK-name tolerance) + RESOLVED 2026-09-18** |
+| P6 | EF query-iteration failures across contexts | Error | ~61 | 09-03 → 09-15 | **✅ CLOSED 2026-09-18 — no independent root cause (wrapper over P2/P3/P5 faults); sink now unwraps inner cause** |
+| P7 | Mobile `TypeError: balance of undefined` (DashboardScreen) | Error | 2 | 09-03 | **✅ FIXED (TSX rewrite + trustDetail hardening) + RESOLVED 2026-09-18** |
+| P8 | Base-64 FormatException on credential input | Error | 6 | 09-03 | **✅ FIXED (FormatException → 400, 4xx at Warning) + RESOLVED 2026-09-18** |
+| P9 | RabbitMQ consumer reconnects | Error | 12 | 09-14 | **✅ RESOLVED 2026-09-18 (environmental, with P3 window)** |
+| P10 | `DbUpdateConcurrencyException` (expected conflicts) | Error | 2 | 09-04 | **✅ RESOLVED 2026-09-18 (designed 409s; 4xx no longer logged as Error events)** |
+| P11 | Residual incident stragglers + 2 small distinct bugs | Error | 112 | scattered | **✅ CLOSED 2026-09-18 — NUL-byte interceptor (real bug A), drift healed by P5 reconciler (real bug B), stragglers bulk-resolved** |
 
 ---
 

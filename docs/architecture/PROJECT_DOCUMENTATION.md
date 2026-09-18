@@ -1,14 +1,18 @@
 # PayGuard — Project Documentation and Completion Discovery
 
+> **Status refresh (2026-09-18):** the snapshot below reflects the early-Sprint-1 era (generated 2026-08-28). Since then the project has landed error-event triage closure (1,377 → 0 unresolved), audit-chain hardening with a FixedAt trackability feature, unified Docker stack, delegation hardening (E2E-verified audit rows), a full documentation reorganization into topic folders (see `docs/README.md`), and an NUL-byte EF command interceptor. Current per-session history: `docs/history/SESSION_LOG.md`. Current gap tracking: `docs/operations/PROJECT_REMEDIATION_PLAN.md`.
+
 Generated: 2026-08-28  
 Repository: `/c/source/repos/PayGuard`  
-Primary plan file: `SPRINT_PLAN.md`
+Primary plan file: `SPRINT_PLAN.md` *(removed during the 2026-09-18 docs reorganization; current work tracking lives in `docs/history/SESSION_LOG.md` and the escrow-hardening roadmap)*
 
 ## Executive Summary
 
 PayGuard is a modular-monolith transaction protection platform for Nigerian online commerce. The codebase implements authentication, escrow transactions (with an F# state machine), Paystack payment initialization/verification, KYC review, dispute management, notification storage, and admin reporting.
 
 The project is actively implemented across the core backend and mobile flows; remaining production-readiness items are tracked in `docs/operations/PROJECT_REMEDIATION_PLAN.md`. Sprint 1 (Foundation & Core Infrastructure) is at **9 of 14 stories complete** — the following hardening work has been done:
+
+> **Test matrix note (2026-09-18):** the repo now has 10 test projects (Shared, Escrow, EscrowEngine, Identity, Payments, Dispute, SignalR, Web, AdminApi + tests/web) at ~1,500 .NET tests green plus the mobile Jest suite — the "no service/controller/integration tests" historical gap below is long closed.
 
 - ✅ **Central Package Management (CPM)** — `Directory.Packages.props` with 18 centralized package versions
 - ✅ **Config-driven CORS** — Production-safe origin restrictions with dev fallback
@@ -32,12 +36,16 @@ PayGuard.slnx (14 projects)
 ├── Directory.Build.props    # Shared: net10.0, Nullable, ImplicitUsings
 ├── Directory.Packages.props # CPM: 18 NuGet package versions
 ├── .env.example
-├── PLAN.md
-├── SPRINT_PLAN.md
-├── PROJECT_DOCUMENTATION.md
-├── PAYGUARD_REPORT.html
-├── docs/adr/
-│   └── 001-data-architecture-event-broker-and-object-storage.md
+├── docs/                      # Topic-grouped docs — see docs/README.md for the index
+│   ├── adr/                   # Architecture Decision Records
+│   ├── api/                   # API reference, swagger, Postman collection
+│   ├── operations/            # Setup/ops, health audit, error-events triage
+│   ├── security/              # Security audits, pen-test framework, incident/production ops
+│   ├── escrow-hardening/      # EscrowID hardening spec + living roadmap
+│   ├── ui/                    # Web/mobile/admin UI audits & trackers
+│   ├── architecture/          # SYSTEM_AS_BUILT, project documentation (this file)
+│   ├── history/               # Session/chat logs, archived material
+│   └── sql/                   # Database migration scripts
 ├── src/
 │   ├── PayGuard.Web/                 # ASP.NET Core API host
 │   ├── PayGuard.Shared/              # Shared primitives, enums, value objects
@@ -376,20 +384,20 @@ For current gaps, use `docs/operations/PROJECT_REMEDIATION_PLAN.md`.
 
 
 
-1. **OTP delivery** — Email, SMS, voice OTPs not actually sent
-2. **Paystack webhook** — No async payment confirmation
-3. **Virtual accounts** — Plan MVP item #14, no implementation
+1. **OTP delivery** — Email, SMS, voice OTPs not actually sent *(status per docs/operations/PROJECT_REMEDIATION_PLAN.md; email is adapter-driven with Mailpit inspectable in local/staging stacks since the unified-stack merge)*
+2. **Paystack webhook** — No async payment confirmation *(webhook controller + tests now exist — see docs/api/PAYGARD_COMPLETE_REFERENCE.md; verify remaining production wiring against the remediation plan)*
+3. **Virtual accounts** — Plan MVP item #14, no implementation *(Paystack DVA assign/deactivate now implemented — see payments module; production wiring tracked in the remediation plan)*
 4. **Real notification delivery** — SendToChannel() only logs
 5. **Fraud integration** — F# engine exists, never called
 6. **Authorization hardening** — BypassActorCheck flags remain
-7. **Auto-audit middleware** — Audit logging is manual-only
-8. **Comprehensive tests** — No service/controller/integration tests
-9. **EF Core migration** — No version-controlled database schema
-10. **README.md** — No developer onboarding documentation
+7. **Auto-audit middleware** — Audit logging is manual-only *(hash-chained admin audit + UserAuditLoggingMiddleware transport rows now exist; see docs/escrow-hardening roadmap items 20/26)*
+8. **Comprehensive tests** — No service/controller/integration tests *(closed — 10 test projects, ~1,500 .NET tests + mobile Jest suite; see the 2026-09-18 status refresh at the top of this file)*
+9. **EF Core migration** — No version-controlled database schema *(closed — per-module EF migrations with a startup reconciler; see docs/escrow-hardening roadmap item 33)*
+10. **README.md** — No developer onboarding documentation *(closed — comprehensive README + docs/README.md docs index)*
 
 ## Discovery Method
 
-- Read `SPRINT_PLAN.md`, `PLAN.md`, `PROJECT_DOCUMENTATION.md`, `PAYGUARD_REPORT.html` for documentation context
+- Read `CONTRIBUTING.md`, `PRODUCT.md` (now `docs/product/PRODUCT.md`), and `docs/architecture/PROJECT_DOCUMENTATION.md` for documentation context (the former `SPRINT_PLAN.md`/`PLAN.md`/`PAYGUARD_REPORT.html` have been removed/reorganized)
 - Inspected all 14 project files, `Directory.Build.props`, `Directory.Packages.props`
 - Read `Program.cs`, controllers, middleware, Docker Compose, and configuration files
 - Analyzed build output (0 errors, 0 warnings across all projects)
