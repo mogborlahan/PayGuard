@@ -5,7 +5,7 @@
 # Revokes EVERY active session and token in one shot. Use at production
 # cutover so that pre-deploy tokens — which carry NO must_change_password
 # claim — cannot bypass the claim-based password-rotation enforcement.
-# (See "Production Cutover Checklist" in docs/SECURITY_AUDIT.md.)
+# (See "Production Cutover Checklist" in docs/security/SECURITY_AUDIT.md.)
 #
 # What gets revoked:
 #   - DB:  every Active row in identity.user_sessions  → Status='Revoked'

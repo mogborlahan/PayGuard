@@ -1,9 +1,9 @@
 # PayGuard UI — Holistic Audit Sprint Plan
 
 Sources (all 2026-09-06 re-run audits):
-- `docs/MOBILE_UI_AUDIT.md` — **12/20 Acceptable** (0 P0 / 4 P1 / 8 P2 / 3 P3)
-- `docs/WEB_UI_AUDIT.md` — **6/20 Poor** (2 P0 / 7 P1 / 8 P2 / 3 P3)
-- `docs/ADMIN_UI_AUDIT.md` — **9/20 Poor** (3 P0 / 8 P1 / 8 P2 / 6 P3)
+- `docs/ui/MOBILE_UI_AUDIT.md` — **12/20 Acceptable** (0 P0 / 4 P1 / 8 P2 / 3 P3)
+- `docs/ui/WEB_UI_AUDIT.md` — **6/20 Poor** (2 P0 / 7 P1 / 8 P2 / 3 P3)
+- `docs/ui/ADMIN_UI_AUDIT.md` — **9/20 Poor** (3 P0 / 8 P1 / 8 P2 / 6 P3)
 
 Every task below is deliberately small (single file/scoped change), independently
 committable, and carries a "Done when" check so progress is provable. Tasks are

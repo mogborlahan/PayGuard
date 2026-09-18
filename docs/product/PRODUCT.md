@@ -6,7 +6,7 @@
 
 adaptive
 
-One consumer product (PayGuard) delivered as a React Native / Expo app shipping to **both iOS and Android**, plus a companion web SPA and admin portal. The mobile app uses a single shared design language across both OSes today; the audit (`docs/MOBILE_UI_AUDIT.md`) flags platform-conformance gaps to close. Targeting a mainstream Nigerian audience, including mid- and low-end Android devices.
+One consumer product (PayGuard) delivered as a React Native / Expo app shipping to **both iOS and Android**, plus a companion web SPA and admin portal. The mobile app uses a single shared design language across both OSes today; the audit (`docs/ui/MOBILE_UI_AUDIT.md`) flags platform-conformance gaps to close. Targeting a mainstream Nigerian audience, including mid- and low-end Android devices.
 
 ## Users
 
@@ -45,11 +45,11 @@ PayGuard is the transaction protection layer for Nigerian online commerce. Funds
 
 **Confirmed constraints (currently open, must stay flagged):**
 - **Regulatory posture unresolved:** CBN PSSP (Payment Solution Service Provider) and SCUML/AML registration questions are *still open* (confirmed by owner) — non-custodial model argued to sit outside MMO/switching/processing licenses, but PSSP is the highest-value confirmation before scaling. NDPA 2023 / NIMC Act obligations remain to operationalize.
-- **OTP bypass — remediated:** the training-code `1111` OTP path is now dead in Production via a per-environment gate in `src/PayGuard.Identity/Infrastructure/OtpService.cs` (config flag `Otp:AllowMockValidation` **AND** `EnvironmentName != Production`). It remains an **opt-in Dev/Staging-only** mock shortcut; regression tests in `tests/PayGuard.Identity.Tests/OtpServiceTests.cs`. See `docs/SECURITY_AUDIT.md` #2.
+- **OTP bypass — remediated:** the training-code `1111` OTP path is now dead in Production via a per-environment gate in `src/PayGuard.Identity/Infrastructure/OtpService.cs` (config flag `Otp:AllowMockValidation` **AND** `EnvironmentName != Production`). It remains an **opt-in Dev/Staging-only** mock shortcut; regression tests in `tests/PayGuard.Identity.Tests/OtpServiceTests.cs`. See `docs/security/SECURITY_AUDIT.md` #2.
 - **Launch status:** **pre-launch (dev/staging only)** per owner; no verifiable live URL; landing-page "500+ signups / Q4 2026" figures are aspirational marketing.
 - **Domain inconsistency:** three domains coexist — `payguard.ng` (landing canonical), `payguard.com` (API/admin config), `payguard.io` (mobile support links).
 - **Version drift:** mobile `app.json` says `0.0.2`; `AboutScreen` says "Version 2.0.0".
-- **Mobile posture:** portrait-locked, tablet excluded (`supportsTablet: false`); light theme currently broken (toggle renders broken UI); no list virtualization; 16/23 screens lack accessibility props (see `docs/MOBILE_UI_AUDIT.md`).
+- **Mobile posture:** portrait-locked, tablet excluded (`supportsTablet: false`); light theme currently broken (toggle renders broken UI); no list virtualization; 16/23 screens lack accessibility props (see `docs/ui/MOBILE_UI_AUDIT.md`).
 
 ## Brand Commitments
 

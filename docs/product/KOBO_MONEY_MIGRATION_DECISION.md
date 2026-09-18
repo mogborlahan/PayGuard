@@ -1,6 +1,6 @@
 # Money Column Migration to Integer Kobo — Decision Document
 
-**Status:** ⏳ **Business decision pending** (documented per `docs/PAYGARD_SPECIFICATIONS.md` §line 164)
+**Status:** ⏳ **Business decision pending** (documented per `docs/api/PAYGARD_SPECIFICATIONS.md` §line 164)
 **Date:** August 2, 2026
 **Author:** Buffy (AI engineering lead), for PayGuard product/business sign-off
 
@@ -74,4 +74,4 @@ The **payment-link, funding, and payout paths already have concurrency-sensitive
 - [ ] **Approve Option B** (stay decimal + rounding policy) → I'll codify the rounding policy and mark the kobo keys as legacy.
 - [ ] **Defer** (keep pending) → this doc stays in `docs/` and the item stays flagged in `PAYGARD_SPECIFICATIONS.md`.
 
-*Tracked in `docs/SESSION_LOG.md`.*
+*Tracked in `docs/history/SESSION_LOG.md`.*

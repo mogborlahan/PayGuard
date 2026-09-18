@@ -1620,7 +1620,7 @@ public class AdminController : AdminBaseController
     }
 
     /// <summary>
-    /// Average time-to-fix per triage priority group (P1–P11, ERROR_EVENTS_TRIAGE.md),
+    /// Average time-to-fix per triage priority group (P1–P11, docs/operations/ERROR_EVENTS_TRIAGE.md),
     /// computed from FixedAt − CreatedAt over resolved events; OpenCount is the live
     /// backlog per group. Backs the dashboard "Time to Fix" widget.
     /// </summary>

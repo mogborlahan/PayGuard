@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Generate docs/MOBILE_UI_IMPLEMENTATION.md from mobile app source files
+# Generate docs/ui/MOBILE_UI_IMPLEMENTATION.md from mobile app source files
 set -euo pipefail
 
-OUTPUT="docs/MOBILE_UI_IMPLEMENTATION.md"
+OUTPUT="docs/ui/MOBILE_UI_IMPLEMENTATION.md"
 BASE="src/PayGuard.Mobile"
 
 echo '# PayGuard Mobile App — Full UI Implementation' > "$OUTPUT"

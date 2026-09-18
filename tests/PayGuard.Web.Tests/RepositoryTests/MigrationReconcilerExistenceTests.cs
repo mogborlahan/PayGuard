@@ -9,7 +9,7 @@ using Xunit;
 namespace PayGuard.Web.Tests.RepositoryTests;
 
 /// <summary>
-/// P5 regression tests (ERROR_EVENTS_TRIAGE.md): the migration reconciler's
+/// P5 regression tests (docs/operations/ERROR_EVENTS_TRIAGE.md): the migration reconciler's
 /// schema-existence checks must tolerate out-of-band object naming.
 ///
 /// The 09-04→09-13 dispute_rulings incident was caused by a bootstrap-created table

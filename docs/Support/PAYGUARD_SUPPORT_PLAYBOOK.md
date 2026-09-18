@@ -1276,11 +1276,11 @@ psql -h localhost -U payguard -d payguard < payguard_backup.sql
 | Swagger UI | `http://localhost:5001/swagger` | Interactive API testing |
 | API Docs | `docs/API.md` | Complete API reference |
 | Architecture | `docs/ARCHITECTURE.md` | System design |
-| Setup Guide | `docs/PAYGARD_SETUP_AND_OPS.md` | Dev setup, ops runbook |
-| Complete Ref | `docs/PAYGARD_COMPLETE_REFERENCE.md` | Everything merged |
+| Setup Guide | `docs/operations/PAYGARD_SETUP_AND_OPS.md` | Dev setup, ops runbook |
+| Complete Ref | `docs/api/PAYGARD_COMPLETE_REFERENCE.md` | Everything merged |
 | Python Docs Generator | `scripts/generate-html-docs.py` | Generate HTML docs from .md |
-| Postman Collection | `docs/PayGuard.postman_collection.json` | Pre-built API requests |
-| Swagger Spec | `docs/swagger-spec.json` | OpenAPI specification |
+| Postman Collection | `docs/api/PayGuard.postman_collection.json` | Pre-built API requests |
+| Swagger Spec | `docs/api/swagger-spec.json` | OpenAPI specification |
 
 ---
 

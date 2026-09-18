@@ -8,7 +8,7 @@ Paste everything below the line into your agent (Freebuff/OpenCode) against the 
 
 You are documenting a real, already-implemented system (user backend, admin backend, and web app) for an external security/architecture review. Your job is to describe **what actually exists in the code right now** — not what was intended, not what's in old design docs, not what "should" be there. Where something is incomplete, mocked, hardcoded, or a TODO, say so explicitly. A reviewer who cannot tell your description from an aspiration cannot do their job — so flag every gap you find rather than presenting the system as more finished than it is.
 
-Produce a single Markdown document at `docs/SYSTEM_AS_BUILT.md` with the following sections, in this order. For every section, cite actual file paths (and line numbers or function names where relevant) so the reviewer can jump straight to the code. Include short real code snippets for anything load-bearing (state transitions, money math, webhook handling, auth checks) — don't just describe them in prose.
+Produce a single Markdown document at `docs/architecture/SYSTEM_AS_BUILT.md` with the following sections, in this order. For every section, cite actual file paths (and line numbers or function names where relevant) so the reviewer can jump straight to the code. Include short real code snippets for anything load-bearing (state transitions, money math, webhook handling, auth checks) — don't just describe them in prose.
 
 ### 1. Repo & Service Map
 - Full repository/folder structure (top 3 levels), one line per major folder explaining what lives there.

@@ -8,7 +8,7 @@ Primary plan file: `SPRINT_PLAN.md`
 
 PayGuard is a modular-monolith transaction protection platform for Nigerian online commerce. The codebase implements authentication, escrow transactions (with an F# state machine), Paystack payment initialization/verification, KYC review, dispute management, notification storage, and admin reporting.
 
-The project is actively implemented across the core backend and mobile flows; remaining production-readiness items are tracked in `docs/PROJECT_REMEDIATION_PLAN.md`. Sprint 1 (Foundation & Core Infrastructure) is at **9 of 14 stories complete** — the following hardening work has been done:
+The project is actively implemented across the core backend and mobile flows; remaining production-readiness items are tracked in `docs/operations/PROJECT_REMEDIATION_PLAN.md`. Sprint 1 (Foundation & Core Infrastructure) is at **9 of 14 stories complete** — the following hardening work has been done:
 
 - ✅ **Central Package Management (CPM)** — `Directory.Packages.props` with 18 centralized package versions
 - ✅ **Config-driven CORS** — Production-safe origin restrictions with dev fallback
@@ -372,7 +372,7 @@ The F# fraud scoring engine at `src/FSharp/PayGuard.Fraud/` has:
 
 ## Historical Gaps (superseded)
 
-For current gaps, use `docs/PROJECT_REMEDIATION_PLAN.md`.
+For current gaps, use `docs/operations/PROJECT_REMEDIATION_PLAN.md`.
 
 
 

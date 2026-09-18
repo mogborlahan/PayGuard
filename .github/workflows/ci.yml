@@ -322,7 +322,7 @@ jobs:
           echo "All backend builds and tests passed."
           echo "Manual QA verification required before deployment:"
           echo ""
-          echo "  1. Follow docs/PAYGARD_SETUP_AND_OPS.md QA Test Plan checklist"
+          echo "  1. Follow docs/operations/PAYGARD_SETUP_AND_OPS.md QA Test Plan checklist"
           echo "  2. Verify React Native app builds (run-android / run-ios)"
           echo "  3. Run E2E smoke test:  k6 run scripts/e2e-smoke-test.js"
           echo "  4. Run mobile flow test: k6 run scripts/e2e-mobile-flow-test.js"
@@ -331,8 +331,8 @@ jobs:
           echo "  7. Verify Admin API endpoints via Swagger"
           echo ""
           echo "Reference docs:"
-          echo "  - docs/PAYGARD_SETUP_AND_OPS.md"
-          echo "  - docs/PAYGARD_COMPLETE_REFERENCE.md"
+          echo "  - docs/operations/PAYGARD_SETUP_AND_OPS.md"
+          echo "  - docs/api/PAYGARD_COMPLETE_REFERENCE.md"
           echo "============================================="
 
   # ──────────────────────────────────────────────────

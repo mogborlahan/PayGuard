@@ -1,6 +1,6 @@
 #!/bin/sh
 # validate-production-readiness.sh
-# Validates the SECURITY_AUDIT.md Production Cutover Checklist prerequisites
+# Validates the docs/security/SECURITY_AUDIT.md Production Cutover Checklist prerequisites
 # before routing real traffic to a production deployment. Fail-closed: any
 # failing check exits non-zero with a clear remediation hint.
 #

@@ -185,15 +185,17 @@ PayGuard/
 │   ├── PayGuard.Payments.Tests/       # 89 tests — payment links, virtual accounts, webhooks
 │   └── PayGuard.Web.Tests/            # 248 tests — controller integration + unit tests
 │
-├── docs/
-│   ├── PAYGARD_COMPLETE_REFERENCE.md      # Comprehensive technical reference
-│   ├── PAYGARD_SETUP_AND_OPS.md           # Setup, operations, QA, contributing guide
-│   ├── PAYGARD_SPECIFICATIONS.md          # Hardening specs, compliance, deviations
-│   ├── PAYGARD_ARCHIVED_MAUI.md           # Archived MAUI migration reference
+├── docs/                                  # All documentation — see docs/README.md for the index
 │   ├── adr/                               # Architecture Decision Records
+│   ├── api/                               # PAYGARD_COMPLETE_REFERENCE, SPECIFICATIONS, swagger, Postman
+│   ├── operations/                        # SETUP_AND_OPS, master reference, health audit, error triage
+│   ├── security/                          # Security audits, pen-test framework, incident/production ops
+│   ├── escrow-hardening/                  # EscrowID hardening spec + living roadmap
+│   ├── ui/                                # Web/mobile/admin UI audits & trackers
+│   ├── architecture/                      # SYSTEM_AS_BUILT, project documentation
+│   ├── history/                           # Session/chat logs, archived material (incl. archived MAUI)
 │   ├── BRD/                               # Business Requirement Documents
-│   ├── sql/                               # Database migration scripts
-│   └── *.json                             # Postman collection + Swagger spec
+│   └── sql/                               # Database migration scripts
 │
 ├── scripts/
 │   ├── seed-data.sql                  # Demo/seed data
@@ -248,7 +250,7 @@ The project provides **three solution files** for different development scenario
 
 ## Quick Start (Local Development)
 
-> **🚀 For the full setup and operations guide, see [`docs/PAYGARD_SETUP_AND_OPS.md`](docs/PAYGARD_SETUP_AND_OPS.md)**
+> **🚀 For the full setup and operations guide, see [`docs/operations/PAYGARD_SETUP_AND_OPS.md`](docs/operations/PAYGARD_SETUP_AND_OPS.md)**
 
 ### 1. Clone & Setup Environment
 
@@ -290,7 +292,7 @@ docker compose ps
 
 All services should show `healthy` status (the audit worker and adminer report `Up`).
 
-> **Build from source the first time:** `docker compose build` (or `docker compose up --build`) compiles the API images with SDK `mcr.microsoft.com/dotnet/sdk:10.0`. On Windows/WSL2, image pulls can fail with `no such host` for a DNS/IPv6 reason — see §8.2 of [`docs/PAYGARD_SETUP_AND_OPS.md`](docs/PAYGARD_SETUP_AND_OPS.md).
+> **Build from source the first time:** `docker compose build` (or `docker compose up --build`) compiles the API images with SDK `mcr.microsoft.com/dotnet/sdk:10.0`. On Windows/WSL2, image pulls can fail with `no such host` for a DNS/IPv6 reason — see §8.2 of [`docs/operations/PAYGARD_SETUP_AND_OPS.md`](docs/operations/PAYGARD_SETUP_AND_OPS.md).
 
 ### 3. Apply Database Migrations
 
@@ -300,7 +302,7 @@ dotnet ef database update --project src/PayGuard.Web
 
 This creates all 8 PostgreSQL schemas with EF Core migrations.
 
-> **Startup migrations are off by default in production.** The APIs only migrate when `Database__ApplyMigrationsOnStartup=true` (set for the local Compose `payguard-audit-worker`, which owns the admin-schema migrations). Production runs a one-shot migration job instead — see `scripts/apply-migrations.sh` and §7 of [`docs/PAYGARD_SETUP_AND_OPS.md`](docs/PAYGARD_SETUP_AND_OPS.md).
+> **Startup migrations are off by default in production.** The APIs only migrate when `Database__ApplyMigrationsOnStartup=true` (set for the local Compose `payguard-audit-worker`, which owns the admin-schema migrations). Production runs a one-shot migration job instead — see `scripts/apply-migrations.sh` and §7 of [`docs/operations/PAYGARD_SETUP_AND_OPS.md`](docs/operations/PAYGARD_SETUP_AND_OPS.md).
 >
 > The `AdminDbContext` migration chain is: `InitialCreate` → `AddConfigGovernance` → `AddImmutableAuditOutbox` → `AddImmutableAuditWorkerHeartbeat` → `AddP2AdminSchema` (admin audit/hash-chaining/break-glass/error-events schema alignment).
 
@@ -365,7 +367,7 @@ psql -h localhost -U payguard -d payguard -f scripts/seed-data.sql
 
 ## Production Deployment
 
-See [`docs/PAYGARD_SETUP_AND_OPS.md`](docs/PAYGARD_SETUP_AND_OPS.md) for production setup with high-availability multi-VPS infrastructure and complete operations runbook.
+See [`docs/operations/PAYGARD_SETUP_AND_OPS.md`](docs/operations/PAYGARD_SETUP_AND_OPS.md) for production setup with high-availability multi-VPS infrastructure and complete operations runbook.
 
 ---
 
@@ -403,7 +405,7 @@ The `appsettings.json` file in `src/PayGuard.Web/` contains all config sections:
 
 ## API Documentation
 
-Complete API documentation is available in [`docs/PAYGARD_COMPLETE_REFERENCE.md`](docs/PAYGARD_COMPLETE_REFERENCE.md).
+Complete API documentation is available in [`docs/api/PAYGARD_COMPLETE_REFERENCE.md`](docs/api/PAYGARD_COMPLETE_REFERENCE.md).
 
 ### Endpoints Overview
 
@@ -472,7 +474,7 @@ Complete API documentation is available in [`docs/PAYGARD_COMPLETE_REFERENCE.md`
 
 The PayGuard mobile app lives in [`src/PayGuard.Mobile/`](src/PayGuard.Mobile/) — a standalone React Native TypeScript project.
 
-> **📱 Full Development Environment Setup:** See [`docs/PAYGARD_SETUP_AND_OPS.md`](docs/PAYGARD_SETUP_AND_OPS.md) for step-by-step instructions covering Java 17+ JDK, Android SDK, iOS setup, font assets, APK builds, and troubleshooting.
+> **📱 Full Development Environment Setup:** See [`docs/operations/PAYGARD_SETUP_AND_OPS.md`](docs/operations/PAYGARD_SETUP_AND_OPS.md) for step-by-step instructions covering Java 17+ JDK, Android SDK, iOS setup, font assets, APK builds, and troubleshooting.
 
 ### Quick Start
 
@@ -559,7 +561,7 @@ npm test -- --runInBand
 npm run lint
 ```
 
-Latest audit result: TypeScript passes; Jest has 100 passed and 2 skipped tests. See [`docs/PROJECT_HEALTH_AUDIT.md`](docs/PROJECT_HEALTH_AUDIT.md) for deployment-dependent checks.
+Latest audit result: TypeScript passes; Jest has 100 passed and 2 skipped tests. See [`docs/operations/PROJECT_HEALTH_AUDIT.md`](docs/operations/PROJECT_HEALTH_AUDIT.md) for deployment-dependent checks.
 
 The test suite covers: AuthContext (admin blocking, login/register flows, session restore), ToastContext (toast display/dismiss/timing), SignalRService (hub connections, events, reconnect), and App-level integration tests.
 
@@ -611,7 +613,7 @@ reportgenerator -reports:"**/coverage.cobertura.xml" -targetdir:coveragereport -
 
 ### Development Workflow
 
-1. Pick a story from [`docs/PAYGARD_COMPLETE_REFERENCE.md`](docs/PAYGARD_COMPLETE_REFERENCE.md)
+1. Pick a story from [`docs/api/PAYGARD_COMPLETE_REFERENCE.md`](docs/api/PAYGARD_COMPLETE_REFERENCE.md)
 2. Create a feature branch: `git checkout -b feat/story-number-description`
 3. Make changes following existing conventions
 4. Ensure `dotnet build` passes with 0 warnings

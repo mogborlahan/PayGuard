@@ -224,7 +224,7 @@ return RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
 | **Crypto RNG** | Delivery PINs and Escrow IDs use `RandomNumberGenerator.Fill`; `EscrowIdGenerator` uses restricted alphabet + checksum. | ✅ Safe (minor bias, see #8) |
 | **Path Traversal** | Only `.env` loading with `Path.GetFullPath` on fixed candidates; no user-controlled file paths in file APIs; KYC uploads are not written to disk by the scanned controllers. | ✅ Safe |
 
-> **Note:** "Settlement velocity — exposed on the admin dashboard" in `docs/missing.md` means computed in `DashboardService` (`AverageSettlementVelocityHours`); confirm the admin.js render actually displays the field before relying on the dashboard surface.
+> **Note:** "Settlement velocity — exposed on the admin dashboard" in `docs/history/missing.md` means computed in `DashboardService` (`AverageSettlementVelocityHours`); confirm the admin.js render actually displays the field before relying on the dashboard surface.
 
 ---
 

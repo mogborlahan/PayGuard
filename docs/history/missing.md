@@ -1,7 +1,7 @@
 # PayGuard Implementation Audit — Spec vs. Codebase
 
 > **Generated:** July 25, 2026
-> **Validation update:** August 7, 2026 — see [`PROJECT_HEALTH_AUDIT.md`](PROJECT_HEALTH_AUDIT.md) for current build, test, mobile, infrastructure, and live-connectivity evidence.
+> **Validation update:** August 7, 2026 — see [`PROJECT_HEALTH_AUDIT.md`](../operations/PROJECT_HEALTH_AUDIT.md) for current build, test, mobile, infrastructure, and live-connectivity evidence.
 > **Source files:** `docs/System Specs/` (6 spec files)
 > **Codebase:** Full PayGuard solution (C# .NET 10, F# 10, React Native mobile, admin web app)
 > **Purpose:** Compare every spec requirement against what actually exists in the codebase, with degree of implementation and gaps.

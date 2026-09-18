@@ -3,7 +3,7 @@
 > **Consolidated documentation** containing the system architecture, API reference, features inventory, sprint plan, project completion report, and system as-built documentation.
 >
 > **Generated:** July 20, 2026
-> **Validation update:** August 7, 2026 — backend build/tests pass locally; mobile and live infrastructure have open findings. See [`PROJECT_HEALTH_AUDIT.md`](PROJECT_HEALTH_AUDIT.md).
+> **Validation update:** August 7, 2026 — backend build/tests pass locally; mobile and live infrastructure have open findings. See [`PROJECT_HEALTH_AUDIT.md`](../operations/PROJECT_HEALTH_AUDIT.md).
 >
 > **Source documents merged:** `ARCHITECTURE.md`, `API.md`, `features.txt`, `SPRINT_PLAN.md`, `PROJECT_COMPLETION_REPORT.md`, `SYSTEM_AS_BUILT.md`
 >

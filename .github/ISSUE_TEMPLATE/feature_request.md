@@ -54,4 +54,4 @@ Add any other context, mockups, or references about the feature request here.
 
 ## Related Sprint Stories
 
-If this relates to an item in [PAYGARD_COMPLETE_REFERENCE.md](../docs/PAYGARD_COMPLETE_REFERENCE.md) (Section 6: Sprint Plan & Completion Status), reference it here.
+If this relates to an item in [PAYGARD_COMPLETE_REFERENCE.md](../../docs/api/PAYGARD_COMPLETE_REFERENCE.md) (Section 6: Sprint Plan & Completion Status), reference it here.

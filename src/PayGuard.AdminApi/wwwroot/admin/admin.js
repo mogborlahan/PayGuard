@@ -776,7 +776,7 @@ function renderTimeToFixWidget(groups) {
                 <tbody>${rows}</tbody>
             </table>
         </div>
-        <div class="stat-sub" style="margin-top:8px">Average of (FixedAt \u2212 CreatedAt) over resolved events · groups per ERROR_EVENTS_TRIAGE.md · &lt;24h green, &lt;7d yellow, else red · click a row for open events</div>`;
+        <div class="stat-sub" style="margin-top:8px">Average of (FixedAt \u2212 CreatedAt) over resolved events · groups per docs/operations/ERROR_EVENTS_TRIAGE.md · &lt;24h green, &lt;7d yellow, else red · click a row for open events</div>`;
 }
 
 async function loadDashboard() {

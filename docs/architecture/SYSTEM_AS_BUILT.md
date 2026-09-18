@@ -3,7 +3,7 @@
 > **Generated:** July 25, 2026  
 > **Last Updated:** August 7, 2026
 > **Scope:** Full PayGuard solution — .NET 10 backend, F# 10 escrow engine, React Native mobile app, HTML/JS admin app
-> **Validation note:** Latest audit results are in [`PROJECT_HEALTH_AUDIT.md`](PROJECT_HEALTH_AUDIT.md); implementation descriptions below are not a live deployment sign-off.
+> **Validation note:** Latest audit results are in [`PROJECT_HEALTH_AUDIT.md`](../operations/PROJECT_HEALTH_AUDIT.md); implementation descriptions below are not a live deployment sign-off.
 > **Built to spec:** `docs/System Specs/` (Escrow Orchestration, Dispatch Architecture, Delivery & Return Flow, Session Management, Trust Score System v2)
 
 ---

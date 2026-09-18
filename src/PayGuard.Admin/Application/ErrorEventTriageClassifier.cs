@@ -4,7 +4,7 @@ namespace PayGuard.Admin.Application;
 
 /// <summary>
 /// Classifies error events into the triage priority groups defined in
-/// <c>ERROR_EVENTS_TRIAGE.md</c> (repo root) and computes per-group average
+/// <c>docs/operations/ERROR_EVENTS_TRIAGE.md</c> and computes per-group average
 /// time-to-fix from the <see cref="Domain.ErrorEvent.FixedAt"/> column.
 ///
 /// The predicates here are the <em>durable</em> structural subset of the doc's

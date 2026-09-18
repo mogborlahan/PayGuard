@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 namespace PayGuard.Shared.Infrastructure;
 
 /// <summary>
-/// P11 real bug A (ERROR_EVENTS_TRIAGE.md): PostgreSQL rejects text containing NUL
+/// P11 real bug A (docs/operations/ERROR_EVENTS_TRIAGE.md): PostgreSQL rejects text containing NUL
 /// bytes (0x00) with SQLSTATE 22021 ("invalid byte sequence for encoding UTF8"), and
 /// a single such value poisons the whole command. Client-controlled strings (login
 /// identifiers, user-agent headers, note fields) can carry NULs, turning user input

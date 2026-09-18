@@ -12,7 +12,7 @@
 
 ## Context
 
-`docs/MOBILE_UI_AUDIT.md` (item 4, score 1/5 *Platform Conformance*; Recommended Action 6, P2) flags that the app replaces both the iOS tab bar and Android navigation bar with a custom floating gold FAB cluster (`src/navigation/MainTabs.tsx:161`). The audit offers two resolutions:
+`docs/ui/MOBILE_UI_AUDIT.md` (item 4, score 1/5 *Platform Conformance*; Recommended Action 6, P2) flags that the app replaces both the iOS tab bar and Android navigation bar with a custom floating gold FAB cluster (`src/navigation/MainTabs.tsx:161`). The audit offers two resolutions:
 
 > "decide the navigation model: conform to platform tab/rail patterns **or** formally document (and justify) the floating-FAB exemption, then implement consistently."
 
@@ -71,6 +71,6 @@ Navigation is a deliberate part of the PayGuard brand system (single gold accent
 
 ## References
 
-- `docs/MOBILE_UI_AUDIT.md` — Recommended Action 6 (P2), item 4 (Platform Conformance), Positive Finding 5 (FAB a11y exemplar).
+- `docs/ui/MOBILE_UI_AUDIT.md` — Recommended Action 6 (P2), item 4 (Platform Conformance), Positive Finding 5 (FAB a11y exemplar).
 - `src/PayGuard.Mobile/src/navigation/MainTabs.tsx` — `FloatingTabBar` implementation.
 - `src/PayGuard.Mobile/__tests__/NavigationReset.test.tsx` — FAB navigation contract.

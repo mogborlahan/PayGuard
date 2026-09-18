@@ -121,7 +121,7 @@ export default function Dashboard({ onOpenDisputes, onOpenAudit, onOpenErrors }:
         <div className="section-header" style={{ marginTop: 8 }}>
           <h2>Time to Fix by Priority Group</h2>
           <p className="section-subtitle">
-            Average of (FixedAt − CreatedAt) over resolved events · groups per ERROR_EVENTS_TRIAGE.md · click a row for open events.
+            Average of (FixedAt − CreatedAt) over resolved events · groups per docs/operations/ERROR_EVENTS_TRIAGE.md · click a row for open events.
           </p>
         </div>
       )}

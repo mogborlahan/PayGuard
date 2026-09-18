@@ -1,6 +1,6 @@
 # EscrowID Hardening — Implementation Roadmap & Living Tracker
 
-**Spec:** [`docs/EscrowID_Hardening.md`](EscrowID_Hardening.md) — *Escrow Identity, Authorization, Delegation, and Link Security Specification (Hardened Revision)*
+**Spec:** [`EscrowID_Hardening.md`](EscrowID_Hardening.md) — *Escrow Identity, Authorization, Delegation, and Link Security Specification (Hardened Revision)*
 
 **Purpose:** This document starts from the **end state** — what the system must look like when the spec is fully honored — decomposes that end state into **building blocks**, records what has already been built onto the foundation, and sequences the remaining construction bottom-up. It is a **living document**: update block statuses as work lands and append every new finding/decision to §9 so it remains the single holistic conformance record.
 

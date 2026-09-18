@@ -112,10 +112,10 @@ Metric semantics are transaction-centric and consistent: the mobile hero already
 
 ### Status/UX (v1, kept)
 1. **`StatusBadge` semantic overhaul** (mobile): `Funded`/`InProgress` → **blue** (in progress, was gold); `Delivered` → **amber** (awaiting buyer confirmation); `Disputed` → **red**; `Cancelled`/`Rejected`/`Dismissed`/`Refunded` → **neutral gray** (archived, was red); `Released`/`Completed`/`Verified`/`Resolved` → **green**. Labels humanized ("AwaitingFunding" → "Awaiting Funding"); `minHeight` 22/20 touch-target bump.
-2. **Stale-doc corrections** (`docs/missing.md`): settlement velocity IS rendered (admin.js L706–710); IVR recording retention IS configurable (`IvrRecordingCleanupService`); telephony cost monitoring IS rendered (admin.js L715).
-3. **`docs/KOBO_MONEY_MIGRATION_DECISION.md`** — kobo money migration decision doc.
+2. **Stale-doc corrections** (`docs/history/missing.md`): settlement velocity IS rendered (admin.js L706–710); IVR recording retention IS configurable (`IvrRecordingCleanupService`); telephony cost monitoring IS rendered (admin.js L715).
+3. **`docs/product/KOBO_MONEY_MIGRATION_DECISION.md`** — kobo money migration decision doc.
 4. **`scripts/validate-production-readiness.sh`** — fail-closed cutover validator (SECURITY_AUDIT prerequisites).
-5. **`docs/SESSION_LOG.md`** — standing session-log convention.
+5. **`docs/history/SESSION_LOG.md`** — standing session-log convention.
 
 ---
 
@@ -147,4 +147,4 @@ Metric semantics are transaction-centric and consistent: the mobile hero already
 
 ---
 
-*This document is part of the standing session convention — see `docs/SESSION_LOG.md` for completion tracking and follow-up state.*
+*This document is part of the standing session convention — see `docs/history/SESSION_LOG.md` for completion tracking and follow-up state.*

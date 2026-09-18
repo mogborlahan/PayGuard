@@ -46,10 +46,11 @@ credentials.json
 service-account*.json
 
 # ── Generated Documentation ──────────────────────────────
-docs/*.html
-# Keep hand-crafted HTML reports
-!docs/COMPLETION_DASHBOARD.html
-!docs/FULL_DOCUMENTATION.html
+# HTML mirrors of .md docs (regenerable artifacts) anywhere under docs/
+docs/**/*.html
+# Keep hand-crafted HTML that is part of the docs (Service Documents, design system)
+!docs/Service Documents/*.html
+!docs/design system/*.html
 
 # ── Build / Debug artifacts ─────────────────────────────
 *output*.txt
