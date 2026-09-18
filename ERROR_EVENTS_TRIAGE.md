@@ -130,15 +130,18 @@ The startup bootstrap (defensive `CREATE TABLE`/column adds, which several conta
 
 ---
 
-## P6 — EF query-iteration failures across contexts (~130 × Error) — watch, don't bulk-resolve blindly
+## P6 — EF query-iteration failures across contexts (~130 × Error) — ✅ RESOLVED (no independent root cause; observability fix shipped)
 
 **Membership:** `"Message" LIKE '%exception occurred while iterating over the results of a query%' AND NOT (P3 window)`
 
 Escrow 76 · Dispute 36 · Identity 8 · Admin 7 · Payments 3, spanning 09-03 → 09-15. Most fall inside the P3 storm window (connection-level failures), but Identity/Admin rows persist to 09-15. **If new rows appear after 2026-09-18 (post-merge), investigate per-context** — the delegation-service DbContext race fixed in `d080c82` (fire-and-forget sweep → spurious 409) is the template; check each context for split-query + concurrent call patterns.
 
+> **✅ RESOLVED (2026-09-18).** Investigation found **no independent root cause**: P6 is EF Core's generic `InvalidOperationException` wrapper around other faults. Decomposition of all 130 events: **49** wrapped schema-drift errors (`42703 column does not exist`: `t.DeliveryFee`, `d.AppealDeadline`, `…ByUserId`, `…DelegationId`; `42P01 relation does not exist`: `dispute.admin_accounts`, `dispute.dispute_resolution_proposals`) — every one of those objects is verified present now, zero recurrences since 09-08; the drift existed because the P5 wedge kept migrations pending. **65** fall in the P3 window + **2** in the P4 window (resolve with those environmental bulks). **3** are the `22021` NUL-byte bug — reclassified to **P11 real bug A**, left open there. **11** were already resolved.
+> **Code change shipped:** `ErrorEventSink` now unwraps the EF query-iteration wrapper (recursively) so future events record the *inner* cause (`PostgresException`, real SQLSTATE) instead of the useless wrapper text — classification and triage predicates then match the actual fault. 4 regression tests (`ErrorEventSinkUnwrapTests`).
+
 ---
 
-## P7 — Mobile dashboard crash: `balance of undefined` (2 × Error)
+## P7 — Mobile dashboard crash: `balance of undefined` (2 × Error) — ✅ FIXED + RESOLVED
 
 **Membership:** `"ExceptionType" = 'TypeError'`
 
@@ -146,15 +149,19 @@ Escrow 76 · Dispute 36 · Identity 8 · Admin 7 · Payments 3, spanning 09-03 �
 
 **Fix (small):** optional-chain the balance access / render a loading skeleton in `DashboardScreen`. Bonus: this proves the mobile error-reporting pipeline works end-to-end — keep it.
 
+> **✅ FIXED + RESOLVED (2026-09-18).** The original crash path no longer exists: `DashboardScreen` was rewritten to TypeScript and has no `balance` access. Equivalent unguarded-shape accesses in the current code were hardened instead: `trustDetail.factors` / `trustDetail.recentChanges` (now optional-chained — a malformed trust payload would have crashed the modal the same way). `analytics` was already null-guarded. TypeScript `tsc --noEmit` clean. Both TypeError events resolved with `fixedAt=2026-09-18`.
+
 ---
 
-## P8 — Base-64 FormatException on credential input (3 × Error)
+## P8 — Base-64 FormatException on credential input (3 × Error) — ✅ FIXED + RESOLVED
 
 **Membership:** `"ExceptionType" = 'FormatException'`
 
 Two "input is not a valid Base-64 string" + one unhandled with correlation id `ee2e5e9e...` (09-03). A decode of client-supplied credential/token data runs unprotected.
 
 **Fix (small):** wrap the decode, return 400 on malformed input, and log at Warning (client error, not server error) — this also stops polluting the server-error dashboard with attacker-controlled input.
+
+> **✅ FIXED + RESOLVED (2026-09-18).** Root cause: `ErrorCatalog` already mapped `FormatException → BAD_REQUEST`, but `ExceptionHandlingMiddleware`'s status-code switch omitted it → fell through to **500 + Error-level event**. Fixes: (1) `FormatException → 400`, with the switch extracted into a single `MapStatusCode` used by both the logging path and the response writer; (2) exceptions mapping to 4xx are now logged at **Warning** severity and without the full stack trace (client errors — malformed/attacker-controlled input), keeping the server-error dashboard clean; (3) `FormatException`/`InvalidDataException` classified as `Validation` category. 3 integration tests via real middleware on TestServer (`ExceptionHandlingMiddlewareTests`: malformed base64 → 400 with `BAD_REQUEST` body; valid base64 → passes). All 6 unresolved FormatException rows resolved (the 3 P8 rows + 3 pre-dating 09-03, same cause).
 
 ---
 

@@ -35,6 +35,16 @@ public sealed class ErrorEventSink : ILogEventSink
         if (string.IsNullOrWhiteSpace(message))
             return;
 
+        // P6: EF Core wraps provider failures in an InvalidOperationException whose
+        // message ("An exception occurred while iterating over the results of a query…")
+        // says nothing about the actual fault — the inner exception carries the real
+        // cause (e.g. the Postgres SQLSTATE). Surface the inner cause so classification
+        // and triage membership match the actual fault, not the generic wrapper
+        // (the 130-event P6 backlog was mostly these wrappers around P2/P3 causes).
+        var exception = UnwrapQueryIterationWrapper(logEvent.Exception);
+        if (exception is not null && !ReferenceEquals(exception, logEvent.Exception))
+            message = ImmuDbErrorEventStore.NormalizeMessage(exception.Message);
+
         var severity = logEvent.Level == LogEventLevel.Fatal ? ErrorSeverity.Critical : ErrorSeverity.Error;
 
         // CorrelationId is enriched from LogContext by the CorrelationIdHelper middleware / Serilog enrichment.
@@ -47,8 +57,8 @@ public sealed class ErrorEventSink : ILogEventSink
         if (logEvent.Properties.TryGetValue("SourceContext", out var sourceValue))
             sourceContext = StripQuotes(sourceValue.ToString());
 
-        var category = logEvent.Exception is not null
-            ? ErrorCategoryMapper.FromException(logEvent.Exception)
+        var category = exception is not null
+            ? ErrorCategoryMapper.FromException(exception)
             : ErrorCategoryMapper.FromCategoryName(sourceContext) ?? ErrorCategory.Unknown;
 
         var entry = new ErrorLogEntry(
@@ -56,12 +66,29 @@ public sealed class ErrorEventSink : ILogEventSink
             severity,
             category,
             message,
-            logEvent.Exception?.GetType().Name,
-            logEvent.Exception?.ToString(),
+            exception?.GetType().Name,
+            exception?.ToString(),
             correlationId,
             sourceContext);
 
         _queue.Enqueue(entry);
+    }
+
+    private static Exception? UnwrapQueryIterationWrapper(Exception? exception)
+    {
+        if (exception is null)
+            return null;
+
+        if (exception is InvalidOperationException
+            && exception.Message.StartsWith(
+                "An exception occurred while iterating over the results of a query",
+                StringComparison.OrdinalIgnoreCase)
+            && exception.InnerException is not null)
+        {
+            return UnwrapQueryIterationWrapper(exception.InnerException);
+        }
+
+        return exception;
     }
 
     private static string? StripQuotes(string? value)

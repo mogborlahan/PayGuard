@@ -32,7 +32,18 @@ public class ExceptionHandlingMiddleware
         catch (Exception ex)
         {
             var correlationId = context.GetCorrelationId();
-            _logger.LogError(ex, "Unhandled exception occurred (CorrelationId: {CorrelationId})", correlationId);
+            var statusCode = MapStatusCode(ex);
+
+            // P8: exceptions that map to a 4xx are client errors (malformed/attacker-
+            // controlled input), not server faults — log at Warning so they stay visible
+            // in the error-events trail without polluting the server-error dashboard
+            // (previously every FormatException from bad credential input surfaced as
+            // an Error-level server event and a 500 response).
+            var isClientError = (int)statusCode is >= 400 and < 500;
+            if (isClientError)
+                _logger.LogWarning("Client-error exception handled ({ExceptionType}, CorrelationId: {CorrelationId})", ex.GetType().Name, correlationId);
+            else
+                _logger.LogError(ex, "Unhandled exception occurred (CorrelationId: {CorrelationId})", correlationId);
 
             // Log to error events for trend analysis (best-effort, non-blocking)
             try
@@ -45,18 +56,18 @@ public class ExceptionHandlingMiddleware
                     await errorService.LogErrorAsync(
                         ErrorSource.WebApi,
                         category,
-                        ErrorSeverity.Error,
+                        isClientError ? ErrorSeverity.Warning : ErrorSeverity.Error,
                         ex.Message,
                         ex.GetType().Name,
                         ex.StackTrace,
                         correlationId,
                         userId,
-                        context.Response.StatusCode > 0 ? context.Response.StatusCode : 500);
+                        context.Response.StatusCode > 0 ? (int)statusCode : 500);
                 }
             }
             catch { /* Don't let error logging itself break the response */ }
 
-            await HandleExceptionAsync(context, ex, correlationId);
+            await HandleExceptionAsync(context, ex, correlationId, statusCode);
         }
     }
 
@@ -67,6 +78,7 @@ public class ExceptionHandlingMiddleware
         {
             "UnauthorizedAccessException" => ErrorCategory.Authorization,
             "ArgumentException" or "ArgumentNullException" or "ArgumentOutOfRangeException" => ErrorCategory.Validation,
+            "FormatException" or "InvalidDataException" => ErrorCategory.Validation,
             "KeyNotFoundException" => ErrorCategory.Internal,
             "TimeoutException" => ErrorCategory.ExternalService,
             "HttpRequestException" => ErrorCategory.ExternalService,
@@ -77,6 +89,21 @@ public class ExceptionHandlingMiddleware
         };
     }
 
+    /// <summary>Maps an exception to the HTTP status code the response should carry.
+    /// Shared by the logging path (client-error classification) and the response writer
+    /// so both always agree. FormatException → 400: the original 09-03 incident saw
+    /// malformed base-64 credential input surface as a 500/server error.</summary>
+    private static HttpStatusCode MapStatusCode(Exception exception) => exception switch
+    {
+        ArgumentException or FormatException => HttpStatusCode.BadRequest,
+        KeyNotFoundException => HttpStatusCode.NotFound,
+        UnauthorizedAccessException => HttpStatusCode.Unauthorized,
+        InvalidOperationException => HttpStatusCode.Conflict,
+        TimeoutException => HttpStatusCode.ServiceUnavailable,
+        HttpRequestException => HttpStatusCode.ServiceUnavailable,
+        _ => HttpStatusCode.InternalServerError
+    };
+
     private static Guid? GetUserIdFromContext(HttpContext context)
     {
         var claim = context.User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier);
@@ -85,21 +112,10 @@ public class ExceptionHandlingMiddleware
         return null;
     }
 
-    private static async Task HandleExceptionAsync(HttpContext context, Exception exception, string correlationId)
+    private static async Task HandleExceptionAsync(
+        HttpContext context, Exception exception, string correlationId, HttpStatusCode statusCode)
     {
         context.Response.ContentType = "application/json";
-
-        // Map exception type to HTTP status code
-        var statusCode = exception switch
-        {
-            ArgumentException => HttpStatusCode.BadRequest,
-            KeyNotFoundException => HttpStatusCode.NotFound,
-            UnauthorizedAccessException => HttpStatusCode.Unauthorized,
-            InvalidOperationException => HttpStatusCode.Conflict,
-            TimeoutException => HttpStatusCode.ServiceUnavailable,
-            HttpRequestException => HttpStatusCode.ServiceUnavailable,
-            _ => HttpStatusCode.InternalServerError
-        };
 
         // Look up error details from the central catalog
         var entry = ErrorCatalog.GetEntryForException(exception.GetType().Name);
