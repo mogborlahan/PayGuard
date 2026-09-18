@@ -1620,6 +1620,21 @@ public class AdminController : AdminBaseController
     }
 
     /// <summary>
+    /// Average time-to-fix per triage priority group (P1–P11, ERROR_EVENTS_TRIAGE.md),
+    /// computed from FixedAt − CreatedAt over resolved events; OpenCount is the live
+    /// backlog per group. Backs the dashboard "Time to Fix" widget.
+    /// </summary>
+    [HttpGet("error-events/time-to-fix")]
+    [Authorize(Policy = Permissions.DashboardView)]
+    [ProducesResponseType(200)]
+    public async Task<IActionResult> GetErrorTimeToFixByGroup()
+    {
+        var service = HttpContext.RequestServices.GetRequiredService<ErrorEventsService>();
+        var groups = await service.GetTimeToFixByGroupAsync();
+        return Ok(new { groups });
+    }
+
+    /// <summary>
     /// Appends a status change to an error event (Open → Fixed). The status column is
     /// append-only: "Fixed" is recorded in the immutable store only when an admin
     /// confirms the fix, with the confirming admin's id and an optional note.

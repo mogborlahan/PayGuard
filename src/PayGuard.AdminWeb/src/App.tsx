@@ -95,7 +95,7 @@ export default function App() {
 
   const body = (() => {
     switch (view) {
-      case 'dashboard': return <Dashboard onOpenDisputes={() => setView('disputes')} onOpenAudit={() => setView('audit')} />;
+      case 'dashboard': return <Dashboard onOpenDisputes={() => setView('disputes')} onOpenAudit={() => setView('audit')} onOpenErrors={() => setView('errorevents')} />;
       case 'disputes': return <Disputes onOpen={setOpenDisputeId} />;
       case 'paymentops': return <PaymentOps />;
       case 'transactions': return <Transactions />;
@@ -118,7 +118,7 @@ export default function App() {
       case 'adapters': return <Adapters />;
       case 'breakglass': return <BreakGlass onOpenAudit={(s) => { setAuditInitialSearch(s); setView('audit'); }} />;
       case 'errorevents': return <ErrorEvents />;
-      default: return <Dashboard onOpenDisputes={() => setView('disputes')} onOpenAudit={() => setView('audit')} />;
+      default: return <Dashboard onOpenDisputes={() => setView('disputes')} onOpenAudit={() => setView('audit')} onOpenErrors={() => setView('errorevents')} />;
     }
   })();
 

@@ -13,6 +13,22 @@ interface DegradedDep {
   status?: string;
 }
 
+// Row of GET /error-events/time-to-fix (per-triage-group time-to-fix stats).
+interface TimeToFixGroup {
+  group: string;
+  avgTimeToFixHours: number | null;
+  fixedCount: number;
+  openCount: number;
+}
+
+// <1h → minutes, <48h → hours, else days.
+function formatTimeToFix(hours: number | null): string {
+  if (hours == null || !isFinite(hours)) return '—';
+  if (hours < 1) return `${Math.max(1, Math.round(hours * 60))}m`;
+  if (hours < 48) return `${Math.round(hours * 10) / 10}h`;
+  return `${Math.round((hours / 24) * 10) / 10}d`;
+}
+
 // Result of GET /audit-logs/verify-chain (AuditChainVerificationResult).
 interface ChainStatus {
   isValid: boolean;
@@ -21,21 +37,24 @@ interface ChainStatus {
   mismatchedRecords: number;
 }
 
-export default function Dashboard({ onOpenDisputes, onOpenAudit }: { onOpenDisputes: () => void; onOpenAudit: () => void }) {
+export default function Dashboard({ onOpenDisputes, onOpenAudit, onOpenErrors }: { onOpenDisputes: () => void; onOpenAudit: () => void; onOpenErrors?: () => void }) {
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
   const [errorTrends, setErrorTrends] = useState<ErrorTrends | null>(null);
+  const [timeToFix, setTimeToFix] = useState<TimeToFixGroup[]>([]);
   const [degraded, setDegraded] = useState<DegradedDep[]>([]);
   const [chain, setChain] = useState<ChainStatus | null>(null);
 
   useEffect(() => {
     void (async () => {
       try {
-        const [m, et] = await Promise.all([
+        const [m, et, ttf] = await Promise.all([
           api.get<DashboardMetrics>('/dashboard'),
           api.get<ErrorTrends>('/error-events/trends?days=30'),
+          api.get<{ groups: TimeToFixGroup[] }>('/error-events/time-to-fix'),
         ]);
         setMetrics(m);
         setErrorTrends(et);
+        setTimeToFix(ttf?.groups ?? []);
       } catch {
         toast('Failed to load dashboard', 'error');
       }
@@ -98,6 +117,36 @@ export default function Dashboard({ onOpenDisputes, onOpenAudit }: { onOpenDispu
           stat('Pending Payouts', metrics.pendingPayouts, `${money(metrics.pendingPayoutVolume)} in flight`, 'yellow')
         )}
       </div>
+      {timeToFix.length > 0 && (
+        <div className="section-header" style={{ marginTop: 8 }}>
+          <h2>Time to Fix by Priority Group</h2>
+          <p className="section-subtitle">
+            Average of (FixedAt − CreatedAt) over resolved events · groups per ERROR_EVENTS_TRIAGE.md · click a row for open events.
+          </p>
+        </div>
+      )}
+      {timeToFix.length > 0 && (
+        <div className="table-container">
+          <table>
+            <thead><tr><th>Group</th><th>Avg Time to Fix</th><th>Fixed</th><th>Open</th></tr></thead>
+            <tbody>
+              {timeToFix.map((g) => (
+                <tr key={g.group} style={{ cursor: g.openCount > 0 ? 'pointer' : 'default' }}
+                    onClick={g.openCount > 0 ? onOpenErrors : undefined}
+                    title={g.openCount > 0 ? 'Open error events' : undefined}>
+                  <td><strong>{g.group}</strong></td>
+                  <td className={`stat-value ${g.avgTimeToFixHours == null ? '' : g.avgTimeToFixHours < 24 ? 'green' : g.avgTimeToFixHours < 168 ? 'yellow' : 'red'}`}
+                      style={{ fontSize: 15 }}>
+                    {formatTimeToFix(g.avgTimeToFixHours)}
+                  </td>
+                  <td>{g.fixedCount}</td>
+                  <td className={g.openCount > 0 ? 'stat-value red' : ''} style={{ fontSize: 15 }}>{g.openCount}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       {degraded.length > 0 && (
         <div className="degraded-box">
           <div style={{ fontWeight: 700, fontSize: 12, color: '#ef4444', marginBottom: 6 }}>

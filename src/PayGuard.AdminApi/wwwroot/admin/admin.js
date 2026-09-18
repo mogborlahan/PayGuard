@@ -748,14 +748,46 @@ async function toggleRule(id, enabled) {        const res = await apiPut(`/Rules
 }
 
 // ── Dashboard ─────────────────────────────────────────
+// Humanizes hours for the time-to-fix widget: <1h → minutes, <48h → hours, else days.
+function formatTimeToFix(hours) {
+    if (hours == null || !isFinite(hours)) return '\u2014';
+    if (hours < 1) return Math.max(1, Math.round(hours * 60)) + 'm';
+    if (hours < 48) return (Math.round(hours * 10) / 10) + 'h';
+    return (Math.round(hours / 24 * 10) / 10) + 'd';
+}
+
+// Time-to-fix per triage priority group (P1–P11). Click a row to open error events.
+function renderTimeToFixWidget(groups) {
+    const rows = groups.map(g => {
+        const avg = g.avgTimeToFixHours;
+        const cls = avg == null ? '' : (avg < 24 ? 'green' : avg < 168 ? 'yellow' : 'red');
+        return `<tr style="cursor:pointer" onclick="openErrorEvents('','Open')" title="Open error events">
+                <td><strong>${g.group}</strong></td>
+                <td><span class="stat-value ${cls}" style="font-size:16px">${formatTimeToFix(avg)}</span></td>
+                <td>${g.fixedCount}</td>
+                <td>${g.openCount > 0 ? `<span class="stat-value red" style="font-size:16px">${g.openCount}</span>` : '0'}</td>
+            </tr>`;
+    }).join('');
+    return `
+        <div class="section-header" style="margin-top:8px"><h2>Time to Fix by Priority Group</h2></div>
+        <div class="table-container">
+            <table>
+                <thead><tr><th>Group</th><th>Avg Time to Fix</th><th>Fixed</th><th>Open</th></tr></thead>
+                <tbody>${rows}</tbody>
+            </table>
+        </div>
+        <div class="stat-sub" style="margin-top:8px">Average of (FixedAt \u2212 CreatedAt) over resolved events · groups per ERROR_EVENTS_TRIAGE.md · &lt;24h green, &lt;7d yellow, else red · click a row for open events</div>`;
+}
+
 async function loadDashboard() {
     const main = document.getElementById('mainContent');
     main.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
 
-    const [metrics, sla, errorTrends] = await Promise.all([
+    const [metrics, sla, errorTrends, timeToFix] = await Promise.all([
         apiGet('/dashboard'),
         apiGet('/dashboard/sla'),
         apiGet('/error-events/trends?days=30'),
+        apiGet('/error-events/time-to-fix'),
     ]);
 
     if (!metrics) { main.innerHTML = '<p>Failed to load dashboard</p>'; return; }
@@ -890,6 +922,7 @@ async function loadDashboard() {
                 <div class="stat-sub" style="margin-top:8px;text-align:center">Error events per day, stacked by source (Mobile / Web / Admin / Other)</div>
             </div>
         </div>` : ''}
+        ${timeToFix && Array.isArray(timeToFix.groups) && timeToFix.groups.length ? renderTimeToFixWidget(timeToFix.groups) : ''}
         <div class="section-header" style="margin-top:8px"><h2>SLA Status</h2></div>
         <div class="stats-grid">
             <div class="stat-card">

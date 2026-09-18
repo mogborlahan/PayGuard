@@ -207,6 +207,19 @@ public class ErrorEventsService
         => await SetErrorStatusAsync(errorId, ErrorEventStatus.Fixed, resolvedBy, fixedAt: fixedAt);
 
     /// <summary>
+    /// Per-triage-group time-to-fix analytics for the dashboard widget.
+    /// Groups every event using <see cref="ErrorEventTriageClassifier"/> (the durable
+    /// subset of ERROR_EVENTS_TRIAGE.md's predicates) and averages
+    /// (FixedAt − CreatedAt) over resolved events; open events are surfaced as the
+    /// live backlog per group. Reads the PostgreSQL mirror (authoritative FixedAt).
+    /// </summary>
+    public async Task<IReadOnlyList<ErrorEventTriageClassifier.TimeToFixGroup>> GetTimeToFixByGroupAsync()
+    {
+        var events = await _repository.GetAllErrorEventsForTriageAsync();
+        return ErrorEventTriageClassifier.Summarize(events);
+    }
+
+    /// <summary>
     /// Gets the full detail for a single error event (including the stack trace).
     /// Reads from the immutable immudb store; falls back to PostgreSQL when immudb is unavailable.
     /// </summary>

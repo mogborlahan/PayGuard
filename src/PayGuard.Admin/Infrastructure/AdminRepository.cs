@@ -557,4 +557,16 @@ public class AdminRepository
             .OrderBy(e => e.CreatedAt)
             .ToListAsync();
     }
+
+    /// <summary>
+    /// All error events for whole-backlog analytics (e.g. per-group time-to-fix).
+    /// Reads the PostgreSQL mirror — the authoritative source for resolution state
+    /// including <see cref="ErrorEvent.FixedAt"/>. No tracking: read-only projection.
+    /// </summary>
+    public async Task<IReadOnlyList<ErrorEvent>> GetAllErrorEventsForTriageAsync()
+    {
+        return await _context.ErrorEvents
+            .AsNoTracking()
+            .ToListAsync();
+    }
 }
