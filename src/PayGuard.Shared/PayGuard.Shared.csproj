@@ -3,6 +3,10 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" />
+    <!-- EF Core relational abstractions for the NullByteSanitizingInterceptor (P11-A):
+         DbCommandInterceptor lives in the Relational package; shared by every module
+         context's UseNpgsql(...) registration. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
   </ItemGroup>
 
 </Project>

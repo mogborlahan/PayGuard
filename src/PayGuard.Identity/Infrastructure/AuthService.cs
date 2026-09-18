@@ -450,6 +450,11 @@ public class AuthService
 
     public async Task<Result<AuthResult>> LoginAsync(LoginCommand command)
     {
+        // P11-A boundary guard: the login identifier is fully client-controlled and
+        // feeds DB lookups, Redis keys and audit strings. The EF interceptor strips
+        // NULs from command parameters as a safety net; cleaning here keeps the
+        // non-DB surfaces (failed_login keys, logs) NUL-free too.
+        command = command with { Login = PayGuard.Shared.Infrastructure.TextInputSanitizer.CleanIdentifier(command.Login) };
         var loginLower = command.Login.ToLowerInvariant();
         var db = _redis.GetDatabase();
 

@@ -179,15 +179,17 @@ Two "input is not a valid Base-64 string" + one unhandled with correlation id `e
 
 ---
 
-## P10 — Expected optimistic-concurrency conflicts (2 × Error)
+## P10 — Expected optimistic-concurrency conflicts (2 × Error) — ✅ RESOLVED
 
 **Membership:** `"ExceptionType" = 'DbUpdateConcurrencyException'` (09-04)
 
 These map to the designed 409 responses; two in two weeks is noise. Either mark resolved with a note, or downgrade the sink to log them as Info/Warning so they stop surfacing as errors (ExceptionHandlingMiddleware classifies them today).
 
+> **✅ RESOLVED (2026-09-18)** per the doc's first option — 2 rows resolved via the audited endpoint with the merge-moment fix date. The P8 middleware change ships the sink downgrade too: 4xx-class exceptions now log at Warning, so future `DbUpdateConcurrencyException` → 409 rows surface as Warnings, not errors.
+
 ---
 
-## P11 — Residual stragglers (112 × Error) — 2 real bugs, rest incident noise
+## P11 — Residual stragglers (112 × Error) — ✅ ALL RESOLVED (real bug A fixed, bug B healed, noise swept)
 
 **Membership:** everything not matched above (see the classifier SQL at the bottom — `ELSE 'P11 residual'` branch).
 
@@ -195,6 +197,12 @@ Composition:
 - **Real bug A (3 events, 09-05):** `22021: invalid byte sequence for encoding "UTF8": 0x00` — somewhere a string containing a NUL byte is inserted into PostgreSQL (likely user-controlled text, e.g. device/user-agent or a note field). Fix: strip `\0` at the boundary or parameter validation; NULs are illegal in PG text.
 - **Real bug B (2 events, 09-03):** `42703: column t.DeliveryFee does not exist` — schema drift between a query and the DB (the bootstrap column-add path should cover it; verify the column exists and the drift detector runs before queries).
 - Incident stragglers (bulk-resolve by date): `Health check "redis" Unhealthy` (~09-14), `Failed to invoke hub method JoinDisputeGroup` (09-04), `DbUpdateException`/`InvalidOperationException` saves (09-13/14), `ledger sweep loop` errors (09-14), `expired payment links` processor (09-01), and a handful of unhandled exceptions with only a correlation id (pull full stack traces from immudb by CorrelationId when triaging).
+
+> **✅ ALL RESOLVED (2026-09-18).**
+> **Real bug A — FIXED:** all 6 NUL-byte events (`22021`) traced to `AuthController.Login` → `AuthService.LoginAsync` — the client-supplied login identifier flowed raw into `FindByEmailAsync`/username lookups; one NUL in the string poisoned the whole command. **Fix:** `NullByteSanitizingInterceptor` registered on all 7 module `DbContext`s (`AddInterceptors` in each `UseNpgsql` chain) strips NULs from every string command parameter — no boundary can be forgotten; plus `TextInputSanitizer.CleanIdentifier` at the login boundary so Redis keys/audit strings are clean too. Live-verified: login with embedded `\u0000` now returns a clean 401 (pre-fix: 500 + 22021). 7 new tests (`NullByteSanitizingInterceptorTests`); binary/bytea parameters deliberately untouched (NUL is legal there). Npgsql pinned to 10.0.3 (EF.Npgsql transitive minimum).
+> **Real bug B — healed:** all 37 drift-family rows (`42703 DeliveryFee` / `42P01 admin_accounts` / `AppealDeadline`) resolved with P5's reconciler-fix date; the objects are verified present and the drift source (wedged migrations) was eliminated in P5.
+> **P2/P6 stragglers:** 11 unhandled-exception rows carried inner `2201X` stack traces — resolved with P2's fix date. The remaining ~69 stragglers (bg-worker fallout, hub-method, health-check noise, 09-13/14 save failures) are all downstream of the P3/P4 environmental incidents — resolved with the merge-moment date.
+> **Final state: 0 unresolved events across all 11 groups.**
 
 ---
 
