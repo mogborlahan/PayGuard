@@ -95,7 +95,7 @@ export default function Dashboard({ onOpenDisputes, onOpenAudit, onOpenErrors }:
         {stat('Active Users', metrics.activeUsers, 'Active in last 30 days', 'green')}
         {stat('Transactions', metrics.totalTransactions, `${metrics.completedTransactions} completed`, 'purple')}
         {stat('Active Disputes', metrics.activeDisputes, 'Open & under review', 'red', onOpenDisputes)}
-        {stat('Unresolved Errors', errorTrends?.unresolvedCount ?? '—', errorTrends ? `of ${errorTrends.totalErrors ?? 0} events · last 30d` : 'No trend data', 'red')}
+        {stat('Unresolved Errors', errorTrends?.unresolvedCount ?? '—', errorTrends ? `of ${errorTrends.totalErrors ?? 0} events · last 30d` : 'No trend data', 'red', onOpenErrors)}
         {stat('Pending KYC', metrics.pendingKycReviews, 'Awaiting review', 'yellow')}
         {stat('Escrow Volume', money(metrics.totalEscrowVolume), 'Funded & held in escrow', 'green')}
         {stat('Pending Escrow', money(metrics.pendingEscrowVolume), 'Created, awaiting funding', 'yellow')}

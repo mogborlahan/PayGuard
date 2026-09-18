@@ -22,6 +22,10 @@ export default function ErrorEvents() {
   const [severity, setSeverity] = useState('');
   const [source, setSource] = useState('');
   const [status, setStatus] = useState('');
+  // Date-range filters ('YYYY-MM-DD' from <input type=date>). fromDate is inclusive;
+  // toDate is passed as the picked day (server compares CreatedAt <= toDate).
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
   const [detailId, setDetailId] = useState<string | null>(null);
   const pageSize = 20;
 
@@ -31,6 +35,8 @@ export default function ErrorEvents() {
     if (severity) params.set('severity', severity);
     if (source) params.set('source', source);
     if (status) params.set('status', status);
+    if (fromDate) params.set('fromDate', `${fromDate}T00:00:00Z`);
+    if (toDate) params.set('toDate', `${toDate}T23:59:59Z`);
     try {
       const [res, tr] = await Promise.all([
         api.get<{ items: ErrorEvent[]; totalCount: number }>(`/error-events?${params.toString()}`),
@@ -43,7 +49,7 @@ export default function ErrorEvents() {
       toast('Failed to load error events', 'error');
       setItems([]);
     }
-  }, [page, severity, source, status]);
+  }, [page, severity, source, status, fromDate, toDate]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -111,6 +117,24 @@ export default function ErrorEvents() {
           <option value="Open">Open</option>
           <option value="Fixed">Fixed</option>
         </select>
+        <input
+          type="date"
+          style={{ width: 'auto' }}
+          value={fromDate}
+          onChange={(e) => { setFromDate(e.target.value); setPage(0); }}
+          title="From date (inclusive)"
+        />
+        <span style={{ color: 'var(--text-muted)' }}>→</span>
+        <input
+          type="date"
+          style={{ width: 'auto' }}
+          value={toDate}
+          onChange={(e) => { setToDate(e.target.value); setPage(0); }}
+          title="To date (inclusive)"
+        />
+        {(fromDate || toDate) && (
+          <button className="btn btn-sm btn-outline" onClick={() => { setFromDate(''); setToDate(''); setPage(0); }}>Clear dates</button>
+        )}
       </div>
 
       {!items ? <Spinner /> : (
