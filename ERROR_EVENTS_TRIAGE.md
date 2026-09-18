@@ -114,13 +114,19 @@ Constituents (some events match several patterns):
 
 ---
 
-## P5 — Migration bootstrap races: `dispute_rulings` "already exists" (~19 × Error)
+## P5 — Migration bootstrap races: `dispute_rulings` "already exists" (27 × Error) — ✅ FIXED + RESOLVED
 
 **Membership:** `"Message" LIKE '%AddDisputeRulings%' OR "Message" LIKE '%CREATE TABLE dispute.dispute_rulings%'`
 
 The startup bootstrap (defensive `CREATE TABLE`/column adds, which several containers run) races the EF migration `20260904005802_AddDisputeRulings` when admin-api, web, and audit-worker boot simultaneously; the migration then retries on 09-04 → 09-13 whenever history wasn't stamped.
 
 **Fix:** single migration owner per boot (e.g. only audit-worker applies migrations, others wait on a health gate), or make the bootstrap idempotent via `to_regclass()` guard and stamp the migration row (`INSERT INTO "__EFMigrationsHistory" ON CONFLICT DO NOTHING`).
+
+> **✅ FIXED + RESOLVED (2026-09-18).** Two layers:
+> 1. **The live race was already eliminated** by `253e647` (2026-09-13 23:08Z): the legacy `dispute_rulings` bootstrap was removed entirely — EF migrations own that schema end-to-end. Confirmed: zero P5 events after 09-13, table absent, migration recorded.
+> 2. **Residual wedge hardened this session:** `DatabaseMigrationService` existence checks required EF's canonical PK name (`PK_dispute_rulings`), so a bootstrap-created table with Postgres's default `dispute_rulings_pkey` failed the check → migration permanently pending → retry every boot (the original loop). PK checks now accept `<table>_pkey` (`CreateTableChecks` + `AddPrimaryKeyOperation`). Proven live: planted the exact incident wedge (table with default PK name + history row deleted) → one boot baselined `AddDisputeRulings` and reconciled cleanly; wedge then dropped, DB back to steady state.
+>
+> Verification: 5 new reconciler existence-check tests (`MigrationReconcilerExistenceTests`), 418 Web.Tests green. All 27 events resolved via the audited resolve endpoint with `fixedAt=2026-09-13T23:08:01Z` (the true fix moment, commit `253e647`); predicate over unresolved rows = **0**. (Also cleaned the CS1587 XML-comment warning in `ErrorEventTriageClassifier`.)
 
 ---
 

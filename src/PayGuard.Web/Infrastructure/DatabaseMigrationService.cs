@@ -35,6 +35,14 @@ public static class DatabaseMigrationService
     private const string ColumnExistsSql = "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = @a AND table_name = @b AND column_name = @c";
     private const string SequenceExistsSql = "SELECT COUNT(*) FROM information_schema.sequences WHERE sequence_schema = @a AND sequence_name = @b";
     private const string ConstraintExistsSql = "SELECT COUNT(*) FROM information_schema.table_constraints WHERE constraint_schema = @a AND table_name = @b AND constraint_name = @c";
+    // P5 hardening: primary keys created out-of-band (bootstrap scripts) carry Postgres's
+    // default name (<table>_pkey) instead of EF's canonical PK_<table>. Requiring the
+    // canonical name made the existence check permanently false, wedging the migration
+    // as pending and retrying it on every boot (the dispute_rulings race of 09-04→09-13).
+    private const string PrimaryKeyExistsSql =
+        "SELECT COUNT(*) FROM information_schema.table_constraints " +
+        "WHERE constraint_schema = @a AND table_name = @b AND constraint_type = 'PRIMARY KEY' " +
+        "AND (constraint_name = @c OR constraint_name = @b || '_pkey')";
 
     private static readonly Type[] ContextTypes =
     [
@@ -249,7 +257,7 @@ public static class DatabaseMigrationService
         // if the table exists, the index situation matches whatever the app already runs on.
         CreateIndexOperation i => [(TableExistsSql, i.Schema ?? DefaultSchema, i.Table, null)],
         CreateSequenceOperation sq => [(SequenceExistsSql, sq.Schema ?? DefaultSchema, sq.Name, null)],
-        AddPrimaryKeyOperation pk => ConstraintChecks(pk.Schema, pk.Table, pk.Name),
+        AddPrimaryKeyOperation pk => [(PrimaryKeyExistsSql, pk.Schema ?? DefaultSchema, pk.Table, pk.Name)],
         AddForeignKeyOperation fk => ConstraintChecks(fk.Schema, fk.Table, fk.Name),
         AddUniqueConstraintOperation uc => ConstraintChecks(uc.Schema, uc.Table, uc.Name),
         AddCheckConstraintOperation cc => ConstraintChecks(cc.Schema, cc.Table, cc.Name),
@@ -269,7 +277,7 @@ public static class DatabaseMigrationService
         foreach (var column in table.Columns)
             checks.Add((ColumnExistsSql, schema, table.Name, column.Name));
         if (table.PrimaryKey is not null)
-            checks.Add((ConstraintExistsSql, schema, table.Name, table.PrimaryKey.Name));
+            checks.Add((PrimaryKeyExistsSql, schema, table.Name, table.PrimaryKey.Name));
         return checks;
     }
 

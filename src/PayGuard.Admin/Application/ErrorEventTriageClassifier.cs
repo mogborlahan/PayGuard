@@ -85,11 +85,11 @@ public static partial class ErrorEventTriageClassifier
     /// <summary>One triage group's time-to-fix aggregate.</summary>
     public sealed record TimeToFixGroup(
         string Group,
-        /// <summary>Mean of (FixedAt − CreatedAt) over resolved events in the group; null when none.</summary>
+        // Mean of (FixedAt − CreatedAt) over resolved events in the group; null when none.
         double? AvgTimeToFixHours,
-        /// <summary>Resolved events contributing to the average.</summary>
+        // Resolved events contributing to the average.
         int FixedCount,
-        /// <summary>Still-unresolved events in the group (the live backlog).</summary>
+        // Still-unresolved events in the group (the live backlog).
         int OpenCount);
 
     /// <summary>Aggregates events into per-group time-to-fix stats, in priority order (groups with no data omitted).</summary>
