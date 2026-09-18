@@ -59,6 +59,7 @@ WHERE NOT "IsResolved" AND "Message" LIKE '%AUDIT CHAIN INTEGRITY BREACH%';
 - Repaired the 2 false-breach rows via the migration's guarded procedure (content tripwire → rechain walk under the advisory lock).
 - **Verified:** 30-way concurrent lockdown-toggle burst (the exact original race shape) → **0 forks**; system worker: `Audit chain verification: 4,254/4,254 records verified, 0 mismatch(es)`; 227 audit-related tests green incl. 2 new regression tests (`AddAuditLogAsync_StampsCreatedAtStrictlyAboveTail`, `AddAuditLogAsync_RapidAppends_ProduceStrictlyIncreasingCreatedAt`).
 - All 20 Critical events resolved via `POST /api/v1/admin/error-events/{id}/resolve` (each resolution itself audited).
+- **Closure re-verified (2026-09-18, post-FixedAt):** P1 predicate over unresolved rows = **0**; all 20 rows show `IsResolved=true`, `FixedAt=2026-09-14`, `ResolvedAt=2026-09-18`, `ResolvedBy` set; **0** unresolved Criticals of any kind; **0** new breach events since the 09-14 repair; API view (immudb primary path, what the admin UI reads) reports 0 unresolved Criticals; live fork check over the full trail = **0**. No stale duplicates exist — exactly 20 rows match the predicate, all resolved in both PG and the immutable store (status re-records with backfill note).
 
 ---
 
