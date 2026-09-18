@@ -5,9 +5,8 @@
   "description": "PayGuard — Nigeria's Trusted Escrow Platform",
   "type": "module",
   "scripts": {
-    "dev": "vercel dev",
-    "deploy": "vercel --prod",
-    "preview": "vercel"
+    "dev": "netlify dev",
+    "deploy": "netlify deploy --prod"
   },
   "engines": {
     "node": ">=18"

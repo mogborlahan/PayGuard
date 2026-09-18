@@ -6,14 +6,14 @@
   <title>PayGuard — Pay First, Without Risk | Escrow Platform Nigeria</title>
   <meta name="description" content="Nigeria's most trusted escrow platform. Secure your transactions with verified identity, smart escrow, and instant dispute resolution. Join the waitlist." />
   <meta name="robots" content="index, follow" />
-  <link rel="canonical" href="https://payguard.ng" />
+  <link rel="canonical" href="https://payguard-escrow.netlify.app" />
 
   <!-- Open Graph -->
   <meta property="og:title" content="PayGuard — Pay First, Without Risk" />
   <meta property="og:description" content="Nigeria's most trusted escrow platform. Secure your transactions with verified identity, smart escrow, and instant dispute resolution." />
   <meta property="og:type" content="website" />
-  <meta property="og:url" content="https://payguard.ng" />
-  <meta property="og:image" content="https://payguard.ng/og-image.png" />
+  <meta property="og:url" content="https://payguard-escrow.netlify.app" />
+  <meta property="og:image" content="https://payguard-escrow.netlify.app/og-image.png" />
   <meta property="og:site_name" content="PayGuard" />
   <meta property="og:locale" content="en_NG" />
 
@@ -21,7 +21,7 @@
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="PayGuard — Pay First, Without Risk" />
   <meta name="twitter:description" content="Nigeria's most trusted escrow platform. Secure your transactions with verified identity, smart escrow, and instant dispute resolution." />
-  <meta name="twitter:image" content="https://payguard.ng/twitter-image.png" />
+  <meta name="twitter:image" content="https://payguard-escrow.netlify.app/twitter-image.png" />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -1653,6 +1653,7 @@
         <li><a href="#features">Features</a></li>
         <li><a href="#security">Security</a></li>
         <li><a href="#kyc">KYC</a></li>
+        <li><a href="https://mogborlahan.netlify.app">Portfolio</a></li>
       </ul>
 
       <a href="#waitlist" class="nav-cta">
@@ -1674,6 +1675,7 @@
     <a href="#features" class="mobile-link">Features</a>
     <a href="#security" class="mobile-link">Security</a>
     <a href="#kyc" class="mobile-link">KYC</a>
+    <a href="https://mogborlahan.netlify.app" class="mobile-link">Portfolio</a>
     <a href="#waitlist" class="mobile-link" style="color:var(--indigo);">Join Waitlist</a>
   </div>
 
@@ -1927,7 +1929,7 @@
           <p>Backend Features Delivered</p>
         </div>
         <div class="stat-item reveal reveal-delay-2">
-          <h3>578+</h3>
+          <h3>1,000+</h3>
           <p>Automated Tests Passing</p>
         </div>
         <div class="stat-item reveal reveal-delay-3">
@@ -2108,33 +2110,37 @@
       </div>
 
       <div class="waitlist-form-wrap reveal reveal-delay-2">
-        <form class="waitlist-form" id="waitlistForm" novalidate>
+        <form class="waitlist-form" id="waitlistForm" name="waitlist" method="POST" data-netlify="true" netlify-honeypot="bot-field" novalidate>
+          <input type="hidden" name="form-name" value="waitlist" />
+          <p style="display:none" aria-hidden="true">
+            <label>Do not fill this out: <input name="bot-field" /></label>
+          </p>
           <div class="form-row">
             <div class="form-group" id="firstNameGroup">
               <label for="firstName">First Name</label>
-              <input type="text" id="firstName" placeholder="Your first name" required aria-describedby="firstNameError" />
+              <input type="text" id="firstName" name="firstName" placeholder="Your first name" required aria-describedby="firstNameError" />
               <span class="error-msg" id="firstNameError" role="alert">Please enter your first name</span>
             </div>
             <div class="form-group" id="lastNameGroup">
               <label for="lastName">Last Name</label>
-              <input type="text" id="lastName" placeholder="Your last name" required aria-describedby="lastNameError" />
+              <input type="text" id="lastName" name="lastName" placeholder="Your last name" required aria-describedby="lastNameError" />
               <span class="error-msg" id="lastNameError" role="alert">Please enter your last name</span>
             </div>
           </div>
           <div class="form-group" id="emailGroup">
             <label for="email">Email Address</label>
-            <input type="email" id="email" placeholder="you@example.com" required aria-describedby="emailError" />
+            <input type="email" id="email" name="email" placeholder="you@example.com" required aria-describedby="emailError" />
             <span class="error-msg" id="emailError" role="alert">Please enter a valid email address</span>
           </div>
           <div class="form-row">
             <div class="form-group" id="phoneGroup">
               <label for="phone">Phone Number</label>
-              <input type="tel" id="phone" placeholder="080 1234 5678" aria-describedby="phoneError" />
+              <input type="tel" id="phone" name="phone" placeholder="080 1234 5678" aria-describedby="phoneError" />
               <span class="error-msg" id="phoneError" role="alert">Please enter a valid phone number</span>
             </div>
             <div class="form-group" id="roleGroup">
               <label for="role">I Am a</label>
-              <select id="role" required aria-describedby="roleError">
+              <select id="role" name="role" required aria-describedby="roleError">
                 <option value="">Select one</option>
                 <option value="buyer">Buyer</option>
                 <option value="seller">Seller</option>
@@ -2197,24 +2203,22 @@
         </div>
         <div class="footer-col">
           <h4>Company</h4>
-          <a href="#">About</a>
-          <a href="#">Blog</a>
-          <a href="#">Careers</a>
-          <a href="#">Contact</a>
+          <a href="https://mogborlahan.netlify.app">Portfolio</a>
+          <a href="https://linkedin.com/in/mogbolahan" target="_blank" rel="noopener">LinkedIn</a>
+          <a href="mailto:gbolahan.folarin@outlook.com">Contact</a>
         </div>
         <div class="footer-col">
-          <h4>Legal</h4>
-          <a href="#">Terms of Service</a>
-          <a href="#">Privacy Policy</a>
-          <a href="#">Cookie Policy</a>
+          <h4>Connect</h4>
+          <a href="mailto:gbolahan.folarin@outlook.com">Request a walkthrough</a>
+          <a href="https://mogborlahan.netlify.app">More projects</a>
         </div>
       </div>
       <div class="footer-bottom">
-        <p>&copy; 2026 PayGuard. All rights reserved. Built in Nigeria.</p>
+        <p>&copy; 2026 PayGuard. All rights reserved. Built in Nigeria by Gbolahan Folarin.</p>
         <div class="footer-socials">
-          <a href="#" aria-label="Twitter / X">&#x1D4D9;</a>
-          <a href="#" aria-label="LinkedIn">in</a>
-          <a href="#" aria-label="GitHub">GH</a>
+          <a href="https://linkedin.com/in/mogbolahan" aria-label="LinkedIn" target="_blank" rel="noopener">in</a>
+          <a href="https://mogborlahan.netlify.app" aria-label="Portfolio">P</a>
+          <a href="mailto:gbolahan.folarin@outlook.com" aria-label="Email">@</a>
         </div>
       </div>
     </div>
@@ -2377,7 +2381,7 @@
       setInvalid('phoneGroup', false);
     });
 
-    form.addEventListener('submit', async function (e) {
+    waitlistForm.addEventListener('submit', async function (e) {
       e.preventDefault();
 
       const validations = [
@@ -2400,36 +2404,21 @@
       submitBtn.classList.add('loading');
       submitBtn.disabled = true;
 
-      const data = {
-        firstName: document.getElementById('firstName').value.trim(),
-        lastName: document.getElementById('lastName').value.trim(),
-        email: document.getElementById('email').value.trim(),
-        phone: document.getElementById('phone').value.trim() || null,
-        role: document.getElementById('role').value,
-        source: 'payguard-landing-page',
-      };
+      // Submit to Netlify Forms (declared via data-netlify on the form element).
+      const payload = new URLSearchParams(new FormData(waitlistForm)).toString();
 
       try {
-        // Determine API base URL — use absolute URL in production, relative in dev
-        const apiUrl = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
-          ? '/api/waitlist'
-          : window.location.origin + '/api/waitlist';
-
-        const res = await fetch(apiUrl, {
+        const res = await fetch('/', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(data),
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: payload,
         });
 
-        const result = await res.json();
-
         if (!res.ok) {
-          throw new Error(result.error || 'Failed to submit');
+          throw new Error('Failed to submit');
         }
 
-        console.log('[Waitlist] Signup result:', result);
-
-        form.style.display = 'none';
+        waitlistForm.style.display = 'none';
         successDiv.classList.add('show');
         showToast('You\'re on the waitlist! Check your email for confirmation.', 'success');
       } catch (err) {
