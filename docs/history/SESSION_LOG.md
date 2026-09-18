@@ -16,8 +16,8 @@
 1. **Kobo migration** — awaiting product decision (see `docs/product/KOBO_MONEY_MIGRATION_DECISION.md`).
 2. **Telephony credentials** — set `AfricaTalking__ApiKey` / `Twilio__AuthToken` in prod `.env`.
 3. **Run `scripts/validate-production-readiness.sh`** on the real prod env before cutover.
-4. **Mobile lint** — reduce the 23 ESLint errors (132 warnings) flagged in the health-audit addendum.
-5. **Chart-segment drill-down** — dashboard Error Trends by Source bars clickable into a date-filtered Error Events list (backend list already accepts `fromDate`/`toDate`; needs UI wiring).
+4. ~~**Mobile lint** — reduce the 23 ESLint errors~~ ✅ **Closed 2026-09-18 (later session work):** the count had already fallen to 2 errors; removing the unused `Spacing` import and `activeRole`/`useAuth` bindings in `DelegationsScreen.tsx` brought lint to **0 errors** (warnings only). Submodule commits `5cd74ee` + `c2a1894`; parent pointer bumped.
+5. ~~**Chart-segment drill-down**~~ ✅ **Closed 2026-09-18 (later session work):** clicking an Error Trends chart data point opens the Error Events list filtered to that day (severity mode → date-only; source mode → date + source), with date-range inputs added to the view's filter bar (`fromDate` inclusive / `toDate` exclusive passed through to the backend's existing query params) and Clear/restore support.
 6. **Standing rule** — new followups append to `docs/escrow-hardening/ESCROWID_HARDENING_ROADMAP.md` §9 (escrow-hardening) or this file (everything else), never only in a chat log.
 
 ### Commit refs

@@ -414,14 +414,17 @@ function setStatusFilter(status) {
     refreshView();  // view-agnostic: works for both transactions and sessions
 }
 
-// Opens the Error Events view pre-filtered by source/status (dashboard drill-down).
+// Opens the Error Events view pre-filtered by source/status/date range (dashboard drill-down).
 // Mirrors switchView('errorevents') but carries the filters into the load.
-function openErrorEvents(source, status) {
+// from/to are optional 'YYYY-MM-DD' strings (chart-segment drill-down passes the clicked day).
+function openErrorEvents(source, status, from, to) {
     state.view = 'errorevents';
     state.page = 1;
     state.search = '';
     state.source = source || '';
     state.status = status || '';
+    state.errorFromDate = from || '';
+    state.errorToDate = to || '';
     state.statusFilter = '';
     clearAutoRefresh();
     renderSidebar();
@@ -4138,11 +4141,36 @@ function drawErrorTrendChart() {
         options: {
             responsive: true,
             maintainAspectRatio: false,
+            onClick: (evt, elements) => {
+                // Chart-segment drill-down: click a data point to open the Error Events
+                // list filtered to that day (severity/source datasets both map cleanly).
+                if (!elements || elements.length === 0) return;
+                const i = elements[0].index;
+                const day = trends.dailyTrends[i];
+                if (!day || !day.date) return;
+                const d = new Date(day.date);
+                const iso = d.toISOString().slice(0, 10);
+                const nextIso = new Date(d.getTime() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+                if (errorTrendMode === 'source') {
+                    // The trends payload breaks volume out per source; the element's
+                    // dataset maps back to the clicked source's drill-down filter.
+                    const srcKeys = ['mobile', 'web', 'admin', 'other'];
+                    const srcVal = srcKeys[elements[0].datasetIndex] || '';
+                    openErrorEvents(srcVal === 'other' ? '' : (srcVal === 'web' ? 'WebApi' : srcVal === 'admin' ? 'AdminApi' : srcVal), '', iso, nextIso);
+                } else {
+                    openErrorEvents('', '', iso, nextIso);
+                }
+            },
             plugins: {
                 legend: {
                     display: true,
                     position: 'top',
                     labels: { color: '#8899b4', font: { size: 10 }, boxWidth: 12, padding: 8 }
+                },
+                tooltip: {
+                    callbacks: {
+                        afterBody: (items) => (items && items.length ? '\nClick to view this day in Error Events' : '')
+                    }
                 }
             },
             scales: {
@@ -4427,9 +4455,13 @@ async function loadErrorEvents() {
     const searchParam = state.search ? '&severity=' + encodeURIComponent(state.search) : '';
     const sourceParam = state.source ? '&source=' + encodeURIComponent(state.source) : '';
     const statusParam = state.status ? '&status=' + encodeURIComponent(state.status) : '';
+    // Date range (chart-segment drill-down): fromDate inclusive, toDate exclusive
+    // (server compares CreatedAt <= toDate, so pass the day AFTER the picked day).
+    const fromParam = state.errorFromDate ? '&fromDate=' + encodeURIComponent(state.errorFromDate + 'T00:00:00Z') : '';
+    const toParam = state.errorToDate ? '&toDate=' + encodeURIComponent(state.errorToDate + 'T00:00:00Z') : '';
 
     const [eventsRes, trendsRes] = await Promise.all([
-        apiGet('/error-events' + filterParam + searchParam + sourceParam + statusParam),
+        apiGet('/error-events' + filterParam + searchParam + sourceParam + statusParam + fromParam + toParam),
         apiGet('/error-events/trends?days=30'),
     ]);
 
@@ -4541,6 +4573,9 @@ async function loadErrorEvents() {
                 <option value="Open">Open</option>
                 <option value="Fixed">Fixed</option>
             </select>
+            <input type="date" id="errorFromDate" class="form-select" style="width:auto;margin-right:8px" title="From date (inclusive)">
+            <span style="margin-right:8px;color:#8899b4">\u2192</span>
+            <input type="date" id="errorToDate" class="form-select" style="width:auto;margin-right:8px" title="To date (inclusive)">
             <button class="btn btn-sm btn-primary" onclick="applyErrorFilter()">Filter</button>
             <button class="btn btn-sm btn-outline" onclick="clearErrorFilter()">Clear</button>
         </div>
@@ -4559,6 +4594,10 @@ async function loadErrorEvents() {
     if (restoredSource) restoredSource.value = state.source || '';
     const restoredStatus = document.getElementById('statusFilter');
     if (restoredStatus) restoredStatus.value = state.status || '';
+    const restoredFrom = document.getElementById('errorFromDate');
+    if (restoredFrom) restoredFrom.value = state.errorFromDate || '';
+    const restoredTo = document.getElementById('errorToDate');
+    if (restoredTo) restoredTo.value = state.errorToDate || '';
 
     // Auto-load error trend chart on initial view
     if (typeof Chart !== 'undefined' && trends && trends.dailyTrends && trends.dailyTrends.length > 1) {
@@ -4575,7 +4614,9 @@ async function loadErrorEvents() {
         const searchParam = state.search ? '&severity=' + encodeURIComponent(state.search) : '';
         const sourceParam = state.source ? '&source=' + encodeURIComponent(state.source) : '';
         const statusParam = state.status ? '&status=' + encodeURIComponent(state.status) : '';
-        apiGet('/error-events' + filterParam + searchParam + sourceParam + statusParam).then(eventsRes => {
+        const fromParam = state.errorFromDate ? '&fromDate=' + encodeURIComponent(state.errorFromDate + 'T00:00:00Z') : '';
+        const toParam = state.errorToDate ? '&toDate=' + encodeURIComponent(state.errorToDate + 'T00:00:00Z') : '';
+        apiGet('/error-events' + filterParam + searchParam + sourceParam + statusParam + fromParam + toParam).then(eventsRes => {
             if (!eventsRes || !eventsRes.items) return;
             // Update only the table body and pagination without full re-render
             const newTotalCount = eventsRes.totalCount || 0;
@@ -4591,6 +4632,10 @@ function applyErrorFilter() {
     state.search = document.getElementById('severityFilter').value;
     state.source = document.getElementById('sourceFilter') ? document.getElementById('sourceFilter').value : '';
     state.status = document.getElementById('statusFilter') ? document.getElementById('statusFilter').value : '';
+    const fromEl = document.getElementById('errorFromDate');
+    const toEl = document.getElementById('errorToDate');
+    state.errorFromDate = fromEl ? fromEl.value : '';
+    state.errorToDate = toEl ? toEl.value : '';
     state.page = 1;
     loadErrorEvents();
 }
@@ -4599,12 +4644,18 @@ function clearErrorFilter() {
     state.search = '';
     state.source = '';
     state.status = '';
+    state.errorFromDate = '';
+    state.errorToDate = '';
     state.page = 1;
     document.getElementById('severityFilter').value = '';
     const sourceEl = document.getElementById('sourceFilter');
     if (sourceEl) sourceEl.value = '';
     const statusEl = document.getElementById('statusFilter');
     if (statusEl) statusEl.value = '';
+    const fromEl2 = document.getElementById('errorFromDate');
+    if (fromEl2) fromEl2.value = '';
+    const toEl2 = document.getElementById('errorToDate');
+    if (toEl2) toEl2.value = '';
     loadErrorEvents();
 }
 
