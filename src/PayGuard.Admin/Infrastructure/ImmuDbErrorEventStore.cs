@@ -81,7 +81,7 @@ public sealed class ImmuDbErrorEventStore : IDisposable
         "event_id, created_at, source, category, severity, message, " +
         "exception_type, stack_trace, correlation_id, user_id, http_status, metadata";
 
-    private const string StatusColumns = "event_id, status, changed_by, note, changed_at";
+    private const string StatusColumns = "event_id, status, changed_by, note, changed_at, fixed_at";
 
     // ── Writes (append-only) ─────────────────────────────────────────
 
@@ -132,6 +132,7 @@ public sealed class ImmuDbErrorEventStore : IDisposable
         string status,
         Guid? changedBy,
         string? note,
+        DateTime? fixedAt = null,
         CancellationToken cancellationToken = default)
     {
         try
@@ -140,10 +141,13 @@ public sealed class ImmuDbErrorEventStore : IDisposable
 
             var ts = FormatTimestamp(DateTime.UtcNow);
             var changedByValue = changedBy.HasValue ? $"'{changedBy}'" : "NULL";
-            var sql = "INSERT INTO error_event_status_changes (event_id, status, changed_by, note, changed_at) " +
+            // fixedAt records when the fix actually landed (vs changed_at = when the
+            // status was recorded) so time-to-fix survives batch-triaged backlogs.
+            var fixedAtValue = fixedAt.HasValue ? $"'{FormatTimestamp(fixedAt.Value)}'" : "NULL";
+            var sql = "INSERT INTO error_event_status_changes (event_id, status, changed_by, note, changed_at, fixed_at) " +
                       $"VALUES ('{eventId}', '{ImmuDbAuditService.SanitizeSqlString(status)}', " +
                       $"{changedByValue}, " +
-                      $"{FormatNullableString(note)}, '{ts}')";
+                      $"{FormatNullableString(note)}, '{ts}', {fixedAtValue})";
 
             if (await ExecSqlAsync(sql, cancellationToken)) return;
 
@@ -445,12 +449,16 @@ public sealed class ImmuDbErrorEventStore : IDisposable
         Guid? changedBy = null;
         if (Guid.TryParse(values[2], out var parsedChangedBy)) changedBy = parsedChangedBy;
 
+        // fixed_at is column 6; rows written before it existed yield NULL.
+        DateTime? fixedAt = values.Count >= 6 ? ParseTimestamp(values[5]) : null;
+
         return new ImmuDbStatusChange(
             eventId,
             values[1] ?? "Open",
             changedBy,
             values[3],
-            ParseTimestamp(values[4]) ?? DateTime.UtcNow);
+            ParseTimestamp(values[4]) ?? DateTime.UtcNow,
+            fixedAt);
     }
 
     private static DateTime? ParseTimestamp(string? value)
@@ -699,6 +707,7 @@ public sealed class ImmuDbErrorEventStore : IDisposable
             "changed_by VARCHAR[36], " +
             "note VARCHAR[500], " +
             "changed_at TIMESTAMP, " +
+            "fixed_at TIMESTAMP, " +
             "PRIMARY KEY id" +
             ")";
 
@@ -706,6 +715,9 @@ public sealed class ImmuDbErrorEventStore : IDisposable
             _logger.LogWarning("immudb error_events table creation failed");
         if (!await ExecSqlAsync(createStatuses, cancellationToken))
             _logger.LogWarning("immudb error_event_status_changes table creation failed");
+        // Deployments created before fixed_at existed: best-effort additive migration.
+        if (!await ExecSqlAsync("ALTER TABLE error_event_status_changes ADD COLUMN fixed_at TIMESTAMP", cancellationToken))
+            _logger.LogDebug("immudb error_event_status_changes.fixed_at already present or ALTER skipped");
 
         await ExecSqlAsync("CREATE INDEX IF NOT EXISTS ON error_events(event_id)", cancellationToken);
         await ExecSqlAsync("CREATE INDEX IF NOT EXISTS ON error_events(created_at)", cancellationToken);
@@ -759,4 +771,6 @@ public sealed record ImmuDbStatusChange(
     string Status,
     Guid? ChangedBy,
     string? Note,
-    DateTime ChangedAt);
+    DateTime ChangedAt,
+    // When the fix actually landed; null for Open rows and pre-column rows.
+    DateTime? FixedAt = null);

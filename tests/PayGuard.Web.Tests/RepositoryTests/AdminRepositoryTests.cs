@@ -84,6 +84,53 @@ public class AdminRepositoryTests
             Assert.Equal(rows[i - 1].RecordHash, rows[i].PreviousHash);
     }
 
+    // ── ErrorEvent FixedAt (time-to-fix tracking, 2026-09-18) ────────────
+
+    [Fact]
+    public void ErrorEvent_Resolve_WithoutFixedAt_DefaultsToNow()
+    {
+        var evt = new ErrorEvent(
+            ErrorSource.WebApi, ErrorCategory.Internal, ErrorSeverity.Error, "boom");
+        var before = DateTime.UtcNow.AddSeconds(-1);
+
+        evt.Resolve(Guid.NewGuid());
+
+        Assert.True(evt.IsResolved);
+        Assert.NotNull(evt.FixedAt);
+        Assert.True(evt.FixedAt >= before, "FixedAt must default to the resolution moment");
+        Assert.Equal(evt.ResolvedAt, evt.FixedAt);
+    }
+
+    [Fact]
+    public void ErrorEvent_Resolve_WithBackfilledFixedAt_KeepsSuppliedDate()
+    {
+        // Batch triage: the fix landed days before the admin recorded it —
+        // time-to-fix must reflect the real fix date, not the bookkeeping date.
+        var evt = new ErrorEvent(
+            ErrorSource.WebApi, ErrorCategory.Internal, ErrorSeverity.Critical, "breach storm");
+        var realFixDate = DateTime.UtcNow.AddDays(-11);
+
+        evt.Resolve(Guid.NewGuid(), realFixDate);
+
+        Assert.True(evt.IsResolved);
+        Assert.Equal(realFixDate, evt.FixedAt);
+        Assert.True(evt.ResolvedAt > evt.FixedAt, "ResolvedAt (bookkeeping) may lag FixedAt");
+    }
+
+    [Fact]
+    public void ErrorEvent_Reopen_ClearsFixedAt()
+    {
+        var evt = new ErrorEvent(
+            ErrorSource.WebApi, ErrorCategory.Database, ErrorSeverity.Error, "boom");
+        evt.Resolve(Guid.NewGuid());
+
+        evt.Reopen();
+
+        Assert.False(evt.IsResolved);
+        Assert.Null(evt.ResolvedAt);
+        Assert.Null(evt.FixedAt);
+    }
+
     [Fact]
     public async Task GetAuditLogsAsync_ReturnsPaginatedLogs()
     {

@@ -114,7 +114,11 @@ public record InviteAdminRequest(
 /// Appends a status change to an error event. "Fixed" may only be set when the
 /// error's fix has been confirmed — the authenticated admin is recorded as the
 /// confirmer, and the change is appended to the immutable store.
+/// <para><paramref name="FixedAt"/> optionally records when the fix actually landed
+/// (defaults to the resolution moment); supplying it makes time-to-fix
+/// (<c>FixedAt − CreatedAt</c>) accurate for batch-triaged backlogs.</para>
 /// </summary>
 public record ErrorEventStatusRequest(
     [Required, RegularExpression(@"^(Open|Fixed)$", ErrorMessage = "Status must be Open or Fixed")] string Status,
-    [StringLength(500)] string? Note = null);
+    [StringLength(500)] string? Note = null,
+    DateTime? FixedAt = null);

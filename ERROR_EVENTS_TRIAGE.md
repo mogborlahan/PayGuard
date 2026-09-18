@@ -15,6 +15,7 @@
 | # | Group | Sev | Events | Window | Status |
 |---|---|---|---|---|---|
 | P1 | Audit hash-chain "integrity breach" storms | **Critical** | 20 | 09-04 → 09-14 | **✅ FIXED + RESOLVED 2026-09-18** |
+| — | *Trackability feature: `FixedAt` column added 2026-09-18 (domain + PG migration + immutable-store `fixed_at` + API `fixedAt` on both resolve endpoints + admin UI time-to-fix; P1 rows backfilled to the true fix date 09-14 13:12Z). Time-to-fix is now first-class: `FixedAt − CreatedAt`. See roadmap item 31.* | — | — | — | **✅ SHIPPED 2026-09-18** |
 | P2 | `2201X: OFFSET must not be negative` pagination | Error | 28 | 09-04, 09-06, 09-15 | **recurring — live bug** |
 | P3 | 09-14 DB credential storm (28P01) + background-worker fallout | Error | ~740 | 09-13 → 09-15 (+ 09-03 stragglers) | environmental — verify & bulk-resolve |
 | P4 | 09-07 immudb stall (health checks >100 s) | Error | ~373 | 09-07 | environmental — verify & bulk-resolve |

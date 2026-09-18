@@ -12,6 +12,9 @@ public record ErrorEventListResult(
 
 /// <summary>
 /// Result returned when listing error events.
+/// <para><see cref="FixedAt"/> is when the fix actually landed (or the resolution moment
+/// when not supplied); <c>FixedAt − CreatedAt</c> is the true time-to-fix, while
+/// <c>ResolvedAt</c> may lag (batch triage of a backlog).</para>
 /// </summary>
 public record ErrorEventResult(
     Guid Id,
@@ -28,7 +31,8 @@ public record ErrorEventResult(
     DateTime? ResolvedAt,
     Guid? ResolvedBy,
     string Status,
-    string? ResolutionNote);
+    string? ResolutionNote,
+    DateTime? FixedAt = null);
 
 /// <summary>
 /// Full detail for a single error event, including the stack trace (list view omits it
@@ -50,7 +54,8 @@ public record ErrorEventDetailResult(
     DateTime? ResolvedAt,
     Guid? ResolvedBy,
     string Status,
-    string? ResolutionNote);
+    string? ResolutionNote,
+    DateTime? FixedAt = null);
 
 /// <summary>
 /// Trend data point for the error events dashboard chart.

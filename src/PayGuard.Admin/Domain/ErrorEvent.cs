@@ -94,6 +94,15 @@ public class ErrorEvent : BaseEntity
     /// <summary>When this error was resolved.</summary>
     public DateTime? ResolvedAt { get; private set; }
 
+    /// <summary>
+    /// When the underlying fix actually landed (code deployed, config changed, incident
+    /// cleared) — distinct from <see cref="ResolvedAt"/>, which is when an admin recorded
+    /// the resolution. FixedAt − CreatedAt is the true time-to-fix; ResolvedAt may lag by
+    /// days (e.g. batch triage of a stale backlog). Defaults to the resolution moment when
+    /// the resolver does not supply one.
+    /// </summary>
+    public DateTime? FixedAt { get; private set; }
+
     private ErrorEvent()
     {
         Message = string.Empty;
@@ -126,12 +135,15 @@ public class ErrorEvent : BaseEntity
 
     /// <summary>
     /// Marks this error event as resolved/fixed by an admin (the confirmer of the fix).
+    /// <paramref name="fixedAt"/> records when the fix actually landed; defaults to now
+    /// when the resolver doesn't supply the real fix date (backfill scenarios do).
     /// </summary>
-    public void Resolve(Guid resolvedBy)
+    public void Resolve(Guid resolvedBy, DateTime? fixedAt = null)
     {
         IsResolved = true;
         ResolvedBy = resolvedBy;
         ResolvedAt = DateTime.UtcNow;
+        FixedAt = fixedAt ?? ResolvedAt;
         UpdatedAt = DateTime.UtcNow;
     }
 
@@ -143,6 +155,7 @@ public class ErrorEvent : BaseEntity
         IsResolved = false;
         ResolvedBy = null;
         ResolvedAt = null;
+        FixedAt = null;
         UpdatedAt = DateTime.UtcNow;
     }
 }

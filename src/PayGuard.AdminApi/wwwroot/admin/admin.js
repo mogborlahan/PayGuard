@@ -4424,6 +4424,7 @@ async function loadErrorEvents() {
             '<td style="max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + escapeHtml(e.message) + '">' + escapeHtml(e.message) + '</td>' +
             '<td>' + (e.correlationId ? '<code style="font-size:10px">' + escapeHtml(e.correlationId.substring(0, 12)) + '...</code>' : '-') + '</td>' +
             '<td>' + new Date(e.createdAt).toLocaleString() + '</td>' +
+            '<td>' + timeToFix(e) + '</td>' +
             '<td>' +
             (status === 'Fixed'
                 ? '<span class="badge badge-green" title="' + (e.resolutionNote ? escapeHtml(e.resolutionNote) : 'Fix confirmed') + '">Fixed</span>'
@@ -4512,7 +4513,7 @@ async function loadErrorEvents() {
         </div>
         <div class="table-container">
             <table>
-                <thead><tr><th>Severity</th><th>Source</th><th>Category</th><th>Message</th><th>Correlation ID</th><th>Time</th><th>Status</th><th></th></tr></thead>
+                <thead><tr><th>Severity</th><th>Source</th><th>Category</th><th>Message</th><th>Correlation ID</th><th>Time</th><th>Time to Fix</th><th>Status</th><th></th></tr></thead>
                 <tbody>${rows.length > 0 ? rows : '<tr><td colspan="8" class="text-center text-muted">No error events found</td></tr>'}</tbody>
             </table>
         </div>
@@ -4574,6 +4575,24 @@ function clearErrorFilter() {
     loadErrorEvents();
 }
 
+// Human time-to-fix: FixedAt − CreatedAt (FixedAt = when the fix landed; falls back
+// to ResolvedAt on legacy rows). '-' for unresolved events. Shared by the error-events
+// table and the detail modal.
+function timeToFix(e) {
+    const fixed = e.fixedAt || e.resolvedAt;
+    if (e.isResolved && fixed) {
+        const ms = new Date(fixed) - new Date(e.createdAt);
+        if (ms < 0) return '-';
+        const mins = Math.floor(ms / 60000);
+        if (mins < 60) return mins + 'm';
+        const hrs = Math.floor(mins / 60);
+        if (hrs < 48) return hrs + 'h ' + (mins % 60) + 'm';
+        const days = Math.floor(hrs / 24);
+        return days + 'd ' + (hrs % 24) + 'h';
+    }
+    return '-';
+}
+
 // Marks an error event as Fixed. "Fixed" is only appended when the fix is confirmed —
 // the confirming admin and an optional note are recorded in the immutable store.
 async function markErrorFixed(id) {
@@ -4620,7 +4639,9 @@ async function showErrorEventDetail(id) {
             fieldRow('Occurred At', e.createdAt ? new Date(e.createdAt).toLocaleString() : null) +
             fieldRow('Status', e.status || (e.isResolved ? 'Fixed' : 'Open')) +
             fieldRow('Resolution Note', e.resolutionNote) +
+            fieldRow('Fixed At', e.fixedAt ? new Date(e.fixedAt).toLocaleString() : null) +
             fieldRow('Resolved At', e.resolvedAt ? new Date(e.resolvedAt).toLocaleString() : null) +
+            fieldRow('Time to Fix', timeToFix(e)) +
             fieldRow('Resolved By', e.resolvedBy) +
             (e.stackTrace ? '<div style="padding:8px 0;border-bottom:1px solid var(--border)">' +
                 '<div style="color:var(--text-muted);font-weight:600;margin-bottom:6px">Stack Trace</div>' +

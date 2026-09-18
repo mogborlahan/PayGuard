@@ -44,7 +44,7 @@ public class ImmuDbErrorEventStoreTests : IDisposable
     private void QueueSchemaReady()
     {
         _handler.QueueJson(HttpStatusCode.OK, """{"sessionID":"session-1"}""");   // session open
-        for (var i = 0; i < 7; i++)                                              // 2 CREATE TABLE + 5 CREATE INDEX
+        for (var i = 0; i < 8; i++)                                              // 2 CREATE TABLE + 5 CREATE INDEX + 1 ALTER (fixed_at additive migration)
             _handler.QueueJson(HttpStatusCode.OK, "{}");
     }
 
@@ -123,6 +123,7 @@ public class ImmuDbErrorEventStoreTests : IDisposable
 
         var insert = _handler.SqlexecBodies.Last();
         Assert.StartsWith("INSERT INTO error_event_status_changes", insert);
+        Assert.Contains("fixed_at", insert);
         Assert.Contains("'Fixed'", insert);
         Assert.Contains(adminId.ToString(), insert);
         Assert.Contains("Root cause fixed in v1.2.3", insert);

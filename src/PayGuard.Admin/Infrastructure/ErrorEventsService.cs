@@ -172,7 +172,8 @@ public class ErrorEventsService
         Guid errorId,
         string status,
         Guid changedBy,
-        string? note = null)
+        string? note = null,
+        DateTime? fixedAt = null)
     {
         var errorEvent = await _repository.GetErrorEventByIdAsync(errorId);
         if (errorEvent is null)
@@ -183,24 +184,27 @@ public class ErrorEventsService
             return Result.Failure<ErrorEventResult>($"Invalid status '{status}'. Supported: Open, Fixed.");
 
         // PostgreSQL mirror: keep IsResolved in sync with the immutable status.
+        // fixedAt records when the fix actually landed (defaults to the resolution
+        // moment) so time-to-fix stays accurate for batch-triaged backlogs.
         if (normalized == ErrorEventStatus.Fixed)
-            errorEvent.Resolve(changedBy);
+            errorEvent.Resolve(changedBy, fixedAt);
         else
             errorEvent.Reopen();
         await _repository.UpdateErrorEventAsync(errorEvent);
 
         // Immutable append: the confirmed-fix record (admin id + note + timestamp).
-        await _immudb.AppendStatusChangeAsync(errorId, normalized, changedBy, note);
+        // The real fix date rides along so immutable reads report true time-to-fix.
+        await _immudb.AppendStatusChangeAsync(errorId, normalized, changedBy, note, fixedAt);
 
         return Result.Success(MapEvent(errorEvent));
     }
 
     /// <summary>
     /// Marks an error event as resolved/fixed (legacy endpoint). Equivalent to
-    /// SetErrorStatusAsync(id, "Fixed", resolvedBy).
+    /// SetErrorStatusAsync(id, "Fixed", resolvedBy, fixedAt).
     /// </summary>
-    public async Task<Result<ErrorEventResult>> ResolveErrorAsync(Guid errorId, Guid resolvedBy)
-        => await SetErrorStatusAsync(errorId, ErrorEventStatus.Fixed, resolvedBy);
+    public async Task<Result<ErrorEventResult>> ResolveErrorAsync(Guid errorId, Guid resolvedBy, DateTime? fixedAt = null)
+        => await SetErrorStatusAsync(errorId, ErrorEventStatus.Fixed, resolvedBy, fixedAt: fixedAt);
 
     /// <summary>
     /// Gets the full detail for a single error event (including the stack trace).
@@ -220,9 +224,7 @@ public class ErrorEventsService
 
         var errorEvent = await _repository.GetErrorEventByIdAsync(id);
         if (errorEvent is null)
-            return Result.Failure<ErrorEventDetailResult>($"Error event {id} not found.");
-
-        return Result.Success(new ErrorEventDetailResult(
+            return Result.Failure<ErrorEventDetailResult>($"Error event {id} not found.");        return Result.Success(new ErrorEventDetailResult(
             errorEvent.Id,
             errorEvent.Source.ToString(),
             errorEvent.Category.ToString(),
@@ -237,8 +239,10 @@ public class ErrorEventsService
             errorEvent.CreatedAt,
             errorEvent.ResolvedAt,
             errorEvent.ResolvedBy,
+
             StatusOf(errorEvent),
-            null));
+            null,
+            errorEvent.FixedAt));
     }
 
     /// <summary>
@@ -331,7 +335,7 @@ public class ErrorEventsService
         e.Id, e.Source.ToString(), e.Category.ToString(), e.Severity.ToString(),
         e.Message, e.ExceptionType, e.CorrelationId, e.UserId,
         e.HttpStatusCode, e.IsResolved, e.CreatedAt, e.ResolvedAt, e.ResolvedBy,
-        StatusOf(e), null);
+        StatusOf(e), null, e.FixedAt);
 
     private static ErrorEventResult MapImmuDbEvent(ImmuDbErrorEventRow row, IReadOnlyDictionary<Guid, ImmuDbStatusChange> statuses)
     {
@@ -343,7 +347,10 @@ public class ErrorEventsService
             row.HttpStatusCode, isFixed, row.CreatedAt,
             change?.ChangedAt, change?.ChangedBy,
             isFixed ? ErrorEventStatus.Fixed : ErrorEventStatus.Open,
-            change?.Note);
+            change?.Note,
+            // Prefer the recorded fix date; fall back to the change moment for rows
+            // written before fixed_at existed (they are indistinguishable then).
+            change?.FixedAt ?? change?.ChangedAt); // immudb status row doubles as the fix moment
     }
 
     private static ErrorEventDetailResult MapImmuDbEventDetail(ImmuDbErrorEventRow row, IReadOnlyDictionary<Guid, ImmuDbStatusChange> statuses)
@@ -356,7 +363,10 @@ public class ErrorEventsService
             row.UserId, row.HttpStatusCode, isFixed, row.CreatedAt,
             change?.ChangedAt, change?.ChangedBy,
             isFixed ? ErrorEventStatus.Fixed : ErrorEventStatus.Open,
-            change?.Note);
+            change?.Note,
+            // Prefer the recorded fix date; fall back to the change moment for rows
+            // written before fixed_at existed (they are indistinguishable then).
+            change?.FixedAt ?? change?.ChangedAt); // immudb status row doubles as the fix moment
     }
 
     private sealed record ErrorTrendEvent(

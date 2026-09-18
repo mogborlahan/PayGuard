@@ -856,9 +856,14 @@ using (var scope = app.Services.CreateScope())
                 ""Metadata"" character varying(4000),
                 ""IsResolved"" boolean NOT NULL DEFAULT false,
                 ""ResolvedBy"" uuid, ""ResolvedAt"" timestamp with time zone,
+                ""FixedAt"" timestamp with time zone,
                 ""CreatedAt"" timestamp with time zone NOT NULL,
                 ""UpdatedAt"" timestamp with time zone NOT NULL,
                 PRIMARY KEY (""Id""))");
+        // FixedAt added 2026-09-18 (AddErrorEventFixedAt): when the fix actually landed —
+        // distinct from ResolvedAt (bookkeeping) so time-to-fix is measurable. Self-heal
+        // for databases created before the migration.
+        await adminCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE admin.error_events ADD COLUMN IF NOT EXISTS ""FixedAt"" timestamp with time zone");
         await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_error_events_Severity ON admin.error_events (""Severity"")");
         await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_error_events_Source ON admin.error_events (""Source"")");
         await adminCtx.Database.ExecuteSqlRawAsync(@"CREATE INDEX IF NOT EXISTS IX_error_events_Category ON admin.error_events (""Category"")");

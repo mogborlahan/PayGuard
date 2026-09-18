@@ -214,6 +214,9 @@ namespace PayGuard.Admin.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<DateTime?>("FixedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int?>("HttpStatusCode")
                         .HasColumnType("integer");
 

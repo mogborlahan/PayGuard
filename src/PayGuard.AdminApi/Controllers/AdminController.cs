@@ -1633,7 +1633,7 @@ public class AdminController : AdminBaseController
     {
         var adminId = GetUserId();
         var service = HttpContext.RequestServices.GetRequiredService<ErrorEventsService>();
-        var result = await service.SetErrorStatusAsync(id, request.Status, adminId, request.Note);
+        var result = await service.SetErrorStatusAsync(id, request.Status, adminId, request.Note, request.FixedAt);
         if (result.IsFailure)
         {
             var notFound = result.Error?.StartsWith("Error event", StringComparison.OrdinalIgnoreCase) ?? false;
@@ -1651,11 +1651,11 @@ public class AdminController : AdminBaseController
     [Authorize(Policy = Permissions.SystemConfigEdit)]
     [ProducesResponseType(typeof(ErrorEventResult), 200)]
     [ProducesResponseType(typeof(ErrorResponse), 404)]
-    public async Task<IActionResult> ResolveErrorEvent(Guid id)
+    public async Task<IActionResult> ResolveErrorEvent(Guid id, [FromQuery] DateTime? fixedAt = null)
     {
         var adminId = GetUserId();
         var service = HttpContext.RequestServices.GetRequiredService<ErrorEventsService>();
-        var result = await service.ResolveErrorAsync(id, adminId);
+        var result = await service.ResolveErrorAsync(id, adminId, fixedAt);
         if (result.IsFailure)
             return NotFound(new ErrorResponse(result.Error!, 404));
 
