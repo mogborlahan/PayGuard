@@ -4209,18 +4209,21 @@ async function toggleLockdown(aspect, enable) {
     if (res) { toast(res.message || 'Lockdown ' + (enable ? 'activated' : 'deactivated'), enable ? 'error' : 'success'); loadLockdown(); }
 }
 
+// NOTE: the endpoint is /config/governance/{key} — a bare '/config' does not exist. The key is
+// seeded (empty, Tier 3 secret) at startup, so these writes go through maker-checker: a save is
+// QUEUED, not live, until a second SuperAdmin approves it. Never report 'saved' unconditionally.
 async function setLockdownBypassToken() {
     var el = document.getElementById('lockdownBypassToken');
     var token = el ? el.value : null;
     if (!token || !token.trim()) { toast('Enter a bypass token', 'error'); return; }
-    var res = await apiPut('/config', { key: 'lockdown.bypass_token', value: token.trim(), description: 'Emergency lockdown bypass token' });
-    if (res) { toast('Bypass token saved', 'success'); }
+    var res = await apiPut('/config/governance/lockdown.bypass_token', { value: token.trim(), reason: 'Emergency lockdown bypass token' });
+    if (res) { toast(res.status === 'pending_approval' ? (res.message || 'Queued for a second SuperAdmin') : 'Bypass token saved', res.status === 'pending_approval' ? 'warning' : 'success'); }
 }
 
 async function clearLockdownBypassToken() {
     if (!confirm('Clear the lockdown bypass token?')) return;
-    var res = await apiPost('/config', { key: 'lockdown.bypass_token', value: '', description: 'Emergency lockdown bypass token (cleared)' });
-    if (res) { toast('Bypass token cleared', 'success'); }
+    var res = await apiPut('/config/governance/lockdown.bypass_token', { value: '', reason: 'Emergency lockdown bypass token (cleared)' });
+    if (res) { toast(res.status === 'pending_approval' ? (res.message || 'Queued for a second SuperAdmin') : 'Bypass token cleared', res.status === 'pending_approval' ? 'warning' : 'success'); }
 }
 
 // ── Mock Mode ────────────────────────────────────────────

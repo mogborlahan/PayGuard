@@ -543,7 +543,7 @@ src/PayGuard.Mobile/
 - **Auth guard** — Admin users blocked with redirect to admin portal
 - **Offline banner** — Auto-monitoring connectivity state
 - **Lockdown banner** — Raised by a lockdown 503, then confirmed against `GET /api/v1/system/lockdown` (on mount, every 60s, and on foreground) so it clears by itself once the lockdown is lifted
-- **Self-healing API discovery** — The configured API URL is probed before use, with LAN re-discovery and an optional pinned server address under Settings → Connection
+- **Self-healing API discovery** — The configured API URL is probed before use, with LAN re-discovery and a pinned server address under Settings → Connection. Release builds cannot be repointed freely: they offer a picker over the addresses baked in via `EXPO_PUBLIC_ALT_SERVERS` (validated again on every read), and a free-text address only in dev builds (`SERVER_OVERRIDE_ENABLED` = `__DEV__` or an explicit `EXPO_PUBLIC_ALLOW_SERVER_OVERRIDE=true`)
 - **Toast notifications** — 4 types (success/error/warning/info) with auto-dismiss
 - **TypeScript** — Strict mode, 0 compilation errors
 

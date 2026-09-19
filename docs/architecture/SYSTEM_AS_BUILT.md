@@ -431,7 +431,9 @@ The immutable audit pipeline is split between the API (`PayGuard.Web` / `PayGuar
 - CORS restricted in production
 - Security headers middleware (HSTS, XSS, CSP)
 - VPN/proxy detection middleware
-- Admin host restriction (localhost/VPN only)
+- Admin host restriction — network-level, deny-by-default over the whole Admin API host
+  (loopback + RFC1918); enforced in Production and Staging; the admin port is loopback-bound
+  in `docker-compose.prod.yml` (`ADMIN_API_BIND`)
 - Input sanitization filter
 - JWT blacklist (instant revocation)
 - Concurrency limit enforcement (DB-level unique index)

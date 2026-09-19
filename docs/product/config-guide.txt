@@ -26,6 +26,12 @@ WHAT DEPENDS ON IT
    - lockdown.releases — block confirm-delivery / release-funds
    - lockdown.disputes — block new dispute filings (POST /disputes)
    - lockdown.bypass_token — admin override token for emergencies (never returned by any API)
+     The X-Lockdown-Override header is compared against the RAW stored value in constant
+     time (ConfigurationService.IsValidLockdownBypassTokenAsync). It must never be compared
+     against a masked read value: GetMaskedValue() returns the constant "****" for any
+     secret of 4 characters or fewer, which would let any client bypass a lockdown by
+     sending that literal. Store a long random token (32+ chars), and note the key must be
+     seeded directly (a new secret key cannot be created through the config API).
 
    Enforcement is route-based (LockdownMiddleware): only the four aspects above have
    route patterns, so only they are actually enforced — and only they are reported by
@@ -71,7 +77,14 @@ TIER 2/3 APPROVAL SEMANTICS (as-built)
   second, distinct SuperAdmin approves it.
 - Approving APPLIES the value: the config row is updated (version incremented) and an
   append-only history row is written with ApprovalStatus = Approved plus ApprovedBy /
-  ApprovedAt. The review response reports what was applied. Without this, approving a
+  ApprovedAt. The review response reports what was applied.
+- Approval is TIER-AWARE: the review endpoint's policy is the Tier-2 one, so a Tier 3
+  (Critical) request is additionally checked against SystemConfig.Tier3.Approve per request
+  (ConfigApprovalGate). A reviewer holding only Tier-2 approval rights is refused with 403.
+  Both permissions are granted to SuperAdmin only today, so no shipped role exercises the
+  difference — the check is written against permissions rather than role names so it stays
+  correct if a partial approver role is introduced. The admin Approvals view badges Tier 3
+  rows and asks for an explicit confirmation before applying one. Without this, approving a
   kill-switch change only flipped the request's status: the platform stayed locked
   while the API reported success, and the stale pending request then blocked every
   later change for that key.
@@ -82,6 +95,17 @@ TIER 2/3 APPROVAL SEMANTICS (as-built)
 - A brand-new key declared Tier 2/3 is NOT created at request time. It is created when
   the change is approved, taking its tier from the approved request type. A new *secret*
   key must be seeded first — secret-ness is not carried on an approval request.
+- The declared tier of a NEW key is floored by the key's namespace, because the tier is a
+  property of what the key controls rather than of the request that creates it:
+      * `lockdown.*`, `kill-switch*`                     → at least Tier 2 (Sensitive)
+      * credential-looking names (secret/password/bypass/
+        private_key/apikey/api_key/signing/hmac/webhook) → Tier 3 (Critical)
+  So a single admin can no longer create `lockdown.<new-aspect>` (or a credential key) at
+  Tier 1 and have it applied instantly. Existing keys keep their stored tier — the floor is
+  only consulted when a key is created, and its value is never recomputed from the name.
+  A key whose name looks like a credential can never be CREATED by an approved change at
+  all: secret-ness is not carried on the approval request, so it would be created non-secret
+  and read back in plaintext. Seed such keys directly.
 - Requests created before the structured key/value columns existed record no intent and
   cannot be applied: approving one is refused with an explanatory error — reject it and
   re-submit the change.

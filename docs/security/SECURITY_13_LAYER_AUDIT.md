@@ -42,12 +42,15 @@
 
 | Check | Status | Detail |
 |---|---|---|
-| Role-based policies | ✅ Pass | 7 distinct policies (AdminOnly, AdminRead, AdminConfig, etc.). |
+| Role-based policies | ✅ Pass | Every Admin API controller now carries an explicit policy, verified controller-by-controller: a class-level gate plus a permission per action. `PaymentOpsController` **had no `[Authorize]` at all** (all four endpoints anonymous, including a force-retry mutation and a payload dump); it is now `AdminOnly` + `PaymentsView` for reads and `TransactionsManage` for retry. Mutations are no longer gated by read permissions: dispute assignment requires `DisputesResolve` (was `DisputesView`) and the still-waiting ping requires `TransactionsManage` (was `TransactionsView`) — both were reachable by the read-only Viewer role. Covered by `AdminEndpointAuthorizationTests`. |
+| Tier-aware config approval | ✅ Pass | The review endpoint's policy is the Tier-2 one, so a Tier 3 (Critical) change is additionally checked against `SystemConfig.Tier3.Approve` per request (`ConfigApprovalGate`); without it, any Tier-2 approver could apply a Critical key such as the lockdown bypass token. Both permissions are currently SuperAdmin-only, so no shipped role exercises the difference — the check is written against permissions, not role names, so it holds the moment a partial approver role is added. Covered by `ConfigApprovalGateTests`. |
+| Admin role assignment | ✅ Pass | Team-management endpoints validate roles against the permission model (`RolePermissions.TryGetCanonicalRole`) instead of their own hardcoded lists, which offered a phantom role (`ComplianceOfficer` — never seeded, never granted) and omitted `FraudAnalyst`. A missing role is now a 400 rather than being silently created on the spot, the canonical spelling is stored, and invite payloads are serialized instead of string-interpolated (a role containing a quote previously broke out of the JSON written to config). |
 | Buyer lock on payment links | ✅ Pass | Payment links locked to specific buyer at creation time. |
 | Transaction ownership checks | ✅ Pass | Every mutation verifies buyer/seller identity. |
 | Step-up auth for high-risk ops | ✅ Pass | `RequireStepUpAttribute` for dispute creation, fund release. |
 | Mock endpoint gating | ✅ Pass | `[MockOnly]` returns 404 in Production. |
-| Admin config tier system | ✅ Pass | Tier 2/3 changes require maker-checker approval, and approving one now **applies** the value (config row + `Approved` history row with `ApprovedBy`/`ApprovedAt`). A request with no structured intent is refused, and a value written without a recorded approval is reported as such rather than as success. Covered by `ConfigApprovalApplyTests`. |
+| Admin config tier system | ✅ Pass | Tier 2/3 changes require maker-checker approval, and approving one now **applies** the value (config row + `Approved` history row with `ApprovedBy`/`ApprovedAt`). A request with no structured intent is refused, and a value written without a recorded approval is reported as such rather than as success. The declared tier of a **new** key is floored by its namespace (`lockdown.*`/`kill-switch*` → ≥Tier 2; credential-looking names → Tier 3), so a maker cannot self-declare a new emergency brake or credential key as Tier 1 and have it apply instantly. Covered by `ConfigApprovalApplyTests` + `ConfigGovernanceFloorTests`. |
+| Admin API network restriction | ✅ Pass | Host-wide deny-by-default allowlist (loopback + RFC1918, `AdminAccess:AllowedNetworks` extends it) running before static files: every privileged controller is covered, including routes without an `admin` segment (`/api/Adapter`, `/api/credential-admin`, `/api/delegation-admin`, `/api/Rules`, `/api/ScoreAppealAdmin`, `/api/ScoringConfigAdmin`, `/api/SplitAdmin`). Enforced in Production and Staging, `X-Forwarded-For` believed only from `AdminAccess:TrustedProxies`, IPv4-mapped peers normalised. Covered by `AdminHostRestrictionMiddlewareTests`. |
 
 **No gaps found.**
 
@@ -200,7 +203,7 @@
 | GDPR/NDPR data handling | ⚠️ Partial | Consent acceptance tracked; no data deletion endpoint. |
 | Audit trail immutability | ⚠️ Partial | ImmuDB configured but may not be running in all environments. |
 | KYC document expiry | ✅ Pass | `KycDocumentExpiryService` checks every 24h, 365-day expiry. |
-| Config change governance | ✅ Pass | Tiered approval system with maker-checker; approval is applied and audited (`ConfigApprovalApplyTests`). New Tier 2/3 keys are created only on approval. |
+| Config change governance | ✅ Pass | Tiered approval system with maker-checker; approval is applied and audited (`ConfigApprovalApplyTests`). New Tier 2/3 keys are created only on approval, and a new key's declared tier is floored by its namespace (`ConfigGovernanceFloorTests`). The lockdown bypass token is compared against the raw value in constant time — previously it was compared against the masked read value, so a client sending `X-Lockdown-Override: ****` bypassed any lockdown whose token was ≤4 characters. |
 | Session event logging | ✅ Pass | All session mutations logged to `session_event_logs`. |
 | Break-glass audit | ✅ Pass | All activations time-limited, audited, notified. |
 

@@ -976,7 +976,7 @@ All passwords: `Test@123`
 | Token Blacklist | Redis | Revoked JWT enforcement |
 | Step-Up Auth | Redis OTP | Financial mutations (release, cancel, dispute) |
 | VPN Detection | Middleware | Detects proxy/VPN usage |
-| Admin Restriction | Middleware | Admin endpoints → localhost/VPN only |
+| Admin Restriction | Middleware | Whole Admin API host → localhost/VPN only (deny by default; only `/api/health*` exempt) |
 | Security Headers | Middleware | CSP, X-Frame-Options, HSTS |
 | Input Sanitization | Filter | XSS prevention |
 | Idempotency | Redis | Webhook deduplication |

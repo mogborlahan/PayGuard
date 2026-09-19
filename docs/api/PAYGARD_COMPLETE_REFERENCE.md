@@ -476,6 +476,13 @@ lockdown middleware can actually enforce (`registration`, `transactions`, `relea
 POST/PUT/DELETE, so this endpoint always answers 200 — including while a lockdown is in
 force — which is what lets a client clear its lockdown banner once the lockdown is lifted.
 
+**Unknown API paths answer a JSON 404, never the SPA shell.** A request for a route that
+does not exist (or a server that predates an endpoint) returns `404` with
+`{"error":"Not Found","code":"API_ENDPOINT_NOT_FOUND"}`. The SPA fallback used to answer
+any unknown path with a cacheable `200` HTML page, which API clients cannot tell apart from
+a real response — the mobile lockdown banner read that page as "no lockdown active". The
+shell is still served for non-API client-side routes.
+
 ### 4.4 Standard Error Response Format
 
 ```json

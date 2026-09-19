@@ -710,9 +710,21 @@ app.UseRequestLogging();           // Serilog request logging
 app.UseVpnDetection();             // VPN/proxy detection
 app.UseAuthentication();           // JWT authentication
 app.UseAuthorization();            // Role/policy authorization
-app.UseAdminRestriction();         // Admin endpoints → localhost/VPN only
+app.UseAdminRestriction();         // Admin API host → localhost/VPN only (network-level)
 app.UseAuditLogging();             // POST/PUT/DELETE/PATCH audit
 ```
+
+The admin restriction is **host-wide**, not path-based: it runs before static files and
+routing on the Admin API and denies by default, exempting only `/api/health*` (and Swagger
+outside Production). Restricting only `/admin*` and `/api[/vN]/admin*` left the privileged
+controllers whose routes do not carry the `admin` segment (`/api/Adapter`,
+`/api/credential-admin`, `/api/delegation-admin`, `/api/Rules`, `/api/ScoreAppealAdmin`,
+`/api/ScoringConfigAdmin`, `/api/SplitAdmin`) reachable from any network. It is enforced in
+Production **and Staging** (skipped only in Development/Test), honours `X-Forwarded-For`
+**only** when the immediate peer is named in `AdminAccess:TrustedProxies`, and normalises
+IPv4-mapped peers. `AdminAccess:AllowedNetworks` extends the RFC1918 defaults;
+`AdminAccess:EnforceNetworkRestriction=false` disables it (logged as a warning).
+`docker-compose.prod.yml` binds the Admin API to loopback by default (`ADMIN_API_BIND`).
 
 ### Protected Operations (Require Step-up Auth)
 
@@ -1080,6 +1092,21 @@ value; **nothing is written until a second, distinct SuperAdmin approves it, and
 applies the value** (config row updated + append-only history row marked Approved with
 `ApprovedBy`/`ApprovedAt`). The review response reports what was applied. A new key
 declared Tier 2/3 is created only on approval, and pending requests are scoped per key.
+
+The tier of a **new** key is floored by its namespace, so a maker cannot self-declare an
+emergency brake or credential key as Tier 1 and have it apply instantly: `lockdown.*` and
+`kill-switch*` are at least Tier 2, credential-looking names (secret/password/bypass/
+private_key/apikey/signing/hmac/webhook) are Tier 3, and such a key can never be created by
+an approval at all (secret-ness is not carried on the request, so it would be created
+non-secret and read back in plaintext). Existing keys keep their stored tier.
+
+Approval is **tier-aware**: the review endpoint's policy is the Tier-2 one, so a Tier 3
+(Critical) request is additionally checked against `SystemConfig.Tier3.Approve` per request
+(`ConfigApprovalGate`), which keeps a Tier-2-only approver from applying a Critical key such
+as the lockdown bypass token. Both permissions are SuperAdmin-only today, so no shipped role
+exercises the difference; the check resolves permissions rather than role names so it holds if
+that changes. The admin Approvals view badges Tier 3 rows and confirms explicitly before
+applying one.
 
 **Lockdown:** enforcement is route-based (`LockdownMiddleware`) for `lockdown.global` plus
 the aspects `registration`, `transactions`, `releases`, `disputes`; only POST/PUT/DELETE are
