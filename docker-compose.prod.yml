@@ -92,7 +92,12 @@ services:
       dockerfile: Dockerfile.admin
     container_name: payguard-admin-api
     ports:
-      - "${ADMIN_API_PORT:-5002}:8080"
+      # Loopback by default (same posture as immudb above). This container serves the whole
+      # privileged admin surface, including the admin SPA, over plain HTTP: publishing it on
+      # 0.0.0.0 put every admin route — and the admin bundle — on the network. Reach it over
+      # SSH/VPN, put an authenticating proxy in front and set AdminAccess:TrustedProxies, or
+      # set ADMIN_API_BIND=0.0.0.0 deliberately.
+      - "${ADMIN_API_BIND:-127.0.0.1}:${ADMIN_API_PORT:-5002}:8080"
     env_file:
       - .env
     environment:

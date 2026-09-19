@@ -1103,6 +1103,26 @@ using (var scope = app.Services.CreateScope())
     }
     catch (Exception ex) { Log.Warning(ex, "Could not seed default rule definitions"); }
 
+    // Emergency lockdown bypass token. Seeded EMPTY (no bypass) as a Tier 3 secret so the
+    // documented key exists: secretness is not carried on an approval request, so a key that
+    // holds a credential cannot be *created* through the config API — the admin UI's
+    // "set bypass token" flow would otherwise dead-end in a refused approval. With the row in
+    // place, setting and clearing the token both go through maker-checker and the value stays
+    // masked on every read path.
+    try
+    {
+        var cfgCtx = scope.ServiceProvider.GetRequiredService<AdminDbContext>();
+        await cfgCtx.Database.ExecuteSqlRawAsync(
+            "INSERT INTO admin.system_configurations " +
+            "(\"Id\", \"Key\", \"Value\", \"Description\", \"Tier\", \"ValueType\", \"IsSecret\", \"Version\", \"Category\", \"CreatedAt\", \"UpdatedAt\") " +
+            "VALUES (gen_random_uuid(), 'lockdown.bypass_token', '', " +
+            "'Emergency lockdown bypass token (X-Lockdown-Override). Tier 3 — set it through maker-checker; never returned by any API.', " +
+            "3, 0, true, 1, 5, NOW(), NOW()) " +
+            "ON CONFLICT (\"Key\") DO NOTHING");
+        Log.Information("Lockdown bypass token key ensured (lockdown.bypass_token, empty = no bypass, Tier 3 secret)");
+    }
+    catch (Exception ex) { Log.Warning(ex, "Could not seed the lockdown bypass token config key"); }
+
     await SeedRolesAsync(roleManager);
 
     var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
@@ -1126,6 +1146,11 @@ using (var scope = app.Services.CreateScope())
 app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseMiddleware<ApiVersioningMiddleware>();
 app.UseMiddleware<SecurityHeadersMiddleware>();
+
+// Network-level admission control runs BEFORE static files and routing: it guards the whole
+// host (the admin SPA bundle included), not just paths that happen to start with "admin" —
+// see AdminHostRestrictionMiddleware for why path matching left privileged controllers open.
+app.UseMiddleware<AdminHostRestrictionMiddleware>();
 
 // A-series (React admin rewrite): /admin serves the React/TS shell from
 // wwwroot/admin-react instead of the vanilla SPA. Requests are rewritten to the
@@ -1170,7 +1195,6 @@ app.UseStaticFiles();
 
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseMiddleware<RequestLoggingMiddleware>();
-app.UseMiddleware<AdminHostRestrictionMiddleware>();
 app.UseSwagger();
 app.UseSwaggerUI();
 app.UseRateLimiter();
@@ -1185,7 +1209,37 @@ if (!app.Environment.IsDevelopment() && !app.Environment.IsStaging()
     Log.Warning("Mock endpoints (/api/v1/admin/mock) are ENABLED outside Development/Staging (Mock:Enabled=true). Ensure this is intended.");
 app.MapHub<AdminHub>("/hubs/admin");
 app.MapHealthChecks("/api/health/ready");
-app.MapFallbackToFile(reactAdminUi ? "admin-react/index.html" : "admin/index.html");
+
+// Same JSON-404 rule as the Web host: an unknown /api/** path must never be answered with the
+// SPA shell, which a client reads as a real (200, cacheable, HTML) response.
+app.MapFallback(async context =>
+{
+    if (context.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase))
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        context.Response.ContentType = "application/json";
+        await context.Response.WriteAsJsonAsync(new
+        {
+            error = "Not Found",
+            message = "No such API endpoint.",
+            code = "API_ENDPOINT_NOT_FOUND",
+            timestamp = DateTime.UtcNow
+        });
+        return;
+    }
+
+    var shellPath = reactAdminUi ? "admin-react/index.html" : "admin/index.html";
+    var shell = app.Environment.WebRootFileProvider.GetFileInfo(shellPath);
+    if (!shell.Exists || shell.PhysicalPath is null)
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
+
+    context.Response.Headers["Cache-Control"] = "no-cache, no-store, must-revalidate";
+    context.Response.ContentType = "text/html; charset=utf-8";
+    await context.Response.SendFileAsync(shell.PhysicalPath);
+});
 
 static async Task SeedRolesAsync(RoleManager<IdentityRole<Guid>> roleManager)
 {

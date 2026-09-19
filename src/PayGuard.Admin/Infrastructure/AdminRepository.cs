@@ -168,6 +168,19 @@ public class AdminRepository
     public async Task<SystemConfiguration?> GetConfigurationByKeyAsync(string key) =>
         await _context.SystemConfigurations.FirstOrDefaultAsync(c => c.Key == key);
 
+    /// <summary>
+    /// Reads a configuration value verbatim, WITHOUT the secret masking applied on read
+    /// paths. Server-side security decisions that must compare the real value (the
+    /// lockdown bypass token) cannot use the masked projection: GetMaskedValue() returns
+    /// the constant "****" for any secret of 4 characters or fewer, so comparing against
+    /// it both fails open and never matches a real token.
+    /// </summary>
+    public async Task<string?> GetRawConfigurationValueAsync(string key) =>
+        await _context.SystemConfigurations
+            .Where(c => c.Key == key)
+            .Select(c => (string?)c.Value)
+            .FirstOrDefaultAsync();
+
     public async Task<IReadOnlyList<SystemConfiguration>> GetAllConfigurationsAsync() =>
         await _context.SystemConfigurations
             .OrderBy(c => c.Key)

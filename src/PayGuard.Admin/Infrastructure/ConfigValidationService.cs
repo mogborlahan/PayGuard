@@ -50,8 +50,16 @@ public class ConfigValidationService
     /// </summary>
     private async Task<Result<string>> ValidateType(string value, ConfigValueType valueType, string key)
     {
+        // The lockdown bypass token is the one key whose "off" state IS the empty value: the
+        // middleware treats an empty stored token as "no bypass configured" (fail closed), and
+        // the key is seeded empty. Without this exception the admin UI's "clear bypass token"
+        // action can only fail validation, leaving a stale bypass in place.
         if (string.IsNullOrEmpty(value))
-            return Result.Failure<string>($"Value for '{key}' cannot be empty.");
+        {
+            return string.Equals(key, ConfigurationService.LockdownBypassTokenKey, StringComparison.OrdinalIgnoreCase)
+                ? Result.Success(value)
+                : Result.Failure<string>($"Value for '{key}' cannot be empty.");
+        }
 
         return valueType switch
         {

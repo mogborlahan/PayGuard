@@ -70,15 +70,16 @@ public class LockdownMiddleware
             return;
         }
 
-        // Check for admin override header (allows SuperAdmins to bypass during emergencies)
-        // The bypass token is stored in the lockdown.bypass_token config entry.
+        // Check for admin override header (allows SuperAdmins to bypass during emergencies).
+        // The bypass token is stored in the lockdown.bypass_token config entry and compared
+        // against the RAW value in constant time — the masked read path returned "****" for
+        // short secrets, which let any client bypass the lockdown by sending that literal.
+        // See ConfigurationService.IsValidLockdownBypassTokenAsync.
         if (context.Request.Headers.TryGetValue("X-Lockdown-Override", out var overrideToken))
         {
             using var bypassScope = _serviceProvider.CreateScope();
             var bypassConfigService = bypassScope.ServiceProvider.GetRequiredService<ConfigurationService>();
-            var bypassResult = await bypassConfigService.GetConfigurationAsync("lockdown.bypass_token");
-            var expectedToken = bypassResult is { IsSuccess: true } ? bypassResult.Value?.Value : null;
-            if (!string.IsNullOrEmpty(expectedToken) && overrideToken == expectedToken)
+            if (await bypassConfigService.IsValidLockdownBypassTokenAsync(overrideToken.ToString()))
             {
                 await _next(context);
                 return;

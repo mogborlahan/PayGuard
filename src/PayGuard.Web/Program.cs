@@ -909,7 +909,41 @@ app.MapHub<TransactionHub>("/hubs/transaction");
 app.MapHub<NotificationHub>("/hubs/notification");
 app.MapHub<DisputeChatHub>("/hubs/dispute-chat");
 app.MapHealthChecks("/api/health/ready");
-app.MapFallbackToFile("app/index.html");
+
+// Client-side routes get the SPA shell, but unknown /api/** paths must answer a JSON 404.
+// The shell is a cacheable 200 with an HTML body, which an API client cannot distinguish
+// from a real answer — the mobile lockdown banner read that fallback as "no lockdown active"
+// when it hit a server that predated the status endpoint (see
+// src/PayGuard.Mobile/__tests__/LockdownStatus.test.ts).
+app.MapFallback(async context =>
+{
+    if (context.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase))
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        context.Response.ContentType = "application/json";
+        await context.Response.WriteAsJsonAsync(new
+        {
+            error = "Not Found",
+            message = "No such API endpoint.",
+            code = "API_ENDPOINT_NOT_FOUND",
+            timestamp = DateTime.UtcNow
+        });
+        return;
+    }
+
+    var shell = app.Environment.WebRootFileProvider.GetFileInfo("app/index.html");
+    if (!shell.Exists || shell.PhysicalPath is null)
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
+
+    // The shell must revalidate: it references content-hashed bundles, so a cached copy
+    // keeps serving the previous deploy's asset names.
+    context.Response.Headers["Cache-Control"] = "no-cache, no-store, must-revalidate";
+    context.Response.ContentType = "text/html; charset=utf-8";
+    await context.Response.SendFileAsync(shell.PhysicalPath);
+});
 
 static async Task SeedRolesAsync(RoleManager<IdentityRole<Guid>> roleManager)
 {

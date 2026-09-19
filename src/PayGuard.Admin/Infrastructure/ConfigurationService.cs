@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.Extensions.Logging;
 using PayGuard.Admin.Application;
 using PayGuard.Admin.Domain;
@@ -63,6 +65,33 @@ public class ConfigurationService
             return Result.Failure<ConfigurationDetailResult>($"Configuration '{key}' not found.");
 
         return Result.Success(MapDetail(config));
+    }
+
+    /// <summary>Configuration key holding the emergency lockdown bypass token.</summary>
+    public const string LockdownBypassTokenKey = "lockdown.bypass_token";
+
+    /// <summary>
+    /// True when a presented X-Lockdown-Override header matches the configured bypass token.
+    ///
+    /// The raw value is read deliberately: the public read path masks secrets, and
+    /// <see cref="SystemConfiguration.GetMaskedValue"/> returns the constant "****" for any
+    /// secret of 4 characters or fewer. Comparing the header against that made the kill switch
+    /// FAIL OPEN — any client sending "X-Lockdown-Override: ****" bypassed an active lockdown —
+    /// while a longer token could never match, so the documented emergency bypass silently did
+    /// nothing. The comparison is constant-time so the token cannot be recovered by timing.
+    /// </summary>
+    public async Task<bool> IsValidLockdownBypassTokenAsync(string? presentedToken)
+    {
+        if (string.IsNullOrEmpty(presentedToken))
+            return false;
+
+        var expected = await _repository.GetRawConfigurationValueAsync(LockdownBypassTokenKey);
+        if (string.IsNullOrEmpty(expected))
+            return false;
+
+        return CryptographicOperations.FixedTimeEquals(
+            Encoding.UTF8.GetBytes(presentedToken),
+            Encoding.UTF8.GetBytes(expected));
     }
 
     /// <summary>
@@ -271,7 +300,32 @@ public class ConfigurationService
         Guid checkerId,
         string? reason)
     {
-        var tier = TierForRequestType(requestType);
+        // Secretness is not carried on an approval request, so a credential key must never be
+        // *created* by one: it would be created non-secret and every read path would hand the
+        // value out in plaintext. (The request path refuses new secrets too — see
+        // ValidateChangeAsync — but an out-of-band or pre-existing request must not slip past.)
+        if (KeyNameImpliesSecret(key))
+        {
+            return Result.Failure<ConfigurationChangeResult>(
+                $"'{key}' looks like it holds a credential, and a new secret key cannot be " +
+                "created by an approval. Seed the key first, then change its value through maker-checker.");
+        }
+
+        var requestTier = TierForRequestType(requestType);
+        var floor = MinimumTierForKey(key);
+
+        // Defense in depth: the request path floors the declared tier, so this should be
+        // unreachable — but an approval created out of band (or before the floor existed)
+        // must not be honoured at less than the key's floor, which would let a Tier-2
+        // approval create a key that needs Tier 3.
+        if (requestTier < floor)
+        {
+            return Result.Failure<ConfigurationChangeResult>(
+                $"'{key}' requires at least Tier {(int)floor} ({floor}), but this approval was " +
+                $"raised at Tier {(int)requestTier} ({requestTier}). Reject it and request the change again.");
+        }
+
+        var tier = requestTier;
         var valueType = InferValueTypeFromKey(key, proposedValue);
         var category = InferCategoryFromKey(key);
 
@@ -307,6 +361,48 @@ public class ConfigurationService
         _ => ConfigTier.Sensitive
     };
 
+    private static ConfigTier MaxTier(ConfigTier a, ConfigTier b) => a > b ? a : b;
+
+    /// <summary>
+    /// The tier a new key may never be declared below, derived from its namespace.
+    ///
+    /// The tier is a property of what the key controls, not of the request that creates it,
+    /// so the maker's declaration is only ever allowed to raise it. Without this floor a
+    /// single admin could POST a new "lockdown.registration" (or a credential key) at Tier 1
+    /// and have it applied instantly, no second SuperAdmin involved. Existing keys are
+    /// unaffected: their tier is metadata that is never recomputed from the name.
+    /// </summary>
+    public static ConfigTier MinimumTierForKey(string key)
+    {
+        var k = key.Trim().ToLowerInvariant();
+
+        // Credentials, trust anchors and bypass tokens are the crown jewels: never single-admin.
+        if (KeyNameImpliesSecret(k))
+            return ConfigTier.Critical;
+
+        // Emergency brakes: a kill switch must always go through four eyes.
+        if (k.StartsWith("lockdown.", StringComparison.Ordinal)
+            || k.StartsWith("kill-switch", StringComparison.Ordinal)
+            || k.Contains("kill_switch") || k.Contains("killswitch"))
+            return ConfigTier.Sensitive;
+
+        return ConfigTier.Standard;
+    }
+
+    /// <summary>
+    /// True when a key name says the value is a credential. Such a key must be declared
+    /// secret, so it is masked on every read path instead of being returned in plaintext to
+    /// whoever can list configuration.
+    /// </summary>
+    public static bool KeyNameImpliesSecret(string key)
+    {
+        var k = key.Trim().ToLowerInvariant();
+        return k.Contains("secret") || k.Contains("password") || k.Contains("passwd")
+            || k.Contains("bypass") || k.Contains("private_key") || k.Contains("apikey")
+            || k.Contains("api_key") || k.Contains("signing") || k.Contains("hmac")
+            || k.Contains("webhook");
+    }
+
     /// <summary>Masks a value the same way reads do, so history never leaks a secret.</summary>
     private static string MaskValue(SystemConfiguration config, string value)
     {
@@ -334,8 +430,12 @@ public class ConfigurationService
         if (existing is not null)
             return Result.Success(new ValidatedConfigChange(existing, IsNewKey: false));
 
-        // New key: create with sensible defaults based on key name
-        var tier = tierInput.HasValue ? (ConfigTier)tierInput.Value : ConfigTier.Standard;
+        // New key: create with sensible defaults based on key name. The declared tier is
+        // floored by the key's namespace — a maker must not be able to self-declare a new
+        // emergency-brake or credential key as Tier 1 and have it apply instantly, which is
+        // how maker-checker was bypassed for every brand-new key.
+        var declaredTier = tierInput.HasValue ? (ConfigTier)tierInput.Value : ConfigTier.Standard;
+        var tier = MaxTier(declaredTier, MinimumTierForKey(key));
         var isSecret = isSecretInput ?? false;
         var category = InferCategoryFromKey(key);
         var valueType = InferValueTypeFromKey(key, value);
