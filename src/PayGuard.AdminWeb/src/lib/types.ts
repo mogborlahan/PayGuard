@@ -329,6 +329,19 @@ export interface ApprovalRequest {
   requestedBy?: string;
   reason?: string;
   createdAt?: string;
+  status?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  rejectionReason?: string | null;
+  /**
+   * Structured intent for a Tier 2/3 config change: the key and the value the maker
+   * proposed. Absent on transaction approvals and on requests created before the
+   * columns existed (those cannot be applied and must be re-submitted).
+   */
+  configKey?: string | null;
+  proposedValue?: string | null;
+  /** Set on the approve response for config changes: what was actually applied. */
+  appliedMessage?: string | null;
 }
 
 export interface KybSeller {
