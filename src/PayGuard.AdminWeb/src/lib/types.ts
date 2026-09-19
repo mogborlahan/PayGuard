@@ -377,6 +377,22 @@ export interface ConfigItem {
   isSecret?: boolean;
 }
 
+/**
+ * Result of a config write. `status` is `applied` or `pending_approval` — a Tier 2/3 change
+ * is queued, not live, until a second SuperAdmin approves it, and reporting it as saved would
+ * tell an operator a kill switch (or the emergency bypass token) is in force when it is not.
+ */
+export interface ConfigChangeResponse {
+  key: string;
+  currentValue: string;
+  tier: number;
+  version: number;
+  status: 'applied' | 'pending_approval' | string;
+  approvalId?: string | null;
+  message?: string | null;
+  proposedValue?: string | null;
+}
+
 export interface ConfigHistoryEntry {
   newVersion: number;
   oldValueMasked?: string;

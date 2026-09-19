@@ -302,8 +302,11 @@ public class DisputesController : AdminBaseController
     /// Assigns a dispute to a specific admin for handling (spec §11.2). Mirrors the user-facing
     /// <see cref="DisputeService.AssignDisputeAsync"/> so the admin queue can be triaged by owner.
     /// </summary>
+    // Assignment is a MUTATION: it changes who owns the dispute. It used to require only
+    // DisputesView, which is held by read-only roles (Viewer) — a read permission must not
+    // authorize a write.
     [HttpPost("{id:guid}/assign")]
-    [Authorize(Policy = Permissions.DisputesView)]
+    [Authorize(Policy = Permissions.DisputesResolve)]
     [ProducesResponseType(typeof(DisputeResult), 200)]
     [ProducesResponseType(400)]
     [ProducesResponseType(404)]

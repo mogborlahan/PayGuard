@@ -1,5 +1,7 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using PayGuard.AdminApi.Authorization;
 using PayGuard.AdminApi.Controllers;
 using PayGuard.Escrow.Domain;
 using PayGuard.Escrow.Infrastructure;
@@ -9,9 +11,15 @@ namespace PayGuard.AdminApi.Controllers;
 /// <summary>
 /// Admin payment operations dashboard API (§11). Provides visibility into
 /// outbox operations, failed operation retry, and health summary for payment ops.
+///
+/// NOTE: this controller had NO authorization attribute at all, which made every endpoint
+/// anonymous — including the retry mutation and the payload dump. Nothing else covered it:
+/// the Admin API host has no fallback authorization policy, and the network allowlist is not
+/// an authentication boundary (see AdminHostRestrictionMiddleware).
 /// </summary>
 [ApiController]
 [Route("api/admin/payment-ops")]
+[Authorize(Policy = "AdminOnly")]
 public class PaymentOpsController : AdminBaseController
 {
     private readonly EscrowDbContext _db;
@@ -25,6 +33,7 @@ public class PaymentOpsController : AdminBaseController
     /// List payment operations with optional status filter and paging.
     /// </summary>
     [HttpGet("operations")]
+    [Authorize(Policy = Permissions.PaymentsView)]
     public async Task<IActionResult> ListOperations(
         [FromQuery] string? status = null,
         [FromQuery] string? opType = null,
@@ -70,6 +79,7 @@ public class PaymentOpsController : AdminBaseController
     /// Detail view of a single payment operation.
     /// </summary>
     [HttpGet("operations/{id:guid}")]
+    [Authorize(Policy = Permissions.PaymentsView)]
     public async Task<IActionResult> GetOperation(Guid id)
     {
         var op = await _db.PendingPaymentOperations
@@ -101,6 +111,7 @@ public class PaymentOpsController : AdminBaseController
     /// Only allowed for Failed operations. The background executor will pick it up.
     /// </summary>
     [HttpPost("operations/{id:guid}/retry")]
+    [Authorize(Policy = Permissions.TransactionsManage)]
     public async Task<IActionResult> RetryOperation(Guid id)
     {
         var op = await _db.PendingPaymentOperations.FirstOrDefaultAsync(o => o.Id == id);
@@ -119,6 +130,7 @@ public class PaymentOpsController : AdminBaseController
     /// Payment ops health summary: counts by status and op type.
     /// </summary>
     [HttpGet("health")]
+    [Authorize(Policy = Permissions.PaymentsView)]
     public async Task<IActionResult> GetHealth()
     {
         var ops = _db.PendingPaymentOperations.AsNoTracking();

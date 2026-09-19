@@ -96,6 +96,35 @@ public static class RolePermissions
     };
 
     /// <summary>
+    /// Roles that may be granted through the team-management endpoints — exactly the roles this
+    /// model defines, so the two cannot drift. The endpoints used to validate against their own
+    /// hardcoded lists, which offered "ComplianceOfficer" (a role nothing seeds and nothing
+    /// grants permissions to) and omitted FraudAnalyst entirely.
+    /// </summary>
+    public static IReadOnlyList<string> AssignableRoles { get; } =
+        RolePermissionMap.Keys.OrderBy(r => r, StringComparer.Ordinal).ToArray();
+
+    /// <summary>
+    /// Resolves a caller-supplied role name to the canonical spelling this model (and the
+    /// seeded Identity roles) use. Returns false for anything not in the model, so a role
+    /// invention cannot be handed out.
+    /// </summary>
+    public static bool TryGetCanonicalRole(string? role, out string canonical)
+    {
+        canonical = string.Empty;
+        if (string.IsNullOrWhiteSpace(role))
+            return false;
+
+        var match = AssignableRoles.FirstOrDefault(
+            r => r.Equals(role.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (match is null)
+            return false;
+
+        canonical = match;
+        return true;
+    }
+
+    /// <summary>
     /// Returns the set of permissions granted to the given role.
     /// Returns an empty set for unknown roles.
     /// </summary>

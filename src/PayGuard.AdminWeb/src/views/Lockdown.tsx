@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { local } from '../lib/format';
-import type { LockdownStatus } from '../lib/types';
+import type { ConfigChangeResponse, LockdownStatus } from '../lib/types';
 import { Badge, Spinner, toast } from '../components/ui';
 
 const ASPECTS = [
@@ -50,11 +50,22 @@ export default function Lockdown({ onOpenAudit }: LockdownProps = {}) {
     }
   }
 
+  // lockdown.bypass_token is Tier 3, so a save does NOT take effect here: it queues a change for
+  // a second SuperAdmin. Reporting "saved" would tell an operator the emergency bypass is armed
+  // when nothing is live yet, so the response's status is surfaced instead.
+  function reportBypassChange(res: ConfigChangeResponse | undefined, applied: string) {
+    if (res?.status === 'pending_approval') {
+      toast(res.message || 'Change queued — a second SuperAdmin must approve it', 'warning');
+    } else {
+      toast(applied, 'success');
+    }
+  }
+
   async function saveBypass() {
     if (!bypassToken.trim()) { toast('Enter a bypass token', 'error'); return; }
     try {
-      await api.put('/config/governance/lockdown.bypass_token', { value: bypassToken.trim(), reason: 'Emergency lockdown bypass token' });
-      toast('Bypass token saved', 'success');
+      const res = await api.put<ConfigChangeResponse>('/config/governance/lockdown.bypass_token', { value: bypassToken.trim(), reason: 'Emergency lockdown bypass token' });
+      reportBypassChange(res, 'Bypass token saved');
       setBypassToken('');
     } catch {
       toast('Failed to save bypass token', 'error');
@@ -64,8 +75,8 @@ export default function Lockdown({ onOpenAudit }: LockdownProps = {}) {
   async function clearBypass() {
     if (!window.confirm('Clear the lockdown bypass token?')) return;
     try {
-      await api.put('/config/governance/lockdown.bypass_token', { value: '', reason: 'Emergency lockdown bypass token (cleared)' });
-      toast('Bypass token cleared', 'success');
+      const res = await api.put<ConfigChangeResponse>('/config/governance/lockdown.bypass_token', { value: '', reason: 'Emergency lockdown bypass token (cleared)' });
+      reportBypassChange(res, 'Bypass token cleared');
     } catch {
       toast('Failed to clear bypass token', 'error');
     }

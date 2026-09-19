@@ -6,6 +6,10 @@
 // actually took effect (approvals used to be recorded without applying anything).
 // Transaction approvals (fund releases, refunds) are reviewed in their own flows, so
 // they stay read-only here.
+//
+// Tier 3 is gated separately on the server (it needs the Tier-3 approve permission, which is
+// not implied by the Tier-2 one), so it gets a distinct badge and an explicit confirmation:
+// these are the critical keys — the lockdown bypass token, kill-switch credentials.
 
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../lib/api';
@@ -15,6 +19,13 @@ import { Spinner, toast } from '../components/ui';
 
 function isConfigChange(requestType: string): boolean {
   return /^ConfigChangeTier[23]$/i.test(requestType);
+}
+
+/** 2, 3, or null when the row is not a config change. */
+function configTier(requestType: string): number | null {
+  if (/^ConfigChangeTier2$/i.test(requestType)) return 2;
+  if (/^ConfigChangeTier3$/i.test(requestType)) return 3;
+  return null;
 }
 
 export default function Approvals() {
@@ -35,6 +46,16 @@ export default function Approvals() {
   }, [load]);
 
   async function review(request: ApprovalRequest, approve: boolean) {
+    if (approve && configTier(request.requestType) === 3) {
+      // Tier 3 is a separate approval right, and these keys are the critical ones. Make the
+      // reviewer stop and read what they are about to put into force.
+      const confirmed = window.confirm(
+        `Tier 3 (CRITICAL) change\n\n${request.configKey} → ${request.proposedValue ?? '(none)'}\n\n` +
+          'Approving applies this immediately. It requires the Tier-3 approval permission. Continue?',
+      );
+      if (!confirmed) return;
+    }
+
     const reason = approve
       ? 'approve'
       : window.prompt(`Reason for rejecting the change to '${request.configKey}':`);
@@ -67,7 +88,8 @@ export default function Approvals() {
         <h2>Pending Approvals</h2>
         <p className="section-subtitle">
           Maker-Checker queue — a second, distinct SuperAdmin must approve before a Tier 2/3
-          configuration change takes effect.
+          configuration change takes effect. Tier 3 changes additionally require the Tier-3
+          approval permission, and approving one applies it immediately.
         </p>
       </div>
       {!items ? (
@@ -96,7 +118,18 @@ export default function Approvals() {
               {items.map((a) => (
                 <tr key={a.id}>
                   <td><code style={{ fontSize: 11 }}>{shortId(a.id)}</code></td>
-                  <td>{esc(a.requestType)}</td>
+                  <td>
+                    {configTier(a.requestType) !== null ? (
+                      <>
+                        <span className={`badge ${configTier(a.requestType) === 3 ? 'badge-red' : 'badge-yellow'}`}>
+                          Tier {configTier(a.requestType)}
+                        </span>{' '}
+                        <span className="text-muted" style={{ fontSize: 11 }}>{esc(a.requestType)}</span>
+                      </>
+                    ) : (
+                      esc(a.requestType)
+                    )}
+                  </td>
                   <td>{a.transactionId ? shortId(a.transactionId) : '-'}</td>
                   <td>{money(a.amount)}</td>
                   <td>

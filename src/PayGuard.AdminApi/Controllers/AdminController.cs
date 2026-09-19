@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -319,10 +320,12 @@ public class AdminController : AdminBaseController
     [ProducesResponseType(typeof(ErrorResponse), 404)]
     public async Task<IActionResult> AddUserRole(Guid id, [FromBody] SetUserRoleRequest request)
     {
-        if (!Enum.TryParse<UserRole>(request.Role, true, out var role))
-            return BadRequest(new ErrorResponse("Invalid role", 400));
+        // Validated against the permission model, not just the UserRole enum: the enum also
+        // carries Buyer/Seller, which are not admin roles.
+        if (!RolePermissions.TryGetCanonicalRole(request.Role, out var roleName))
+            return BadRequest(new ErrorResponse(
+                $"Invalid role '{request.Role}'. Valid: {string.Join(", ", RolePermissions.AssignableRoles)}", 400));
 
-        var roleName = role.ToString();
         var user = await _userManager.FindByIdAsync(id.ToString());
         if (user is null)
             return NotFound(new ErrorResponse("User not found", 404));
@@ -592,6 +595,13 @@ public class AdminController : AdminBaseController
         var adminId = GetUserId();
         var normalizedEmail = request.Email.Trim().ToLowerInvariant();
 
+        // The role used to be taken verbatim and, if unknown, CREATED on the spot — so any caller
+        // with UsersManageRoles could invent a role name, and the name was interpolated straight
+        // into a JSON config value. Validate against the permission model and use its spelling.
+        if (!RolePermissions.TryGetCanonicalRole(request.Role, out var invitedRole))
+            return BadRequest(new ErrorResponse(
+                $"Invalid role '{request.Role}'. Valid: {string.Join(", ", RolePermissions.AssignableRoles)}", 400));
+
         // Check if user already exists
         var existingUser = await _userManager.FindByEmailAsync(normalizedEmail);
         if (existingUser is not null)
@@ -602,24 +612,19 @@ public class AdminController : AdminBaseController
             if (isAlreadyAdmin)
                 return BadRequest(new ErrorResponse("This user is already an admin team member", 400));
 
-            // User exists but isn't admin - add the requested role
-            if (!await _roleManager.RoleExistsAsync(request.Role))
-            {
-                await _roleManager.CreateAsync(new IdentityRole<Guid>
-                {
-                    Id = Guid.NewGuid(),
-                    Name = request.Role,
-                    NormalizedName = request.Role.ToUpperInvariant(),
-                    ConcurrencyStamp = Guid.NewGuid().ToString("N")
-                });
-            }
+            // User exists but isn't admin - add the requested role. The role is seeded at startup
+            // from the role model, so a missing one is a deployment problem, not an invitation to
+            // create it here.
+            if (!await _roleManager.RoleExistsAsync(invitedRole))
+                return BadRequest(new ErrorResponse(
+                    $"Role '{invitedRole}' is not provisioned in this environment. Valid: {string.Join(", ", RolePermissions.AssignableRoles)}", 400));
 
-            var addResult = await _userManager.AddToRoleAsync(existingUser, request.Role);
+            var addResult = await _userManager.AddToRoleAsync(existingUser, invitedRole);
             if (!addResult.Succeeded)
                 return BadRequest(new ErrorResponse(string.Join("; ", addResult.Errors.Select(e => e.Description)), 400));
 
             await LogAsync(adminId, "InviteAdmin", "ApplicationUser", existingUser.Id.ToString(),
-                $"Granted {request.Role} role to existing user {normalizedEmail}");
+                $"Granted {invitedRole} role to existing user {normalizedEmail}");
 
             // Send notification about new role
             try
@@ -628,34 +633,41 @@ public class AdminController : AdminBaseController
                 await notificationService.SendAsync(new SendNotificationCommand(
                     existingUser.Id, "admin.role_granted", "in-app", normalizedEmail,
                     "Admin Team Access Granted",
-                    $"You have been granted the {request.Role} role in the PayGuard Admin Portal. You can now sign in at the admin login page."));
+                    $"You have been granted the {invitedRole} role in the PayGuard Admin Portal. You can now sign in at the admin login page."));
             }
             catch { /* notification is best-effort */ }
 
-            return Ok(new { message = $"Admin role '{request.Role}' has been granted to {normalizedEmail}" });
+            return Ok(new { message = $"Admin role '{invitedRole}' has been granted to {normalizedEmail}" });
         }
 
         // User doesn't exist — store a pending invite via config and log
         var emailHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
             System.Text.Encoding.UTF8.GetBytes(normalizedEmail)));
         var inviteKey = $"admin_invite_{emailHash}";
+        // Serialized, not interpolated: the previous string-building let a role or email containing
+        // a quote break out of the JSON written into the config value.
+        var invitePayload = JsonSerializer.Serialize(new
+        {
+            email = normalizedEmail,
+            role = invitedRole,
+            invitedBy = adminId,
+            timestamp = DateTime.UtcNow
+        });
         await _configService.SetConfigurationAsync(new SetConfigurationCommand(
-            inviteKey,
-            $"{{\"email\":\"{normalizedEmail}\",\"role\":\"{request.Role}\",\"invitedBy\":\"{adminId}\",\"timestamp\":\"{DateTime.UtcNow:O}\"}}",
-            $"Admin invite for {normalizedEmail}", adminId)
+            inviteKey, invitePayload, $"Admin invite for {normalizedEmail}", adminId)
         {
             Tier = (int)ConfigTier.Standard,
             IsSecret = false
         });
 
         await LogAsync(adminId, "InviteAdmin", "PendingInvite", normalizedEmail,
-            $"Invited {normalizedEmail} with role {request.Role} (user does not exist yet, invite stored in config)");
+            $"Invited {normalizedEmail} with role {invitedRole} (user does not exist yet, invite stored in config)");
 
         return Ok(new
         {
-            message = $"Invitation recorded for {normalizedEmail}. When they sign up, grant them the {request.Role} role from the user management panel.",
+            message = $"Invitation recorded for {normalizedEmail}. When they sign up, grant them the {invitedRole} role from the user management panel.",
             email = normalizedEmail,
-            role = request.Role
+            role = invitedRole
         });
     }
 
@@ -677,10 +689,12 @@ public class AdminController : AdminBaseController
         if (existingUser is not null)
             return BadRequest(new ErrorResponse("A user with this email already exists", 400));
 
-        // Validate role
-        var validRoles = new[] { "Admin", "SuperAdmin", "SupportAgent", "Viewer", "Auditor", "ComplianceOfficer" };
-        if (!validRoles.Contains(request.Role, StringComparer.OrdinalIgnoreCase))
-            return BadRequest(new ErrorResponse($"Invalid role '{request.Role}'. Valid: {string.Join(", ", validRoles)}", 400));
+        // Validate the role against the permission model (single source of truth) and use its
+        // canonical spelling. A hardcoded list here previously offered "ComplianceOfficer" (which
+        // nothing seeds or grants) and omitted FraudAnalyst.
+        if (!RolePermissions.TryGetCanonicalRole(request.Role, out var requestedRole))
+            return BadRequest(new ErrorResponse(
+                $"Invalid role '{request.Role}'. Valid: {string.Join(", ", RolePermissions.AssignableRoles)}", 400));
 
         // Generate a strong random password
         var password = GenerateStrongPassword();
@@ -703,17 +717,14 @@ public class AdminController : AdminBaseController
         if (!createResult.Succeeded)
             return BadRequest(new ErrorResponse(string.Join("; ", createResult.Errors.Select(e => e.Description)), 400));
 
-        // Ensure role exists
-        var roleName = request.Role;
+        // The role is seeded at startup from the role model; a missing one is a deployment
+        // problem, not something to invent here.
+        var roleName = requestedRole;
         if (!await _roleManager.RoleExistsAsync(roleName))
         {
-            await _roleManager.CreateAsync(new IdentityRole<Guid>
-            {
-                Id = Guid.NewGuid(),
-                Name = roleName,
-                NormalizedName = roleName.ToUpperInvariant(),
-                ConcurrencyStamp = Guid.NewGuid().ToString("N")
-            });
+            await _userManager.DeleteAsync(user);
+            return BadRequest(new ErrorResponse(
+                $"Role '{roleName}' is not provisioned in this environment. Valid: {string.Join(", ", RolePermissions.AssignableRoles)}", 400));
         }
 
         var addResult = await _userManager.AddToRoleAsync(user, roleName);
@@ -908,8 +919,10 @@ public class AdminController : AdminBaseController
         return Ok(result.Value);
     }
 
+    // Pinging on the buyer's behalf extends the auto-release window — a state change, not a read.
+    // It used to require only TransactionsView, which read-only roles (Viewer) hold.
     [HttpPost("transactions/{id:guid}/still-waiting")]
-    [Authorize(Policy = Permissions.TransactionsView)]
+    [Authorize(Policy = Permissions.TransactionsManage)]
     [ProducesResponseType(200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> PingStillWaiting(Guid id)
@@ -1335,6 +1348,21 @@ public class AdminController : AdminBaseController
         string? appliedMessage = null;
         if (configRequestType is not null)
         {
+            // Tier-aware: the endpoint's policy is the Tier-2 one, so a Tier 3 change (the lockdown
+            // bypass token, a kill-switch credential) must additionally prove Tier-3 approval rights.
+            var reviewerPermissions = ConfigApprovalGate.PermissionsFor(ConfigApprovalGate.RolesOf(User));
+            if (!ConfigApprovalGate.CanApprove(reviewerPermissions, configRequestType.Value))
+            {
+                var requiredPermission = ConfigApprovalGate.RequiredPermission(configRequestType.Value);
+                _logger.LogWarning(
+                    "Refused approval {ApprovalId} ({RequestType}) for reviewer {ReviewerId}: missing {Permission}",
+                    approvalId, pendingRequest.RequestType, reviewerId, requiredPermission);
+
+                return StatusCode(StatusCodes.Status403Forbidden, new ErrorResponse(
+                    $"'{pendingRequest.RequestType}' requires the '{requiredPermission}' permission, " +
+                    "which this account does not hold.", 403));
+            }
+
             if (string.IsNullOrWhiteSpace(pendingRequest.ConfigKey) || pendingRequest.ProposedValue is null)
             {
                 return BadRequest(new ErrorResponse(
