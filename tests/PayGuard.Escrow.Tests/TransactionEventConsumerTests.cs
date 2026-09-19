@@ -22,6 +22,27 @@ public class TransactionEventConsumerTests
         _logger = new Mock<ILogger<TransactionEventConsumer>>();
     }
 
+    /// <summary>
+    /// The consumer's retry/restart work runs on a background task, so waiting a fixed
+    /// interval flakes when the test host is busy (e.g. the parallel full-solution run).
+    /// Polls until the condition holds instead, and fails with the observed state.
+    /// </summary>
+    private static async Task AssertEventuallyAsync(Func<bool> condition, string because)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (condition())
+                return;
+            await Task.Delay(10);
+        }
+
+        Assert.True(condition(), because);
+    }
+
+    private int CreateChannelAttempts =>
+        _connection.Invocations.Count(i => i.Method.Name == nameof(IConnection.CreateChannelAsync));
+
     [Fact]
     public async Task ExecuteAsync_WhenCreateChannelFailsFirstAttempt_Retries()
     {
@@ -36,7 +57,10 @@ public class TransactionEventConsumerTests
             minRetryDelay: TestRetryDelay);
 
         await consumer.StartAsync(CancellationToken.None);
-        await Task.Delay(200);
+
+        await AssertEventuallyAsync(
+            () => CreateChannelAttempts >= 2,
+            $"expected the failed channel creation to be retried; attempts={CreateChannelAttempts}");
 
         await consumer.StopAsync(CancellationToken.None);
 
@@ -67,7 +91,9 @@ public class TransactionEventConsumerTests
             channel.Object,
             new ShutdownEventArgs(ShutdownInitiator.Peer, 320, "Connection closed"));
 
-        await Task.Delay(200);
+        await AssertEventuallyAsync(
+            () => CreateChannelAttempts >= 2,
+            $"expected the consumer to restart after a channel shutdown; attempts={CreateChannelAttempts}");
 
         _connection.Verify(c => c.CreateChannelAsync(
             It.IsAny<CreateChannelOptions?>(), It.IsAny<CancellationToken>()),
