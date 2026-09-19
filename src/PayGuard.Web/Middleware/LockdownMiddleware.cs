@@ -35,6 +35,17 @@ public class LockdownMiddleware
         (new Regex(@"^/api/(v1/)?delivery/[^/]+/open-dispute", RegexOptions.IgnoreCase | RegexOptions.Compiled), "disputes"),
     };
 
+    /// <summary>
+    /// The lockdown aspects this middleware can actually enforce, derived from the route table
+    /// above so a status endpoint cannot drift from what is enforced. A lockdown key that is not
+    /// in this list (e.g. an operator-created `lockdown.something`) gates nothing.
+    /// </summary>
+    public static IReadOnlyList<string> EnforcedAspects { get; } =
+        _lockdownRoutes.Select(r => r.Aspect).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+
+    /// <summary>The configuration key holding the global lockdown flag.</summary>
+    public const string GlobalLockdownKey = "lockdown.global";
+
     public LockdownMiddleware(RequestDelegate next, IServiceProvider serviceProvider)
     {
         _next = next;
@@ -123,7 +134,7 @@ public class LockdownMiddleware
         using var scope = _serviceProvider.CreateScope();
         var configService = scope.ServiceProvider.GetRequiredService<ConfigurationService>();
 
-        var globalResult = await configService.GetConfigurationAsync("lockdown.global");
+        var globalResult = await configService.GetConfigurationAsync(GlobalLockdownKey);
         if (globalResult is { IsSuccess: true } && globalResult.Value?.Value == "true")
         {
             await UpdateCacheAsync(aspect, true);

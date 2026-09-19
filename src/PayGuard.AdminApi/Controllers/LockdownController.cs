@@ -172,6 +172,38 @@ public class LockdownController : AdminBaseController
             return BadRequest(new ErrorResponse(setResult.Error!, 400));
         }
 
+        // lockdown.* is a Tier 2 (Sensitive) key, so SetConfigurationAsync does NOT
+        // apply the change — it queues it for a second SuperAdmin's approval. Reporting
+        // the requested value as if it were live told the operator a kill switch was off
+        // while it was still active (and hid a stuck pending approval behind a 200 OK),
+        // so a pending change is surfaced explicitly with the UNCHANGED current state.
+        var change = setResult.Value!;
+        if (IsPendingApproval(change))
+        {
+            var currentlyEnabled = currentCfg is {IsSuccess: true} && currentCfg.Value!.Value == "true";
+
+            _logger.LogWarning(
+                "Lockdown '{Aspect}' change is PENDING approval (request {ApprovalId}) — '{Aspect}' remains {State}. Requested by admin {AdminId}.",
+                request.Aspect, change.ApprovalId, request.Aspect,
+                currentlyEnabled ? "enabled" : "disabled", adminId);
+
+            // Action/entity stay 'ToggleLockdown'/'lockdown.{aspect}' — the audit contract
+            // keys off them — while the details record that it is only pending.
+            await LogAdminActionAsync(adminId, "ToggleLockdown", "System", key,
+                $"Lockdown '{request.Aspect}' = {newValue} PENDING APPROVAL " +
+                $"(tier 2 — requires a second SuperAdmin). Reason: {request.Reason}");
+
+            return Ok(new
+            {
+                aspect = request.Aspect,
+                enabled = currentlyEnabled, // unchanged until a second SuperAdmin approves
+                pendingApproval = true,
+                approvalId = change.ApprovalId,
+                message = $"Lockdown '{request.Aspect}' change is pending approval — a second " +
+                          "SuperAdmin must approve it before it takes effect."
+            });
+        }
+
         _logger.LogWarning("Lockdown '{Aspect}' set to {Value} by admin {AdminId}. Reason: {Reason}",
             request.Aspect, newValue, adminId, request.Reason ?? "No reason provided");
 
@@ -182,9 +214,17 @@ public class LockdownController : AdminBaseController
         {
             aspect = request.Aspect,
             enabled = request.Enable,
+            pendingApproval = false,
             message = $"Lockdown '{request.Aspect}' {(request.Enable ? "activated" : "deactivated")}."
         });
     }
+
+    /// <summary>
+    /// True when a change was queued for maker-checker approval instead of being
+    /// applied (Tier 2/3). Callers must not report such a change as live.
+    /// </summary>
+    private static bool IsPendingApproval(ConfigurationChangeResult change)
+        => string.Equals(change.Status, "pending_approval", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Toggles the global lockdown — enables/disables all aspects at once.
@@ -197,7 +237,9 @@ public class LockdownController : AdminBaseController
     {
         var adminId = GetUserId();
         var aspects = new[] { "registration", "transactions", "withdrawals" };
-        var results = new List<string>();
+        var appliedAspects = new List<string>();
+        var pendingAspects = new List<string>();
+        var targetValue = request.Enable ? "true" : "false";
 
         foreach (var aspect in aspects)
         {
@@ -206,7 +248,7 @@ public class LockdownController : AdminBaseController
             var expectedVersion = currentCfg is { IsSuccess: true } ? currentCfg.Value!.Version : 1;
 
             var setResult = await _configService.SetConfigurationAsync(new SetConfigurationCommand(
-                key, request.Enable ? "true" : "false",
+                key, targetValue,
                 $"Global lockdown {(request.Enable ? "activated" : "deactivated")} by admin", adminId)
             {
                 ExpectedVersion = expectedVersion,
@@ -214,18 +256,51 @@ public class LockdownController : AdminBaseController
                 IsSecret = false
             });
 
-            if (setResult.IsSuccess)
-                results.Add(aspect);
+            if (!setResult.IsSuccess) continue;
+
+            // Every lockdown.* key is Tier 2, so a "successful" call normally means the
+            // change is queued — counting that as affected would announce a global
+            // lockdown as active/cleared when nothing was applied. See ToggleLockdown.
+            if (IsPendingApproval(setResult.Value!))
+                pendingAspects.Add(aspect);
+            else
+                appliedAspects.Add(aspect);
         }
 
         // Also set the global flag itself
         var globalKey = "lockdown.global";
         var globalCfg = await _configService.GetConfigurationAsync(globalKey);
         var globalVersion = globalCfg is { IsSuccess: true } ? globalCfg.Value!.Version : 1;
-        await _configService.SetConfigurationAsync(new SetConfigurationCommand(
-            globalKey, request.Enable ? "true" : "false",
+        var globalSetResult = await _configService.SetConfigurationAsync(new SetConfigurationCommand(
+            globalKey, targetValue,
             $"Global lockdown {(request.Enable ? "activated" : "deactivated")} by admin", adminId)
         { ExpectedVersion = globalVersion, Tier = 2, IsSecret = false });
+
+        var globalPending = globalSetResult.IsSuccess && IsPendingApproval(globalSetResult.Value!);
+        var pending = globalPending || pendingAspects.Count > 0;
+        var currentGlobalEnabled = globalCfg is {IsSuccess: true} && globalCfg.Value!.Value == "true";
+
+        if (pending)
+        {
+            _logger.LogWarning(
+                "Global lockdown {ActionLabel} by admin {AdminId} is PENDING approval (applied: [{Applied}]; pending: [{Pending}]).",
+                request.Enable ? "activation" : "deactivation", adminId,
+                string.Join(", ", appliedAspects), string.Join(", ", pendingAspects));
+
+            await LogAdminActionAsync(adminId, "GlobalLockdown", "System", globalKey,
+                $"Global lockdown {(request.Enable ? "activation" : "deactivation")} PENDING APPROVAL (tier 2). " +
+                $"Applied: [{string.Join(", ", appliedAspects)}]; pending: [{string.Join(", ", pendingAspects)}]");
+
+            return Ok(new
+            {
+                globalEnabled = currentGlobalEnabled, // unchanged until a second SuperAdmin approves
+                affectedAspects = appliedAspects,
+                pendingAspects,
+                pendingApproval = true,
+                message = "Global lockdown change is pending approval — a second SuperAdmin must " +
+                          "approve it before it takes effect."
+            });
+        }
 
         var severity = request.Enable ? "CRITICAL" : "INFO";
         var actionLabel = request.Enable ? "ACTIVATED" : "DEACTIVATED";
@@ -233,12 +308,14 @@ public class LockdownController : AdminBaseController
             severity, actionLabel, adminId);
 
         await LogAdminActionAsync(adminId, "GlobalLockdown", "System", "lockdown.global",
-            $"Global lockdown {actionLabel}. Affected: {string.Join(", ", results)}");
+            $"Global lockdown {actionLabel}. Affected: {string.Join(", ", appliedAspects)}");
 
         return Ok(new
         {
             globalEnabled = request.Enable,
-            affectedAspects = results,
+            affectedAspects = appliedAspects,
+            pendingAspects,
+            pendingApproval = false,
             message = request.Enable
                 ? "🚨 GLOBAL LOCKDOWN ACTIVATED — All restricted operations are frozen."
                 : "✅ Global lockdown deactivated — normal operations resumed."
