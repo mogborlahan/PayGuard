@@ -20,13 +20,19 @@ WHAT DEPENDS ON IT
    - All adapter selection is driven by config keys stored in this table
 
 2. Lockdown Mode
-   - lockdown.global — freeze ALL platform operations
-   - lockdown.registration — block new user registrations
-   - lockdown.transactions — block new escrow transactions
-   - lockdown.withdrawals — block fund withdrawals
-   - lockdown.releases — block escrow fund releases
-   - lockdown.disputes — block new dispute filings
-   - lockdown.bypass_token — admin override token for emergencies
+   - lockdown.global — freeze ALL gated operations (overrides every aspect)
+   - lockdown.registration — block new registrations (POST /auth/register)
+   - lockdown.transactions — block new escrow creation (POST /escrow)
+   - lockdown.releases — block confirm-delivery / release-funds
+   - lockdown.disputes — block new dispute filings (POST /disputes)
+   - lockdown.bypass_token — admin override token for emergencies (never returned by any API)
+
+   Enforcement is route-based (LockdownMiddleware): only the four aspects above have
+   route patterns, so only they are actually enforced — and only they are reported by
+   GET /api/v1/system/lockdown. The middleware only gates POST/PUT/DELETE, so reads
+   keep working during a lockdown.
+   NOTE: lockdown.withdrawals was listed here historically but has no route pattern;
+   setting it does not block withdrawals today.
 
 3. Mock Mode
    - mock.enabled — toggle mock mode on/off
@@ -57,6 +63,28 @@ GOVERNANCE MODEL
 
 All changes are versioned, have change reasons recorded, and are tracked
 in the append-only system_configuration_history table for audit trails.
+
+TIER 2/3 APPROVAL SEMANTICS (as-built)
+--------------------------------------
+- Requesting a change creates an approval request that carries the config key and the
+  proposed value structurally. Nothing is written to system_configurations until a
+  second, distinct SuperAdmin approves it.
+- Approving APPLIES the value: the config row is updated (version incremented) and an
+  append-only history row is written with ApprovalStatus = Approved plus ApprovedBy /
+  ApprovedAt. The review response reports what was applied. Without this, approving a
+  kill-switch change only flipped the request's status: the platform stayed locked
+  while the API reported success, and the stale pending request then blocked every
+  later change for that key.
+- Pending requests are scoped per key. A request for one key no longer acts as a
+  blocker for changes to any other key.
+- One pending request per key at a time; a second request for the same key reports the
+  existing request instead of queuing a duplicate.
+- A brand-new key declared Tier 2/3 is NOT created at request time. It is created when
+  the change is approved, taking its tier from the approved request type. A new *secret*
+  key must be seeded first — secret-ness is not carried on an approval request.
+- Requests created before the structured key/value columns existed record no intent and
+  cannot be applied: approving one is refused with an explanatory error — reject it and
+  re-submit the change.
 
 CONCLUSION
 ----------

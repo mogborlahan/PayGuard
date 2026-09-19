@@ -1075,6 +1075,17 @@ Configurations stored in `admin.system_configurations` table — runtime-switcha
 | Tier 2 (Sensitive) | Requires maker-checker (two distinct admins) |
 | Tier 3 (Critical) | Requires maker-checker + WORM audit log |
 
+Tier 2/3 changes are queued as an approval request carrying the config key and proposed
+value; **nothing is written until a second, distinct SuperAdmin approves it, and approving
+applies the value** (config row updated + append-only history row marked Approved with
+`ApprovedBy`/`ApprovedAt`). The review response reports what was applied. A new key
+declared Tier 2/3 is created only on approval, and pending requests are scoped per key.
+
+**Lockdown:** enforcement is route-based (`LockdownMiddleware`) for `lockdown.global` plus
+the aspects `registration`, `transactions`, `releases`, `disputes`; only POST/PUT/DELETE are
+gated. `GET /api/v1/system/lockdown` (anonymous) publishes the authoritative state
+(`{global, aspects, active, checkedAt}`) for client apps and admin tooling.
+
 **Environment Banner:** Color-coded (Production=Red, Staging=Yellow, Development=Blue) with text showing environment name.
 
 ---
@@ -1126,6 +1137,9 @@ SafeAreaProvider
 - Pull-to-refresh on all list screens
 - Dark/light theme toggle
 - Offline connectivity banner
+- System lockdown banner — raised by a lockdown 503, then confirmed against
+  `GET /api/v1/system/lockdown` on mount, every 60s and on app foreground, so it clears
+  by itself as soon as the lockdown is lifted
 - Admin blocking (admin users redirected to web portal)
 - Device binding enforcement
 - Toast notifications with auto-dismiss

@@ -454,8 +454,27 @@ Authorization: Bearer eyJhbGciOiJIUzI1NiIs...
 | KYC | KYCController | Submit Document, List Documents, Status, Verify-NIN, Verify-BVN, Verify-Face, Bank Account, Verification Status | Yes |
 | Disputes | DisputeController | Open, List, Get, Add Evidence, Messages, Escalate, Resolve | Yes |
 | Notifications | NotificationsController | List, Unread Count, Mark Read, Preferences, Register Device | Yes |
-| Admin | AdminController | Dashboard, Users, Transactions, KYC, Disputes, Config, Audit Logs, Wallet, Virtual Accounts | Admin |
+| Admin | AdminController | Dashboard, Users, Transactions, KYC, Disputes, Config, Config Approvals (review), Audit Logs, Wallet, Virtual Accounts | Admin |
+| System | SystemController | Lockdown Status (`GET /api/v1/system/lockdown`) | No |
 | Health | HealthController | Health Check, Readiness | No |
+
+**Lockdown Status (public — polled by clients):**
+```http
+GET /api/v1/system/lockdown
+```
+```json
+{
+  "global": false,
+  "aspects": ["registration"],
+  "active": true,
+  "checkedAt": "2026-09-19T16:27:33.1599193Z"
+}
+```
+Reports the lockdown state held in configuration. `aspects` lists only the areas the
+lockdown middleware can actually enforce (`registration`, `transactions`, `releases`,
+`disputes`); `global` mirrors `lockdown.global`. Enforcement itself only gates
+POST/PUT/DELETE, so this endpoint always answers 200 — including while a lockdown is in
+force — which is what lets a client clear its lockdown banner once the lockdown is lifted.
 
 ### 4.4 Standard Error Response Format
 

@@ -4,7 +4,7 @@
 
 PayGuard enables individuals and businesses to buy and sell online with confidence. Funds are held in escrow and only released when both parties confirm satisfaction — *"Pay First Without Risk."*
 
-> **Current Status (September 1, 2026):** Backend Release build and full .NET test matrix are locally verified (1,008 passed, 1 skipped, 0 failed). Mobile TypeScript and Jest pass (100 passed, 2 skipped). The full `docker compose up --build` stack runs and is verified healthy — `payguard-web` (:5001), `payguard-admin-api` (:5002), `payguard-audit-worker`, `payguard-asterisk`, and the shared dependency containers (`postgres`, `redis`, `rabbitmq`, `minio`, `immudb`/`immuguard`, `mailpit`, `adminer`). The earlier audit-worker and adminer crash-loops are fixed. Third-party staging flows (Paystack, Prembly, real telephony) remain deployment-dependent.
+> **Current Status (September 19, 2026):** The full .NET test matrix passes locally (1,490 passed, 1 skipped, 0 failed) and the solution builds clean with warnings-as-errors. Mobile TypeScript, ESLint and Jest pass (165 passed, 2 skipped). The full `docker compose up --build` stack runs and is verified healthy — `payguard-web` (:5001), `payguard-admin-api` (:5002), `payguard-audit-worker`, `payguard-asterisk`, and the shared dependency containers (`postgres`, `redis`, `rabbitmq`, `minio`, `immudb`/`immuguard`, `mailpit`, `adminer`). The earlier audit-worker and adminer crash-loops are fixed. Third-party staging flows (Paystack, Prembly, real telephony) remain deployment-dependent.
 
 ---
 
@@ -92,11 +92,11 @@ The Admin Portal (`http://localhost:5002`) provides comprehensive platform manag
 - **Disputes** — Pending disputes, escalation, resolution, dismissal with severity tracking
 - **Payments** — Payment list, details, virtual accounts, payment link analytics
 - **KYB Threshold** — Sellers exceeding ₦20M monthly volume without KYB completion
-- **Maker-Checker Approvals** — Two-person approval for sensitive/critical config changes
+- **Maker-Checker Approvals** — Two-person approval for sensitive/critical config changes; the queue shows the config key and proposed value, and approving **applies** the change and reports what was applied
 - **Escrow Rules** — Override toggle for state transitions
 - **System Configuration** — Tiered config (Standard/Sensitive/Critical) with versioning, history, rollback
 - **Adapter Management** — Runtime-switchable payment/identity/IVR providers with health monitoring
-- **Lockdown Mode** — Freeze specific platform aspects (registration, transactions, withdrawals, releases, disputes) during incidents
+- **Lockdown Mode** — Freeze specific platform aspects (registration, transactions, releases, disputes) or everything (`lockdown.global`) during incidents; enforced by `LockdownMiddleware` on writes and published to client apps via `GET /api/v1/system/lockdown`
 - **Mock Mode** — E2E escrow flow simulation with configurable buyer/seller/amount/rider
 - **Break-Glass Access** — Emergency override for lockdown bypass with time-limited sessions, drill mode, auto-expiry
 - **Error Events** — Cross-system error monitoring with Chart.js trends, severity filtering, and acknowledgment workflow
@@ -418,7 +418,8 @@ Complete API documentation is available in [`docs/api/PAYGARD_COMPLETE_REFERENCE
 | KYC | `/api/v1/kyc` | 7 (submit, list, status, resubmit, review, pending, documents) | JWT / Admin |
 | Disputes | `/api/v1/dispute` | 12 (open, list, get, evidence, messages, resolve, dismiss, pending, by-transaction) | JWT / Admin |
 | Notifications | `/api/v1/notifications` | 8 (list, unread-count, mark-read, preferences, digest, devices register/unregister) | JWT |
-| Admin | `/api/admin` | 32+ (dashboard, users, transactions, KYC, disputes, payments, config, notifications) | Admin |
+| Admin | `/api/v1/admin` | 32+ (dashboard, users, transactions, KYC, disputes, payments, config, approvals, notifications) | Admin |
+| System | `/api/v1/system` | 1 (lockdown status — authoritative state polled by clients) | None |
 | Health | `/api/health` | 2 (basic, ready checks) | None |
 | Webhook | `/api/payments/webhook` | 1 (Paystack webhook) | HMAC-SHA256 |
 
@@ -541,6 +542,8 @@ src/PayGuard.Mobile/
 - **SignalR real-time** — Live transaction status + notification updates
 - **Auth guard** — Admin users blocked with redirect to admin portal
 - **Offline banner** — Auto-monitoring connectivity state
+- **Lockdown banner** — Raised by a lockdown 503, then confirmed against `GET /api/v1/system/lockdown` (on mount, every 60s, and on foreground) so it clears by itself once the lockdown is lifted
+- **Self-healing API discovery** — The configured API URL is probed before use, with LAN re-discovery and an optional pinned server address under Settings → Connection
 - **Toast notifications** — 4 types (success/error/warning/info) with auto-dismiss
 - **TypeScript** — Strict mode, 0 compilation errors
 

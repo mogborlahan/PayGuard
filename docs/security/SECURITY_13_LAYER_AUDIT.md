@@ -47,7 +47,7 @@
 | Transaction ownership checks | ✅ Pass | Every mutation verifies buyer/seller identity. |
 | Step-up auth for high-risk ops | ✅ Pass | `RequireStepUpAttribute` for dispute creation, fund release. |
 | Mock endpoint gating | ✅ Pass | `[MockOnly]` returns 404 in Production. |
-| Admin config tier system | ✅ Pass | Tier 2/3 changes require maker-checker approval. |
+| Admin config tier system | ✅ Pass | Tier 2/3 changes require maker-checker approval, and approving one now **applies** the value (config row + `Approved` history row with `ApprovedBy`/`ApprovedAt`). A request with no structured intent is refused, and a value written without a recorded approval is reported as such rather than as success. Covered by `ConfigApprovalApplyTests`. |
 
 **No gaps found.**
 
@@ -200,7 +200,7 @@
 | GDPR/NDPR data handling | ⚠️ Partial | Consent acceptance tracked; no data deletion endpoint. |
 | Audit trail immutability | ⚠️ Partial | ImmuDB configured but may not be running in all environments. |
 | KYC document expiry | ✅ Pass | `KycDocumentExpiryService` checks every 24h, 365-day expiry. |
-| Config change governance | ✅ Pass | Tiered approval system with maker-checker. |
+| Config change governance | ✅ Pass | Tiered approval system with maker-checker; approval is applied and audited (`ConfigApprovalApplyTests`). New Tier 2/3 keys are created only on approval. |
 | Session event logging | ✅ Pass | All session mutations logged to `session_event_logs`. |
 | Break-glass audit | ✅ Pass | All activations time-limited, audited, notified. |
 

@@ -114,10 +114,31 @@ This log documents every intentional deviation from the PAYGUARD_UNIFIED_HARDENI
 - `IKillSwitchCheck` interface with `IsOperationBlockedAsync`
 - `DbConfigurationProvider` loads rate limits, lockout thresholds, fee configs from DB
 
+**Maker-checker apply (resolved 2026-09-19):**
+- Tier 2/3 requests now carry the config key and proposed value structurally
+  (`approval_requests.ConfigKey` / `ProposedValue`, migration
+  `20260919152314_AddApprovalRequestConfigIntent`).
+- Approving a request **applies** the change (`ConfigurationService.ApplyApprovedChangeAsync`):
+  the config row is written, its version incremented, and an append-only history row is
+  recorded with `ApprovalStatus = Approved` plus `ApprovedBy`/`ApprovedAt`. The review
+  response returns the applied result. Previously approval only flipped the request status,
+  so an approved kill switch never took effect while the API reported success, and the
+  still-pending request blocked every later change for that key.
+- `GET /api/v1/admin/config/approvals/{id}/review` pre-validates (request pending, checker ≠
+  maker) before writing anything; a request with no structured intent (created before the
+  columns existed) is refused with an explanatory error; an approval that cannot be recorded
+  after the value was written is reported as such rather than as a clean success.
+- Pending lookups are scoped per key (`GetPendingConfigChangeApprovalAsync` filtered by
+  `ConfigKey`) — one stuck request no longer swallows changes to other keys.
+- A new key declared Tier 2/3 is not persisted at request time; it is created on approval,
+  with its tier taken from the approved request type. New *secret* keys must be seeded first.
+- Covered by `tests/PayGuard.AdminApi.Tests/IntegrationTests/ConfigApprovalApplyTests.cs`.
+
 **Not implemented:**
 - Config versioning (optimistic concurrency using `ExpectedVersion`) — API accepts it but doesn't enforce
 - Tier-based access (all config endpoints are SuperAdmin-only)
 - Kill switch requires dual approval — spec deliberately leaves this open as needing business decision
+  (note: `lockdown.*` keys are already Tier 2, so they are maker-checker gated)
 
 ### Ticket 6: Audit Log Enhancements (§15)
 
