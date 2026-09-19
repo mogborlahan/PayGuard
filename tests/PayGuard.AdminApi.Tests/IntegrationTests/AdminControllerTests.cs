@@ -385,7 +385,11 @@ public class AdminControllerTests : IntegrationTestBase
     [Fact]
     public async Task GetConfig_WithAdminAuth_ReturnsOk()
     {
-        var response = await AdminClient.GetAsync("/api/v1/admin/config");
+        // NOTE: the real route is config/governance. This test used to request
+        // "/api/v1/admin/config", which does not exist — the SPA fallback answered 200 with the
+        // admin shell, so the assertion passed on HTML instead of configuration. The fallback now
+        // returns a JSON 404 for unknown /api paths.
+        var response = await AdminClient.GetAsync("/api/v1/admin/config/governance");
         Assert.Contains(response.StatusCode, SuccessCodes);
     }
 
