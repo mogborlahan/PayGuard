@@ -90,6 +90,17 @@ public class ApprovalService
     }
 
     /// <summary>
+    /// Gets a single approval request, regardless of status.
+    /// </summary>
+    public async Task<Result<ApprovalRequestResult>> GetRequestAsync(Guid approvalId)
+    {
+        var request = await _repository.GetApprovalRequestByIdAsync(approvalId);
+        return request is null
+            ? Result.Failure<ApprovalRequestResult>("Approval request not found.")
+            : Result.Success(MapRequest(request));
+    }
+
+    /// <summary>
     /// Approves a pending approval request (checker action).
     /// The checker must be a different admin than the maker.
     /// </summary>
@@ -156,10 +167,11 @@ public class ApprovalService
                 Message: $"A config change for '{configKey}' is already pending approval (created by admin {existing.RequestedBy}). Awaiting second admin review."));
         }
 
-        // Create a new approval request. We use TransactionId as null (config changes aren't tied to a transaction)
-        // and Amount as 0 (not applicable). The reason stores the proposed value for context.
+        // Config changes aren't tied to a transaction, so TransactionId is null and Amount is 0.
+        // The key and proposed value are stored structurally (so the change can be applied on
+        // approval); `reason` keeps the human-readable form the admin UI already displays.
         var request = new ApprovalRequest(requestType, null, 0, adminId,
-            $"[{configKey}] {proposedValue} — {reason}");
+            $"[{configKey}] {proposedValue} — {reason}", configKey, proposedValue);
         await _repository.AddApprovalRequestAsync(request);
 
         _logger.LogInformation(
@@ -190,7 +202,9 @@ public class ApprovalService
         r.ReviewedAt,
         r.Reason,
         r.RejectionReason,
-        r.CreatedAt);
+        r.CreatedAt,
+        r.ConfigKey,
+        r.ProposedValue);
 }
 
 /// <summary>

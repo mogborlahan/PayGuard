@@ -331,7 +331,12 @@ public class AdminRepository
 
     public async Task<ApprovalRequest?> GetPendingConfigChangeApprovalAsync(string configKey)
     {
+        // Scoped to the requested key: without the ConfigKey filter this returned the most
+        // recent pending config change for *any* key, so one stuck request silently swallowed
+        // every later change request (the caller then reported it as "already pending" for a
+        // key that had no request at all).
         return await _context.ApprovalRequests
+            .Where(a => a.ConfigKey == configKey)
             .Where(a => a.RequestType == ApprovalRequestType.ConfigChangeTier2
                 || a.RequestType == ApprovalRequestType.ConfigChangeTier3)
             .Where(a => a.Status == ApprovalStatus.Pending)

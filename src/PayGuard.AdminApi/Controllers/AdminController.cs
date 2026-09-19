@@ -1302,19 +1302,94 @@ public class AdminController : AdminBaseController
         var reviewerId = GetUserId();
         var approve = string.Equals(request.Reason?.Trim(), "approve", StringComparison.OrdinalIgnoreCase);
 
-        var result = approve
-            ? await _approvalService.ApproveRequestAsync(approvalId, reviewerId)
-            : await _approvalService.RejectRequestAsync(approvalId, reviewerId, request.Reason ?? "Rejected");
+        if (!approve)
+        {
+            var rejectResult = await _approvalService.RejectRequestAsync(approvalId, reviewerId, request.Reason ?? "Rejected");
+            if (rejectResult.IsFailure)
+                return BadRequest(new ErrorResponse(rejectResult.Error!, 400));
 
-        if (result.IsFailure)
-            return BadRequest(new ErrorResponse(result.Error!, 400));
+            await _adminService.LogAdminActionAsync(new LogAdminActionCommand(
+                reviewerId, "RejectConfigChange", "ApprovalRequest", approvalId.ToString(),
+                $"Config change approval: {request.Reason}"));
+
+            return Ok(rejectResult.Value);
+        }
+
+        // Approving a Tier 2/3 change must APPLY it. The request is read first so the
+        // maker-checker preconditions are checked before anything is written, and the change
+        // is applied before the approval is recorded — ordering it the other way round would
+        // leave a request marked Approved whose value was never written.
+        var pendingResult = await _approvalService.GetRequestAsync(approvalId);
+        if (pendingResult.IsFailure)
+            return BadRequest(new ErrorResponse(pendingResult.Error!, 400));
+
+        var pendingRequest = pendingResult.Value!;
+
+        if (!string.Equals(pendingRequest.Status, nameof(PayGuard.Admin.Domain.ApprovalStatus.Pending), StringComparison.OrdinalIgnoreCase))
+            return BadRequest(new ErrorResponse($"Cannot approve a request with status '{pendingRequest.Status}'.", 400));
+
+        if (pendingRequest.RequestedBy == reviewerId)
+            return BadRequest(new ErrorResponse("A request cannot be approved by the same admin who created it.", 400));
+
+        var configRequestType = ParseConfigChangeRequestType(pendingRequest.RequestType);
+        string? appliedMessage = null;
+        if (configRequestType is not null)
+        {
+            if (string.IsNullOrWhiteSpace(pendingRequest.ConfigKey) || pendingRequest.ProposedValue is null)
+            {
+                return BadRequest(new ErrorResponse(
+                    "This request records no structured config intent (it predates structured config changes). " +
+                    "Reject it and submit the change again so it can be applied.", 400));
+            }
+
+            var applyResult = await _configService.ApplyApprovedChangeAsync(
+                pendingRequest.ConfigKey, pendingRequest.ProposedValue,
+                configRequestType.Value,
+                pendingRequest.RequestedBy, reviewerId, pendingRequest.Reason);
+
+            if (applyResult.IsFailure)
+            {
+                _logger.LogWarning(
+                    "Config change for {Key} (approval {ApprovalId}) was NOT applied: {Error}",
+                    pendingRequest.ConfigKey, approvalId, applyResult.Error);
+                return BadRequest(new ErrorResponse(
+                    $"Change was not applied: {applyResult.Error}", 400));
+            }
+
+            appliedMessage = applyResult.Value!.Message;
+        }
+
+        var approveResult = await _approvalService.ApproveRequestAsync(approvalId, reviewerId);
+        if (approveResult.IsFailure)
+        {
+            // The value is already written, so reporting a plain failure would be a lie — say
+            // exactly what state the system is in.
+            _logger.LogError(
+                "Config change for {Key} was applied but approval {ApprovalId} could not be recorded: {Error}",
+                pendingRequest.ConfigKey, approvalId, approveResult.Error);
+            return BadRequest(new ErrorResponse(
+                $"The configuration value WAS applied (version written) but recording the approval failed: " +
+                $"{approveResult.Error}. Review the configuration history before retrying.", 400));
+        }
 
         await _adminService.LogAdminActionAsync(new LogAdminActionCommand(
-            reviewerId, approve ? "ApproveConfigChange" : "RejectConfigChange",
+            reviewerId, "ApproveConfigChange",
             "ApprovalRequest", approvalId.ToString(),
-            $"Config change approval: {request.Reason}"));
+            $"Config change approval: {request.Reason}" +
+            (pendingRequest.ConfigKey is null ? string.Empty : $" [{pendingRequest.ConfigKey}]")));
 
-        return Ok(result.Value);
+        return Ok(approveResult.Value! with {AppliedMessage = appliedMessage});
+    }
+
+    /// <summary>Parses a Tier 2/3 configuration-change request type, or null for other approvals.</summary>
+    private static ApprovalRequestType? ParseConfigChangeRequestType(string requestType)
+    {
+        if (!Enum.TryParse<ApprovalRequestType>(requestType, ignoreCase: true, out var type))
+            return null;
+
+        return type is ApprovalRequestType.ConfigChangeTier2 or ApprovalRequestType.ConfigChangeTier3
+            ? type
+            : null;
     }
 
     // ── Admin Broadcast ────────────────────────────────────────────

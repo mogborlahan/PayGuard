@@ -99,7 +99,7 @@ public class ConfigurationService
         if (configResult.IsFailure)
             return Result.Failure<ConfigurationChangeResult>(configResult.Error!);
 
-        var config = configResult.Value!;
+        var (config, isNewKey) = configResult.Value!;
 
         // 2. Validate the value against the key's declared type/range
         var validationResult = await _validator.ValidateAsync(command.Key, command.Value, config.ValueType, config.Tier);
@@ -114,7 +114,7 @@ public class ConfigurationService
 
             case ConfigTier.Sensitive:
             case ConfigTier.Critical:
-                return await CreateApprovalAsync(config, command);
+                return await CreateApprovalAsync(config, command, isNewKey);
 
             default:
                 return Result.Failure<ConfigurationChangeResult>($"Unknown config tier: {config.Tier}");
@@ -156,7 +156,7 @@ public class ConfigurationService
     /// The change is NOT applied until a second distinct SuperAdmin approves.
     /// </summary>
     private async Task<Result<ConfigurationChangeResult>> CreateApprovalAsync(
-        SystemConfiguration config, SetConfigurationCommand command)
+        SystemConfiguration config, SetConfigurationCommand command, bool isNewKey = false)
     {
         var requestType = config.Tier switch
         {
@@ -170,9 +170,9 @@ public class ConfigurationService
         if (existingApproval is not null)
         {
             return Result.Success(new ConfigurationChangeResult(
-                config.Key, config.GetMaskedValue(), config.Tier, config.Version,
+                config.Key, isNewKey ? string.Empty : config.GetMaskedValue(), config.Tier, config.Version,
                 "pending_approval", existingApproval.Id, $"A change for '{config.Key}' is already pending approval (created by admin {existingApproval.RequestedBy}).",
-                config.GetMaskedValue()));
+                MaskValue(config, command.Value)));
         }
 
         // Create an approval request using the existing ApprovalService infrastructure
@@ -186,40 +186,175 @@ public class ConfigurationService
 
         var check = approvalResult.Value!;
 
-        // Record as pending in history
+        // Record as pending in history. The proposed value is stored (masked when the key is
+        // secret) so the audit trail shows what was requested, not just that something was.
+        // A brand-new key has no current value, and no config row is written until approval.
         var history = new SystemConfigurationHistory(
-            config.Key, config.GetMaskedValue(), "**pending**",
+            config.Key, isNewKey ? null : config.GetMaskedValue(), MaskValue(config, command.Value),
             command.UpdatedBy, command.Reason ?? "Pending change",
-            "update_pending", config.Version, ConfigChangeApprovalStatus.Pending);
+            isNewKey ? "create_pending" : "update_pending",
+            config.Version, ConfigChangeApprovalStatus.Pending);
         await _repository.AddConfigurationHistoryAsync(history);
 
         _logger.LogInformation(
-            "Tier {Tier} config change for {Key} pending approval (request {ApprovalId})",
-            config.Tier, config.Key, check.ApprovalRequest?.Id);
+            "Tier {Tier} config change for {Key} pending approval (request {ApprovalId}, new key: {IsNewKey})",
+            config.Tier, config.Key, check.ApprovalRequest?.Id, isNewKey);
 
         return Result.Success(new ConfigurationChangeResult(
-            config.Key, config.GetMaskedValue(), config.Tier, config.Version,
+            config.Key, isNewKey ? string.Empty : config.GetMaskedValue(), config.Tier, config.Version,
             "pending_approval", check.ApprovalRequest?.Id,
-            check.Message, config.GetMaskedValue()));
+            check.Message, MaskValue(config, command.Value)));
     }
 
     /// <summary>
-    /// Validates the proposed change against existing configuration metadata.
-    /// For new keys, creates a default entry. For existing keys, validates tier/type compatibility.
+    /// Applies a Tier 2/3 change that a second, distinct SuperAdmin has approved (checker action).
+    /// This is the half of maker-checker that used to be missing: approving a request only ever
+    /// flipped its status, so an approved kill-switch change was never written to the config table
+    /// and the system stayed locked while the UI reported success.
     /// </summary>
-    private async Task<Result<SystemConfiguration>> ValidateChangeAsync(
+    public async Task<Result<ConfigurationChangeResult>> ApplyApprovedChangeAsync(
+        string key,
+        string proposedValue,
+        ApprovalRequestType requestType,
+        Guid makerId,
+        Guid checkerId,
+        string? reason)
+    {
+        var config = await _repository.GetConfigurationByKeyAsync(key);
+
+        // A new key has no config row until now: it is deliberately not written at request time
+        // (see ValidateChangeAsync), so approving the request is what brings the key into existence.
+        if (config is null)
+            return await CreateApprovedConfigAsync(key, proposedValue, requestType, makerId, checkerId, reason);
+
+        var validationResult = await _validator.ValidateAsync(key, proposedValue, config.ValueType, config.Tier);
+        if (validationResult.IsFailure)
+            return Result.Failure<ConfigurationChangeResult>(validationResult.Error!);
+
+        var oldValueMasked = config.GetMaskedValue();
+
+        var updateResult = config.Update(proposedValue, checkerId, config.Version, reason);
+        if (updateResult.IsFailure)
+            return Result.Failure<ConfigurationChangeResult>(updateResult.Error!);
+
+        await _repository.UpdateConfigurationAsync(config);
+
+        // Append-only history: changed by the maker, approved by the checker.
+        var history = new SystemConfigurationHistory(
+            config.Key, oldValueMasked, config.GetMaskedValue(),
+            makerId, reason ?? "Approved configuration change", "updated",
+            config.Version, ConfigChangeApprovalStatus.Approved);
+        history.RecordApproval(checkerId, ConfigChangeApprovalStatus.Approved);
+        await _repository.AddConfigurationHistoryAsync(history);
+
+        _logger.LogInformation(
+            "Tier {Tier} config {Key} applied by approval of {CheckerId} (maker {MakerId}) → version {Version}",
+            config.Tier, config.Key, checkerId, makerId, config.Version);
+
+        return Result.Success(new ConfigurationChangeResult(
+            config.Key, config.GetMaskedValue(), config.Tier, config.Version,
+            "applied", null,
+            $"Approved by {checkerId} and applied (version {config.Version}).",
+            config.GetMaskedValue()));
+    }
+
+    /// <summary>
+    /// Creates a configuration key that a second SuperAdmin has approved. The tier comes from the
+    /// approval request type (the maker's declared tier), and the value type/category are inferred
+    /// from the key the same way a normal write does.
+    /// </summary>
+    private async Task<Result<ConfigurationChangeResult>> CreateApprovedConfigAsync(
+        string key,
+        string proposedValue,
+        ApprovalRequestType requestType,
+        Guid makerId,
+        Guid checkerId,
+        string? reason)
+    {
+        var tier = TierForRequestType(requestType);
+        var valueType = InferValueTypeFromKey(key, proposedValue);
+        var category = InferCategoryFromKey(key);
+
+        var validationResult = await _validator.ValidateAsync(key, proposedValue, valueType, tier);
+        if (validationResult.IsFailure)
+            return Result.Failure<ConfigurationChangeResult>(validationResult.Error!);
+
+        var created = new SystemConfiguration(key, proposedValue, null, tier, valueType, false, category);
+        await _repository.AddConfigurationAsync(created);
+
+        var history = new SystemConfigurationHistory(
+            key, null, created.GetMaskedValue(),
+            makerId, reason ?? "Created by approved config change", "created",
+            created.Version, ConfigChangeApprovalStatus.Approved);
+        history.RecordApproval(checkerId, ConfigChangeApprovalStatus.Approved);
+        await _repository.AddConfigurationHistoryAsync(history);
+
+        _logger.LogInformation(
+            "Tier {Tier} config {Key} created by approval of {CheckerId} (maker {MakerId}) → version {Version}",
+            tier, key, checkerId, makerId, created.Version);
+
+        return Result.Success(new ConfigurationChangeResult(
+            key, created.GetMaskedValue(), tier, created.Version,
+            "applied", null,
+            $"Approved by {checkerId} and created (version {created.Version}).",
+            created.GetMaskedValue()));
+    }
+
+    /// <summary>The tier a Tier 2/3 approval request maps to.</summary>
+    private static ConfigTier TierForRequestType(ApprovalRequestType type) => type switch
+    {
+        ApprovalRequestType.ConfigChangeTier3 => ConfigTier.Critical,
+        _ => ConfigTier.Sensitive
+    };
+
+    /// <summary>Masks a value the same way reads do, so history never leaks a secret.</summary>
+    private static string MaskValue(SystemConfiguration config, string value)
+    {
+        if (!config.IsSecret)
+            return value;
+
+        return value.Length <= 4 ? "****" : new string('*', value.Length - 4) + value[^4..];
+    }
+
+    /// <summary>
+    /// Resolves the target of a change: an existing key, or a new key described by the request.
+    /// </summary>
+    private record ValidatedConfigChange(SystemConfiguration Config, bool IsNewKey);
+
+    /// <summary>
+    /// Validates the proposed change against existing configuration metadata.
+    /// For existing keys, validates tier/type compatibility. A new Tier 1 key is created here;
+    /// a new Tier 2/3 key is returned unpersisted so no value exists before approval.
+    /// </summary>
+    private async Task<Result<ValidatedConfigChange>> ValidateChangeAsync(
         string key, string value, int? tierInput, bool? isSecretInput)
     {
         var existing = await _repository.GetConfigurationByKeyAsync(key);
 
         if (existing is not null)
-            return Result.Success(existing);
+            return Result.Success(new ValidatedConfigChange(existing, IsNewKey: false));
 
         // New key: create with sensible defaults based on key name
         var tier = tierInput.HasValue ? (ConfigTier)tierInput.Value : ConfigTier.Standard;
         var isSecret = isSecretInput ?? false;
         var category = InferCategoryFromKey(key);
         var valueType = InferValueTypeFromKey(key, value);
+
+        if (tier is ConfigTier.Sensitive or ConfigTier.Critical)
+        {
+            // Governance: a new Tier 2/3 key must not exist until a second SuperAdmin approves it.
+            // Persisting it here (as this used to) meant the proposed value was already live while
+            // the change sat "pending" — maker-checker was bypassed for every new key.
+            if (isSecret)
+            {
+                return Result.Failure<ValidatedConfigChange>(
+                    $"'{key}' is a new secret key. Secret-ness is not carried on an approval request, " +
+                    "so seed the key first and change its value through maker-checker.");
+            }
+
+            var pending = new SystemConfiguration(key, value, null, tier, valueType, false, category);
+            return Result.Success(new ValidatedConfigChange(pending, IsNewKey: true));
+        }
 
         var newConfig = new SystemConfiguration(
             key, value, null, tier, valueType, isSecret, category);
@@ -232,7 +367,7 @@ public class ConfigurationService
             Guid.Empty, "Initial creation", "created", 1);
         await _repository.AddConfigurationHistoryAsync(history);
 
-        return Result.Success(newConfig);
+        return Result.Success(new ValidatedConfigChange(newConfig, IsNewKey: true));
     }
 
     /// <summary>

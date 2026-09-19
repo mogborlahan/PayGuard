@@ -38,6 +38,16 @@ public class ApprovalRequest : BaseEntity
     /// <summary>Rejection reason (provided by checker, required on reject).</summary>
     public string? RejectionReason { get; private set; }
 
+    /// <summary>
+    /// The configuration key a Tier 2/3 config change applies to (null for transaction approvals).
+    /// Stored structurally so an approved change can actually be applied — the proposed value
+    /// used to survive only as free text inside <see cref="Reason"/>, which made approvals a no-op.
+    /// </summary>
+    public string? ConfigKey { get; private set; }
+
+    /// <summary>The proposed configuration value for a Tier 2/3 config change.</summary>
+    public string? ProposedValue { get; private set; }
+
     private ApprovalRequest()
     {
     }
@@ -47,7 +57,9 @@ public class ApprovalRequest : BaseEntity
         Guid? transactionId,
         decimal amount,
         Guid requestedBy,
-        string? reason = null)
+        string? reason = null,
+        string? configKey = null,
+        string? proposedValue = null)
     {
         RequestType = requestType;
         TransactionId = transactionId;
@@ -55,7 +67,13 @@ public class ApprovalRequest : BaseEntity
         RequestedBy = requestedBy;
         Status = ApprovalStatus.Pending;
         Reason = reason;
+        ConfigKey = configKey;
+        ProposedValue = proposedValue;
     }
+
+    /// <summary>True when this request is a Tier 2/3 configuration change.</summary>
+    public bool IsConfigChange =>
+        RequestType is ApprovalRequestType.ConfigChangeTier2 or ApprovalRequestType.ConfigChangeTier3;
 
     /// <summary>
     /// Approves this request. The checker must be a different admin than the maker.

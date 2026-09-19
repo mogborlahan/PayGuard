@@ -149,7 +149,14 @@ public record ApprovalRequestResult(
     DateTime? ReviewedAt,
     string? Reason,
     string? RejectionReason,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    // Structured intent for Tier 2/3 config changes (null for transaction approvals
+    // and for requests created before the columns existed).
+    string? ConfigKey = null,
+    string? ProposedValue = null,
+    // Set on the approve response for config changes, describing what was actually applied
+    // (null when nothing was written — the checkers' UI reads this to avoid claiming success).
+    string? AppliedMessage = null);
 
 public record CreateApprovalRequestCommand(
     string RequestType,

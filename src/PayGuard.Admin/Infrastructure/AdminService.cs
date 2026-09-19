@@ -100,7 +100,9 @@ public class AdminService
             a.ReviewedAt,
             a.Reason,
             a.RejectionReason,
-            a.CreatedAt
+            a.CreatedAt,
+            a.ConfigKey,
+            a.ProposedValue
         )).ToList();
     }
 

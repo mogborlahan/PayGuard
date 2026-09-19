@@ -82,6 +82,8 @@ public class AdminDbContext : DbContext
             entity.Property(a => a.Amount).HasPrecision(18, 2);
             entity.Property(a => a.Reason).HasMaxLength(500);
             entity.Property(a => a.RejectionReason).HasMaxLength(500);
+            entity.Property(a => a.ConfigKey).HasMaxLength(200);
+            entity.Property(a => a.ProposedValue).HasMaxLength(1000);
             entity.HasIndex(a => a.Status);
             entity.HasIndex(a => a.TransactionId);
             entity.HasIndex(a => a.RequestedBy);
