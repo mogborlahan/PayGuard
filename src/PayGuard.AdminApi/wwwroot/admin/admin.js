@@ -173,7 +173,7 @@ function renderChangePassword() {
         const confirm = document.getElementById('cpConfirm').value;
         const errorEl = document.getElementById('cpError');
         errorEl.style.display = 'none';
-        if (next.length < 8) { errorEl.textContent = 'New password must be at least 8 characters'; errorEl.style.display = 'block'; return; }
+        if (next.length < 12) { errorEl.textContent = 'New password must be at least 12 characters'; errorEl.style.display = 'block'; return; }
         if (next !== confirm) { errorEl.textContent = 'Passwords do not match'; errorEl.style.display = 'block'; return; }
 
         const res = await authPost('/change-password', { currentPassword: current, newPassword: next });

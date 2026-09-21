@@ -152,7 +152,9 @@ function ChangePassword({ onDone }: { onDone: () => void }) {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (next.length < 8) { setError('New password must be at least 8 characters'); return; }
+    // 12, matching the AdminApi's own check (AdminAuthController.ChangePassword) — an 8-character
+    // rule here only produced a server rejection after the user had typed it twice.
+    if (next.length < 12) { setError('New password must be at least 12 characters'); return; }
     if (next !== confirm) { setError('Passwords do not match'); return; }
     setBusy(true);
     try {

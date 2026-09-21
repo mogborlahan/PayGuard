@@ -156,12 +156,12 @@ public class RegistrationWireContractTests
     [Fact]
     public void SetupCredentialsRequest_SerializesAllThreeWireKeys()
     {
-        var dto = new SetupCredentialsRequest("tok-abc", "NewPass123!", "johndoe");
+        var dto = new SetupCredentialsRequest("tok-abc", "NewPass1234!ab", "johndoe");
 
         var json = JsonSerializer.Serialize(dto, WebJson);
 
         Assert.Contains("\"registrationToken\":\"tok-abc\"", json);
-        Assert.Contains("\"password\":\"NewPass123!\"", json);
+        Assert.Contains("\"password\":\"NewPass1234!ab\"", json);
         Assert.Contains("\"username\":\"johndoe\"", json);
     }
 
@@ -170,13 +170,13 @@ public class RegistrationWireContractTests
     {
         // The mobile client sends username BEFORE password; JSON binding is by
         // name so declaration order on the C# record must never leak into the contract.
-        const string body = """{"registrationToken":"tok-abc","username":"johndoe","password":"NewPass123!"}""";
+        const string body = """{"registrationToken":"tok-abc","username":"johndoe","password":"NewPass1234!ab"}""";
 
         var dto = JsonSerializer.Deserialize<SetupCredentialsRequest>(body, WebJson);
 
         Assert.NotNull(dto);
         Assert.Equal("tok-abc", dto!.RegistrationToken);
         Assert.Equal("johndoe", dto.Username);
-        Assert.Equal("NewPass123!", dto.Password);
+        Assert.Equal("NewPass1234!ab", dto.Password);
     }
 }

@@ -829,7 +829,7 @@ public class AuthServiceTests
         _userManager.Setup(x => x.FindByEmailAsync("unknown@test.com"))
                     .ReturnsAsync((ApplicationUser?)null);
 
-        var command = new ResetPasswordCommand("unknown@test.com", "code", "NewPass123!");
+        var command = new ResetPasswordCommand("unknown@test.com", "code", "NewPass1234!ab");
         var result = await _authService.ResetPasswordAsync(command);
 
         Assert.True(result.IsFailure);
@@ -845,7 +845,7 @@ public class AuthServiceTests
         _redisDb.Setup(x => x.StringGetAsync(It.IsAny<RedisKey>(), It.IsAny<CommandFlags>()))
                 .ReturnsAsync(RedisValue.Null);
 
-        var command = new ResetPasswordCommand("test@test.com", "invalid-code", "NewPass123!");
+        var command = new ResetPasswordCommand("test@test.com", "invalid-code", "NewPass1234!ab");
         var result = await _authService.ResetPasswordAsync(command);
 
         Assert.True(result.IsFailure);

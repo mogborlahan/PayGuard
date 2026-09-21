@@ -18,7 +18,7 @@ public class PasswordResetWireContractTests
     [Fact]
     public void ResetPasswordRequest_SerializesToExactWireShape()
     {
-        var dto = new ResetPasswordRequest("user@example.com", "CfDJ8-abc123-reset-token", "NewPass123!");
+        var dto = new ResetPasswordRequest("user@example.com", "CfDJ8-abc123-reset-token", "NewPass1234!ab");
 
         var json = JsonSerializer.Serialize(dto, WebJson);
 
@@ -33,14 +33,14 @@ public class PasswordResetWireContractTests
     public void ResetPasswordRequest_BindsCamelCaseWireBody()
     {
         // Round-trip: what the clients send must deserialize into the DTO.
-        const string body = """{"email":"user@example.com","resetCode":"CfDJ8-token","newPassword":"NewPass123!"}""";
+        const string body = """{"email":"user@example.com","resetCode":"CfDJ8-token","newPassword":"NewPass1234!ab"}""";
 
         var dto = JsonSerializer.Deserialize<ResetPasswordRequest>(body, WebJson);
 
         Assert.NotNull(dto);
         Assert.Equal("user@example.com", dto!.Email);
         Assert.Equal("CfDJ8-token", dto.ResetCode);
-        Assert.Equal("NewPass123!", dto.NewPassword);
+        Assert.Equal("NewPass1234!ab", dto.NewPassword);
     }
 
     [Fact]

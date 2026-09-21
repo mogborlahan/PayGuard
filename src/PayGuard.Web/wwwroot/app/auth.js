@@ -585,7 +585,7 @@ function showRegStep6() {
             '<div class="form-group"><label>Username</label><input type="text" id="regUsername" placeholder="johndoe (3-20 chars, lowercase)" minlength="3" maxlength="20" pattern="[a-z0-9_-]{3,20}" autocomplete="username"><div class="field-error" id="FE_regUsername"></div></div>'+
             '<div class="form-group"><label>Password</label><div class="pw-wrapper"><input type="password" id="regPassword" required placeholder="Min. 12 characters, uppercase, lowercase, digit, special char" minlength="12" autocomplete="new-password"><button type="button" class="pw-toggle" onclick="togglePwReveal(\'regPassword\', this)" tabindex="-1" aria-label="Toggle password visibility">&#128065;</button></div><div class="field-error" id="FE_regPassword"></div></div>'+
             '<div id="regPwCriteria" style="font-size:11px;color:var(--text-muted);margin:-8px 0 16px;padding:0">'+
-                '<div id="pwC1">&#9679; At least 8 characters</div>'+
+                '<div id="pwC1">&#9679; At least 12 characters</div>'+
                 '<div id="pwC2">&#9679; Uppercase letter (A-Z)</div>'+
                 '<div id="pwC3">&#9679; Lowercase letter (a-z)</div>'+
                 '<div id="pwC4">&#9679; Digit (0-9)</div>'+
@@ -601,7 +601,7 @@ function showRegStep6() {
     if (pwInput) {
         pwInput.addEventListener('input', function() {
             const v = this.value;
-            setPwCriterion('pwC1', v.length >= 8);
+            setPwCriterion('pwC1', v.length >= 12);
             setPwCriterion('pwC2', /[A-Z]/.test(v));
             setPwCriterion('pwC3', /[a-z]/.test(v));
             setPwCriterion('pwC4', /\d/.test(v));

@@ -5,6 +5,10 @@ namespace PayGuard.Shared.DTOs;
 public record RegisterRequest(
     [Required, StringLength(11, MinimumLength = 11, ErrorMessage = "NIN must be exactly 11 digits"), RegularExpression(@"^\d{11}$", ErrorMessage = "NIN must be exactly 11 digits")]
     string Nin,
+    // Bounded because it is persisted verbatim: the mobile client generates
+    // "d_<base36>_<base36>", but nothing stopped a caller posting arbitrary bytes (a script tag was
+    // accepted and stored). Every sibling field is constrained; this one was not.
+    [StringLength(128, MinimumLength = 1, ErrorMessage = "DeviceId must be 1-128 characters"), RegularExpression(@"^[A-Za-z0-9_.:-]+$", ErrorMessage = "DeviceId may contain only letters, digits and . _ : -")]
     string? DeviceId = null,
     [Required(ErrorMessage = "You must consent to NIN verification to create an account")]
     bool ConsentToNinVerification = false,
@@ -17,10 +21,15 @@ public record SetEmailRequest(
 
 public record SetupCredentialsRequest(
     [Required] string RegistrationToken,
-    [Required, StringLength(128, MinimumLength = 8), RegularExpression(@"^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)(?=.*[^\da-zA-Z]).*$", ErrorMessage = "Password must contain at least one uppercase letter, one lowercase letter, one digit, and one special character")]
+    // 12, not 8: IdentityOptions sets Password.RequiredLength = 12
+    // (src/PayGuard.Identity/DependencyInjection.cs). A lower bound here let a client accept a
+    // password the server then rejected, and the user saw the mismatch as a failed signup.
+    [Required, StringLength(128, MinimumLength = 12, ErrorMessage = "Password must be at least 12 characters"), RegularExpression(@"^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)(?=.*[^\da-zA-Z]).*$", ErrorMessage = "Password must contain at least one uppercase letter, one lowercase letter, one digit, and one special character")]
     string Password,
     [Required, StringLength(20, MinimumLength = 3), RegularExpression(@"^[a-z0-9_-]{3,20}$", ErrorMessage = "Username must be 3-20 characters (letters, digits, underscore, hyphen)")]
     string Username,
+    // Same bound as RegisterRequest.DeviceId — persisted as the account's bound device.
+    [StringLength(128, MinimumLength = 1, ErrorMessage = "DeviceId must be 1-128 characters"), RegularExpression(@"^[A-Za-z0-9_.:-]+$", ErrorMessage = "DeviceId may contain only letters, digits and . _ : -")]
     string? DeviceId = null);
 
 public record LoginRequest(
@@ -45,7 +54,8 @@ public record ForgotPasswordRequest(
 public record ResetPasswordRequest(
     [Required, EmailAddress] string Email,
     [Required] string ResetCode,
-    [Required, StringLength(128, MinimumLength = 8), RegularExpression(@"^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)(?=.*[^\da-zA-Z]).*$", ErrorMessage = "Password must contain at least one uppercase letter, one lowercase letter, one digit, and one special character")]
+    // Matches IdentityOptions.Password.RequiredLength = 12 — see SetupCredentialsRequest.
+    [Required, StringLength(128, MinimumLength = 12, ErrorMessage = "Password must be at least 12 characters"), RegularExpression(@"^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)(?=.*[^\da-zA-Z]).*$", ErrorMessage = "Password must contain at least one uppercase letter, one lowercase letter, one digit, and one special character")]
     string NewPassword);
 
 public record SetPhoneRequest(
@@ -60,4 +70,5 @@ public record VerifyStepUpRequest(
 
 public record ChangePasswordRequest(
     [Required] string CurrentPassword,
-    [Required, StringLength(128, MinimumLength = 8)] string NewPassword);
+    // Matches IdentityOptions.Password.RequiredLength = 12 — see SetupCredentialsRequest.
+    [Required, StringLength(128, MinimumLength = 12, ErrorMessage = "Password must be at least 12 characters")] string NewPassword);

@@ -164,9 +164,9 @@ function showChangePassword() {
     clearFieldErrors();
     openModal(440,
         '<h3> Change Password</h3>'+
-        '<p style="color:var(--text-muted);font-size:13px;margin-bottom:16px">Password must contain: at least 8 characters, 1 uppercase, 1 lowercase, 1 digit, and 1 special character.</p>'+
+        '<p style="color:var(--text-muted);font-size:13px;margin-bottom:16px">Password must contain: at least 12 characters, 1 uppercase, 1 lowercase, 1 digit, and 1 special character.</p>'+
         '<div class="form-group"><label>Current Password</label><input type="password" id="cpCurrent" required placeholder="Enter current password" autocomplete="current-password"><div class="field-error" id="FE_cpCurrent"></div></div>'+
-        '<div class="form-group"><label>New Password (min. 8 characters)</label><input type="password" id="cpNew" required placeholder="Enter new password" minlength="8" autocomplete="new-password"><div class="field-error" id="FE_cpNew"></div></div>'+
+        '<div class="form-group"><label>New Password (min. 12 characters)</label><input type="password" id="cpNew" required placeholder="Enter new password" minlength="12" autocomplete="new-password"><div class="field-error" id="FE_cpNew"></div></div>'+
         '<div class="form-group"><label>Confirm New Password</label><input type="password" id="cpConfirm" required placeholder="Confirm new password"><div class="field-error" id="FE_cpConfirm"></div></div>'+
         '<div class="modal-actions">'+
             '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'+
@@ -181,7 +181,7 @@ async function changePassword() {
     const confirmPassword = $('cpConfirm')?.value?.trim();
 
     if (!currentPassword) { toast('Current password is required', 'warning'); return; }
-    if (!newPassword || newPassword.length < 8) { toast('New password must be at least 8 characters', 'warning'); return; }
+    if (!newPassword || newPassword.length < 12) { toast('New password must be at least 12 characters', 'warning'); return; }
     if (newPassword !== confirmPassword) { toast('Passwords do not match', 'warning'); return; }
 
     // Change-password is step-up protected ([RequireStepUp(ActionType = "change_password")] → 401

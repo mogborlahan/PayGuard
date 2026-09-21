@@ -103,7 +103,9 @@ public class AuthControllerTests : IntegrationTestBase
         {
             email,
             resetCode = "totally-wrong-code",
-            newPassword = "NewPass123!"
+            // 12+ characters: the DTO enforces IdentityOptions.Password.RequiredLength, so a shorter
+            // value would 400 on password validation and this test would never reach the reset-code check.
+            newPassword = "NewPass1234!ab"
         };
 
         var response = await AnonymousClient.PostAsync("/api/v1/auth/reset-password", ToJson(request));
@@ -124,7 +126,7 @@ public class AuthControllerTests : IntegrationTestBase
         {
             email = "anyone@test.com",
             code = "CfDJ8-legacy-key",
-            newPassword = "NewPass123!"
+            newPassword = "NewPass1234!ab"
         };
 
         var response = await AnonymousClient.PostAsync("/api/v1/auth/reset-password", ToJson(request));
@@ -138,7 +140,7 @@ public class AuthControllerTests : IntegrationTestBase
         {
             email = "anyone@test.com",
             resetCode = "CfDJ8-whatever",
-            newPassword = "short"
+            newPassword = "short" // deliberately below the 12-character floor
         };
 
         var response = await AnonymousClient.PostAsync("/api/v1/auth/reset-password", ToJson(request));
@@ -153,7 +155,7 @@ public class AuthControllerTests : IntegrationTestBase
         var request = new
         {
             currentPassword = "OldPass123!",
-            newPassword = "NewPass456!"
+            newPassword = "NewPass4567!ab"
         };
 
         var response = await AnonymousClient.PostAsync("/api/v1/auth/change-password", ToJson(request));
@@ -191,7 +193,7 @@ public class AuthControllerTests : IntegrationTestBase
             var changeRequest = new
             {
                 currentPassword = "Test@1234567",
-                newPassword = "NewPass123!"
+                newPassword = "NewPass1234!ab"
             };
 
             var changeResponse = await authClient.PostAsync("/api/v1/auth/change-password", ToJson(changeRequest));
@@ -218,7 +220,7 @@ public class AuthControllerTests : IntegrationTestBase
         var request = new
         {
             currentPassword = "WrongOldPassword!",
-            newPassword = "NewPass123!"
+            newPassword = "NewPass1234!ab"
         };
 
         var response = await AdminClient.PostAsync("/api/v1/auth/change-password", ToJson(request));
@@ -263,7 +265,7 @@ public class AuthControllerTests : IntegrationTestBase
         var request = new
         {
             currentPassword = "OldPass123!",
-            newPassword = "Short"  // Less than 8 characters
+            newPassword = "Short"  // Less than the 12-character floor
         };
 
         var response = await AdminClient.PostAsync("/api/v1/auth/change-password", ToJson(request));

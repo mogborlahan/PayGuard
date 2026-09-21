@@ -198,10 +198,15 @@ check "Missing JWT rejected" "401" "$STATUS"
 
 # AUTH-04: Password policy enforcement
 echo "  Testing password policy..."
-STATUS=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$API/auth/register" \
+# The password is not accepted at /auth/register at all any more: registration is NIN-first, and
+# the password is set at /auth/setup-credentials (which needs a registration token) or reset at
+# /auth/reset-password. Testing it against register only ever proved that unknown fields are
+# ignored — the request 400s for the missing NIN and contract version, whatever the password is.
+# The DTOs carry the same 12-character rule as IdentityOptions.Password.RequiredLength.
+STATUS=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$API/auth/reset-password" \
   -H "Content-Type: application/json" \
-  -d '{"email":"weak@test.com","password":"short","firstName":"Test","lastName":"User"}')
-check "Weak password rejected" "400" "$STATUS"
+  -d '{"email":"weak@test.com","resetCode":"000000","newPassword":"short"}')
+check "Weak password rejected (min 12 characters)" "400" "$STATUS"
 
 # ── 2. Authorization Tests ──────────────────────────
 echo -e "\n[2] Authorization"
@@ -230,11 +235,14 @@ STATUS=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$API/auth/login" \
   -d '{"login":"admin@test.com'\'' OR 1=1 --","password":"anything"}')
 check "SQL injection in login" "400" "$STATUS"
 
-# INJ-02: XSS in registration
+# INJ-02: Markup in a persisted free-text field
 echo "  Testing XSS..."
+# deviceId is the only free-text string the registration step persists. It used to accept any
+# bytes — a "<script>alert(1)</script>" deviceId was stored verbatim (200). It now carries a
+# length and charset bound, so the payload is refused at validation.
 STATUS=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$API/auth/register" \
   -H "Content-Type: application/json" \
-  -d '{"email":"xss@test.com","password":"Test@123456789","firstName":"<script>alert(1)</script>","lastName":"User"}')
+  -d '{"nin":"12345678921","consentToNinVerification":true,"contractVersion":"v1.0","deviceId":"<script>alert(1)</script>"}')
 check "XSS in registration" "400" "$STATUS"
 
 # INJ-03: Oversized payload
