@@ -178,6 +178,20 @@ jobs:
           ConnectionStrings__Default: Host=localhost;Port=5432;Database=payguard;Username=payguard;Password=payguard_ci
           ConnectionStrings__Redis: localhost:6379,abortConnect=False
 
+      # The suite above runs on the in-memory EF provider with a mocked Redis. This re-runs the
+      # governance-critical checks against the job's real Postgres and Redis, so anything that only
+      # passes because the in-memory provider is lenient (masking on the read path, the unmasked
+      # lockdown-bypass comparison, the new-key tier floor, real key/TTL behaviour) fails the build.
+      - name: Governance tests against real Postgres and Redis
+        run: >-
+          dotnet test tests/PayGuard.AdminApi.Tests/PayGuard.AdminApi.Tests.csproj
+          --no-restore --configuration Release
+          --filter "FullyQualifiedName~RealStackGovernanceTests"
+        env:
+          PAYGUARD_TEST_REAL_STACK: "true"
+          ConnectionStrings__Default: Host=localhost;Port=5432;Database=payguard;Username=payguard;Password=payguard_ci
+          ConnectionStrings__Redis: localhost:6379,abortConnect=False
+
   # ──────────────────────────────────────────────────
   # PAYMENT-LINK FLOW E2E — live backend + seeded DB
   # Boots a real PayGuard.Web against Postgres/Redis/RabbitMQ,
