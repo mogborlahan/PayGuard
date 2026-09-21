@@ -35,11 +35,80 @@ public class ConfigApprovalGateTests
     }
 
     [Fact]
-    public void NonConfigApprovalsHaveNoTierRequirement()
+    public void NonConfigApprovalsRequireTheGeneralApprovalPermission()
     {
-        // Transaction/other approvals are governed by the endpoint's own policy, not by the tier gate.
-        Assert.Null(ConfigApprovalGate.RequiredPermission(ApprovalRequestType.ReleaseFunds));
-        Assert.True(ConfigApprovalGate.CanApprove(new HashSet<string>(), ApprovalRequestType.ReleaseFunds));
+        // The queue holds money-moving approvals too, so "not a config change" must not mean
+        // "no permission needed" — it means MakerChecker.Approve.
+        Assert.Equal(Permissions.MakerCheckerApprove,
+            ConfigApprovalGate.RequiredPermission(ApprovalRequestType.ReleaseFunds));
+        Assert.False(ConfigApprovalGate.CanApprove(new HashSet<string>(), ApprovalRequestType.ReleaseFunds));
+
+        // Every request type must resolve to *some* permission, so a type added to the enum later
+        // is protected by default rather than silently open to anyone who can see the queue.
+        foreach (var type in Enum.GetValues<ApprovalRequestType>())
+            Assert.False(string.IsNullOrWhiteSpace(ConfigApprovalGate.RequiredPermission(type)));
+    }
+
+    [Fact]
+    public void ThePartialConfigApproverCanOnlyApproveTier2()
+    {
+        var permissions = ConfigApprovalGate.PermissionsFor(["ConfigApprover"]);
+
+        // The capability it exists for.
+        Assert.True(ConfigApprovalGate.CanApprove(permissions, ApprovalRequestType.ConfigChangeTier2));
+
+        // Critical changes stay out of reach...
+        Assert.False(ConfigApprovalGate.CanApprove(permissions, ApprovalRequestType.ConfigChangeTier3));
+
+        // ...and so does everything the shared queue also contains. Without this the role could
+        // approve a refund or release just because it can open the queue.
+        Assert.False(ConfigApprovalGate.CanApprove(permissions, ApprovalRequestType.ReleaseFunds));
+        Assert.False(ConfigApprovalGate.CanApprove(permissions, ApprovalRequestType.RefundTransaction));
+        Assert.False(ConfigApprovalGate.CanApprove(permissions, ApprovalRequestType.CancelTransaction));
+        Assert.False(ConfigApprovalGate.CanApprove(permissions, ApprovalRequestType.ResolveDisputeSeller));
+        Assert.False(ConfigApprovalGate.CanApprove(permissions, ApprovalRequestType.ResolveDisputeBuyer));
+    }
+
+    [Fact]
+    public void ThePartialConfigApproverCanSeeTheQueueButCannotProposeOrEdit()
+    {
+        var permissions = ConfigApprovalGate.PermissionsFor(["ConfigApprover"]);
+
+        // May open the queue...
+        Assert.Contains(Permissions.MakerCheckerView, permissions);
+        // ...but opening it must not imply the general approval right.
+        Assert.DoesNotContain(Permissions.MakerCheckerApprove, permissions);
+        // A checker is not also a maker: it approves other people's changes, it cannot submit its own.
+        Assert.DoesNotContain(Permissions.SystemConfigEdit, permissions);
+        // ...and it certainly cannot flip a kill switch.
+        Assert.DoesNotContain(Permissions.SystemConfigKillSwitch, permissions);
+    }
+
+    [Fact]
+    public void OnlySuperAdminHoldsTier3AndTheKillSwitch()
+    {
+        foreach (var role in RolePermissions.AssignableRoles.Where(r => r != "SuperAdmin"))
+        {
+            Assert.False(RolePermissions.HasPermission(role, Permissions.SystemConfigTier3Approve), role);
+            Assert.False(RolePermissions.HasPermission(role, Permissions.SystemConfigKillSwitch), role);
+        }
+    }
+
+    [Fact]
+    public void PingingAStillWaitingTransactionIsSeparateFromManagingTransactions()
+    {
+        // Support needs to ping on the buyer's behalf, but Transactions.Manage also gates ledger
+        // split configuration, reconciliation and payment-ops retry — so it stays out of their reach.
+        Assert.True(RolePermissions.HasPermission("SupportAgent", Permissions.TransactionsPing));
+        Assert.False(RolePermissions.HasPermission("SupportAgent", Permissions.TransactionsManage));
+
+        // Read-only roles must still be unable to change anything.
+        Assert.False(RolePermissions.HasPermission("Viewer", Permissions.TransactionsPing));
+        Assert.False(RolePermissions.HasPermission("Auditor", Permissions.TransactionsPing));
+
+        // Whoever can manage transactions can also ping them.
+        foreach (var role in RolePermissions.GetRolesWithPermission(Permissions.TransactionsManage))
+            Assert.True(RolePermissions.HasPermission(role, Permissions.TransactionsPing), role);
     }
 
     [Fact]
@@ -115,7 +184,7 @@ public class ConfigApprovalGateTests
         // nothing seeds or grants (it previously offered "ComplianceOfficer") and must not omit
         // a real one (it omitted FraudAnalyst).
         Assert.Equal(
-            ["Admin", "Auditor", "FraudAnalyst", "SuperAdmin", "SupportAgent", "Viewer"],
+            ["Admin", "Auditor", "ConfigApprover", "FraudAnalyst", "SuperAdmin", "SupportAgent", "Viewer"],
             RolePermissions.AssignableRoles);
 
         Assert.True(RolePermissions.TryGetCanonicalRole("superadmin", out var canonical));

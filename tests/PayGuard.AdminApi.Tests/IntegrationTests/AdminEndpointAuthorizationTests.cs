@@ -20,6 +20,7 @@ public class AdminEndpointAuthorizationTests : IntegrationTestBase
 
     private static readonly Guid ViewerId = Guid.Parse("E1111111-1111-1111-1111-111111111111");
     private static readonly Guid SupportAgentId = Guid.Parse("E2222222-2222-2222-2222-222222222222");
+    private static readonly Guid ConfigApproverId = Guid.Parse("E3333333-3333-3333-3333-333333333333");
 
     private HttpClient ViewerClient() => CreateAuthenticatedClient(ViewerId, "Viewer");
 
@@ -110,6 +111,95 @@ public class AdminEndpointAuthorizationTests : IntegrationTestBase
             ToJson(new { }));
 
         Assert.Equal(System.Net.HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task PingingStillWaiting_IsReachableForSupportWithoutTransactionsManage()
+    {
+        // Support can ping on the buyer's behalf, but Transactions.Manage (which also gates ledger
+        // split configuration, reconciliation and payment-ops retry) must stay out of their reach.
+        // A 403 here would mean the permission split failed; the transaction does not exist, so the
+        // business layer answers with a 400/404 instead.
+        var supportAgent = CreateAuthenticatedClient(SupportAgentId, "SupportAgent");
+
+        var response = await supportAgent.PostAsync(
+            $"/api/v1/admin/transactions/{Guid.NewGuid()}/still-waiting",
+            ToJson(new { }));
+
+        Assert.NotEqual(System.Net.HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.NotEqual(System.Net.HttpStatusCode.Unauthorized, response.StatusCode);
+
+        Assert.False(RolePermissions.HasPermission("SupportAgent", Permissions.TransactionsManage));
+        Assert.True(RolePermissions.HasPermission("SupportAgent", Permissions.TransactionsPing));
+    }
+
+    // ── 4. the partial (least-privilege) config approver ────────────────────
+
+    [Fact]
+    public async Task ThePartialConfigApprover_CanOpenTheApprovalsQueue()
+    {
+        var approver = CreateAuthenticatedClient(ConfigApproverId, "ConfigApprover");
+
+        var response = await approver.GetAsync("/api/v1/admin/approvals");
+
+        Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task ThePartialConfigApprover_IsRefusedEverythingElseOnTheAdminApi()
+    {
+        var approver = CreateAuthenticatedClient(ConfigApproverId, "ConfigApprover");
+
+        // Users, transactions, disputes, KYC, audit — all refused by the per-action permission
+        // policies even though the role is admitted to the host.
+        foreach (var path in new[]
+        {
+            "/api/v1/admin/users",
+            "/api/v1/admin/transactions",
+            "/api/v1/admin/payments",
+            "/api/v1/admin/kyc/pending",
+            "/api/v1/admin/payment-ops/operations",
+        })
+        {
+            var response = await approver.GetAsync(path);
+            Assert.Equal(System.Net.HttpStatusCode.Forbidden, response.StatusCode);
+        }
+
+        // ...including the destructive config operations it has no business touching.
+        var killSwitch = await approver.PostAsync(
+            "/api/v1/admin/config/kill-switch", ToJson(new { enabled = true, reason = "test" }));
+        Assert.NotEqual(System.Net.HttpStatusCode.OK, killSwitch.StatusCode);
+    }
+
+    [Fact]
+    public async Task ThePartialConfigApprover_CannotActionAnUnknownApproval()
+    {
+        var approver = CreateAuthenticatedClient(ConfigApproverId, "ConfigApprover");
+
+        // A non-existent approval must be refused by the gate/permission check, not fall through to
+        // an application error — proving the queue view alone does not confer approval rights.
+        var response = await approver.PostAsync(
+            $"/api/v1/admin/config/approvals/{Guid.NewGuid()}/review",
+            ToJson(new { reason = "approve" }));
+
+        Assert.NotEqual(System.Net.HttpStatusCode.OK, response.StatusCode);
+        Assert.NotEqual(System.Net.HttpStatusCode.InternalServerError, response.StatusCode);
+    }
+
+    [Fact]
+    public void TheConfigApproverRoleIsOnlyGrantedTheMinimum()
+    {
+        var permissions = RolePermissions.GetPermissions("ConfigApprover");
+
+        Assert.Equal(
+            new[]
+            {
+                Permissions.DashboardView,
+                Permissions.MakerCheckerView,
+                Permissions.SystemConfigTier2Approve,
+                Permissions.SystemConfigView,
+            }.OrderBy(p => p),
+            permissions.OrderBy(p => p));
     }
 
     // ── 3. role validation on the team-management endpoints ─────────────────
