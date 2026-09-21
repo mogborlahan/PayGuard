@@ -76,7 +76,7 @@ Registration is a **4-step process**. Steps 1-3 require only a NIN (11-digit Nat
 
 #### Step 1: Register with NIN
 ```
-POST /api/auth/register
+POST /api/v1/auth/register
 { "nin": "91234567891" }
 ```
 **Success Response:** `{ "registrationToken": "abc123..." }`
@@ -84,20 +84,20 @@ POST /api/auth/register
 
 #### Step 2: Set Email
 ```
-POST /api/auth/set-email
+POST /api/v1/auth/set-email
 { "registrationToken": "abc123...", "email": "user@example.com" }
 ```
 An OTP is sent to the email address.
 
 #### Step 3: Verify Email OTP
 ```
-POST /api/auth/verify-email
+POST /api/v1/auth/verify-email
 { "email": "user@example.com", "otp": "482915" }
 ```
 
 #### Step 4: Setup Credentials
 ```
-POST /api/auth/setup-credentials
+POST /api/v1/auth/setup-credentials
 { "registrationToken": "abc123...", "username": "alicej", "password": "SecurePass123!" }
 ```
 **Success Response:** JWT `accessToken` + `refreshToken`
@@ -106,7 +106,7 @@ POST /api/auth/setup-credentials
 
 Users can log in with **either email or username**:
 ```
-POST /api/auth/login
+POST /api/v1/auth/login
 { "login": "user@example.com", "password": "SecurePass123!" }
 ```
 
@@ -120,7 +120,7 @@ POST /api/auth/login
 | `"Login field is required"` | Both `login` and `password` required | Ensure `login` field is either email or username |
 | `"Invalid credentials"` after many attempts | Account locked (5 failed attempts) | Wait 15 min or contact admin to unlock |
 | Registration returns `"Email is invalid"` | Stale server process | Kill all `dotnet.exe` processes and restart (see §20.1) |
-| 401 on all endpoints | Expired JWT | Refresh token via `POST /api/auth/refresh` |
+| 401 on all endpoints | Expired JWT | Refresh token via `POST /api/v1/auth/refresh` |
 
 ### 2.4 Password Requirements
 
@@ -134,11 +134,11 @@ POST /api/auth/login
 
 | Action | Endpoint |
 |--------|----------|
-| Login | `POST /api/auth/login` |
-| Refresh Token | `POST /api/auth/refresh` |
-| Logout | `POST /api/auth/logout` |
-| Forgot Password | `POST /api/auth/forgot-password` |
-| Reset Password | `POST /api/auth/reset-password` |
+| Login | `POST /api/v1/auth/login` |
+| Refresh Token | `POST /api/v1/auth/refresh` |
+| Logout | `POST /api/v1/auth/logout` |
+| Forgot Password | `POST /api/v1/auth/forgot-password` |
+| Reset Password | `POST /api/v1/auth/reset-password` |
 | Verify Token | `POST /api/admin/auth/verify` (admin) |
 
 ### 2.6 Single Device Enforcement
@@ -907,13 +907,17 @@ PayGuard enters mock mode when any of the following conditions are met:
 
 ### 15.3 Test Profiles
 
+The mock providers resolve a NIN/BVN/account/phone by its **last digit** against
+`src/PayGuard.Shared/MockData/MockProfiles.cs` (0/5 → profile 1, 1/6 → profile 2, …). Password for
+all of them is `Test@123!Abc` — 12 characters, because Identity rejects anything shorter.
+
 | Name | NIN | BVN | Phone | Email |
 |------|-----|-----|-------|-------|
-| Alice Johnson | 91234567891 | 22123456781 | 09012345671 | alice@test.com |
-| Bob Williams | 91234567892 | 22123456782 | 09012345672 | bob@test.com |
-| Charlie Brown | 91234567893 | 22123456783 | 09012345673 | charlie@test.com |
-| Diana Prince | 91234567894 | 22123456784 | 09012345674 | diana@test.com |
-| Eve Davis | 91234567895 | 22123456785 | 09012345675 | eve@test.com |
+| Adebayo Okafor | 12345678910 | 22345678910 | 08011111111 | adebayo.okafor@test.com |
+| Chiamaka Eze | 12345678921 | 22345678921 | 08022222222 | chiamaka.eze@test.com |
+| Emeka Okonkwo | 12345678932 | 22345678932 | 08033333333 | emeka.okonkwo@test.com |
+| Funmilayo Balogun | 12345678943 | 22345678943 | 08044444444 | funmilayo.balogun@test.com |
+| Ibrahim Musa | 12345678954 | 22345678954 | 08055555555 | ibrahim.musa@test.com |
 
 All passwords: `Test@123`
 

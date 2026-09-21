@@ -240,8 +240,8 @@ psql -h localhost -U payguard -d payguard -f scripts/seed-data.sql
 **Test Credentials:**
 ```json
 {
-  "buyer": { "email": "buyer@test.com", "password": "Test@123" },
-  "seller": { "email": "seller@test.com", "password": "Test@123" },
+  "buyer": { "email": "chiamaka.eze@test.com", "password": "Test@123!Abc" },
+  "seller": { "email": "emeka.okonkwo@test.com", "password": "Test@123!Abc" },
   "admin": { "email": "admin@payguard.com", "password": "Admin@123" }
 }
 ```
@@ -367,9 +367,27 @@ npx tsc --noEmit
 
 ### 6.5 E2E Smoke Tests
 
+The maintained endpoint smoke pass is the bash runner — it drives the live API end to end
+(registration → KYC → login → role switch → payment links → escrow → notifications → profile),
+provisioning its own account and deleting it again at the end:
+
 ```bash
-# Ensure both APIs are running, then:
-k6 run scripts/e2e-smoke-test.js
+# Both APIs running (5001 user, 5002 admin), then:
+ADMIN_PASSWORD=PayGuard_Admin_2026! bash scripts/e2e-smoke-test.sh
+
+# It exits 0 only when every check passed AND the account was cleaned up.
+# Without ADMIN_PASSWORD the account is kept behind and reported as such.
+```
+
+Two properties of this runner are worth keeping: a missing JSON field yields an empty string
+rather than aborting the run (`set -e` + `pipefail` used to end the script mid-flight, so a drifted
+response produced a silent exit with no tally), and the result summary is printed from an EXIT trap,
+so a run can never end without saying how many checks passed. A cleanup that cannot run is counted
+as a failure, since it leaves an account on a shared environment.
+
+Load profiles run under k6 for the places where latency matters:
+
+```bash
 k6 run scripts/e2e-mobile-flow-test.js
 k6 run scripts/load-test.js
 ```
@@ -377,8 +395,8 @@ k6 run scripts/load-test.js
 ### 6.6 E2E Payment-Link Flow Test
 
 ```bash
-# Ensure the User API (port 5001) + Postgres are running and the seeded
-# mock users from scripts/seed-data-mock-comprehensive.sql are present, then:
+# Ensure the User API (port 5001) + Postgres are running, then:
+# (nothing to seed — the script provisions its own accounts through the registration flow)
 node scripts/e2e-payment-link-flow-test.js
 
 # Optional: point at a different base URL
@@ -387,7 +405,8 @@ BASE_URL=http://localhost:5001 node scripts/e2e-payment-link-flow-test.js
 
 Exercises the exact API sequence the mobile app drives for the payment-link flow end-to-end:
 
-1. Login as seeded KYC-verified users (alice/bob/charlie, password `Test@123`)
+1. Provision 2 KYC-verified buyers + 1 seller through the registration flow (no seeding needed;
+   set BUYER_A_LOGIN / BUYER_B_LOGIN / SELLER_LOGIN to reuse existing accounts instead)
 2. Seller switches to the Seller role and creates **two** payment links locked to different buyers
 3. Buyer verifies link A (item info + seller profile enrichment)
 4. Buyer declines link A → seller's link list shows **Cancelled**
@@ -401,13 +420,45 @@ Exit code `0` if all checks pass, `1` otherwise. Re-running for the same buyer/s
 
 | Test Suite | Expected |
 |------------|----------|
-| Backend tests | **1,572 passed, 10 skipped, 0 failed** in latest full run across 9 projects |
-| Real-stack governance tests | **9 passed** against real Postgres/Redis (`PAYGUARD_TEST_REAL_STACK=true`); skipped in the default run |
-| Mobile Jest tests | **201 passed, 2 skipped, 0 failed** (31 suites passed, 1 skipped, 32 total) |
+| Backend tests | **1,593 passed, 11 skipped, 0 failed** in latest full run across 9 projects |
+| Real-stack governance tests | **10 passed** against real Postgres/Redis (`PAYGUARD_TEST_REAL_STACK=true`); skipped in the default run |
+| Mobile Jest tests | **203 passed, 2 skipped, 0 failed** (31 suites passed, 1 skipped, 32 total) |
 | TypeScript compilation | **0 errors** |
-| Mobile ESLint | **0 errors, 120 warnings** |
+| Mobile ESLint | **0 errors, 121 warnings** |
 | AdminWeb typecheck + build | **Clean**, served SPA bundle rebuilt from source |
-| E2E smoke tests | **Local Compose stack verified directly; scripted tunnel smoke not run** |
+| E2E smoke tests | **32/32 passed** against the rebuilt local stack, including its own cleanup |
+| E2E payment-link flow | **23/23 passed** — provisioned accounts, funded escrow, cleaned up |
+| E2E sessions / role-switch | **11/11** and **14/14 passed** |
+| E2E registration→KYC→delegation | **ALL PASS** (`scripts/mobile-delegation-e2e.cjs`) |
+| E2E mobile QA transport | **Provisioning verified; needs a live dispute fixture** — see §6.8 |
+
+Of the 11 skips, 10 are `RealStackGovernanceTests` (opt-in infrastructure) and 1 is
+`EscrowRepositoryTests.Update_SavesChanges` (needs a live Postgres transaction). Any other
+skip is a regression in test hygiene.
+
+> The e2e harnesses provision their own accounts and clean them up through the audited admin
+delete, so they leave nothing behind. Run them with `ADMIN_PASSWORD=PayGuard_Admin_2026!` (the
+bootstrap admin's local default); without it the smoke script skips cleanup by design.
+
+### 6.8 Mobile QA transport harness (needs a fixture it cannot create)
+
+`scripts/qa-mobile-e2e.cjs` now provisions both parties through the real registration flow
+(`scripts/lib/e2e-provision.js`) instead of logging in as hardcoded demo accounts — those accounts
+were never created by any seeding step, so the harness used to fail at its first login.
+
+It still cannot seed its own **dispute**. It verifies the app's dispute transport against a live
+one, so it needs a funded escrow between the two parties with a dispute raised on it. Without one
+it now says so explicitly and cleans up the accounts it made:
+
+```bash
+BASE_URL=http://localhost:5001 ADMIN_URL=http://localhost:5002 \
+  ADMIN_PASSWORD=PayGuard_Admin_2026! node scripts/qa-mobile-e2e.cjs
+
+# No open dispute found for qa-mobile-buyer-1-…@test.payguard.local.
+# … Create one (drive the trade in the app, or raise a dispute on an escrow from a prior run).
+```
+
+Point it at accounts that already have a dispute with `E2E_BUYER_LOGIN` / `E2E_SELLER_LOGIN`.
 
 ---
 
@@ -665,8 +716,8 @@ docker compose exec redis redis-cli PING
 
 ```json
 {
-  "buyer": { "email": "buyer@test.com", "password": "Test@123" },
-  "seller": { "email": "seller@test.com", "password": "Test@123" },
+  "buyer": { "email": "chiamaka.eze@test.com", "password": "Test@123!Abc" },
+  "seller": { "email": "emeka.okonkwo@test.com", "password": "Test@123!Abc" },
   "admin": { "email": "admin@payguard.com", "password": "Admin@123" }
 }
 ```

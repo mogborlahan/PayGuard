@@ -64,7 +64,7 @@ To provide affordable, accessible, and transparent transaction protection servic
 | Mobile Frontend Stories | **38/38 (100%)** |
 | Test Projects | **9 backend projects** |
 | Total Tests | **1,572 passed, 10 skipped, 0 failed** (Sept 21, 2026) |
-| Mobile Tests | **201 passed, 2 skipped, 0 failed** |
+| Mobile Tests | **203 passed, 2 skipped, 0 failed** |
 | E2E Smoke Tests | **Local Compose stack verified directly; scripted tunnel smoke still to run** |
 | Code Warnings | **0 in full Release build with warnings-as-errors; mobile typecheck clean, ESLint 0 errors** |
 | Vulnerable Packages | **0** |
@@ -213,13 +213,13 @@ PayGuard follows a **modular monolith** architecture — a single .NET 10 ASP.NE
 **Registration Flow (4-step, NIN-only):**
 
 ```
-Step 1: POST /api/auth/register { nin } → registrationToken
-Step 2: POST /api/auth/set-email { registrationToken, email } → sends OTP
-Step 3: POST /api/auth/verify-email { email, otp } → email verified
-Step 4: POST /api/auth/setup-credentials { registrationToken, username, password } → JWT
+Step 1: POST /api/v1/auth/register { nin } → registrationToken
+Step 2: POST /api/v1/auth/set-email { registrationToken, email } → sends OTP
+Step 3: POST /api/v1/auth/verify-email { email, otp } → email verified
+Step 4: POST /api/v1/auth/setup-credentials { registrationToken, username, password } → JWT
 ```
 
-**Login:** Accepts username OR email — `POST /api/auth/login { login, password }`
+**Login:** Accepts username OR email — `POST /api/v1/auth/login { login, password }`
 
 **Key Features:**
 - Single device login enforcement (1 active session per user)
@@ -1329,16 +1329,16 @@ with no security gain.
 
 | Test Project | Tests | Focus |
 |-------------|-------|-------|
-| PayGuard.Shared.Tests | 58 | Value objects, Result types |
+| PayGuard.Shared.Tests | 77 | Value objects, Result types, auth-request validation |
 | PayGuard.EscrowEngine.Tests | 27 | F# property-based state machine |
 | PayGuard.Escrow.Tests | 212 | Escrow service, reconciliation |
-| PayGuard.Identity.Tests | 254 | Auth service, sessions |
+| PayGuard.Identity.Tests | 256 | Auth service, sessions, password-policy alignment |
 | PayGuard.Dispute.Tests | 121 | Dispute lifecycle |
 | PayGuard.Payments.Tests | 164 | Payment service, Paystack |
 | PayGuard.Web.Tests | 440 (+1 skipped) | Controllers, integration |
-| PayGuard.AdminApi.Tests | 285 (+9 skipped) | Admin endpoints, permission model, approval gate |
+| PayGuard.AdminApi.Tests | 285 (+10 skipped) | Admin endpoints, permission model, approval gate |
 | PayGuard.SignalR.Tests | 11 | SignalR hub tests |
-| **Total** | **1,572 passed + 10 skipped** | 0 failed in latest full .NET run; see `PROJECT_HEALTH_AUDIT.md`. The 9 AdminApi skips are the opt-in real-stack tests below. |
+| **Total** | **1,593 passed + 11 skipped** | 0 failed in latest full .NET run; see `PROJECT_HEALTH_AUDIT.md`. The 10 AdminApi skips are the opt-in real-stack tests below; the 11th is `EscrowRepositoryTests.Update_SavesChanges`, which needs a live Postgres transaction. |
 
 ### Real-stack governance tests
 
@@ -1352,15 +1352,34 @@ skipped unless `PAYGUARD_TEST_REAL_STACK=true` with `ConnectionStrings__Default`
 `ConnectionStrings__Redis` set — and the `admin-build-test` CI job runs it explicitly against its
 Postgres/Redis service containers on every push and PR. It covers the masked-vs-raw read split, the
 lockdown bypass token (unset / empty / configured / the `****` fail-open), the new-key tier floor,
-credential-named keys being refused, approved-key creation, and Redis key/TTL behaviour for token
-blacklisting.
+credential-named keys being refused, approved-key creation, Redis key/TTL behaviour for token
+blacklisting, and the migration schema check below — 10 tests.
 
-Scope note: the harness builds only the Admin module's persistence stack rather than booting the
-whole Admin host. Booting the host against a migrated database does not work today — the migrations
-do not reproduce the schema the startup path assumes. `dispute.dispute_messages` is created by a
-raw `CREATE TABLE IF NOT EXISTS` in `Program.cs` with no backing migration, so a database built from
-migrations alone fails the first dispute query. That drift is worth closing before widening this
-mode; it also means "migrations reproduce production" is not currently true.
+Scope note: the harness builds each module's persistence stack rather than booting the whole Admin
+host, which keeps rate limiters, background services and provider wiring out of what is meant to be
+a database test.
+
+Local runs: point it at a database you do not mind migrating, and remember the compose Redis
+requires its password in the connection string:
+
+```bash
+PAYGUARD_TEST_REAL_STACK=true \
+PAYGUARD_TEST_POSTGRES='Host=localhost;Port=5432;Database=payguard_realtest;Username=payguard;Password=payguard_dev' \
+PAYGUARD_TEST_REDIS='localhost:6379,password=payguard_dev,abortConnect=False' \
+  dotnet test tests/PayGuard.AdminApi.Tests --filter FullyQualifiedName~RealStackGovernanceTests
+```
+
+**Migrations reproduce the host's schema** (corrected September 21, 2026). An earlier revision of
+this section claimed the opposite, naming `dispute.dispute_messages` as existing only via the raw
+`CREATE TABLE IF NOT EXISTS` bootstrap in `Program.cs`. That was an artefact of the harness: it ran
+only the Admin migrations, so a dispute table was naturally absent, and the absence was recorded as
+drift. Measured properly — Dispute migrations applied to a database that started empty —
+`dispute.dispute_messages`, `dispute_evidence` and `dispute_fault_links` are all created with every
+hardening column (`IsAdminMessage`, `SenderRole`, `Flagged`, `FlaggedReason`, `UpdatedAt`).
+`MigrationsAloneCreateTheDisputeMessageTable` asserts that instead of assuming it, so the claim
+cannot silently regress; it creates a throwaway database for the occasion and drops it again,
+because against a reused database the same assertions hold whether or not the migrations create
+anything. The raw bootstrap remains as belt-and-braces for databases that predate those migrations.
 
 ### Mock Mode Activation
 
@@ -1368,13 +1387,20 @@ The app runs in mock mode when Paystack:SecretKey and/or Prembly:SecretKey are e
 
 ### Test Profiles
 
+These are the profiles in `src/PayGuard.Shared/MockData/MockProfiles.cs`; the mock providers pick
+one by the **last digit** of the identifier presented (0/5 → profile 1, 1/6 → profile 2, …).
+
 | # | Name | NIN | BVN | Phone | Email | Password |
 |---|------|-----|-----|-------|-------|----------|
-| 1 | Alice Johnson | 91234567891 | 22123456781 | 09012345671 | alice@test.com | Test@123 |
-| 2 | Bob Williams | 91234567892 | 22123456782 | 09012345672 | bob@test.com | Test@123 |
-| 3 | Charlie Brown | 91234567893 | 22123456783 | 09012345673 | charlie@test.com | Test@123 |
-| 4 | Diana Prince | 91234567894 | 22123456784 | 09012345674 | diana@test.com | Test@123 |
-| 5 | Eve Davis | 91234567895 | 22123456785 | 09012345675 | eve@test.com | Test@123 |
+| 1 | Adebayo Okafor | 12345678910 | 22345678910 | 08011111111 | adebayo.okafor@test.com | Test@123!Abc |
+| 2 | Chiamaka Eze | 12345678921 | 22345678921 | 08022222222 | chiamaka.eze@test.com | Test@123!Abc |
+| 3 | Emeka Okonkwo | 12345678932 | 22345678932 | 08033333333 | emeka.okonkwo@test.com | Test@123!Abc |
+| 4 | Funmilayo Balogun | 12345678943 | 22345678943 | 08044444444 | funmilayo.balogun@test.com | Test@123!Abc |
+| 5 | Ibrahim Musa | 12345678954 | 22345678954 | 08055555555 | ibrahim.musa@test.com | Test@123!Abc |
+
+The password is `Test@123!Abc` (12 characters) because Identity requires at least 12; the older
+`Test@123` could never be set. Accounts are device-bound — log in with the deviceId that registered
+them. Note that these profiles are created by the mock flow, not by any SQL seed.
 
 ---
 

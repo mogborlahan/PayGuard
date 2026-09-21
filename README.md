@@ -4,7 +4,7 @@
 
 PayGuard enables individuals and businesses to buy and sell online with confidence. Funds are held in escrow and only released when both parties confirm satisfaction — *"Pay First Without Risk."*
 
-> **Current Status (September 21, 2026):** The full .NET test matrix passes locally (1,572 passed, 10 skipped, 0 failed) and the solution builds clean with warnings-as-errors. Mobile TypeScript, ESLint and Jest pass (201 passed, 2 skipped across 32 suites). The full `docker compose up --build` stack runs and is verified healthy — `payguard-web` (:5001), `payguard-admin-api` (:5002), `payguard-audit-worker`, `payguard-asterisk`, and the shared dependency containers (`postgres`, `redis`, `rabbitmq`, `minio`, `immudb`/`immuguard`, `mailpit`, `adminer`). The earlier audit-worker and adminer crash-loops are fixed. Third-party staging flows (Paystack, Prembly, real telephony) remain deployment-dependent.
+> **Current Status (September 21, 2026):** The full .NET test matrix passes locally (1,593 passed, 11 skipped, 0 failed) and the solution builds clean with warnings-as-errors. Mobile TypeScript, ESLint and Jest pass (203 passed, 2 skipped across 32 suites), and every e2e harness provisions and cleans up its own accounts against a live stack. The full `docker compose up --build` stack runs and is verified healthy — `payguard-web` (:5001), `payguard-admin-api` (:5002), `payguard-audit-worker`, `payguard-asterisk`, and the shared dependency containers (`postgres`, `redis`, `rabbitmq`, `minio`, `immudb`/`immuguard`, `mailpit`, `adminer`). The earlier audit-worker and adminer crash-loops are fixed. Third-party staging flows (Paystack, Prembly, real telephony) remain deployment-dependent.
 
 ---
 
@@ -576,16 +576,16 @@ The test suite covers: AuthContext (admin blocking, login/register flows, sessio
 
 | Test Project | Tests | What It Covers |
 |-------------|-------|----------------|
-| PayGuard.Shared.Tests | **58** | Value objects (Money, Email, PhoneNumber), enums, all code paths |
+| PayGuard.Shared.Tests | **77** | Value objects (Money, Email, PhoneNumber), enums, auth-request validation (password floor, deviceId bound) |
 | PayGuard.EscrowEngine.Tests | **27** | F# state machine: standard tests + property-based (FsCheck) |
 | PayGuard.Escrow.Tests | **212** | EscrowService lifecycle, fraud detection, event bus, reconciliation, notifications |
-| PayGuard.Identity.Tests | **254** | AuthService: register, login, refresh, OTP, password reset, voice OTP, sessions |
+| PayGuard.Identity.Tests | **256** | AuthService: register, login, refresh, OTP, password reset, voice OTP, sessions, password-policy alignment |
 | PayGuard.Dispute.Tests | **121** | Dispute lifecycle, evidence, messages, auto-escalation, resolution approvals |
 | PayGuard.Payments.Tests | **164** | Payment links (CRUD, expiry, analytics, fee preview, contract fields), virtual accounts, webhooks, receipts |
 | PayGuard.Web.Tests | **440** (+1 skipped) | Controller integration tests, repository tests, reconciliation signature gate, SignalR hubs, trust score, webhook, auth attributes |
-| PayGuard.AdminApi.Tests | **285** (+9 skipped) | Admin endpoints, permission model, approval gate, config governance; the 9 skipped are the real-Postgres/Redis governance tests, run in their own CI step |
+| PayGuard.AdminApi.Tests | **285** (+10 skipped) | Admin endpoints, permission model, approval gate, config governance; the 10 skipped are the real-Postgres/Redis governance tests, run in their own CI step |
 | PayGuard.SignalR.Tests | **11** | SignalR hub wiring |
-| **Total** | **1,572 backend tests passed + 10 skipped** | Across all 9 backend test projects in the latest full run; mobile is tracked separately |
+| **Total** | **1,593 backend tests passed + 11 skipped** | Across all 9 backend test projects in the latest full run; mobile is tracked separately. The 11th skip is `EscrowRepositoryTests.Update_SavesChanges`, which needs a live Postgres transaction. |
 
 ### Running Tests
 

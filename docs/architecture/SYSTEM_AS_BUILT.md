@@ -294,7 +294,7 @@ reverse index is dropped), so a refreshed session's previous access token is
 rejected immediately instead of lingering until natural expiry. Clients that
 auto-refresh on 401 always use the latest token, so this only affects code that
 reuses an access token across a refresh.
-- **Session self-management API remains backend-only.** `GET /api/auth/sessions` lists the caller's own sessions and `POST /api/auth/sessions/{id}/revoke` revokes a stale session. The user-facing web My Sessions card/modal was removed; operational session management remains in the admin portal.
+- **Session self-management API remains backend-only.** `GET /api/v1/auth/sessions` lists the caller's own sessions and `POST /api/v1/auth/sessions/{id}/revoke` revokes a stale session. The user-facing web My Sessions card/modal was removed; operational session management remains in the admin portal.
 - **Expiry sweep cleans the jti index.** `SessionExpiryService` (15-min
 background sweep, hosted in Web + AdminApi) marks idle/absolute-expired sessions
 ExpiredIdle/ExpiredAbsolute with audit events and removes the Redis entry
@@ -443,11 +443,11 @@ The immutable audit pipeline is split between the API (`PayGuard.Web` / `PayGuar
 ## 12. Testing Strategy
 
 Latest full run (September 21, 2026):
-- **Backend:** 1,572 passed, 10 skipped, 0 failed across 9 .NET test projects. The 10 skips are one intentional repository test plus the nine opt-in `RealStackGovernanceTests`, which run against real Postgres/Redis in CI and pass 9/9 when enabled.
+- **Backend:** 1,593 passed, 11 skipped, 0 failed across 9 .NET test projects. The 11 skips are one intentional repository test plus the ten opt-in `RealStackGovernanceTests`, which run against real Postgres/Redis in CI and pass 10/10 when enabled.
 - **Backend build:** full Release solution build passed with warnings treated as errors (0 warnings, 0 errors).
 - **Mobile TypeScript:** passed (0 errors).
-- **Mobile Jest:** 201 passed, 2 skipped, 0 failed across 32 suites (31 passed, 1 skipped).
-- **Mobile ESLint:** 0 errors, 120 warnings (warnings are style-only, mostly inline-style hints).
+- **Mobile Jest:** 203 passed, 2 skipped, 0 failed across 32 suites (31 passed, 1 skipped).
+- **Mobile ESLint:** 0 errors, 121 warnings (warnings are style-only, mostly inline-style hints).
 - **AdminWeb:** typecheck and production build clean; the served SPA bundle is rebuilt from source.
 - **Web static JavaScript:** syntax checks passed.
 - **E2E smoke tests:** not run because the configured Dev Tunnel timed out; live dependency connectivity is not claimed.

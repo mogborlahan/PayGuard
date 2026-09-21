@@ -56,9 +56,9 @@ To provide affordable, accessible, and transparent transaction protection servic
 | Backend Stories | **114/114 (100%)** |
 | Mobile Frontend Stories | **38/38 (100%)** |
 | Test Projects | **9 backend projects** |
-| Total Tests | **1,572 passed, 10 skipped, 0 failed** (Sept 21, 2026) |
-| Mobile Tests | **201 passed, 2 skipped, 0 failed** |
-| E2E Smoke Tests | **Local Compose stack verified directly; scripted tunnel smoke still to run** |
+| Total Tests | **1,593 passed, 11 skipped, 0 failed** (Sept 21, 2026) |
+| Mobile Tests | **203 passed, 2 skipped, 0 failed** |
+| E2E Tests | **Live stack verified: smoke 32/32, payment-link 23/23, sessions 11/11, role-switch 14/14, registration→KYC→delegation all pass** |
 | Code Warnings | **0 in full Release build; mobile typecheck clean, ESLint 0 errors** |
 | Vulnerable Packages | **0** |
 
@@ -231,10 +231,10 @@ jobs:
 **Key Components:**
 - `AuthService` — Register (NIN-only), login (username or email), refresh, OTP, password reset, set-email, setup-credentials
 - `RegisterRequest` DTO — Accepts only NIN (required, 11 digits) + optional DeviceId. No email, password, or personal info collected during initial registration. Registration is a 4-step flow:
-  1. `POST /api/auth/register { nin }` → creates pending user, returns `registrationToken`
-  2. `POST /api/auth/set-email { registrationToken, email }` → sets email, sends OTP
-  3. `POST /api/auth/verify-email { email, otp }` → verifies email
-  4. `POST /api/auth/setup-credentials { registrationToken, username, password }` → finalizes, returns JWT
+  1. `POST /api/v1/auth/register { nin }` → creates pending user, returns `registrationToken`
+  2. `POST /api/v1/auth/set-email { registrationToken, email }` → sets email, sends OTP
+  3. `POST /api/v1/auth/verify-email { email, otp }` → verifies email
+  4. `POST /api/v1/auth/setup-credentials { registrationToken, username, password }` → finalizes, returns JWT
 - `LoginRequest` DTO — Accepts `login` (username OR email) + password. Users can sign in with either their email or chosen username.
 - `ApplicationUser` — Extends `IdentityUser<Guid>` with KYC status, trust score, verification flags
 - `RedisTokenBlacklistService` — JWT token revocation via Redis
@@ -515,7 +515,7 @@ For validation errors (400 Bad Request with FluentValidation):
 
 **Register (Step 1 — NIN only):**
 ```http
-POST /api/auth/register
+POST /api/v1/auth/register
 Content-Type: application/json
 
 {
@@ -526,7 +526,7 @@ Content-Type: application/json
 
 **Set Email (Step 2):**
 ```http
-POST /api/auth/set-email
+POST /api/v1/auth/set-email
 Content-Type: application/json
 
 {
@@ -537,7 +537,7 @@ Content-Type: application/json
 
 **Verify Email (Step 3 — existing endpoint):**
 ```http
-POST /api/auth/verify-email
+POST /api/v1/auth/verify-email
 Content-Type: application/json
 
 {
@@ -548,7 +548,7 @@ Content-Type: application/json
 
 **Setup Credentials (Step 4 — final):**
 ```http
-POST /api/auth/setup-credentials
+POST /api/v1/auth/setup-credentials
 Content-Type: application/json
 
 {
@@ -561,7 +561,7 @@ Content-Type: application/json
 
 **Login (username OR email):**
 ```http
-POST /api/auth/login
+POST /api/v1/auth/login
 Content-Type: application/json
 
 {
@@ -966,13 +966,22 @@ The app runs in mock mode when Paystack:SecretKey and/or Prembly:SecretKey are e
 
 ### 14.3 Test Profiles
 
+These are the profiles in `src/PayGuard.Shared/MockData/MockProfiles.cs`. The mock providers select
+one by the **last digit** of the identifier presented: last digit 0 or 5 → profile 1, 1 or 6 →
+profile 2, and so on. So a NIN ending in 1 resolves to Chiamaka Eze.
+
 | # | Name | NIN | BVN | Phone | Email | Password |
 |---|------|-----|-----|-------|-------|----------|
-| 1 | Alice Johnson | 91234567891 | 22123456781 | 09012345671 | alice@test.com | Test@123 |
-| 2 | Bob Williams | 91234567892 | 22123456782 | 09012345672 | bob@test.com | Test@123 |
-| 3 | Charlie Brown | 91234567893 | 22123456783 | 09012345673 | charlie@test.com | Test@123 |
-| 4 | Diana Prince | 91234567894 | 22123456784 | 09012345674 | diana@test.com | Test@123 |
-| 5 | Eve Davis | 91234567895 | 22123456785 | 09012345675 | eve@test.com | Test@123 |
+| 1 | Adebayo Okafor | 12345678910 | 22345678910 | 08011111111 | adebayo.okafor@test.com | Test@123!Abc |
+| 2 | Chiamaka Eze | 12345678921 | 22345678921 | 08022222222 | chiamaka.eze@test.com | Test@123!Abc |
+| 3 | Emeka Okonkwo | 12345678932 | 22345678932 | 08033333333 | emeka.okonkwo@test.com | Test@123!Abc |
+| 4 | Funmilayo Balogun | 12345678943 | 22345678943 | 08044444444 | funmilayo.balogun@test.com | Test@123!Abc |
+| 5 | Ibrahim Musa | 12345678954 | 22345678954 | 08055555555 | ibrahim.musa@test.com | Test@123!Abc |
+
+The password is `Test@123!Abc` because the Identity policy requires at least 12 characters
+(`IdentityOptions.Password.RequiredLength = 12`) — the older `Test@123` in this table could never
+be set, so these accounts could not be created with it. Accounts are also device-bound: log in with
+the deviceId that registered them.
 
 ### 14.4 Test Bank Accounts
 
@@ -988,7 +997,7 @@ The app runs in mock mode when Paystack:SecretKey and/or Prembly:SecretKey are e
 
 - **37 tests** — PremblyIdentityAdapter mock mode (constructor, BVN, NIN, face match, health, edge cases)
 - **25 tests** — PaystackClient mock mode (initialize, verify, resolve account, transfer, verify transfer)
-- **9 tests** — `RealStackGovernanceTests`: config-governance and token-blacklist behaviour against **real Postgres and Redis**. Opt-in (`PAYGUARD_TEST_REAL_STACK=true`), run by the `admin-build-test` CI job, and skipped in the default hermetic run — which is why the full matrix reports 10 skips.
+- **10 tests** — `RealStackGovernanceTests`: config-governance, token-blacklist and migration-schema behaviour against **real Postgres and Redis**. Opt-in (`PAYGUARD_TEST_REAL_STACK=true`), run by the `admin-build-test` CI job, and skipped in the default hermetic run. Together with `EscrowRepositoryTests.Update_SavesChanges` (needs a live Postgres transaction) these are the 11 skips in the default matrix.
 
 ---
 
