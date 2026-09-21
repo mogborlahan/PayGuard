@@ -13,7 +13,7 @@ One consumer product (PayGuard) delivered as a React Native / Expo app shipping 
 - **Primary users:** Nigerian buyers and sellers doing peer-to-peer online commerce (marketplace transactions, goods, high-value items). Accounts are **dual-role** — every user holds both `Buyer` and `Seller`; the active role lives on the session. Sellers additionally surface as **business owners** (KYB path for high-volume sellers).
 - **Situation:** two strangers transacting online with no mutual trust — the buyer fears paying a fraudster, the seller fears delivering without payment.
 - **Job:** pay first without risk. Escrow holds the money, verified identity reduces fraud, and disputes resolve the edge cases.
-- **Internal operators** (admin surfaces): SuperAdmin, Admin, SupportAgent, FraudAnalyst, Viewer, Auditor.
+- **Internal operators** (admin surfaces): SuperAdmin, Admin, SupportAgent, FraudAnalyst, Viewer, Auditor, ConfigApprover (a partial approver that may only action Sensitive / Tier 2 configuration changes).
 
 ## Product Purpose
 

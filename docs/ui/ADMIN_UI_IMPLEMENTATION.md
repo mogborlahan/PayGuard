@@ -4932,4 +4932,23 @@ async function resolveErrorEvent(id) {
 
 ---
 
+## Where the live React admin app has moved on from this appendix
+
+The code above is the original vanilla SPA, kept as the record of the original design. The
+**Teams / App Users** surfaces in the live React app (`src/PayGuard.AdminWeb`) differ in two ways
+that matter:
+
+1. **The role list is no longer hardcoded.** The portal reads `GET /api/v1/admin/meta/roles`, which
+   returns `RolePermissions.AssignableRoles` straight from the permission model, and falls back to
+   a local copy only if that request fails. The old hardcoded list offered `ComplianceOfficer` — a
+   role nothing seeds and nothing grants — and omitted `FraudAnalyst`.
+2. **The Approvals view is tier-aware.** Tier 2/3 config rows show their tier and Tier 3 requires an
+   explicit confirmation before it is applied, and the toast reports the `appliedMessage` from the
+   response (what was actually written) rather than an unconditional "approved".
+
+The `ConfigApprover` role is grantable from Teams: it can open the approvals queue and action
+Sensitive (Tier 2) config changes, and nothing else.
+
+---
+
 **End of PayGuard Admin SPA — Full UI Implementation**

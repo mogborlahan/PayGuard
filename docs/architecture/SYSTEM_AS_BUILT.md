@@ -38,7 +38,7 @@ src/FSharp/PayGuard.Fraud/        → F# risk evaluation engine
 | Table | Description | Key Columns |
 |-------|-------------|-------------|
 | `AspNetUsers` | User accounts | `Id`, `Email`, `FirstName`, `LastName`, `KYCStatus`, `TrustScore`, `DeviceId`, `EscrowIdentityId`, `CredentialVersion`, `NinVerified`, `BvnVerified`, `FaceMatched`, `NinNumber`, `BankName`, `BankAccountNumber`, `UserType` |
-| `AspNetRoles` | Role definitions | `Id`, `Name` (SuperAdmin, Admin, SupportAgent, FraudAnalyst, Viewer, Auditor, Buyer, Seller) |
+| `AspNetRoles` | Role definitions | `Id`, `Name` (SuperAdmin, Admin, SupportAgent, FraudAnalyst, Viewer, Auditor, ConfigApprover, Buyer, Seller) |
 | `user_sessions` | Active/inactive sessions | `Id`, `UserId`, `Status`, `CurrentJti`, `RefreshTokenHash`, `RefreshTokenFamilyId`, `ActiveRole` (Buyer/Seller the session was created with), `IdleExpiresAt`, `AbsoluteExpiresAt` |
 | `session_event_logs` | Append-only session audit | `Id`, `SessionId`, `UserId`, `EventType`, `Metadata`, `CreatedAt` |
 | `refresh_token_usage_log` | Append-only token usage audit | `Id`, `SessionId`, `TokenFamilyId`, `Jti`, `UsedAt`, `IpAddress`, `Result` (0=VALID, 1=REUSE_DETECTED) |
@@ -442,12 +442,13 @@ The immutable audit pipeline is split between the API (`PayGuard.Web` / `PayGuar
 
 ## 12. Testing Strategy
 
-Latest repository audit (August 7, 2026):
-- **Backend:** 1,004 passed, 1 skipped, 0 failed across 9 .NET test projects.
+Latest full run (September 21, 2026):
+- **Backend:** 1,572 passed, 10 skipped, 0 failed across 9 .NET test projects. The 10 skips are one intentional repository test plus the nine opt-in `RealStackGovernanceTests`, which run against real Postgres/Redis in CI and pass 9/9 when enabled.
 - **Backend build:** full Release solution build passed with warnings treated as errors (0 warnings, 0 errors).
-- **Mobile TypeScript:** passed.
-- **Mobile Jest:** 93 passed, 5 failed, 2 skipped; all five failures are in `ToastContext.test.tsx` because the implementation currently renders empty icons while tests expect icon glyphs.
-- **Mobile ESLint:** 23 errors and 132 warnings.
+- **Mobile TypeScript:** passed (0 errors).
+- **Mobile Jest:** 201 passed, 2 skipped, 0 failed across 32 suites (31 passed, 1 skipped).
+- **Mobile ESLint:** 0 errors, 120 warnings (warnings are style-only, mostly inline-style hints).
+- **AdminWeb:** typecheck and production build clean; the served SPA bundle is rebuilt from source.
 - **Web static JavaScript:** syntax checks passed.
 - **E2E smoke tests:** not run because the configured Dev Tunnel timed out; live dependency connectivity is not claimed.
 - **Coverage:** XPlat Code Coverage → ReportGenerator HTML reports.

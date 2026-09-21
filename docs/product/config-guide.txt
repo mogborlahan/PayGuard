@@ -78,16 +78,27 @@ TIER 2/3 APPROVAL SEMANTICS (as-built)
 - Approving APPLIES the value: the config row is updated (version incremented) and an
   append-only history row is written with ApprovalStatus = Approved plus ApprovedBy /
   ApprovedAt. The review response reports what was applied.
-- Approval is TIER-AWARE: the review endpoint's policy is the Tier-2 one, so a Tier 3
-  (Critical) request is additionally checked against SystemConfig.Tier3.Approve per request
-  (ConfigApprovalGate). A reviewer holding only Tier-2 approval rights is refused with 403.
-  Both permissions are granted to SuperAdmin only today, so no shipped role exercises the
-  difference — the check is written against permissions rather than role names so it stays
-  correct if a partial approver role is introduced. The admin Approvals view badges Tier 3
-  rows and asks for an explicit confirmation before applying one. Without this, approving a
-  kill-switch change only flipped the request's status: the platform stayed locked
-  while the API reported success, and the stale pending request then blocked every
-  later change for that key.
+- Approval is TIER-AWARE. One queue holds two very different things — config changes and the
+  money-moving approvals (refunds, releases, dispute settlements) — so "may open the queue"
+  and "may action this entry" are separate permissions:
+      * GET approvals                       → MakerChecker.View
+      * review (approve OR reject)          → MakerChecker.View, then per request:
+            - ConfigChangeTier2               → SystemConfig.Tier2.Approve
+            - ConfigChangeTier3               → SystemConfig.Tier3.Approve
+            - anything else                   → MakerChecker.Approve
+  A reviewer without the required permission is refused with 403 naming it. The rejection path
+  is gated too — it used to run before the request was even read, so a Tier-2-only reviewer
+  could dispose of a Critical change by rejecting it.
+  The admin Approvals view badges Tier 3 rows and asks for an explicit confirmation before
+  applying one. Without the tier gate, approving a kill-switch change only flipped the
+  request's status: the platform stayed locked while the API reported success, and the stale
+  pending request then blocked every later change for that key.
+- The ConfigApprover role makes that gate real. It holds exactly Dashboard.View,
+  SystemConfig.View, MakerChecker.View and SystemConfig.Tier2.Approve: it can open the
+  approvals queue, approve Sensitive (Tier 2) changes, and nothing else. It cannot approve a
+  Critical (Tier 3) change, cannot action a transaction approval, and cannot propose a change
+  of its own (no SystemConfig.Edit) — a checker is not also a maker. Restrictive by design, so
+  it stays safe if the two approve permissions are later split across more roles.
 - Pending requests are scoped per key. A request for one key no longer acts as a
   blocker for changes to any other key.
 - One pending request per key at a time; a second request for the same key reports the

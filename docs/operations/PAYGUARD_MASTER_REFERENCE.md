@@ -63,10 +63,10 @@ To provide affordable, accessible, and transparent transaction protection servic
 | Backend Stories | **114/114 (100%)** |
 | Mobile Frontend Stories | **38/38 (100%)** |
 | Test Projects | **9 backend projects** |
-| Total Tests | **1,004 passed, 1 skipped, 0 failed** |
-| Mobile Tests | **93 passed, 5 failed, 2 skipped** |
-| E2E Smoke Tests | **Not run — live API unavailable during Aug 7 audit** |
-| Code Warnings | **0 in full Release build with warnings-as-errors; mobile lint has 23 errors/132 warnings** |
+| Total Tests | **1,572 passed, 10 skipped, 0 failed** (Sept 21, 2026) |
+| Mobile Tests | **201 passed, 2 skipped, 0 failed** |
+| E2E Smoke Tests | **Local Compose stack verified directly; scripted tunnel smoke still to run** |
+| Code Warnings | **0 in full Release build with warnings-as-errors; mobile typecheck clean, ESLint 0 errors** |
 | Vulnerable Packages | **0** |
 
 ### Project Structure
@@ -87,7 +87,7 @@ PayGuard/
 │   ├── PayGuard.Web/            # User API host (port 5001)
 │   ├── PayGuard.AdminApi/       # Admin API host + SPA admin portal (port 5002)
 │   └── PayGuard.Mobile/         # React Native mobile app (59 files, ~3,542 lines)
-├── tests/                       # 9 backend test projects, 1,004 passing + 1 skipped in latest full run
+├── tests/                       # 9 backend test projects, 1,572 passing + 10 skipped in latest full run
 ├── docs/                        # Complete documentation
 └── scripts/                     # DevOps, seed, deployment scripts
 ```
@@ -204,7 +204,7 @@ PayGuard follows a **modular monolith** architecture — a single .NET 10 ASP.NE
 |-------|-------------|
 | **Buyer** | Funds escrow, confirms delivery, raises disputes |
 | **Seller** | Creates payment links, dispatches items, receives funds |
-| **Admin** | Manages disputes, users, configs, system oversight (5 roles: SuperAdmin, Admin, SupportAgent, FraudAnalyst, Viewer) |
+| **Admin** | Manages disputes, users, configs, system oversight (6 roles: SuperAdmin, Admin, SupportAgent, FraudAnalyst, Viewer, Auditor, plus the partial approver **ConfigApprover**) |
 | **Bank** | Holds escrow funds (licensed partner bank via Anchor BaaS) |
 | **Payment Gateways** | Process payments (Paystack primary, Flutterwave/Mono/VFD backup) |
 
@@ -432,7 +432,7 @@ A scoring engine analyzing transaction patterns: amount vs. historical, velocity
 | Table | Description | Key Columns |
 |-------|-------------|-------------|
 | `AspNetUsers` | User accounts | `Id`, `Email`, `FirstName`, `LastName`, `KYCStatus`, `TrustScore`, `DeviceId`, `EscrowIdentityId`, `CredentialVersion`, `NinVerified`, `BvnVerified`, `FaceMatched`, `NinNumber`, `BankName`, `BankAccountNumber`, `UserType` |
-| `AspNetRoles` | Role definitions | `Id`, `Name` (SuperAdmin, Admin, SupportAgent, FraudAnalyst, Viewer, Auditor, Buyer, Seller) |
+| `AspNetRoles` | Role definitions | `Id`, `Name` (SuperAdmin, Admin, SupportAgent, FraudAnalyst, Viewer, Auditor, ConfigApprover, Buyer, Seller) |
 | `user_sessions` | Active sessions | `Id`, `UserId`, `Status`, `DeviceFingerprintHash`, `IdleExpiresAt`, `AbsoluteExpiresAt`, `RefreshTokenFamilyId`, `RefreshTokenVersion`, `CurrentJti` |
 | `session_event_logs` | Append-only session events | `Id`, `SessionId`, `UserId`, `EventType`, `Metadata` (JSON), `CreatedAt` |
 | `refresh_token_usage_log` | Append-only refresh token usage | `Id`, `SessionId`, `TokenFamilyId`, `Jti`, `Result` (VALID/REUSE_DETECTED) |
@@ -1053,9 +1053,10 @@ Single-page HTML/JS app at `src/PayGuard.AdminApi/wwwroot/admin/`
 |------|------------|
 | SuperAdmin | Full access, including admin management |
 | Admin | Disputes, users, escrows, transactions |
-| SupportAgent | View escrows, basic support |
+| SupportAgent | View escrows, basic support, ping still-waiting |
 | FraudAnalyst | View transactions, flag accounts |
 | Viewer | Read-only dashboard |
+| ConfigApprover | Approves Sensitive (Tier 2) config changes only — no Tier 3, no transaction approvals, cannot propose changes itself |
 
 ### Dashboard Features
 
@@ -1328,16 +1329,38 @@ with no security gain.
 
 | Test Project | Tests | Focus |
 |-------------|-------|-------|
-| PayGuard.Shared.Tests | 45 | Value objects, Result types |
-| PayGuard.EscrowEngine.Tests | 21 | F# property-based state machine |
-| PayGuard.Escrow.Tests | 43 | Escrow service |
-| PayGuard.Identity.Tests | 15 | Auth service |
-| PayGuard.Dispute.Tests | 55 | Dispute lifecycle |
-| PayGuard.Payments.Tests | 89 | Payment service, Paystack |
-| PayGuard.Web.Tests | 248 | Controllers, integration |
-| PayGuard.AdminApi.Tests | 28 | Admin endpoints |
-| PayGuard.SignalR.Tests | - | SignalR hub tests |
-| **Total** | **1,004 passed + 1 skipped** | 0 failed in latest full .NET run; see `PROJECT_HEALTH_AUDIT.md` |
+| PayGuard.Shared.Tests | 58 | Value objects, Result types |
+| PayGuard.EscrowEngine.Tests | 27 | F# property-based state machine |
+| PayGuard.Escrow.Tests | 212 | Escrow service, reconciliation |
+| PayGuard.Identity.Tests | 254 | Auth service, sessions |
+| PayGuard.Dispute.Tests | 121 | Dispute lifecycle |
+| PayGuard.Payments.Tests | 164 | Payment service, Paystack |
+| PayGuard.Web.Tests | 440 (+1 skipped) | Controllers, integration |
+| PayGuard.AdminApi.Tests | 285 (+9 skipped) | Admin endpoints, permission model, approval gate |
+| PayGuard.SignalR.Tests | 11 | SignalR hub tests |
+| **Total** | **1,572 passed + 10 skipped** | 0 failed in latest full .NET run; see `PROJECT_HEALTH_AUDIT.md`. The 9 AdminApi skips are the opt-in real-stack tests below. |
+
+### Real-stack governance tests
+
+Almost the whole Admin API suite runs on the in-memory EF provider with `IConnectionMultiplexer`
+replaced by a mock. That is fast and hermetic, but it is not Postgres, and the config-governance
+fixes are exactly where the difference bites: masking happens in the repository's projection, so an
+in-memory read would just restate the assumption instead of testing it.
+
+`RealStackGovernanceTests` therefore runs against a real Postgres and a real Redis. It is opt-in —
+skipped unless `PAYGUARD_TEST_REAL_STACK=true` with `ConnectionStrings__Default` and
+`ConnectionStrings__Redis` set — and the `admin-build-test` CI job runs it explicitly against its
+Postgres/Redis service containers on every push and PR. It covers the masked-vs-raw read split, the
+lockdown bypass token (unset / empty / configured / the `****` fail-open), the new-key tier floor,
+credential-named keys being refused, approved-key creation, and Redis key/TTL behaviour for token
+blacklisting.
+
+Scope note: the harness builds only the Admin module's persistence stack rather than booting the
+whole Admin host. Booting the host against a migrated database does not work today — the migrations
+do not reproduce the schema the startup path assumes. `dispute.dispute_messages` is created by a
+raw `CREATE TABLE IF NOT EXISTS` in `Program.cs` with no backing migration, so a database built from
+migrations alone fails the first dispute query. That drift is worth closing before widening this
+mode; it also means "migrations reproduce production" is not currently true.
 
 ### Mock Mode Activation
 
@@ -1431,7 +1454,7 @@ All 16 items from 7 implementation sessions completed:
 | 11 | Mobile Phase 2: Core Screens | 15 | 100% |
 | 12 | Mobile Phase 3: Admin, Real-time & Polish | 11 | 100% |
 
-**Feature inventory: 114/114 backend stories and 38/38 mobile stories are tracked as implemented; operational verification is not equivalent to story completion. Latest full .NET run: 1,004 passed, 1 skipped, 0 failed.**
+**Feature inventory: 114/114 backend stories and 38/38 mobile stories are tracked as implemented; operational verification is not equivalent to story completion. Latest full .NET run: 1,572 passed, 10 skipped, 0 failed.**
 
 ### System Implementation Confidence (Spec vs. Codebase)
 

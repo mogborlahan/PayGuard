@@ -4,7 +4,7 @@
 
 PayGuard enables individuals and businesses to buy and sell online with confidence. Funds are held in escrow and only released when both parties confirm satisfaction — *"Pay First Without Risk."*
 
-> **Current Status (September 19, 2026):** The full .NET test matrix passes locally (1,490 passed, 1 skipped, 0 failed) and the solution builds clean with warnings-as-errors. Mobile TypeScript, ESLint and Jest pass (165 passed, 2 skipped). The full `docker compose up --build` stack runs and is verified healthy — `payguard-web` (:5001), `payguard-admin-api` (:5002), `payguard-audit-worker`, `payguard-asterisk`, and the shared dependency containers (`postgres`, `redis`, `rabbitmq`, `minio`, `immudb`/`immuguard`, `mailpit`, `adminer`). The earlier audit-worker and adminer crash-loops are fixed. Third-party staging flows (Paystack, Prembly, real telephony) remain deployment-dependent.
+> **Current Status (September 21, 2026):** The full .NET test matrix passes locally (1,572 passed, 10 skipped, 0 failed) and the solution builds clean with warnings-as-errors. Mobile TypeScript, ESLint and Jest pass (201 passed, 2 skipped across 32 suites). The full `docker compose up --build` stack runs and is verified healthy — `payguard-web` (:5001), `payguard-admin-api` (:5002), `payguard-audit-worker`, `payguard-asterisk`, and the shared dependency containers (`postgres`, `redis`, `rabbitmq`, `minio`, `immudb`/`immuguard`, `mailpit`, `adminer`). The earlier audit-worker and adminer crash-loops are fixed. Third-party staging flows (Paystack, Prembly, real telephony) remain deployment-dependent.
 
 ---
 
@@ -418,7 +418,7 @@ Complete API documentation is available in [`docs/api/PAYGARD_COMPLETE_REFERENCE
 | KYC | `/api/v1/kyc` | 7 (submit, list, status, resubmit, review, pending, documents) | JWT / Admin |
 | Disputes | `/api/v1/dispute` | 12 (open, list, get, evidence, messages, resolve, dismiss, pending, by-transaction) | JWT / Admin |
 | Notifications | `/api/v1/notifications` | 8 (list, unread-count, mark-read, preferences, digest, devices register/unregister) | JWT |
-| Admin | `/api/v1/admin` | 32+ (dashboard, users, transactions, KYC, disputes, payments, config, approvals, notifications) | Admin |
+| Admin | `/api/v1/admin` | 33+ (dashboard, users, transactions, KYC, disputes, payments, config, approvals, notifications, role catalogue at `meta/roles`) | Admin |
 | System | `/api/v1/system` | 1 (lockdown status — authoritative state polled by clients) | None |
 | Health | `/api/health` | 2 (basic, ready checks) | None |
 | Webhook | `/api/payments/webhook` | 1 (Paystack webhook) | HMAC-SHA256 |
@@ -576,14 +576,16 @@ The test suite covers: AuthContext (admin blocking, login/register flows, sessio
 
 | Test Project | Tests | What It Covers |
 |-------------|-------|----------------|
-| PayGuard.Shared.Tests | **45** | Value objects (Money, Email, PhoneNumber), enums, all code paths |
-| PayGuard.EscrowEngine.Tests | **21** | F# state machine: standard tests + property-based (FsCheck) |
-| PayGuard.Escrow.Tests | **43** | EscrowService lifecycle, fraud detection, event bus, notifications |
-| PayGuard.Identity.Tests | **15** | AuthService: register, login, refresh, OTP, password reset, voice OTP |
-| PayGuard.Dispute.Tests | **47** | Dispute lifecycle + auto-escalation (6) |
-| PayGuard.Payments.Tests | **89** | Payment links (CRUD, expiry, analytics, fee preview, contract fields), virtual accounts, webhooks, receipts |
-| PayGuard.Web.Tests | **248** | Controller integration tests (40), repository tests (42), SignalR hubs, trust score, webhook, auth attributes |
-| **Total** | **1,008 backend tests passed + 1 skipped** | Across 9 backend test projects in latest full Release run; mobile is tracked separately |
+| PayGuard.Shared.Tests | **58** | Value objects (Money, Email, PhoneNumber), enums, all code paths |
+| PayGuard.EscrowEngine.Tests | **27** | F# state machine: standard tests + property-based (FsCheck) |
+| PayGuard.Escrow.Tests | **212** | EscrowService lifecycle, fraud detection, event bus, reconciliation, notifications |
+| PayGuard.Identity.Tests | **254** | AuthService: register, login, refresh, OTP, password reset, voice OTP, sessions |
+| PayGuard.Dispute.Tests | **121** | Dispute lifecycle, evidence, messages, auto-escalation, resolution approvals |
+| PayGuard.Payments.Tests | **164** | Payment links (CRUD, expiry, analytics, fee preview, contract fields), virtual accounts, webhooks, receipts |
+| PayGuard.Web.Tests | **440** (+1 skipped) | Controller integration tests, repository tests, reconciliation signature gate, SignalR hubs, trust score, webhook, auth attributes |
+| PayGuard.AdminApi.Tests | **285** (+9 skipped) | Admin endpoints, permission model, approval gate, config governance; the 9 skipped are the real-Postgres/Redis governance tests, run in their own CI step |
+| PayGuard.SignalR.Tests | **11** | SignalR hub wiring |
+| **Total** | **1,572 backend tests passed + 10 skipped** | Across all 9 backend test projects in the latest full run; mobile is tracked separately |
 
 ### Running Tests
 

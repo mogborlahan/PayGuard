@@ -1,5 +1,7 @@
 # PayGuard — Project Health Audit
 
+> **Status:** Historical snapshot. The findings below are superseded where they overlap by the re-audit addenda at the end of this document (latest: **September 21, 2026**) — notably the mobile Jest and lint results, which are now green.
+>
 > **Audit date:** August 7, 2026  
 > **Scope:** Current checkout of the .NET backend, F# projects, React Native mobile app, web/admin assets, Docker Compose files, tests, and operational documentation.  
 > **Method:** Repository inspection plus local build, test, lint, syntax, Compose-parse, and external HTTP probes. No production deployment or source-code changes were made as part of this audit.
@@ -114,3 +116,21 @@ The following documentation was corrected to distinguish implementation from ver
 1. Mobile lint errors/warnings reduction (item 2 above) — still open.
 2. Production cutover still requires running `scripts/validate-production-readiness.sh` against the real production environment; the unified-stack probes above do not constitute a production sign-off.
 3. Telephony credentials (`AfricaTalking__ApiKey` / `Twilio__AuthToken`) still required in prod `.env` (gap flags in SYSTEM_AS_BUILT §13).
+
+---
+
+## Re-audit addendum — September 21, 2026
+
+> Supersedes the September 18 addendum where the two overlap. Method: full-solution build with warnings-as-errors, the complete .NET matrix, mobile typecheck/ESLint/Jest, AdminWeb typecheck plus production build, the opt-in real-stack governance suite against real Postgres and Redis, and live API probes on the unified local stack.
+
+| Area | Prior finding | September 21 state |
+|---|---|---|
+| Backend test matrix | ~1,500 tests, green | ✅ **1,572 passed, 10 skipped, 0 failed** across 9 projects |
+| Mobile Jest | 127 passed, 18 suites | ✅ **201 passed, 2 skipped, 0 failed** across 32 suites (31 passed, 1 skipped) |
+| Mobile lint | 23 errors, 132 warnings — carried forward as open | ✅ **0 errors**, 120 warnings (style-only, mostly inline-style hints) |
+| Real-stack coverage | None — every test ran on the in-memory EF provider with Redis mocked | ✅ `RealStackGovernanceTests` (9 tests) run against real Postgres/Redis in the `admin-build-test` CI job; verified 9/9 locally. **Open drift, not fixed:** migrations alone do not reproduce the schema the host assumes — `dispute.dispute_messages` exists only via the raw `CREATE TABLE IF NOT EXISTS` bootstrap in `Program.cs`. |
+| Admin controller authorization | Policies audited against mutations | ✅ Re-audited every `[Authorize]` in AdminApi. Fixed an **anonymous `PaymentOpsController`** (read + retry mutation), mutations gated by read-only permissions, and unbounded role creation in team management. |
+| Least-privilege approvals | Both approve permissions SuperAdmin-only, so the tier gate was never exercised | ✅ `ConfigApprover` role added (4 permissions, no config edit); the gate now covers **rejection** as well as approval and resolves a non-null required permission per request type. |
+| Web provider endpoints | Not previously covered | ✅ `POST /api/reconciliation/provider-confirmation` was anonymous with **no signature check**; it now verifies `x-paystack-signature` over the raw body in constant time and fails closed (503) when the secret is unset. |
+
+Carried forward unchanged: production cutover still requires `scripts/validate-production-readiness.sh` against the real environment, and telephony credentials are still required in the prod `.env`. This addendum is a verification record, not a production readiness sign-off.

@@ -56,10 +56,10 @@ To provide affordable, accessible, and transparent transaction protection servic
 | Backend Stories | **114/114 (100%)** |
 | Mobile Frontend Stories | **38/38 (100%)** |
 | Test Projects | **9 backend projects** |
-| Total Tests | **1,008 passed, 1 skipped, 0 failed** |
-| Mobile Tests | **100 passed, 2 skipped, 0 failed** |
-| E2E Smoke Tests | **Not run — live API unavailable during Aug 7 audit** |
-| Code Warnings | **0 in full Release build; mobile typecheck passes** |
+| Total Tests | **1,572 passed, 10 skipped, 0 failed** (Sept 21, 2026) |
+| Mobile Tests | **201 passed, 2 skipped, 0 failed** |
+| E2E Smoke Tests | **Local Compose stack verified directly; scripted tunnel smoke still to run** |
+| Code Warnings | **0 in full Release build; mobile typecheck clean, ESLint 0 errors** |
 | Vulnerable Packages | **0** |
 
 ### Project Structure
@@ -392,9 +392,14 @@ Open → UnderReview → Resolved (Released/Refunded)
 |------|------------|
 | SuperAdmin | Full access, including admin management |
 | Admin | Disputes, users, escrows, transactions |
-| SupportAgent | View escrows, basic support |
+| SupportAgent | View escrows, basic support, ping still-waiting (`Transactions.Ping`) |
 | FraudAnalyst | View transactions, flag accounts |
 | Viewer | Read-only dashboard |
+| Auditor | Read-only audit logs, reports, dashboard |
+| ConfigApprover | Partial approver: `Dashboard.View`, `SystemConfig.View`, `MakerChecker.View`, `SystemConfig.Tier2.Approve` — and nothing else |
+
+The grantable roles are served by `GET /api/v1/admin/meta/roles`, so the Admin Portal reads them from the
+permission model instead of keeping its own copy.
 
 ### 3.9 F# Integration
 
@@ -983,9 +988,10 @@ The app runs in mock mode when Paystack:SecretKey and/or Prembly:SecretKey are e
 
 - **37 tests** — PremblyIdentityAdapter mock mode (constructor, BVN, NIN, face match, health, edge cases)
 - **25 tests** — PaystackClient mock mode (initialize, verify, resolve account, transfer, verify transfer)
+- **9 tests** — `RealStackGovernanceTests`: config-governance and token-blacklist behaviour against **real Postgres and Redis**. Opt-in (`PAYGUARD_TEST_REAL_STACK=true`), run by the `admin-build-test` CI job, and skipped in the default hermetic run — which is why the full matrix reports 10 skips.
 
 ---
 
 > **Document Version:** 1.1
-> **Last Updated:** August 7, 2026 — see `PROJECT_HEALTH_AUDIT.md` for current verification results.
+> **Last Updated:** September 21, 2026 — see `PAYGUARD_MASTER_REFERENCE.md` and `PROJECT_HEALTH_AUDIT.md` for verification results.
 > **See Also:** `PAYGARD_SETUP_AND_OPS.md` | `PAYGARD_SPECIFICATIONS.md` | `PAYGARD_ARCHIVED_MAUI.md`

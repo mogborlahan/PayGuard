@@ -745,10 +745,11 @@ Each delivery assigns a rider (informal) or courier (formal):
 |------|------------|
 | **SuperAdmin** | Full access — manage admins, config, kill switches, all operations |
 | **Admin** | Dispute resolution, user management, escrow oversight, payment review |
-| **SupportAgent** | View escrows, basic user support, read-only disputes |
+| **SupportAgent** | View escrows, basic user support, dispute handling, ping still-waiting. Deliberately does **not** hold `Transactions.Manage` — that also gates ledger-split configuration, reconciliation and payment-ops retry, so it stays with SuperAdmin/Admin. |
 | **FraudAnalyst** | View transactions, flag accounts, fraud reports |
 | **Auditor** | Read-only audit logs, reports, dashboard |
 | **Viewer** | Read-only dashboard |
+| **ConfigApprover** | Approves Sensitive (Tier 2) configuration changes in the approvals queue. Cannot approve Critical (Tier 3) changes or any money-moving approval, and cannot propose changes of its own. |
 
 ### 13.2 Dashboard Cards
 

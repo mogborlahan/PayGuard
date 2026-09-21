@@ -397,15 +397,17 @@ Exercises the exact API sequence the mobile app drives for the payment-link flow
 
 Exit code `0` if all checks pass, `1` otherwise. Re-running for the same buyer/seller pair requires the deterministic token slots to be freed — the script cleans prior `E2E Item %` links from the `payments.payment_links` table on startup (non-fatal if the Postgres container isn't reachable).
 
-### 6.7 Latest verified test results (August 7, 2026)
+### 6.7 Latest verified test results (September 21, 2026)
 
 | Test Suite | Expected |
 |------------|----------|
-| Backend tests | **1,004 passed, 1 skipped, 0 failed** in latest full Release run |
-| Mobile Jest tests | **93 passed, 5 failed, 2 skipped** (12 suites passed, 1 failed, 1 skipped) |
+| Backend tests | **1,572 passed, 10 skipped, 0 failed** in latest full run across 9 projects |
+| Real-stack governance tests | **9 passed** against real Postgres/Redis (`PAYGUARD_TEST_REAL_STACK=true`); skipped in the default run |
+| Mobile Jest tests | **201 passed, 2 skipped, 0 failed** (31 suites passed, 1 skipped, 32 total) |
 | TypeScript compilation | **0 errors** |
-| Mobile ESLint | **23 errors, 132 warnings** |
-| E2E smoke tests | **Not run — configured Dev Tunnel timed out during audit** |
+| Mobile ESLint | **0 errors, 120 warnings** |
+| AdminWeb typecheck + build | **Clean**, served SPA bundle rebuilt from source |
+| E2E smoke tests | **Local Compose stack verified directly; scripted tunnel smoke not run** |
 
 ---
 
