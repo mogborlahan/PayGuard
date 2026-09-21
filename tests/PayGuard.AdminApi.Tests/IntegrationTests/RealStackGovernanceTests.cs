@@ -280,4 +280,63 @@ public class RealStackGovernanceTests
         await service.ClearUserBlacklistAsync(userId);
         Assert.False(await service.IsUserBlacklistedAsync(userId));
     }
+
+    /// <summary>
+    /// A migrated database must be usable by the host without the raw bootstrap in Program.cs.
+    /// This exists because the opposite was once asserted, from evidence that could not support it:
+    /// the harness ran only the Admin migrations, found no dispute table, and recorded the absence
+    /// as migration drift. Measured properly — Dispute migrations on the same database — the table
+    /// and every hardening column the host reads are there, so the claim is now a test rather than
+    /// a comment.
+    ///
+    /// It migrates a database it creates empty for the occasion. Against the shared test database
+    /// the same assertions would hold even if the migrations created nothing, since an earlier run
+    /// had already built the schema — a test that cannot fail is worse than no test.
+    /// </summary>
+    [RealStackFact]
+    public async Task MigrationsAloneCreateTheDisputeMessageTable()
+    {
+        var (database, connectionString) = await RealStack.CreateThrowawayDatabaseAsync();
+        try
+        {
+            var options = new DbContextOptionsBuilder<PayGuard.Dispute.Infrastructure.DisputeDbContext>()
+                .UseNpgsql(connectionString)
+                .Options;
+
+            await using var db = new PayGuard.Dispute.Infrastructure.DisputeDbContext(options);
+            await db.Database.MigrateAsync();
+
+            var tables = await db.Database
+                .SqlQuery<string>($@"
+                    SELECT table_name AS ""Value""
+                    FROM information_schema.tables
+                    WHERE table_schema = 'dispute'")
+                .ToListAsync();
+
+            Assert.Contains("dispute_messages", tables);
+            Assert.Contains("dispute_evidence", tables);
+            Assert.Contains("dispute_fault_links", tables);
+
+            var columns = await db.Database
+                .SqlQuery<string>($@"
+                    SELECT column_name AS ""Value""
+                    FROM information_schema.columns
+                    WHERE table_schema = 'dispute' AND table_name = 'dispute_messages'")
+                .ToListAsync();
+
+            // The columns the hardening work added on top of the original three.
+            foreach (var expected in new[]
+                     {
+                         "Id", "DisputeId", "SenderId", "Message", "CreatedAt",
+                         "IsAdminMessage", "SenderRole", "Flagged", "FlaggedReason", "UpdatedAt",
+                     })
+            {
+                Assert.Contains(expected, columns);
+            }
+        }
+        finally
+        {
+            await RealStack.DropThrowawayDatabaseAsync(database);
+        }
+    }
 }
