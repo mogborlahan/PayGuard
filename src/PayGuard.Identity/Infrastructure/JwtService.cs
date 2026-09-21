@@ -106,6 +106,9 @@ public class JwtService
         },
         "Viewer" => new HashSet<string>(),
         "Auditor" => new HashSet<string>(),
+        // Back-office governance role with no escrow-write remit at all. Listed explicitly so it
+        // never falls through to the catch-all below, which hands out escrow:create.
+        "ConfigApprover" => new HashSet<string>(),
         "Seller" => new HashSet<string>
         {
             "escrow:create",

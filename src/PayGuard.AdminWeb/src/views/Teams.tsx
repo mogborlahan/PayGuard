@@ -6,11 +6,11 @@ import { esc, local } from '../lib/format';
 import type { AppUser } from '../lib/types';
 import UserDetailModal from '../components/UserDetailModal';
 import { Badge, Modal, Spinner, toast } from '../components/ui';
-
-const ADMIN_ROLES = ['SuperAdmin', 'Admin', 'SupportAgent', 'Viewer', 'Auditor', 'ComplianceOfficer'];
+import { FALLBACK_ADMIN_ROLES, assignableRoles, loadAssignableRoles } from '../lib/roles';
 
 function roleBadge(roles?: string[]) {
-  const role = (roles || []).find((r) => ADMIN_ROLES.includes(r)) || (roles || [])[0] || 'User';
+  const known = assignableRoles();
+  const role = (roles || []).find((r) => known.includes(r)) || (roles || [])[0] || 'User';
   const cls = role === 'SuperAdmin' ? 'badge-purple' : role === 'Admin' ? 'badge-blue' : role === 'SupportAgent' ? 'badge-yellow' : 'badge-gray';
   return <Badge className={cls}>{role}</Badge>;
 }
@@ -28,6 +28,9 @@ export default function Teams({ isSenior = false, onOpenAudit }: TeamsProps = {}
   const [items, setItems] = useState<AppUser[] | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
+  // Grantable roles come from the server (see lib/roles.ts) so the dropdown cannot offer a role
+  // the API will reject.
+  const [roles, setRoles] = useState<string[]>(FALLBACK_ADMIN_ROLES);
 
   const load = useCallback(async () => {
     setItems(null);
@@ -40,7 +43,10 @@ export default function Teams({ isSenior = false, onOpenAudit }: TeamsProps = {}
     }
   }, []);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+    void loadAssignableRoles().then(setRoles);
+  }, [load]);
 
   return (
     <div>
@@ -81,17 +87,17 @@ export default function Teams({ isSenior = false, onOpenAudit }: TeamsProps = {}
           onOpenAudit={onOpenAudit}
         />
       )}
-      {showCreate && <CreateTeamMemberModal onClose={() => setShowCreate(false)} onCreated={load} />}
+      {showCreate && <CreateTeamMemberModal roles={roles} onClose={() => setShowCreate(false)} onCreated={load} />}
     </div>
   );
 }
 
-function CreateTeamMemberModal({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
+function CreateTeamMemberModal({ roles, onClose, onCreated }: { roles: string[]; onClose: () => void; onCreated: () => void }) {
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [role, setRole] = useState('Admin');
+  const [role, setRole] = useState(roles.includes('Admin') ? 'Admin' : roles[0]);
   const [result, setResult] = useState<{ email: string; temporaryPassword: string; role: string; userId: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -160,7 +166,7 @@ function CreateTeamMemberModal({ onClose, onCreated }: { onClose: () => void; on
             <div className="form-group" style={{ flex: 1 }}>
               <label>Role</label>
               <select value={role} onChange={(e) => setRole(e.target.value)}>
-                {ADMIN_ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+                {roles.map((r) => <option key={r} value={r}>{r}</option>)}
               </select>
             </div>
           </div>

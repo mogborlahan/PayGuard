@@ -11,8 +11,9 @@ public static class RolePermissions
         ["SuperAdmin"] = new HashSet<string>
         {
             Permissions.DashboardView,
-            Permissions.UsersView, Permissions.UsersSuspend, Permissions.UsersManageRoles, Permissions.UsersRevokeTokens, Permissions.UsersDelete,
+            Permissions.UsersView, Permissions.UsersSuspend, Permissions.UsersManageRoles,            Permissions.UsersRevokeTokens, Permissions.UsersDelete,
             Permissions.TransactionsView, Permissions.TransactionsManage, Permissions.TransactionsCancel, Permissions.TransactionsRefund, Permissions.TransactionsRelease,
+            Permissions.TransactionsPing,
             Permissions.KycView, Permissions.KycApprove, Permissions.KycReject,
             Permissions.DisputesView, Permissions.DisputesResolve, Permissions.DisputesDismiss, Permissions.DisputesEscalate,
             Permissions.PaymentsView, Permissions.VirtualAccountsView,
@@ -29,6 +30,7 @@ public static class RolePermissions
             Permissions.SystemConfigKillSwitch,
 
             // Maker-Checker (§9.2)
+            Permissions.MakerCheckerView,
             Permissions.MakerCheckerApprove,
             Permissions.MakerCheckerThreshold,
 
@@ -44,6 +46,7 @@ public static class RolePermissions
             Permissions.DashboardView,
             Permissions.UsersView, Permissions.UsersSuspend,
             Permissions.TransactionsView, Permissions.TransactionsCancel,
+            Permissions.TransactionsPing,
             Permissions.KycView, Permissions.KycApprove, Permissions.KycReject,
             Permissions.DisputesView, Permissions.DisputesResolve, Permissions.DisputesDismiss, Permissions.DisputesEscalate,
             Permissions.PaymentsView,
@@ -79,11 +82,28 @@ public static class RolePermissions
             Permissions.ConfigView,
             Permissions.ReportsView,
         },
+        // Least-privilege partial approver: sees the approvals queue and can approve a Tier 2
+        // (Sensitive) config change, and nothing else. Deliberately NOT granted
+        // SystemConfigTier3Approve (Critical changes stay SuperAdmin-only), NOT
+        // MakerCheckerApprove (so it cannot action the transaction approvals — refunds, releases,
+        // dispute settlements — that share the queue), and NOT SystemConfigEdit (a checker must not
+        // also be a maker: this role approves other people's changes, it cannot propose its own).
+        //
+        // Before this role existed both approve permissions sat on SuperAdmin alone, so the
+        // tier-aware gate in ConfigApprovalGate was correct but unexercisable.
+        ["ConfigApprover"] = new HashSet<string>
+        {
+            Permissions.DashboardView,
+            Permissions.SystemConfigView,
+            Permissions.MakerCheckerView,
+            Permissions.SystemConfigTier2Approve,
+        },
         ["Admin"] = new HashSet<string> // Legacy backward-compat role
         {
             Permissions.DashboardView,
             Permissions.UsersView, Permissions.UsersSuspend, Permissions.UsersManageRoles,
             Permissions.TransactionsView, Permissions.TransactionsManage, Permissions.TransactionsCancel, Permissions.TransactionsRefund, Permissions.TransactionsRelease,
+            Permissions.TransactionsPing,
             Permissions.KycView, Permissions.KycApprove, Permissions.KycReject,
             Permissions.DisputesView, Permissions.DisputesResolve, Permissions.DisputesDismiss, Permissions.DisputesEscalate,
             Permissions.PaymentsView,

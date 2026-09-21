@@ -63,9 +63,13 @@ public class AdminAuthController : Controller
         if (user is null)
             return Unauthorized(new ErrorResponse("Account not found.", 401));
 
+        // Resolved against the permission model rather than a second hardcoded list, so adding a
+        // role (or removing one) cannot leave portal sign-in out of step with who actually holds
+        // admin permissions — the drift that previously omitted FraudAnalyst and offered
+        // ComplianceOfficer.
         var roles = await _userManager.GetRolesAsync(user);
-        var isAdmin = roles.Any(r => r is "SuperAdmin" or "Admin" or "SupportAgent"
-            or "FraudAnalyst" or "Auditor" or "Viewer");
+        var isAdmin = roles.Any(r => PayGuard.AdminApi.Authorization.RolePermissions
+            .TryGetCanonicalRole(r, out _));
 
         if (!isAdmin)
             return Unauthorized(new ErrorResponse("Access denied. Admin privileges required.", 401));

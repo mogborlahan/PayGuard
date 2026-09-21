@@ -6,38 +6,43 @@ namespace PayGuard.AdminApi.Authorization;
 /// <summary>
 /// Tier-aware gate for the maker-checker review endpoint.
 ///
-/// <c>ReviewConfigApproval</c> carries the Tier-2 approval policy, so every config-change
-/// approval was authorized by that single check — a Tier 3 (Critical) change such as the
-/// lockdown bypass token could be approved by a reviewer holding only Tier-2 approval rights.
-/// The two permissions exist precisely so they can differ, so the required permission is
+/// <c>ReviewConfigApproval</c> serves one queue holding two very different things: config changes
+/// and the money-moving transaction approvals (refunds, releases, dispute settlements). The
+/// endpoint's own policy can only express one of them, so the permission actually needed is
 /// resolved from the request type and checked per request.
 ///
-/// (Today both permissions are granted to SuperAdmin only, so no role exercises the difference.
-/// The check is written against permissions rather than role names so it stays correct the
-/// moment a partial approver role is introduced.)
+/// The endpoint therefore requires only <see cref="Permissions.MakerCheckerView"/> ("may open the
+/// queue"), and every request type maps to a permission here:
+/// <list type="bullet">
+/// <item>a Tier 2 (Sensitive) config change needs <c>SystemConfig.Tier2.Approve</c>;</item>
+/// <item>a Tier 3 (Critical) config change needs <c>SystemConfig.Tier3.Approve</c> — the lockdown
+/// bypass token could otherwise be approved by a reviewer holding only Tier-2 rights;</item>
+/// <item>everything else needs <c>MakerChecker.Approve</c>, which the partial ConfigApprover role
+/// does NOT hold, so opening the queue does not hand that role the transaction approvals.</item>
+/// </list>
+///
+/// The mapping is written against permissions rather than role names so it stays correct however
+/// the roles are rearranged later.
 /// </summary>
 public static class ConfigApprovalGate
 {
     /// <summary>
-    /// The permission required to approve a config change of the given tier, or null when the
-    /// request is not a config change (those are governed by the endpoint's own policy).
+    /// The permission required to action a request of the given type. Never null: an unmapped type
+    /// falls back to <see cref="Permissions.MakerCheckerApprove"/>, so a request type added to the
+    /// enum later is protected by default rather than silently open to anyone who can see the queue.
     /// </summary>
-    public static string? RequiredPermission(ApprovalRequestType type) => type switch
+    public static string RequiredPermission(ApprovalRequestType type) => type switch
     {
         ApprovalRequestType.ConfigChangeTier2 => Permissions.SystemConfigTier2Approve,
         ApprovalRequestType.ConfigChangeTier3 => Permissions.SystemConfigTier3Approve,
-        _ => null,
+        _ => Permissions.MakerCheckerApprove,
     };
 
     /// <summary>
-    /// True when the caller's permissions cover the required tier. Non-config approvals have no
-    /// required permission here and are left to the endpoint's policy.
+    /// True when the caller's permissions cover the request type.
     /// </summary>
     public static bool CanApprove(IReadOnlySet<string> callerPermissions, ApprovalRequestType type)
-    {
-        var required = RequiredPermission(type);
-        return required is null || callerPermissions.Contains(required);
-    }
+        => callerPermissions.Contains(RequiredPermission(type));
 
     /// <summary>
     /// The union of the permissions granted to the supplied roles. Unknown or differently-cased

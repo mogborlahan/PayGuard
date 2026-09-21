@@ -232,7 +232,13 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
 builder.Services.AddAuthorization(options =>
 {
-    options.AddPolicy("AdminOnly", policy => policy.RequireRole("SuperAdmin", "SupportAgent", "Admin"));
+    // Portal-access gate for back-office roles. Every action on every controller it guards also
+    // carries its own permission policy (verified: zero actions rely on this alone), so adding a
+    // role here admits it to the host and nothing more — what it can actually do is still decided
+    // by the per-action permissions. ConfigApprover is included so the partial approver can reach
+    // the dashboard, the config view and the approvals queue; its four permissions refuse it
+    // everywhere else.
+    options.AddPolicy("AdminOnly", policy => policy.RequireRole("SuperAdmin", "SupportAgent", "Admin", "ConfigApprover"));
     options.AddPolicy("SeniorAdminOnly", policy => policy.RequireRole("SuperAdmin"));
     options.AddAdminPermissionPolicies();
 });

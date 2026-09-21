@@ -178,6 +178,19 @@ public class AdminController : AdminBaseController
 
     // ── User Management ────────────────────────────────────────────
 
+    // ── Role catalogue ─────────────────────────────────────────────
+
+    /// <summary>
+    /// The admin roles this deployment can actually grant, straight from the permission model.
+    /// The Admin Portal kept its own hardcoded copy for the Teams page and the "add role" prompt;
+    /// that copy offered "ComplianceOfficer" (a role nothing seeds and nothing grants) and omitted
+    /// FraudAnalyst. Serving the list removes the second source of truth.
+    /// </summary>
+    [HttpGet("meta/roles")]
+    [Authorize(Policy = Permissions.UsersView)]
+    [ProducesResponseType(200)]
+    public IActionResult GetAssignableRoles() => Ok(new { roles = RolePermissions.AssignableRoles });
+
     [HttpGet("users")]
     [Authorize(Policy = Permissions.UsersView)]
     [ProducesResponseType(typeof(AdminPagedResponse<AdminUserDto>), 200)]
@@ -920,9 +933,12 @@ public class AdminController : AdminBaseController
     }
 
     // Pinging on the buyer's behalf extends the auto-release window — a state change, not a read.
-    // It used to require only TransactionsView, which read-only roles (Viewer) hold.
+    // It used to require only TransactionsView, which read-only roles (Viewer) hold. It then moved
+    // to Transactions.Manage, which also gates ledger-split configuration, ledger reconciliation and
+    // payment-ops retry — so support could not press it without holding capabilities well beyond
+    // their remit. Transactions.Ping is that one action, granted to SuperAdmin/Admin/SupportAgent.
     [HttpPost("transactions/{id:guid}/still-waiting")]
-    [Authorize(Policy = Permissions.TransactionsManage)]
+    [Authorize(Policy = Permissions.TransactionsPing)]
     [ProducesResponseType(200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> PingStillWaiting(Guid id)
@@ -1306,14 +1322,53 @@ public class AdminController : AdminBaseController
         return Ok(result.Value);
     }
 
+    // The policy only proves "may open the approvals queue" — the queue holds money-moving
+    // transaction approvals as well as config changes, so the permission that actually authorizes
+    // each request type is resolved and enforced per request by ConfigApprovalGate below.
     [HttpPost("config/approvals/{approvalId:guid}/review")]
-    [Authorize(Policy = Permissions.SystemConfigTier2Approve)]
+    [Authorize(Policy = Permissions.MakerCheckerView)]
     [ProducesResponseType(typeof(ApprovalRequestResult), 200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> ReviewConfigApproval(Guid approvalId, [FromBody] RejectApprovalRequest request)
     {
         var reviewerId = GetUserId();
         var approve = string.Equals(request.Reason?.Trim(), "approve", StringComparison.OrdinalIgnoreCase);
+
+        // The request is read FIRST, because the permission required depends on what is being
+        // actioned — and that holds for a rejection too: a reviewer who may only approve Sensitive
+        // (Tier 2) changes must not be able to dispose of a Critical (Tier 3) one by rejecting it.
+        // Approving a config change must also APPLY it, so the maker-checker preconditions are
+        // checked before anything is written, and the change is applied before the approval is
+        // recorded — ordering it the other way round would leave a request marked Approved whose
+        // value was never written.
+        var pendingResult = await _approvalService.GetRequestAsync(approvalId);
+        if (pendingResult.IsFailure)
+            return BadRequest(new ErrorResponse(pendingResult.Error!, 400));
+
+        var pendingRequest = pendingResult.Value!;
+
+        if (!Enum.TryParse<ApprovalRequestType>(pendingRequest.RequestType, ignoreCase: true, out var requestType))
+            return BadRequest(new ErrorResponse(
+                $"Unrecognised approval request type '{pendingRequest.RequestType}'.", 400));
+
+        // The endpoint's policy only proves "may open the queue". Each request type maps to the
+        // permission that actually authorizes it: Tier 2/Tier 3 config changes to their own tier's
+        // approval right, and every money-moving approval (refunds, releases, dispute settlements)
+        // to MakerChecker.Approve — which the partial ConfigApprover role deliberately does not
+        // hold, so letting it see the queue does not hand it those approvals.
+        var reviewerPermissions = ConfigApprovalGate.PermissionsFor(ConfigApprovalGate.RolesOf(User));
+        if (!ConfigApprovalGate.CanApprove(reviewerPermissions, requestType))
+        {
+            var requiredPermission = ConfigApprovalGate.RequiredPermission(requestType);
+            _logger.LogWarning(
+                "Refused {Decision} of approval {ApprovalId} ({RequestType}) for reviewer {ReviewerId}: missing {Permission}",
+                approve ? "approval" : "rejection",
+                approvalId, pendingRequest.RequestType, reviewerId, requiredPermission);
+
+            return StatusCode(StatusCodes.Status403Forbidden, new ErrorResponse(
+                $"'{pendingRequest.RequestType}' requires the '{requiredPermission}' permission, " +
+                "which this account does not hold.", 403));
+        }
 
         if (!approve)
         {
@@ -1328,41 +1383,16 @@ public class AdminController : AdminBaseController
             return Ok(rejectResult.Value);
         }
 
-        // Approving a Tier 2/3 change must APPLY it. The request is read first so the
-        // maker-checker preconditions are checked before anything is written, and the change
-        // is applied before the approval is recorded — ordering it the other way round would
-        // leave a request marked Approved whose value was never written.
-        var pendingResult = await _approvalService.GetRequestAsync(approvalId);
-        if (pendingResult.IsFailure)
-            return BadRequest(new ErrorResponse(pendingResult.Error!, 400));
-
-        var pendingRequest = pendingResult.Value!;
-
         if (!string.Equals(pendingRequest.Status, nameof(PayGuard.Admin.Domain.ApprovalStatus.Pending), StringComparison.OrdinalIgnoreCase))
             return BadRequest(new ErrorResponse($"Cannot approve a request with status '{pendingRequest.Status}'.", 400));
 
         if (pendingRequest.RequestedBy == reviewerId)
             return BadRequest(new ErrorResponse("A request cannot be approved by the same admin who created it.", 400));
 
-        var configRequestType = ParseConfigChangeRequestType(pendingRequest.RequestType);
+        var configRequestType = ParseConfigChangeRequestType(requestType);
         string? appliedMessage = null;
         if (configRequestType is not null)
         {
-            // Tier-aware: the endpoint's policy is the Tier-2 one, so a Tier 3 change (the lockdown
-            // bypass token, a kill-switch credential) must additionally prove Tier-3 approval rights.
-            var reviewerPermissions = ConfigApprovalGate.PermissionsFor(ConfigApprovalGate.RolesOf(User));
-            if (!ConfigApprovalGate.CanApprove(reviewerPermissions, configRequestType.Value))
-            {
-                var requiredPermission = ConfigApprovalGate.RequiredPermission(configRequestType.Value);
-                _logger.LogWarning(
-                    "Refused approval {ApprovalId} ({RequestType}) for reviewer {ReviewerId}: missing {Permission}",
-                    approvalId, pendingRequest.RequestType, reviewerId, requiredPermission);
-
-                return StatusCode(StatusCodes.Status403Forbidden, new ErrorResponse(
-                    $"'{pendingRequest.RequestType}' requires the '{requiredPermission}' permission, " +
-                    "which this account does not hold.", 403));
-            }
-
             if (string.IsNullOrWhiteSpace(pendingRequest.ConfigKey) || pendingRequest.ProposedValue is null)
             {
                 return BadRequest(new ErrorResponse(
@@ -1409,16 +1439,11 @@ public class AdminController : AdminBaseController
         return Ok(approveResult.Value! with {AppliedMessage = appliedMessage});
     }
 
-    /// <summary>Parses a Tier 2/3 configuration-change request type, or null for other approvals.</summary>
-    private static ApprovalRequestType? ParseConfigChangeRequestType(string requestType)
-    {
-        if (!Enum.TryParse<ApprovalRequestType>(requestType, ignoreCase: true, out var type))
-            return null;
-
-        return type is ApprovalRequestType.ConfigChangeTier2 or ApprovalRequestType.ConfigChangeTier3
+    /// <summary>Narrows a request type to a Tier 2/3 configuration change, or null for other approvals.</summary>
+    private static ApprovalRequestType? ParseConfigChangeRequestType(ApprovalRequestType type)
+        => type is ApprovalRequestType.ConfigChangeTier2 or ApprovalRequestType.ConfigChangeTier3
             ? type
             : null;
-    }
 
     // ── Admin Broadcast ────────────────────────────────────────────
 
@@ -1593,8 +1618,11 @@ public class AdminController : AdminBaseController
 
     // ── Pending Approvals ──────────────────────────────────────────
 
+    // Opening the queue needs only queue access. What can be *done* with a given request is decided
+    // per request by ConfigApprovalGate, so a partial approver can see everything awaiting review
+    // without being able to action the money-moving approvals that share this queue.
     [HttpGet("approvals")]
-    [Authorize(Policy = Permissions.MakerCheckerApprove)]
+    [Authorize(Policy = Permissions.MakerCheckerView)]
     [ProducesResponseType(200)]
     public async Task<IActionResult> GetPendingApprovals([FromQuery] string? status = null)
     {

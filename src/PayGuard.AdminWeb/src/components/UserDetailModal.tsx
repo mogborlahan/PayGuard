@@ -6,6 +6,7 @@ import { api } from '../lib/api';
 import { esc, local, shortId } from '../lib/format';
 import type { AppUser } from '../lib/types';
 import { Badge, Modal, Spinner, toast } from './ui';
+import { assignableRoles } from '../lib/roles';
 
 interface UserDetailModalProps {
   id: string;
@@ -118,7 +119,7 @@ export default function UserDetailModal({ id, onClose, onChanged, isSenior = fal
             if (!Number.isNaN(n) && n >= 0 && n <= 100) void act(() => api.put(`/users/${u.id}/trust-score`, { trustScore: n }), 'Trust score updated');
           }}>Trust Score</button>
           <button className="btn btn-sm btn-outline" onClick={() => {
-            const v = window.prompt('Enter role to add (SuperAdmin, Admin, SupportAgent, FraudAnalyst, Viewer, Auditor, User):', '');
+            const v = window.prompt(`Enter role to add (${assignableRoles().join(', ')}):`, '');
             if (v) void act(() => api.post(`/users/${u.id}/roles`, { role: v }), 'Role added');
           }}>Add Role</button>
           <button className="btn btn-sm btn-danger" onClick={() => {

@@ -21,6 +21,14 @@ public static class Permissions
     // Transactions
     public const string TransactionsView = "Transactions.View";
     public const string TransactionsManage = "Transactions.Manage";
+
+    /// <summary>
+    /// Pinging on the buyer's behalf so the auto-release window restarts. Split out of
+    /// <see cref="TransactionsManage"/> because that permission also gates ledger-split
+    /// configuration, ledger reconciliation and payment-ops retry — capabilities a support
+    /// agent has no business holding just to press "still waiting".
+    /// </summary>
+    public const string TransactionsPing = "Transactions.Ping";
     public const string TransactionsCancel = "Transactions.Cancel";
     public const string TransactionsRefund = "Transactions.Refund";
     public const string TransactionsRelease = "Transactions.Release";
@@ -61,6 +69,12 @@ public static class Permissions
     public const string ReportsView = "Reports.View";
 
     // Maker-Checker (§9.2)
+    /// <summary>
+    /// Reading the approvals queue. Deliberately separate from <see cref="MakerCheckerApprove"/>:
+    /// a partial approver (see the ConfigApprover role) is allowed to *see* everything awaiting
+    /// review without being allowed to action the transaction approvals the queue also contains.
+    /// </summary>
+    public const string MakerCheckerView = "MakerChecker.View";
     public const string MakerCheckerApprove = "MakerChecker.Approve";
     public const string MakerCheckerThreshold = "MakerChecker.Threshold";
 
