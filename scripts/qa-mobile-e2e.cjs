@@ -12,10 +12,19 @@
  *     is Resolved/Dismissed — asserting status Dismissed → appealDeadline issued →
  *     appealed=true and status Escalated (raised to the senior tier).
  *
- * NOTE: the appeal leg permanently dismisses the chat fixture dispute (dev data only).
+ * NOTE: the appeal leg permanently dismisses the chat fixture dispute (dev data only), so it
+ * cannot be re-run against the same dispute — create a fresh one, or point the harness at
+ * another pair with E2E_BUYER_LOGIN / E2E_SELLER_LOGIN.
+ *
+ * The two parties are provisioned by this script (register → OTP → credentials → KYC) unless
+ * E2E_BUYER_LOGIN / E2E_SELLER_LOGIN supply existing accounts, and deleted again on the way out.
+ * The one thing it cannot create for you is the fixture dispute itself: it exists to verify the
+ * app's transport against a real dispute, so it needs a funded escrow between the two parties
+ * with a dispute raised on it, and exits with code 3 (and a clear message) when there is none.
  *
  * Usage:
  *   WEB=http://localhost:5001 ADMIN=http://localhost:5002 \
+ *   ADMIN_PASSWORD=PayGuard_Admin_2026! \
  *   node scripts/qa-mobile-e2e.cjs
  */
 const {HubConnectionBuilder, HubConnectionState, LogLevel, HttpTransportType} =
@@ -25,10 +34,24 @@ const WEB = process.env.WEB || 'http://localhost:5001';
 const ADMIN = process.env.ADMIN || 'http://localhost:5002';
 const HUB_URL = `${WEB}/hubs/dispute-chat`;
 
-const ACCOUNTS = {
-  buyer: { login: 'chiamaka.eze@test.com', password: 'PayGuard_E2E_2026!', deviceId: 'qa-mobile-e2e-device' },
-  seller: { login: 'adebayo.okafor@test.com', password: 'PayGuard_E2E_2026!', deviceId: 'qa-mobile-e2e-device' },
-  admin: { login: 'admin@payguard.com', password: 'PayGuard_E2E_2026!' },
+const ADMIN_ACCOUNT = {
+  login: process.env.ADMIN_LOGIN || 'admin@payguard.com',
+  password: process.env.ADMIN_PASSWORD || 'PayGuard_Admin_2026!',
+};
+
+// The parties are provisioned through the real registration flow when no E2E_*_LOGIN is
+// supplied. The previous hardcoded pair (chiamaka.eze@test.com / adebayo.okafor@test.com)
+// only exists on a database someone seeded by hand, and the password recorded for them
+// predates the 12-character policy — so on any fresh database this harness could not start.
+const BUYER_ACCOUNT = {
+  envLogin: process.env.E2E_BUYER_LOGIN,
+  envPassword: process.env.E2E_BUYER_PASSWORD,
+  envDeviceId: process.env.E2E_BUYER_DEVICE_ID,
+};
+const SELLER_ACCOUNT = {
+  envLogin: process.env.E2E_SELLER_LOGIN,
+  envPassword: process.env.E2E_SELLER_PASSWORD,
+  envDeviceId: process.env.E2E_SELLER_DEVICE_ID,
 };
 
 let failures = 0;
@@ -77,7 +100,7 @@ async function partyLogin(name, acc) {
 async function adminLogin() {
   const {status, data} = await jsonFetch(ADMIN, '/api/v1/admin/auth/login', {
     method: 'POST',
-    body: {login: ACCOUNTS.admin.login, password: ACCOUNTS.admin.password},
+    body: {login: ADMIN_ACCOUNT.login, password: ADMIN_ACCOUNT.password},
   });
   if (status !== 200) throw new Error(`admin login failed (${status})`);
   return data.accessToken;
@@ -120,12 +143,37 @@ function seen(hub, ev, predicate) {
 }
 
 async function main() {
-  const buyerLogin = await partyLogin('buyer', ACCOUNTS.buyer);
-  const sellerLogin = await partyLogin('seller', ACCOUNTS.seller);
-  if (!buyerLogin || !sellerLogin) throw new Error('party login failed');
-  const buyerToken = buyerLogin.accessToken || buyerLogin.token;
-  const sellerToken = sellerLogin.accessToken || sellerLogin.token;
-  const adminToken = await adminLogin();
+  // Provision (or log in as) the two parties. Accounts used to be hardcoded fixtures that no
+  // seeding step created, which is why this harness could not start on a clean database.
+  const provision = await import('./lib/e2e-provision.js');
+  const adminToken = await provision.adminLogin({
+    adminUrl: ADMIN,
+    login: ADMIN_ACCOUNT.login,
+    password: ADMIN_ACCOUNT.password,
+  });
+  provision.installExitCleanup({adminUrl: ADMIN, adminToken});
+
+  const provisioned = [];
+  const buyerAccount = await provision.provisionOrLogin(1, {
+    baseUrl: WEB,
+    envLogin: BUYER_ACCOUNT.envLogin,
+    envPassword: BUYER_ACCOUNT.envPassword,
+    envDeviceId: BUYER_ACCOUNT.envDeviceId,
+    prefix: 'qa-mobile-buyer',
+  });
+  if (buyerAccount.provisioned) provisioned.push(buyerAccount);
+  const sellerAccount = await provision.provisionOrLogin(2, {
+    baseUrl: WEB,
+    envLogin: SELLER_ACCOUNT.envLogin,
+    envPassword: SELLER_ACCOUNT.envPassword,
+    envDeviceId: SELLER_ACCOUNT.envDeviceId,
+    prefix: 'qa-mobile-seller',
+  });
+  if (sellerAccount.provisioned) provisioned.push(sellerAccount);
+  console.log(`buyer=${buyerAccount.login} seller=${sellerAccount.login}`);
+
+  const buyerToken = buyerAccount.token;
+  const sellerToken = sellerAccount.token;
 
   // Dispute id: use the most recent open dispute from the buyer's list.
   const listRes = await jsonFetch(WEB, '/api/v1/dispute', {token: buyerToken});
@@ -133,7 +181,22 @@ async function main() {
   const dispute = disputes
     .filter((d) => ['Open', 'UnderReview', 'Escalated'].includes(String(d.status || '')))
     .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))[0];
-  if (!dispute) throw new Error('no open dispute found for the buyer — run a mock flow first');
+  if (!dispute) {
+    // Unlike the other suites, this harness needs live fixture DATA, not just accounts: a funded
+    // escrow between the two parties with a dispute raised on it. Creating that means driving the
+    // whole trade first, so the precondition stays explicit instead of being faked here.
+    console.error(
+      '\nNo open dispute found for ' + buyerAccount.login + '.\n' +
+      'This harness verifies the app\'s dispute transport against a real dispute, so it needs a\n' +
+      'funded escrow between the two parties with a dispute raised on it. Create one (drive the\n' +
+      'trade in the app, or raise a dispute on an escrow from a prior run), then re-run.\n' +
+      'Pass E2E_BUYER_LOGIN / E2E_SELLER_LOGIN to point it at accounts that already have one.',
+    );
+    if (provisioned.length) {
+      await provision.deleteUsers({adminUrl: ADMIN, adminToken, users: provisioned, reason: 'qa-mobile-e2e no-fixture cleanup'});
+    }
+    process.exit(3);
+  }
   const DISPUTE_ID = dispute.id;
   console.log(`Dispute ${DISPUTE_ID} (status=${dispute.status})\nbuyer=${decodeSub(buyerToken)} seller=${decodeSub(sellerToken)}`);
 
@@ -226,6 +289,21 @@ async function main() {
     method: 'POST', token: buyerToken, body: {notes: 'second appeal must fail'},
   });
   check('second appeal rejected (one-time appeal enforced)', reAppeal.status !== 200, `status=${reAppeal.status}`);
+
+  // ── Cleanup: delete only what this run provisioned (the appeal leg dismissed the dispute,
+  //    so the escrow rows go with the accounts). ─────────────────────────────────────────
+  if (provisioned.length) {
+    try {
+      await provision.deleteUsers({
+        adminUrl: ADMIN,
+        adminToken,
+        users: provisioned,
+        reason: 'qa-mobile-e2e cleanup',
+      });
+    } catch (error) {
+      console.log(`  ⚠️  cleanup skipped: ${error.message}`);
+    }
+  }
 
   console.log(failures === 0 ? '\nALL CHECKS PASSED' : `\n${failures} CHECK(S) FAILED`);
   process.exit(failures === 0 ? 0 : 1);

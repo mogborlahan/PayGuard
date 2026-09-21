@@ -21,10 +21,16 @@
 // password is the random one logged once at AdminApi startup; the first run of this
 // script rotates it via the real change-password flow, so subsequent runs must pass
 // the ROTATED password (the script rotates to 'PayGuard_Admin_2026!' by default).
-// Requires: payguard-web + payguard-admin-api running (docker compose up) with the
-//           seeded users from scripts/seed-data-mock-comprehensive.sql in the DB.
+// Requires: payguard-web + payguard-admin-api running with mock providers (the docker
+//           compose stack), so the OTP code `111111` is accepted. The user under test is
+//           provisioned by this script through the real registration flow and deleted
+//           again at the end; no seeded accounts are needed. Set E2E_LOGIN when you want
+//           it to use an existing account instead (rate limits: Auth 10/min,
+//           AuthRegister 3/min — a cold provision can wait out a window).
 // Exit code 0 if all checks pass, 1 otherwise.
 // ============================================================================
+
+import { deleteUsers, installExitCleanup, provisionOrLogin } from './lib/e2e-provision.js';
 
 const WEB = process.env.WEB_URL || 'http://localhost:5001';
 const ADMIN = process.env.ADMIN_URL || 'http://localhost:5002';
@@ -37,10 +43,10 @@ const ADMIN_USER = {
   // random one logged once at AdminApi startup).
   password: process.env.ADMIN_PASSWORD || '',
 };
-const SEEDED_USER = {
-  login: process.env.E2E_LOGIN || 'alice@test.com',
-  password: process.env.E2E_PASSWORD || 'Test@123',
-  deviceId: process.env.E2E_DEVICE_ID || 'dev_ms6lfuo9_fctsvc',
+const E2E_ACCOUNT = {
+  envLogin: process.env.E2E_LOGIN,
+  envPassword: process.env.E2E_PASSWORD,
+  envDeviceId: process.env.E2E_DEVICE_ID,
 };
 
 let passed = 0;
@@ -68,6 +74,23 @@ async function postJson(url, body, token) {
   let data = null;
   try { data = await res.json(); } catch { /* non-JSON body */ }
   return { status: res.status, data };
+}
+
+/**
+ * The Auth limiter (10/min) is shared with provisioning, so the logins this suite makes
+ * right after provisioning can be rejected with 429. Wait the window out — a
+ * rate-limited run must not be reported as a product failure.
+ */
+async function authPost(url, body, token) {
+  let res = await postJson(url, body, token);
+  let attempt = 0;
+  while (res.status === 429 && attempt < 4) {
+    attempt += 1;
+    console.log(`  ⏳ ${url}: rate limited (429), waiting 65s [${attempt}/4]`);
+    await new Promise((resolve) => setTimeout(resolve, 65_000));
+    res = await postJson(url, body, token);
+  }
+  return res;
 }
 
 async function getJson(url, token) {
@@ -141,9 +164,23 @@ async function main() {
       JSON.stringify({ email: first.email, role: first.activeRole, status: first.status }));
   }
 
-  // ── 3. Create a fresh session via a real user login ───────────────────
-  const userLogin = await postJson(`${WEB_API}/auth/login`,
-    { login: SEEDED_USER.login, password: SEEDED_USER.password, deviceId: SEEDED_USER.deviceId });
+  // The admin token is already in hand; hand it to the exit hook so an aborting check
+  // still removes the account this run creates.
+  installExitCleanup({ adminUrl: ADMIN, adminToken });
+
+  // ── 3. Provision the user under test (registration flow + KYC) ────────
+  const account = await provisionOrLogin(1, {
+    baseUrl: WEB,
+    envLogin: E2E_ACCOUNT.envLogin,
+    envPassword: E2E_ACCOUNT.envPassword,
+    envDeviceId: E2E_ACCOUNT.envDeviceId,
+    prefix: 'e2e-sessions',
+  });
+  console.log(`  · account: ${account.login} (${account.provisioned ? 'provisioned' : 'existing'})`);
+
+  // ── 3b. Create a fresh session via a real user login ──────────────────
+  const userLogin = await authPost(`${WEB_API}/auth/login`,
+    { login: account.login, password: account.password, deviceId: account.deviceId });
   check('User login succeeds (creates an Active session)', userLogin.status === 200, `status ${userLogin.status}`);
   if (userLogin.status !== 200) process.exit(1);
   const userToken = userLogin.data.accessToken;
@@ -151,7 +188,7 @@ async function main() {
 
   // ── 4. Find that session in the admin list (email search) ─────────────
   const search = await getJson(
-    `${ADMIN_API}/sessions?search=${encodeURIComponent(SEEDED_USER.login)}`, adminToken);
+    `${ADMIN_API}/sessions?search=${encodeURIComponent(account.login)}`, adminToken);
   const activeSessions = (search.data?.items || [])
     .filter(s => s.userId === userId && s.status === 'Active');
   check('Admin finds the user\'s active session by email search', activeSessions.length >= 1,
@@ -176,8 +213,8 @@ async function main() {
     reRevoke.status === 400, `status ${reRevoke.status}`);
 
   // ── 8. User can log in again — revoke is surgical, not a ban ──────────
-  const reLogin = await postJson(`${WEB_API}/auth/login`,
-    { login: SEEDED_USER.login, password: SEEDED_USER.password, deviceId: SEEDED_USER.deviceId });
+  const reLogin = await authPost(`${WEB_API}/auth/login`,
+    { login: account.login, password: account.password, deviceId: account.deviceId });
   check('User can log in again after revoke', reLogin.status === 200, `status ${reLogin.status}`);
 
   // ── 9. decodeJwtRole on a live token ──────────────────────────────────
@@ -188,6 +225,20 @@ async function main() {
       role === 'Buyer', `got ${role}`);
   } else {
     check('decodeJwtRole reads the active_role claim (fresh login → Buyer)', false, 'no token');
+  }
+
+  // ── 10. Cleanup: delete only what this run provisioned ────────────────
+  if (account.provisioned && process.env.E2E_KEEP_USERS !== '1') {
+    try {
+      await deleteUsers({
+        adminUrl: ADMIN,
+        adminToken,
+        users: [account],
+        reason: 'e2e-sessions-test cleanup',
+      });
+    } catch (error) {
+      console.log(`  ⚠️  cleanup skipped: ${error.message}`);
+    }
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);

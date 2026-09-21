@@ -19,20 +19,26 @@
 //
 // Run:  node scripts/e2e-role-switch-test.js
 //       BASE_URL=http://localhost:5001 node scripts/e2e-role-switch-test.js
-// Requires: payguard-web running (docker compose up) with the seeded users
-//           from scripts/seed-data-mock-comprehensive.sql present in the DB.
+// Requires: payguard-web running with mock providers (the docker compose stack), so the
+//           OTP code `111111` is accepted. The dual-role user under test is provisioned by
+//           this script through the real registration flow (new accounts are assigned both
+//           Buyer and Seller) and deleted at the end. Set E2E_LOGIN to use an existing
+//           account instead.
 // Exit code 0 if all checks pass, 1 otherwise.
 // ============================================================================
 
+import { adminLogin, deleteUsers, installExitCleanup, provisionOrLogin } from './lib/e2e-provision.js';
+
 const BASE_URL = process.env.BASE_URL || 'http://localhost:5001';
 const API = `${BASE_URL}/api/v1`;
+const ADMIN_URL = process.env.ADMIN_URL || 'http://localhost:5002';
+const ADMIN_LOGIN = process.env.ADMIN_LOGIN || 'admin@payguard.com';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'PayGuard_Admin_2026!';
 
-// ── Seeded dual-role user (Buyer + Seller, password Test@123) ────────────
-// Device-bound account (login requires the registered device id).
-const SEEDED_USER = {
-  login: process.env.E2E_LOGIN || 'alice@test.com',
-  password: process.env.E2E_PASSWORD || 'Test@123',
-  deviceId: process.env.E2E_DEVICE_ID || 'dev_ms6lfuo9_fctsvc',
+const E2E_ACCOUNT = {
+  envLogin: process.env.E2E_LOGIN,
+  envPassword: process.env.E2E_PASSWORD,
+  envDeviceId: process.env.E2E_DEVICE_ID,
 };
 
 let passed = 0;
@@ -46,6 +52,24 @@ function check(name, condition, detail = '') {
     failed += 1;
     console.log(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`);
   }
+}
+
+/**
+ * The Auth limiter (10/min) is shared by provisioning and by every auth call these
+ * checks make, so a login/refresh/switch straight after provisioning is commonly
+ * rejected with 429. Wait the window out — a rate-limited suite must not report a
+ * product failure, and QueueLimit is 0 so the limiter will not queue for us.
+ */
+async function authReq(method, path, options = {}) {
+  let res = await req(method, path, options);
+  let attempt = 0;
+  while (res.status === 429 && attempt < 4) {
+    attempt += 1;
+    console.log(`  ⏳ ${path}: rate limited (429), waiting 65s [${attempt}/4]`);
+    await new Promise((resolve) => setTimeout(resolve, 65_000));
+    res = await req(method, path, options);
+  }
+  return res;
 }
 
 async function req(method, path, { token, body } = {}) {
@@ -84,14 +108,33 @@ function jwtRole(accessToken) {
 
 async function main() {
   console.log(`\n▶ Role-switch / refresh regression test — ${BASE_URL}`);
-  console.log(`  user: ${SEEDED_USER.login} (Buyer+Seller)`);
+
+  // Best-effort admin session before provisioning, so an aborting check can still remove
+  // the account through the audited delete endpoint.
+  let adminToken = null;
+  try {
+    adminToken = await adminLogin({ adminUrl: ADMIN_URL, login: ADMIN_LOGIN, password: ADMIN_PASSWORD });
+    installExitCleanup({ adminUrl: ADMIN_URL, adminToken });
+  } catch (error) {
+    console.log(`  ⚠️  admin API unavailable for cleanup: ${error.message}`);
+  }
+
+  // ── 0. Provision the dual-role account (registration assigns Buyer + Seller) ──
+  const account = await provisionOrLogin(1, {
+    baseUrl: BASE_URL,
+    envLogin: E2E_ACCOUNT.envLogin,
+    envPassword: E2E_ACCOUNT.envPassword,
+    envDeviceId: E2E_ACCOUNT.envDeviceId,
+    prefix: 'e2e-roleswitch',
+  });
+  console.log(`  user: ${account.login} (Buyer+Seller, ${account.provisioned ? 'provisioned' : 'existing'})`);
 
   // ── 1. Login → JWT role must be Buyer ─────────────────────────────────
-  const login = await req('POST', '/auth/login', {
+  const login = await authReq('POST', '/auth/login', {
     body: {
-      login: SEEDED_USER.login,
-      password: SEEDED_USER.password,
-      deviceId: SEEDED_USER.deviceId,
+      login: account.login,
+      password: account.password,
+      deviceId: account.deviceId,
     },
   });
   const loginToken = login.ok ? login.data?.accessToken : null;
@@ -140,7 +183,7 @@ async function main() {
   // ── 5a. Plain-login refresh KEEPS Buyer (default-view preservation) ──
   // Runs BEFORE switch-role: the switch revokes the login session (1-active-
   // session concurrency limit), so the login refresh token is dead afterwards.
-  const refreshAfterLogin = await req('POST', '/auth/refresh', {
+  const refreshAfterLogin = await authReq('POST', '/auth/refresh', {
     body: { refreshToken: login.data?.refreshToken },
   });
   const refreshedLoginRole = refreshAfterLogin.ok
@@ -157,7 +200,7 @@ async function main() {
   // loginToken's jti is no longer linked — the session's CurrentJti is now the
   // refreshed token's jti and the old jti reverse index was dropped on rotation).
   const refreshedToken = refreshAfterLogin.ok ? refreshAfterLogin.data?.accessToken : loginToken;
-  const switched = await req('POST', '/auth/switch-role', {
+  const switched = await authReq('POST', '/auth/switch-role', {
     token: refreshedToken,
     body: { role: 'Seller' },
   });
@@ -190,7 +233,7 @@ async function main() {
 
   // ── 5. THE regression: refresh must KEEP Seller ──────────────────────
   // (backend mints from session.ActiveRole, not roles.FirstOrDefault())
-  const refreshAfterSwitch = await req('POST', '/auth/refresh', {
+  const refreshAfterSwitch = await authReq('POST', '/auth/refresh', {
     body: { refreshToken: switched.data?.refreshToken },
   });
   const refreshedSellerToken = refreshAfterSwitch.ok
@@ -233,10 +276,25 @@ async function main() {
   // ── 8. Tidy: revoke all sessions so the account isn't left in Seller mode ──
   // (logout-all needs an auth'd token; the refreshed Seller token is still valid.)
   if (refreshedSellerToken) {
-    const revoke = await req('POST', '/auth/logout-all', {
+    const revoke = await authReq('POST', '/auth/logout-all', {
       token: refreshedSellerToken,
     });
     check('Revokes all sessions on exit (test tidiness)', revoke.ok, revoke.raw.slice(0, 100));
+  }
+
+  // ── 9. Delete the provisioned account (audited admin endpoint) ────────
+  if (account.provisioned && process.env.E2E_KEEP_USERS !== '1') {
+    try {
+      adminToken = adminToken ?? await adminLogin({ adminUrl: ADMIN_URL, login: ADMIN_LOGIN, password: ADMIN_PASSWORD });
+      await deleteUsers({
+        adminUrl: ADMIN_URL,
+        adminToken,
+        users: [account],
+        reason: 'e2e-role-switch-test cleanup',
+      });
+    } catch (error) {
+      console.log(`  ⚠️  cleanup skipped: ${error.message}`);
+    }
   }
 
   console.log(`\n  ${passed} passed, ${failed} failed\n`);

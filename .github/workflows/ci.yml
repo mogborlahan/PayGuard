@@ -193,12 +193,16 @@ jobs:
           ConnectionStrings__Redis: localhost:6379,abortConnect=False
 
   # ──────────────────────────────────────────────────
-  # PAYMENT-LINK FLOW E2E — live backend + seeded DB
-  # Boots a real PayGuard.Web against Postgres/Redis/RabbitMQ,
-  # seeds KYC-verified mock users, and runs the full buyer↔seller
-  # payment-link flow (scripts/e2e-payment-link-flow-test.js):
-  # verify link → decline (seller sees Cancelled) → redeem →
-  # pay (mock adapter auto-succeeds) → Funded for both parties.
+  # PAYMENT-LINK FLOW E2E — live backend against Postgres/Redis/RabbitMQ
+  # Boots a real PayGuard.Web and runs the full buyer↔seller payment-link flow
+  # (scripts/e2e-payment-link-flow-test.js): verify link → decline (seller sees
+  # Cancelled) → redeem → pay (mock adapter auto-succeeds) → Funded for both
+  # parties.
+  #
+  # The script provisions its own KYC-verified parties through the registration
+  # flow and deletes them at the end. It used to log in as alice@test.com and
+  # friends, which no seeding step ever created — that is why this job could not
+  # pass. The SQL step below now only seeds mock-mode system configuration.
   # Runs on every PR and push to main/develop.
   # ──────────────────────────────────────────────────
   payment-link-e2e:
@@ -291,7 +295,11 @@ jobs:
       # Seed must run AFTER the app bootstraps the schema (first startup) and BEFORE the E2E.
       # Wait for the payments.payment_links table to exist so we never race the
       # synchronous schema bootstrap in Program.cs.
-      - name: Seed mock data (KYC-verified users + device bindings)
+      #
+      # This step writes mock-mode system configurations only. It does not create users: the file
+      # is a reference for the mock *profiles* (names, NINs, BVNs) that MockProfiles.cs
+      # synthesises on demand, and the E2E provisions its own accounts.
+      - name: Seed mock-mode system configurations
         run: |
           for i in $(seq 1 30); do
             if docker run --rm --network host -e PGPASSWORD=payguard_ci \
@@ -338,7 +346,7 @@ jobs:
           echo ""
           echo "  1. Follow docs/operations/PAYGARD_SETUP_AND_OPS.md QA Test Plan checklist"
           echo "  2. Verify React Native app builds (run-android / run-ios)"
-          echo "  3. Run E2E smoke test:  k6 run scripts/e2e-smoke-test.js"
+          echo "  3. Run E2E smoke test:  ADMIN_PASSWORD=PayGuard_Admin_2026! bash scripts/e2e-smoke-test.sh"
           echo "  4. Run mobile flow test: k6 run scripts/e2e-mobile-flow-test.js"
           echo "  5. Payment-link flow E2E (automated in CI: payment-link-e2e job)"
           echo "  6. Verify SignalR real-time updates"

@@ -13,16 +13,24 @@
 -- ============================================================================
 -- 1. MOCK USERS w/ Identifiable Names
 -- ============================================================================
--- These users are created via the API or admin panel. The table below shows
--- the credentials needed for each mock profile.
+-- IMPORTANT: this file does NOT create users. It reads like a seed, but the only statements it
+-- executes are the `mock.*` config rows at the bottom; everything else is reference material.
+-- Nothing in the repo, CI or the compose stack creates accounts named alice@test.com or
+-- bob@test.com — the E2E suites that used to log in as them failed at their first login because
+-- of it. They now provision their own users with scripts/lib/e2e-provision.js.
 --
--- ┌─────┬──────────────────────────────────────┬──────────┬──────────────┬──────────────┬──────────────┬──────────────────────────────┐
--- │ #   │ Email                                │ Password │ NIN          │ BVN          │ Phone        │ Name / Role                  │
--- ├─────┼──────────────────────────────────────┼──────────┼──────────────┼──────────────┼──────────────┼──────────────────────────────┤
--- │ 1   │ alice@test.com                       │ Test@123 │ 91234567891  │ 22123456781  │ 09012345671  │ Alice Adebayo (Demo Buyer)    │
--- │ 2   │ bob@test.com                         │ Test@123 │ 91234567892  │ 22123456782  │ 09012345672  │ Bob Okafor (Demo Seller)      │
--- │ 3   │ charlie@test.com                     │ Test@123 │ 91234567893  │ 22123456783  │ 09012345673  │ Charlie Eze (Demo Buyer/Seller) │
--- │ 4   │ diana@test.com                       │ Test@123 │ 91234567894  │ 22123456784  │ 09012345674  │ Diana Yusuf (Demo Seller)     │
+-- The profiles the mock providers actually resolve are in
+-- src/PayGuard.Shared/MockData/MockProfiles.cs, selected by the LAST DIGIT of the identifier
+-- presented (0/5 → profile 1, 1/6 → profile 2, …). Password for all: Test@123!Abc (12 chars,
+-- since Identity rejects anything shorter).
+--
+-- ┌─────┬──────────────────────────────────────┬──────────────┬──────────────┬───────────────┬──────────────┬──────────────────────────────┐
+-- │ #   │ Email                                │ Password     │ NIN          │ BVN           │ Phone        │ Name                          │
+-- ├─────┼──────────────────────────────────────┼──────────────┼──────────────┼───────────────┼──────────────┼──────────────────────────────┤
+-- │ 1   │ adebayo.okafor@test.com              │ Test@123!Abc │ 12345678910  │ 22345678910   │ 08011111111  │ Adebayo Okafor                │
+-- │ 2   │ chiamaka.eze@test.com                │ Test@123!Abc │ 12345678921  │ 22345678921   │ 08022222222  │ Chiamaka Eze                  │
+-- │ 3   │ emeka.okonkwo@test.com               │ Test@123!Abc │ 12345678932  │ 22345678932   │ 08033333333  │ Emeka Okonkwo                 │
+-- │ 4   │ funmilayo.balogun@test.com           │ Test@123!Abc │ 12345678943  │ 22345678943   │ 08044444444  │ Funmilayo Balogun             │
 -- │ 5   │ eve@test.com                         │ Test@123 │ 91234567895  │ 22123456785  │ 09012345675  │ Eve Nwachukwu (Demo Buyer)    │
 -- └─────┴──────────────────────────────────────┴──────────┴──────────────┴──────────────┴──────────────┴──────────────────────────────┘
 
@@ -114,43 +122,29 @@
 -- 7. SAMPLE ESCROW FLOW (end-to-end walkthrough)
 -- ============================================================================
 --
--- STEP 1: Register Alice as a buyer
---   POST /api/auth/register
---   {"email":"alice@test.com","password":"Test@123","firstName":"Alice (Demo Buyer)","lastName":"Adebayo"}
+-- The step-by-step walkthrough that used to live here was removed: it had drifted
+-- out of contract and would have misled anyone following it.
 --
--- STEP 2: Login as Alice
---   POST /api/auth/login
---   {"login":"alice@test.com","password":"Test@123"}
+-- It was stale on four axes, none of them cosmetic:
+--   * registration was single-step {email, password, ...}; the API now requires an
+--     11-digit NIN plus line-by-line contract acceptance, and returns a
+--     registrationToken the client exchanges at /auth/setup-credentials
+--   * login is {login, password}, not {email, password}
+--   * it used 8-character passwords; Identity enforces 12
+--   * every wallet/delivery/transaction path it listed has moved under /api/v1/*
 --
--- STEP 3: Complete KYC (all auto-verify in mock mode)
---   POST /api/kyc/verify-nin  {"nin":"91234567891"}
---   POST /api/kyc/face-match  {"imageUrl":"https://mock-storage.com/selfie.jpg"}
---   POST /api/kyc/verify-bvn  {"bvn":"22123456781"}
+-- Run the maintained harnesses instead — they provision their own users from the
+-- live contract, so they cannot drift the way this walkthrough did:
 --
--- STEP 4: Add payout bank account
---   POST /api/wallet/bank
---   {"bankCode":"058","accountNumber":"0123456789","bankName":"GTBank"}
+--   node scripts/e2e-payment-link-flow-test.js   # full escrow money path
+--   node scripts/mobile-delegation-e2e.cjs       # register → OTP → KYC → delegation
+--   bash scripts/e2e-smoke-test.sh               # endpoint smoke pass
 --
--- STEP 5: Register Bob as a seller (repeat steps 1-4 with Bob's credentials)
---   bob@test.com / Test@123 / NIN:91234567892 / BVN:22123456782
---   Bank: Access Bank (044) / Account: 1122334455
+-- See docs/operations/PAYGUARD_MASTER_REFERENCE.md for the test matrix.
 --
--- STEP 6: Bob creates a payment link
---   POST /api/payment-links/create
---   {"title":"iPhone 14 Pro Max","description":"Brand new iPhone 14 Pro Max, 256GB, Deep Purple",
---    "unitPrice":950000,"currency":"NGN","quantity":1}
---
--- STEP 7: Alice (buyer) opens the payment link and funds the escrow
---   GET /api/payment-links/{token}
---   → Mock mode auto-approves payment
---
--- STEP 8: Bob dispatches the item via mock rider
---   POST /api/delivery/{transactionId}/dispatch
---   {"riderName":"Emeka Nwosu (Mock Rider)","riderPhone":"08051234569","dispatchType":"InformalRider"}
---
--- STEP 9: Alice confirms delivery
---   POST /api/transactions/{transactionId}/confirm-delivery
---   → Funds released to Bob
+-- Accounts: nothing creates alice@test.com / bob@test.com — the tables above name
+-- the mock *profiles* (names, phones, NINs, BVNs) that MockProfiles.cs synthesises
+-- on demand for whatever identifier you supply.
 --
 -- ============================================================================
 -- VERIFICATION

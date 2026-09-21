@@ -1,6 +1,17 @@
 -- ============================================================================
 -- PayGuard — Mock Test User Seed Data
 -- ============================================================================
+-- ⚠️  LEGACY / NOT REFERENCED. Nothing in the repo, CI or the compose stack runs this file,
+--     and it has drifted from the product:
+--       · it inserts a password hash for the 8-character "Test@123", which the Identity policy
+--         (Password.RequiredLength = 12) will not set through any API — the hash only works
+--         because hashing pre-dates the policy, so these are accounts with a sub-policy password
+--       · OTPs are the 4-digit "1111"; VerifyEmailRequest/VerifyPhoneRequest require exactly 6
+--       · it inserts identity rows directly, bypassing the registration, consent and KYC flows
+--     Prefer the mock flow (POST /api/mock/flow) or provision users through the API — see
+--     scripts/lib/e2e-provision.js, which the maintained E2E suites use. Kept only for
+--     reference; do not run it against a shared database.
+-- ============================================================================
 -- This script inserts 5 pre-registered mock users for end-to-end testing.
 -- Each user has:
 --   - A verified NIN and BVN (matching the PremblyIdentityAdapter mock profiles)

@@ -3,8 +3,8 @@
 // Exercises the exact API sequence the mobile app drives for the payment-link
 // flow, end-to-end against a running backend:
 //
-//   1. Login as seeded KYC-verified buyer + seller (alice@test.com / bob@test.com)
-//   2. Fetch profiles → EscrowIds (already minted — both users KYC Verified)
+//   1. Provision (or log in as) 2 KYC-verified buyers + 1 seller
+//   2. Fetch profiles → EscrowIds (minted by the KYC step during provisioning)
 //   3. Seller (switched to Seller role) creates TWO payment links locked to buyer
 //   4. Buyer verifies link A (item info + seller profile enrichment)
 //   5. Buyer declines link A -> seller's link list shows Cancelled
@@ -14,14 +14,31 @@
 //
 // Run:  node scripts/e2e-payment-link-flow-test.js
 //       BASE_URL=http://localhost:5001 node scripts/e2e-payment-link-flow-test.js
-// Requires: payguard-web running (docker compose up) with the seeded users
-//           from scripts/seed-data-mock-comprehensive.sql present in the DB.
+// Requires: payguard-web running with mock providers (the docker compose stack,
+//           or the CI job), so the OTP code `111111` and the payment adapter's
+//           auto-success are available. The users are created by this script.
+//
+// The suite provisions its own users through the real registration flow instead of
+// logging in as pre-seeded demo accounts, because no seeding step ever created those
+// accounts (seed-data-mock-comprehensive.sql inserts config rows, not users) — which is
+// why this job could not pass. Pre-existing accounts can still be used by setting
+// BUYER_A_LOGIN / BUYER_B_LOGIN / SELLER_LOGIN (+ _PASSWORD / _DEVICE_ID).
+// E2E_KEEP_USERS=1 keeps provisioned users behind for inspection.
 // Exit code 0 if all checks pass, 1 otherwise.
 // ============================================================================
 
 import { execSync } from 'node:child_process';
+import {
+  adminLogin,
+  deleteUsers,
+  installExitCleanup,
+  provisionOrLogin,
+} from './lib/e2e-provision.js';
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:5001';
+const ADMIN_URL = process.env.ADMIN_URL || 'http://localhost:5002';
+const ADMIN_LOGIN = process.env.ADMIN_LOGIN || 'admin@payguard.com';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'PayGuard_Admin_2026!';
 const API = `${BASE_URL}/api/v1`;
 // VersionPrefixConvention in Program.cs prepends v1/ to all api/ routes,
 // so PaymentsController with [Route("api/[controller]")] becomes
@@ -51,29 +68,36 @@ function cleanupPriorE2ELinks() {
   } catch {
     return false;
   }
-}
-
-// ── Seeded users (seed-data-mock-comprehensive.sql, password Test@123) ────
-// Both are KYC Verified with EscrowIds minted. DeviceIds come from the DB
-// (accounts are device-bound; login requires the registered device).
+}// ── The three accounts this flow needs ───────────────────────────────────
+// Accounts are device-bound, so the deviceId used to register must be the one used to
+// log in. Nothing is seeded: each is provisioned through the registration flow unless
+// the matching *_LOGIN env var supplies an existing account.
 // NOTE: payment-link tokens are HMACs over buyerId:sellerId (deterministic) with a
 // UNIQUE DB index on Token — so only ONE link may exist per buyer+seller pair.
-// The E2E therefore uses TWO buyers: alice (verifies + declines link A) and
-// charlie (redeems + pays link B). Seller is bob.
-const SEEDED_BUYER_A = {
-  login: process.env.BUYER_A_LOGIN || 'alice@test.com',
-  password: process.env.BUYER_A_PASSWORD || 'Test@123',
-  deviceId: process.env.BUYER_A_DEVICE_ID || 'dev_ms6lfuo9_fctsvc',
-};
-const SEEDED_BUYER_B = {
-  login: process.env.BUYER_B_LOGIN || 'charlie@test.com',
-  password: process.env.BUYER_B_PASSWORD || 'Test@123',
-  deviceId: process.env.BUYER_B_DEVICE_ID || 'd_msaw3g5d_ih89z7vbgt70',
-};
-const SEEDED_SELLER = {
-  login: process.env.SELLER_LOGIN || 'bob@test.com',
-  password: process.env.SELLER_PASSWORD || 'Test@123',
-  deviceId: process.env.SELLER_DEVICE_ID || 'dev_mrqyyh29_9qm6ag',
+// That is why the flow uses TWO buyers: buyer A verifies then declines link A, buyer B
+// redeems and pays link B. Seller is the third account.
+const ACCOUNTS = {
+  buyerA: {
+    tag: 1,
+    prefix: 'e2e-buyer-a',
+    envLogin: process.env.BUYER_A_LOGIN,
+    envPassword: process.env.BUYER_A_PASSWORD,
+    envDeviceId: process.env.BUYER_A_DEVICE_ID,
+  },
+  buyerB: {
+    tag: 2,
+    prefix: 'e2e-buyer-b',
+    envLogin: process.env.BUYER_B_LOGIN,
+    envPassword: process.env.BUYER_B_PASSWORD,
+    envDeviceId: process.env.BUYER_B_DEVICE_ID,
+  },
+  seller: {
+    tag: 3,
+    prefix: 'e2e-seller',
+    envLogin: process.env.SELLER_LOGIN,
+    envPassword: process.env.SELLER_PASSWORD,
+    envDeviceId: process.env.SELLER_DEVICE_ID,
+  },
 };
 
 const RUN_ID = Date.now();
@@ -149,43 +173,49 @@ async function main() {
   const cleaned = cleanupPriorE2ELinks();
   if (cleaned) console.log('  🧹 Removed prior E2E payment links (frees deterministic token slots)');
 
-  // ── 1. Login as seeded users ───────────────────────────────────────────
-  console.log('\n[1] Login as seeded users (2 buyers + seller)...');
-  let buyerAToken, buyerBToken, sellerToken0;
+  // ── 1. Provision (or log in as) 2 buyers + seller ──────────────────────
+  const provisioned = [];
+  // Best-effort admin session BEFORE provisioning: if a check aborts the run, the exit
+  // hook needs these credentials to remove the accounts it created.
+  let adminToken = null;
   try {
-    const buyerALogin = await req('POST', '/auth/login', {
-      body: { login: SEEDED_BUYER_A.login, password: SEEDED_BUYER_A.password, deviceId: SEEDED_BUYER_A.deviceId },
-    });
-    const buyerBLogin = await req('POST', '/auth/login', {
-      body: { login: SEEDED_BUYER_B.login, password: SEEDED_BUYER_B.password, deviceId: SEEDED_BUYER_B.deviceId },
-    });
-    const sellerLogin = await req('POST', '/auth/login', {
-      body: { login: SEEDED_SELLER.login, password: SEEDED_SELLER.password, deviceId: SEEDED_SELLER.deviceId },
-    });
-    buyerAToken = buyerALogin.ok ? buyerALogin.data.accessToken : null;
-    buyerBToken = buyerBLogin.ok ? buyerBLogin.data.accessToken : null;
-    sellerToken0 = sellerLogin.ok ? sellerLogin.data.accessToken : null;
-    check('Buyer A login (alice@test.com)', !!buyerAToken, buyerALogin.raw.slice(0, 150));
-    check('Buyer B login (charlie@test.com)', !!buyerBToken, buyerBLogin.raw.slice(0, 150));
-    check('Seller login (bob@test.com)', !!sellerToken0, sellerLogin.raw.slice(0, 150));
+    adminToken = await adminLogin({ adminUrl: ADMIN_URL, login: ADMIN_LOGIN, password: ADMIN_PASSWORD });
+    installExitCleanup({ adminUrl: ADMIN_URL, adminToken });
+  } catch (error) {
+    console.log(`  ⚠️  admin API unavailable for cleanup: ${error.message}`);
+  }
+  let buyerAToken, buyerBToken, sellerToken0;
+  let buyerAEscrowId, buyerBEscrowId, sellerEscrowId;
+  let buyerBLogin;
+  try {
+    console.log('\n[1] Provision accounts (register → OTP → credentials → KYC)...');
+    for (const [name, spec] of Object.entries(ACCOUNTS)) {
+      const account = await provisionOrLogin(spec.tag, {
+        baseUrl: BASE_URL,
+        envLogin: spec.envLogin,
+        envPassword: spec.envPassword,
+        envDeviceId: spec.envDeviceId,
+        prefix: spec.prefix,
+      });
+      const how = account.provisioned ? 'provisioned' : 'existing account';
+      console.log(`  · ${name}: ${account.login} (${how})`);
+      if (account.provisioned) provisioned.push(account);
+      if (name === 'buyerA') { buyerAToken = account.token; buyerAEscrowId = account.escrowId; }
+      if (name === 'buyerB') { buyerBToken = account.token; buyerBEscrowId = account.escrowId; buyerBLogin = account.login; }
+      if (name === 'seller') { sellerToken0 = account.token; sellerEscrowId = account.escrowId; }
+    }
   } catch (e) {
-    check('Login users', false, e.message);
+    check('Provision users', false, e.message);
     process.exit(1);
   }
 
-  // ── 2. Fetch profiles → EscrowIds ──────────────────────────────────────
-  console.log('\n[2] Fetch profiles → EscrowIds...');
-  const buyerAProfile = await req('GET', '/auth/profile', { token: buyerAToken });
-  const buyerBProfile = await req('GET', '/auth/profile', { token: buyerBToken });
-  const sellerProfile = await req('GET', '/auth/profile', { token: sellerToken0 });
-  const buyerAEscrowId = buyerAProfile.data?.escrowId || buyerAProfile.data?.buyerEscrowId;
-  const buyerBEscrowId = buyerBProfile.data?.escrowId || buyerBProfile.data?.buyerEscrowId;
-  const sellerEscrowId = sellerProfile.data?.escrowId;
+  // ── 2. EscrowIds (minted by the KYC step of provisioning) ──────────────
+  console.log('\n[2] EscrowIds (minted by KYC)...');
   check('Buyer A has EscrowId (KYC Verified)', !!buyerAEscrowId, `escrowId=${buyerAEscrowId}`);
   check('Buyer B has EscrowId (KYC Verified)', !!buyerBEscrowId, `escrowId=${buyerBEscrowId}`);
   check('Seller has EscrowId (KYC Verified)', !!sellerEscrowId, `escrowId=${sellerEscrowId}`);
   if (!buyerAEscrowId || !buyerBEscrowId || !sellerEscrowId) {
-    console.log('\nSeeded users missing EscrowIds — re-run seed-data-mock-comprehensive.sql.');
+    console.log('\nA provisioned account has no EscrowId — the KYC step did not mint one.');
     process.exit(1);
   }
 
@@ -265,7 +295,7 @@ async function main() {
   console.log('\n[8] Buyer B pays (initialize + verify)...');
   const init = await req('POST', '/payments/initialize', {
     token: buyerBToken,
-    body: { transactionId, amount: escrowAmount, currency, email: SEEDED_BUYER_B.login },
+    body: { transactionId, amount: escrowAmount, currency, email: buyerBLogin },
   });
   check('Initialize payment returns reference', init.ok && !!init.data?.paystackReference, init.raw.slice(0, 200));
   const reference = init.data?.paystackReference;
@@ -305,6 +335,27 @@ async function main() {
   const sellerHas = (sellerTxns.data || []).some((t) => t.id === transactionId);
   check('Buyer transactions list contains txn', buyerTxns.ok && buyerHas, buyerTxns.raw.slice(0, 120));
   check('Seller transactions list contains txn', sellerTxns.ok && sellerHas, sellerTxns.raw.slice(0, 120));
+
+  // ── 11. Cleanup: delete only what this run provisioned ─────────────────
+  if (provisioned.length) {
+    console.log('\n[11] Cleanup provisioned accounts...');
+    if (process.env.E2E_KEEP_USERS === '1') {
+      console.log('  E2E_KEEP_USERS=1 — leaving provisioned accounts in place');
+    } else {
+      try {
+        adminToken = adminToken ?? await adminLogin({ adminUrl: ADMIN_URL, login: ADMIN_LOGIN, password: ADMIN_PASSWORD });
+        await deleteUsers({
+          adminUrl: ADMIN_URL,
+          adminToken,
+          users: provisioned,
+          reason: 'e2e-payment-link-flow-test cleanup',
+        });
+      } catch (error) {
+        // Cleanup is best-effort: an unreachable admin API must not fail a flow that passed.
+        console.log(`  ⚠️  cleanup skipped: ${error.message}`);
+      }
+    }
+  }
 
   // ── Summary ────────────────────────────────────────────────────────────
   console.log('\n============================================');
