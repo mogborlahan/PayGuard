@@ -271,8 +271,8 @@ public class IvrWebhookControllerTests
         Assert.Equal("api/delivery", IvrWebhookRoute.ControllerTemplate);
         Assert.Equal("ivr-webhook", IvrWebhookRoute.ActionTemplate);
         Assert.Equal(
-            $"/{IvrWebhookRoute.ControllerTemplate}/{IvrWebhookRoute.ActionTemplate}",
-            DeliveryService.IvrWebhookPath);
+            DeliveryService.IvrWebhookPath,
+            $"/{IvrWebhookRoute.ControllerTemplate}/{IvrWebhookRoute.ActionTemplate}");
     }
 }
 
