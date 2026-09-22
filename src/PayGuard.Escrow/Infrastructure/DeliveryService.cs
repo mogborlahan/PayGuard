@@ -32,6 +32,7 @@ public class DeliveryService
     private readonly IIvrGateway _ivrGateway;
     private readonly IvrRateLimiter _rateLimiter;
     private readonly IvrRecordingService _recordingService;
+    private readonly string _ivrWebhookUrl;
     private readonly bool _useFixedTestCodes;
     private readonly ILogger<DeliveryService> _logger;
 
@@ -63,6 +64,15 @@ public class DeliveryService
         // predictable delivery codes — the flag is enabled only in Development.
         _useFixedTestCodes = string.Equals(
             configuration["Delivery:UseFixedTestCodes"], "true", StringComparison.OrdinalIgnoreCase);
+
+        // Twilio and Africa's Talking both require an ABSOLUTE callBackUrl — a relative path is
+        // rejected (Twilio) or silently unusable, so a real provider deployment must set
+        // Ivr:PublicBaseUrl. It stays relative when unset so the mock/lab gateways, which never
+        // dial out, keep their current behaviour.
+        var publicBaseUrl = configuration["Ivr:PublicBaseUrl"]?.TrimEnd('/');
+        _ivrWebhookUrl = string.IsNullOrWhiteSpace(publicBaseUrl)
+            ? IvrWebhookPath
+            : $"{publicBaseUrl}{IvrWebhookPath}";
         _logger = logger;
     }
 
@@ -309,7 +319,7 @@ public class DeliveryService
         try
         {
             // Record the call via IVR gateway
-            var callbackUrl = $"/api/delivery/ivr-webhook";
+            var callbackUrl = _ivrWebhookUrl;
             var callResult = await _ivrGateway.PlaceOutboundCallAsync(
                 record.RiderOrBusPhone,
                 fromDisplayNumber: "+2348000000000",
@@ -460,7 +470,7 @@ public class DeliveryService
         try
         {
             // Outbound call to the rider that announces the buyer's delivery code.
-            var callbackUrl = "/api/delivery/ivr-webhook";
+            var callbackUrl = _ivrWebhookUrl;
             var callResult = await _ivrGateway.PlaceOutboundCallAsync(
                 record.RiderOrBusPhone,
                 fromDisplayNumber: "+2348000000000",
@@ -550,7 +560,7 @@ public class DeliveryService
         try
         {
             // Re-place the outbound call announcing the buyer's delivery code to the rider.
-            var callbackUrl = "/api/delivery/ivr-webhook";
+            var callbackUrl = _ivrWebhookUrl;
             var callResult = await _ivrGateway.PlaceOutboundCallAsync(
                 record.RiderOrBusPhone,
                 fromDisplayNumber: "+2348000000000",
@@ -1060,6 +1070,19 @@ public class DeliveryService
     // ── IVR Webhook Handler ──────────────────────────────────────────
 
     /// <summary>
+    /// Prefix of the failure returned when a callback arrives for a call SID this system does not
+    /// know. Shared so the webhook endpoint can acknowledge such callbacks (200) instead of
+    /// returning an error the provider would retry forever.
+    /// </summary>
+    public const string UnknownCallSidError = "No delivery record found for call SID";
+
+    /// <summary>
+    /// Path of the IVR webhook endpoint. Kept unversioned and stable because it is configured in
+    /// external telephony providers; see <c>IvrWebhookController</c>.
+    /// </summary>
+    public const string IvrWebhookPath = "/api/delivery/ivr-webhook";
+
+    /// <summary>
     /// Processes a webhook callback from the telephony provider (Africa's Talking / Twilio).
     /// When a call completes, the provider sends a webhook with the recording URL.
     /// This method downloads the recording, stores it in MinIO, and updates the
@@ -1094,7 +1117,7 @@ public class DeliveryService
             // Find the delivery record by call SID
             var record = await _repository.GetDeliveryByCallSidAsync(callSid);
             if (record is null)
-                return Result.Failure($"No delivery record found for call SID: {callSid}");
+                return Result.Failure($"{UnknownCallSidError}: {callSid}");
 
             // Determine which leg this call belongs to
             var leg = callSid == record.DispatchCallSid ? "dispatch" : "delivery";

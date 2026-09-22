@@ -32,6 +32,7 @@ public class VersionPrefixConvention : IControllerModelConvention
     private static readonly HashSet<string> ExcludedControllers =
     [
         "PaystackWebhook",  // URL configured in Paystack dashboard — changing it breaks webhooks
+        "IvrWebhook",       // URL handed to Twilio/Africa's Talking as callBackUrl — see DeliveryService
         "Health",           // Used by monitoring/uptime infrastructure
     ];
 

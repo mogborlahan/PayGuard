@@ -37,7 +37,11 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
             config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Paystack:SecretKey"] = "test_secret_key_paystack_hmac_2024",
-                ["Paystack:PublicKey"] = "test_public_key"
+                ["Paystack:PublicKey"] = "test_public_key",
+                // The IVR webhook fails closed without a configured secret (an unsigned callback
+                // could mark a delivery confirmed), so the harness supplies one to exercise the
+                // authenticated path.
+                ["Ivr:WebhookSecret"] = "test_ivr_webhook_secret_2026"
             });
         });
 
