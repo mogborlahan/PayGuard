@@ -510,6 +510,14 @@ Node 22.
 > `--health-cmd` creates the container where the unquoted form exits 125 with the CI's exact error,
 > and an image built with the entrypoint at 0644 fails with the CI's exact message while 0755 runs
 > it.
+>
+> **Runner-verified (Sept 22):** with the fixes pushed, 8 of 9 CI jobs pass — including
+> `mobile-client`, which surfaced one more latent break on its first real run: `react-native` had
+> been bumped to 0.86.3 without regenerating `package-lock.json`, so `npm ci` failed with ERESOLVE
+> (the lock's jest-preset 0.86.2 cannot satisfy 0.86.3's exact peer requirement). Fixed by pinning
+> `@react-native/jest-preset@0.86.3` and regenerating the lock (submodule `cc818f5`). The only red
+> job is `deploy-production`, whose fail-closed credential gate correctly refuses to deploy while
+> the `production` environment secrets are unset — it turns green at production cutover.
 
 Load profiles run under k6 for the places where latency matters:
 

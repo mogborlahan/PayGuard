@@ -447,9 +447,25 @@ defect rather than accompanying it.
 | Leak regression test, `Fixture_Drops…` | passes; with the old guard restored it fails and leaks a database (mutation-checked) |
 | `--health-cmd` quoting | reproduced the CI error unquoted; quoted form creates the container |
 | entrypoint exec bit, 0644 vs 0755 (Linux container) | 0644 → the CI's exact `permission denied`; 0755 → the wrapper runs |
+| **GitHub runners, after the fixes** (`e92390f`) | **8 of 9 CI jobs green** — `api-path-contract`, `mobile-client`, `admin-web-build`, `user-build-test`, `admin-build-test`, `payment-link-e2e`, `endpoint-smoke-e2e`, `qa-validation-gate` all pass; the first time any backend job has ever reached a test in CI |
+| Asterisk Lab Smoke on the runners | **green** (the exec-bit fix) |
+
+Two follow-on findings from the runner verification itself, both fixed in the same pass:
+
+- **The first `mobile-client` run died at `npm ci` with ERESOLVE**: commit `ea6fd18` had bumped
+  `react-native` 0.86.2 → 0.86.3 in `package.json` without regenerating `package-lock.json`, and
+  the lock's `@react-native/jest-preset@0.86.2` (react-native's optional peer) cannot satisfy
+  0.86.3's exact-peer requirement. Fixed in the submodule (`cc818f5`) by pinning the preset as an
+  explicit devDependency and regenerating the lock; the job then passed on the runners. This is
+  exactly the class of break the new job exists to catch — nothing local had noticed because
+  `node_modules` predates the bump.
+- **`deploy-production` is the one red job, and it is red by design.** The fail-closed credential
+  gate refuses to deploy while the `production` environment secrets are unset (all eight map to
+  empty), which is the correct state for a project that has not cut over: better a blocked deploy
+  than live traffic on placeholder credentials. It turns green when production secrets are added —
+  listed in the `deploy-production` job and validated by `scripts/validate-production-config.py`.
 
 Carried forward unchanged: production cutover still requires
 `scripts/validate-production-readiness.sh` against the real environment, telephony credentials are
-still required in the prod `.env`, and G8b role swap is a per-environment ops step. New open item:
-**`MOBILE_SUBMODULE_TOKEN` must be added as a repository secret**, or `api-path-contract` and
-`mobile-client` stay red on purpose (they fail with the instruction rather than passing vacuously).
+still required in the prod `.env`, and G8b role swap is a per-environment ops step.
+`MOBILE_SUBMODULE_TOKEN` is now set (Sept 22) and the client jobs run green with it.
