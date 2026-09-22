@@ -93,11 +93,21 @@ public class AdapterConfigurationProvider
 
     /// <summary>
     /// Gets a string configuration value.
+    ///
+    /// An absent key and an empty value are treated identically: both fall back to
+    /// <paramref name="defaultValue"/>. This matters because absent keys are cached as
+    /// <see cref="string.Empty"/> (see <see cref="GetConfigAsync"/>), so a caller relying on
+    /// a default used to get it only on the FIRST read in each cache window — every read
+    /// inside the 30s TTL saw the cached empty string instead. That is exactly how
+    /// <c>payment.active_provider</c> resolved to the registered default on one request and to
+    /// <c>""</c> on the next, making the adapter selector throw
+    /// "Provider '' is not registered for prefix 'payment'" — surfaced by the exception
+    /// middleware as an opaque 409 CONFLICT on /payments/verify.
     /// </summary>
     public async Task<string?> GetStringAsync(string key, string? defaultValue = null)
     {
         var value = await GetConfigAsync(key);
-        return value ?? defaultValue;
+        return string.IsNullOrWhiteSpace(value) ? defaultValue : value;
     }
 
     /// <summary>

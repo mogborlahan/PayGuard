@@ -136,7 +136,17 @@ public class ConfigDrivenAdapterSelector<T> : IAdapterSelector<T>
         try
         {
             _routingMode = await _configProvider.GetRoutingModeAsync(_configPrefix);
-            _activeProviderName = await _configProvider.GetActiveProviderNameAsync(_configPrefix, _defaultProvider);
+
+            // A blank configured name means "unset", not "provider called ''". Without this
+            // guard an unset/blank active_provider reaches GetAdapterByName("") and throws
+            // InvalidOperationException, which the API surfaces as a 409 CONFLICT — an opaque
+            // failure for what is really just a missing config row. An explicit *unknown* name
+            // still throws, so a misconfigured provider fails loudly instead of silently
+            // routing money to something else.
+            var configuredProvider = await _configProvider.GetActiveProviderNameAsync(_configPrefix, _defaultProvider);
+            _activeProviderName = string.IsNullOrWhiteSpace(configuredProvider)
+                ? _defaultProvider
+                : configuredProvider;
 
             // Refresh per-provider states
             foreach (var adapter in _allAdapters)
