@@ -1027,10 +1027,94 @@ public class AuthService
         if (!string.IsNullOrEmpty(session.CurrentJti) && session.CurrentJti == currentJti)
             return Result.Failure("You cannot revoke the session you are currently using");
 
+        // NOTE: no session:revoked publish here (unlike admin force-revoke). The
+        // connection tracker is USER-scoped, not session-scoped, so a publish would
+        // force-close the CURRENT session's websocket too when the user revokes a
+        // session on another device. The revoked session still dies on its next
+        // request via the DB/cache/blacklist path — the publish is only an
+        // immediate-disconnect optimization that doesn't fit the single-session case.
+        await RevokeSessionRowAsync(session, userId, "Revoked by user from My Sessions");
+
+        _logger.LogInformation(
+            "User {UserId} revoked own session {SessionId}", userId, session.Id);
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Revokes the session that owns <paramref name="refreshToken"/> — the mobile app's
+    /// Sign Out, which calls this with only the stored refresh token in hand.
+    ///
+    /// Anonymous and idempotent on purpose: the client also calls it when its access
+    /// token is already dead (the auth-expired force-logout in api/client.ts), so
+    /// requiring a bearer token would leave the refresh token alive for its full 7-day
+    /// Redis TTL on a device the user has signed out of. Possession of the refresh token
+    /// is itself the credential, exactly as with /auth/refresh. Unknown and
+    /// already-revoked tokens return success so the endpoint is not a token oracle.
+    ///
+    /// Unlike <see cref="RevokeSessionAsync"/> this MAY revoke the current session —
+    /// that is the whole point of signing out.
+    /// </summary>
+    public async Task<Result> RevokeRefreshTokenAsync(string refreshToken)
+    {
+        if (string.IsNullOrWhiteSpace(refreshToken))
+            return Result.Success();
+
+        var db = _redis.GetDatabase();
+        var redisKey = $"refresh:{refreshToken}";
+        var userIdValue = await db.StringGetAsync(redisKey);
+
+        // Drop the Redis handle unconditionally: even when the DB session is already
+        // revoked, an orphaned refresh:{token} would stay valid for its full TTL.
+        await db.KeyDeleteAsync(redisKey);
+
+        if (userIdValue.IsNullOrEmpty)
+        {
+            _logger.LogInformation(
+                "Revoke called for an unknown or already-revoked refresh token");
+            return Result.Success();
+        }
+
+        if (!Guid.TryParse(userIdValue.ToString(), out var userId))
+            return Result.Success();
+
+        await db.SetRemoveAsync($"user_tokens:{userId}", refreshToken);
+
+        var tokenHash = HashToken(refreshToken);
+        var session = await _dbContext.UserSessions
+            .FirstOrDefaultAsync(s => s.UserId == userId
+                && s.Status == "Active"
+                && s.RefreshTokenHash == tokenHash);
+
+        if (session is null)
+        {
+            // Resolvable in Redis but with no active session row behind it — there is
+            // nothing left to invalidate, and the Redis handles are already gone.
+            _logger.LogInformation(
+                "Revoke found no active session for the refresh token of user {UserId}", userId);
+            return Result.Success();
+        }
+
+        await RevokeSessionRowAsync(session, userId, "User signed out on this device");
+
+        _logger.LogInformation(
+            "User {UserId} signed out — session {SessionId} revoked", userId, session.Id);
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Marks one session Revoked and applies every server-side invalidation that must
+    /// accompany it: DB status + REVOKED audit event, Redis session-cache removal
+    /// (including the jti reverse index) and jti blacklisting for at least the token
+    /// lifetime. Shared by <see cref="RevokeSessionAsync"/> (other-device revoke) and
+    /// <see cref="RevokeRefreshTokenAsync"/> (sign-out) so the two revocation paths
+    /// cannot drift apart — the asymmetry that would matter is a security one.
+    /// </summary>
+    private async Task RevokeSessionRowAsync(UserSession session, Guid userId, string reason)
+    {
         session.Status = "Revoked";
         session.RevokedAt = DateTime.UtcNow;
         session.RevokedBy = "USER";
-        session.RevocationReason = "Revoked by user from My Sessions";
+        session.RevocationReason = reason;
 
         _dbContext.SessionEventLogs.Add(new SessionEventLog
         {
@@ -1040,7 +1124,7 @@ public class AuthService
             Metadata = JsonSerializer.Serialize(new
             {
                 revokedBy = "USER",
-                reason = "Revoked by user from My Sessions",
+                reason,
                 time = DateTime.UtcNow
             })
         });
@@ -1068,17 +1152,6 @@ public class AuthService
         {
             await _tokenBlacklist.BlacklistJwtAsync(session.CurrentJti, blacklistTtl);
         }
-
-        // NOTE: no session:revoked publish here (unlike admin force-revoke). The
-        // connection tracker is USER-scoped, not session-scoped, so a publish would
-        // force-close the CURRENT session's websocket too when the user revokes a
-        // session on another device. The revoked session still dies on its next
-        // request via the DB/cache/blacklist path — the publish is only an
-        // immediate-disconnect optimization that doesn't fit the single-session case.
-
-        _logger.LogInformation(
-            "User {UserId} revoked own session {SessionId}", userId, session.Id);
-        return Result.Success();
     }
 
     // ── Session Management ────────────────────────────────────────────

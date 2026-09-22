@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "PayGuard API",
-    "description": "Escrow payment platform API — manages transactions, disputes, KYC verification, wallets, and admin operations.\n\n## Quick Start\n\n1. **Register** → `POST /api/v1/auth/register` with email + password\n2. **Login** → `POST /api/v1/auth/login` with the same credentials\n3. **Copy the `accessToken`** from the login response\n4. Set it as the `authToken` collection variable (click \"Variables\" tab → set `authToken`)\n5. Now you can call any protected endpoint!\n\n## Importing Full Spec\n\nFor the complete API with all 107 endpoints and schemas, import the OpenAPI 3.0 spec directly:\n- **From URL**: `http://localhost:5001/swagger/v1/swagger.json`\n- **From file**: `swagger-spec.json` (generated in project root)\n\nGo to **File → Import → Link** and paste the URL above.",
+    "description": "Escrow payment platform API — manages transactions, disputes, KYC verification, and admin operations.\n\n## Quick Start\n\n1. **Register** → `POST /api/v1/auth/register` with email + password\n2. **Login** → `POST /api/v1/auth/login` with the same credentials\n3. **Copy the `accessToken`** from the login response\n4. Set it as the `authToken` collection variable (click \"Variables\" tab → set `authToken`)\n5. Now you can call any protected endpoint!\n\n## Importing Full Spec\n\nThis collection covers the headline flows only. For the complete surface with schemas, import the OpenAPI spec:\n- **From URL**: `http://localhost:5001/swagger/v1/swagger.json` (Development only)\n- **From file**: `docs/api/swagger-spec.json`\n\nGo to **File → Import → Link** and paste the URL above.\n\nNote: the controller route prefix is versioned (`/api/x` → `/api/v1/x`) for everything except the Paystack webhook and the health endpoints.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "_exporter_id": "payguard"
   },
@@ -28,6 +28,16 @@
     },
     {
       "key": "userId",
+      "value": "00000000-0000-0000-0000-000000000000",
+      "type": "string"
+    },
+    {
+      "key": "refreshToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "notificationId",
       "value": "00000000-0000-0000-0000-000000000000",
       "type": "string"
     }
@@ -113,6 +123,20 @@
         },
         {
           "name": "Refresh Token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var jsonData = pm.response.json();",
+                  "if (jsonData.refreshToken) {",
+                  "    pm.collectionVariables.set('refreshToken', jsonData.refreshToken);",
+                  "    console.log('Refresh token rotated and re-captured!');",
+                  "}"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [
@@ -120,12 +144,31 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"refreshToken\": \"your-refresh-token-here\"\n}"
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/auth/refresh",
               "host": ["{{baseUrl}}"],
               "path": ["api", "v1", "auth", "refresh"]
+            }
+          }
+        },
+        {
+          "name": "Revoke Refresh Token (Sign Out)",
+          "description": "Revokes the session that owns this refresh token. Anonymous and idempotent by design: the mobile Sign Out also calls it when the access token is already dead, so requiring a bearer token would leave the refresh token alive for its full 7-day TTL on a device the user signed out of.",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/revoke",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "revoke"]
             }
           }
         },
@@ -158,9 +201,9 @@
               "raw": "{\n  \"sellerId\": \"seller-guid-here\",\n  \"amount\": 50000,\n  \"currency\": \"NGN\",\n  \"description\": \"Laptop - HP EliteBook 840 G3\",\n  \"timelineDays\": 7\n}"
             },
             "url": {
-              "raw": "{{baseUrl}}/api/v1/transactions",
+              "raw": "{{baseUrl}}/api/v1/escrow",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "transactions"]
+              "path": ["api", "v1", "escrow"]
             }
           }
         },
@@ -169,9 +212,9 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{baseUrl}}/api/v1/transactions",
+              "raw": "{{baseUrl}}/api/v1/escrow",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "transactions"]
+              "path": ["api", "v1", "escrow"]
             }
           }
         },
@@ -180,9 +223,9 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{baseUrl}}/api/v1/transactions/{{transactionId}}",
+              "raw": "{{baseUrl}}/api/v1/escrow/{{transactionId}}",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "transactions", "{{transactionId}}"]
+              "path": ["api", "v1", "escrow", "{{transactionId}}"]
             }
           }
         },
@@ -191,9 +234,9 @@
           "request": {
             "method": "POST",
             "url": {
-              "raw": "{{baseUrl}}/api/v1/transactions/{{transactionId}}/fund",
+              "raw": "{{baseUrl}}/api/v1/escrow/{{transactionId}}/fund",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "transactions", "{{transactionId}}", "fund"]
+              "path": ["api", "v1", "escrow", "{{transactionId}}", "fund"]
             }
           }
         },
@@ -202,9 +245,9 @@
           "request": {
             "method": "POST",
             "url": {
-              "raw": "{{baseUrl}}/api/v1/transactions/{{transactionId}}/start-delivery",
+              "raw": "{{baseUrl}}/api/v1/escrow/{{transactionId}}/start-delivery",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "transactions", "{{transactionId}}", "start-delivery"]
+              "path": ["api", "v1", "escrow", "{{transactionId}}", "start-delivery"]
             }
           }
         },
@@ -213,9 +256,9 @@
           "request": {
             "method": "POST",
             "url": {
-              "raw": "{{baseUrl}}/api/v1/transactions/{{transactionId}}/confirm-delivery",
+              "raw": "{{baseUrl}}/api/v1/escrow/{{transactionId}}/confirm-delivery",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "transactions", "{{transactionId}}", "confirm-delivery"]
+              "path": ["api", "v1", "escrow", "{{transactionId}}", "confirm-delivery"]
             }
           }
         },
@@ -231,9 +274,9 @@
               "raw": "{\n  \"settlementRef\": \"BANK-TRANSFER-REF-001\"\n}"
             },
             "url": {
-              "raw": "{{baseUrl}}/api/v1/transactions/{{transactionId}}/release",
+              "raw": "{{baseUrl}}/api/v1/escrow/{{transactionId}}/release",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "transactions", "{{transactionId}}", "release"]
+              "path": ["api", "v1", "escrow", "{{transactionId}}", "release"]
             }
           }
         },
@@ -249,9 +292,9 @@
               "raw": "{\n  \"reason\": \"Buyer changed mind\"\n}"
             },
             "url": {
-              "raw": "{{baseUrl}}/api/v1/transactions/{{transactionId}}/cancel",
+              "raw": "{{baseUrl}}/api/v1/escrow/{{transactionId}}/cancel",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "transactions", "{{transactionId}}", "cancel"]
+              "path": ["api", "v1", "escrow", "{{transactionId}}", "cancel"]
             }
           }
         },
@@ -260,55 +303,9 @@
           "request": {
             "method": "POST",
             "url": {
-              "raw": "{{baseUrl}}/api/v1/transactions/{{transactionId}}/dispute",
+              "raw": "{{baseUrl}}/api/v1/escrow/{{transactionId}}/dispute",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "transactions", "{{transactionId}}", "dispute"]
-            }
-          }
-        }
-      ]
-    },
-    {
-      "name": "Wallet",
-      "description": "Wallet balance, transfers, and history",
-      "item": [
-        {
-          "name": "Get Balance",
-          "request": {
-            "method": "GET",
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/wallet/balance",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "wallet", "balance"]
-            }
-          }
-        },
-        {
-          "name": "Get Transactions",
-          "request": {
-            "method": "GET",
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/wallet/transactions?page=1&pageSize=20",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "wallet", "transactions"]
-            }
-          }
-        },
-        {
-          "name": "Transfer",
-          "request": {
-            "method": "POST",
-            "header": [
-              { "key": "Content-Type", "value": "application/json" }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"toUserId\": \"recipient-guid-here\",\n  \"amount\": 10000,\n  \"currency\": \"NGN\",\n  \"description\": \"Payment for services\"\n}"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/wallet/transfer",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "wallet", "transfer"]
+              "path": ["api", "v1", "escrow", "{{transactionId}}", "dispute"]
             }
           }
         }
@@ -497,9 +494,9 @@
           "request": {
             "method": "POST",
             "url": {
-              "raw": "{{baseUrl}}/api/v1/notifications/notification-id-here/read",
+              "raw": "{{baseUrl}}/api/v1/notifications/{{notificationId}}/read",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "notifications", "notification-id-here", "read"]
+              "path": ["api", "v1", "notifications", "{{notificationId}}", "read"]
             }
           }
         }

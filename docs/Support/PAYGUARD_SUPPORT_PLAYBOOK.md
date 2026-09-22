@@ -136,7 +136,9 @@ POST /api/v1/auth/login
 |--------|----------|
 | Login | `POST /api/v1/auth/login` |
 | Refresh Token | `POST /api/v1/auth/refresh` |
-| Logout | `POST /api/v1/auth/logout` |
+| Sign Out (this device) | `POST /api/v1/auth/revoke` — body `{refreshToken}`. Anonymous and always `200`, including for an unknown token (an error code would make it a probe for whether a stolen token is still live). |
+| Logout (all devices) | `POST /api/v1/auth/logout-all` — JWT required; revokes every session and blacklists the caller's JWT. |
+| Revoke one session | `POST /api/v1/auth/sessions/{id}/revoke` — JWT required; refuses the caller's own session. |
 | Forgot Password | `POST /api/v1/auth/forgot-password` |
 | Reset Password | `POST /api/v1/auth/reset-password` |
 | Verify Token | `POST /api/v1/admin/auth/verify` (admin) |

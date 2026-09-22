@@ -264,13 +264,28 @@ jobs:
       - name: Build PayGuard.Web (Release)
         run: dotnet build src/PayGuard.Web/PayGuard.Web.csproj --configuration Release
 
-      # The app bootstraps the DB schema on startup (Program.cs). Payment mock mode is
-      # forced via a test secret key — the adapters run mock (auto-succeed) when the key
-      # is empty or contains "test", mirroring the local docker-compose Development run.
+      # Migrations are opt-in (Program.cs only migrates when Database:ApplyMigrationsOnStartup
+      # is set, so a deploy never migrates on its own). Without it this host throws at startup —
+      # SeedRolesAsync queries identity.AspNetRoles before any table exists — so the job could
+      # never come up. --no-launch-profile keeps ASPNETCORE_URLS authoritative: `dotnet run`
+      # otherwise reads launchSettings.json, which additionally binds 5105.
+      #
+      # The gate is /api/health (liveness), NOT /api/health/ready. Readiness aggregates
+      # postgres + redis + rabbitmq + MinIO + immudb, and this job runs only the first three, so
+      # ready returns 503 forever and would fail a job whose flow never touches MinIO or immudb.
+      # Liveness still fails when the host does not start, which is the case that matters here.
+      # Payment mock mode is forced via a test secret key — the adapters run mock (auto-succeed)
+      # when the key is empty or contains "test", mirroring the local docker-compose run.
       - name: Start PayGuard.Web (background)
         env:
           ASPNETCORE_ENVIRONMENT: Development
           ASPNETCORE_URLS: http://localhost:5001
+          Database__ApplyMigrationsOnStartup: "true"
+          # appsettings.json ships AllowMockValidation=false, and the compose stack only gets the
+          # true value because docker-compose loads .env. `dotnet run` does not, so without this
+          # every registration fails at verify-email ("Invalid or expired OTP") and this job dies
+          # on its first step. Production rejects the flag regardless of config.
+          Otp__AllowMockValidation: "true"
           CONNECTIONSTRINGS__DEFAULT: Host=localhost;Port=5432;Database=payguard;Username=payguard;Password=payguard_ci;Pooling=true
           CONNECTIONSTRINGS__REDIS: localhost:6379,abortConnect=False
           CONNECTIONSTRINGS__RABBITMQ: amqp://payguard:payguard_ci@localhost:5672
@@ -278,15 +293,15 @@ jobs:
           PaymentLink__SigningKey: ci_test_payment_link_signing_key_32_chars
           AuditExport__SigningKey: ci_test_audit_export_signing_key_32_chars
         run: |
-          nohup dotnet run --project src/PayGuard.Web/PayGuard.Web.csproj --no-build --configuration Release > /tmp/payguard-web.log 2>&1 &
+          nohup dotnet run --project src/PayGuard.Web/PayGuard.Web.csproj --no-build --no-launch-profile --configuration Release > /tmp/payguard-web.log 2>&1 &
           for i in $(seq 1 60); do
-            if curl -sf http://localhost:5001/api/health/ready >/dev/null 2>&1; then
-              echo "PayGuard.Web healthy after ${i}s"
+            if curl -sf http://localhost:5001/api/health >/dev/null 2>&1; then
+              echo "PayGuard.Web healthy after $((i * 2))s"
               break
             fi
             sleep 2
           done
-          curl -sf http://localhost:5001/api/health/ready >/dev/null 2>&1 || {
+          curl -sf http://localhost:5001/api/health >/dev/null 2>&1 || {
             echo "::error::PayGuard.Web failed to start"
             tail -100 /tmp/payguard-web.log
             exit 1
@@ -397,13 +412,27 @@ jobs:
       - name: Build PayGuard.Web (Release)
         run: dotnet build src/PayGuard.Web/PayGuard.Web.csproj --configuration Release
 
-      # Mock-mode credentials mirror the docker-compose Development run: the adapters
-      # auto-succeed when the key is empty or contains "test", which is what lets the
-      # smoke flow complete registration/KYC without a real provider.
+      # Migrations are opt-in (Program.cs only migrates when Database:ApplyMigrationsOnStartup
+      # is set). Without it this host throws at startup — SeedRolesAsync queries
+      # identity.AspNetRoles before any table exists — so the job could never come up.
+      # --no-launch-profile keeps ASPNETCORE_URLS authoritative instead of launchSettings.json.
+      #
+      # The gate is /api/health (liveness), NOT /api/health/ready: readiness aggregates MinIO and
+      # immudb, which this job does not run, so it would 503 forever. No flow in the smoke runner
+      # touches either service (verified), and liveness still catches a host that fails to start.
+      # Mock-mode credentials mirror the docker-compose Development run: the adapters auto-succeed
+      # when the key is empty or contains "test", which is what lets the smoke flow complete
+      # registration/KYC without a real provider.
       - name: Start PayGuard.Web (background)
         env:
           ASPNETCORE_ENVIRONMENT: Development
           ASPNETCORE_URLS: http://localhost:5001
+          Database__ApplyMigrationsOnStartup: "true"
+          # appsettings.json ships AllowMockValidation=false, and the compose stack only gets
+          # the true value because docker-compose loads .env. `dotnet run` does not, so without
+          # this line every registration fails at verify-email ("Invalid or expired OTP") and
+          # both E2E jobs die on their first step. Production rejects the flag regardless.
+          Otp__AllowMockValidation: "true"
           CONNECTIONSTRINGS__DEFAULT: Host=localhost;Port=5432;Database=payguard;Username=payguard;Password=payguard_ci;Pooling=true
           CONNECTIONSTRINGS__REDIS: localhost:6379,abortConnect=False
           CONNECTIONSTRINGS__RABBITMQ: amqp://payguard:payguard_ci@localhost:5672
@@ -411,15 +440,15 @@ jobs:
           PaymentLink__SigningKey: ci_test_payment_link_signing_key_32_chars
           AuditExport__SigningKey: ci_test_audit_export_signing_key_32_chars
         run: |
-          nohup dotnet run --project src/PayGuard.Web/PayGuard.Web.csproj --no-build --configuration Release > /tmp/payguard-web.log 2>&1 &
+          nohup dotnet run --project src/PayGuard.Web/PayGuard.Web.csproj --no-build --no-launch-profile --configuration Release > /tmp/payguard-web.log 2>&1 &
           for i in $(seq 1 60); do
-            if curl -sf http://localhost:5001/api/health/ready >/dev/null 2>&1; then
-              echo "PayGuard.Web healthy after ${i}s"
+            if curl -sf http://localhost:5001/api/health >/dev/null 2>&1; then
+              echo "PayGuard.Web healthy after $((i * 2))s"
               break
             fi
             sleep 2
           done
-          curl -sf http://localhost:5001/api/health/ready >/dev/null 2>&1 || {
+          curl -sf http://localhost:5001/api/health >/dev/null 2>&1 || {
             echo "::error::PayGuard.Web failed to start"
             tail -100 /tmp/payguard-web.log
             exit 1

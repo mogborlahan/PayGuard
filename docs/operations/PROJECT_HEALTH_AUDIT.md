@@ -21,11 +21,11 @@ The local base and staging Compose definitions parse. The mobile Compose definit
 | Full .NET Release build | **PASS** | `dotnet build PayGuard.slnx --configuration Release -p:TreatWarningsAsErrors=true --no-restore`; 0 warnings, 0 errors |
 | User solution tests | **PASS** | 874 passed, 1 skipped, 0 failed; the skipped test is `EscrowRepositoryTests.Update_SavesChanges` |
 | Admin solution tests | **PASS** | 717 passed, 0 skipped, 0 failed |
-| Full .NET test matrix | **PASS with 1 skip** | 1,004 passed, 1 skipped, 0 failed across 9 backend test projects |
+| Full .NET test matrix | **PASS with 11 skips** | 1,596 passed, 11 skipped, 0 failed across 9 backend test projects |
 | Web static JavaScript | **PASS** | `node --check` passed for the web application JavaScript files checked |
 | Mobile TypeScript | **PASS** | `npm run typecheck` completed successfully |
-| Mobile Jest | **FAIL** | 12 suites passed, 1 failed, 1 skipped; 93 tests passed, 5 failed, 2 skipped. All failures are in `__tests__/ToastContext.test.tsx` |
-| Mobile ESLint | **FAIL** | 23 errors and 132 warnings (155 total problems) |
+| Mobile Jest | **PASS** | 209 passed, 2 skipped, 33 suites |
+| Mobile ESLint | **PASS** | 0 errors, 122 warnings |
 | Base Docker Compose | **PASS parse** | `docker compose -f docker-compose.yml config --quiet` |
 | ~~Staging Docker Compose~~ | **REMOVED** | `docker-compose.staging.yml` was merged into `docker-compose.yml` (single "payguard" project; roadmap item 29) |
 | Mobile Docker Compose | **BLOCKED** | Missing required `src/PayGuard.Mobile/.env` |
@@ -34,6 +34,9 @@ The local base and staging Compose definitions parse. The mobile Compose definit
 | Configured Dev Tunnel | **UNREACHABLE during audit** | Health, Swagger, and SignalR negotiate probes all returned HTTP 000 after a 15-second timeout |
 
 ### Backend test breakdown
+
+> The counts in this section are the **original** audit snapshot and have been superseded. The
+> authoritative current figures, re-run on each pass, are in the addenda at the end of this document.
 
 The full solution run covered these projects:
 
@@ -52,11 +55,11 @@ The full solution run covered these projects:
 
 The isolated checks for the previously suspected Web test failures were also repeated: the KYC submission test and KYC expiry test passed; `EscrowRepositoryTests.Update_SavesChanges` remains skipped.
 
-## Known mobile failure
+## Known mobile failure — RESOLVED
 
-`src/PayGuard.Mobile/src/context/ToastContext.tsx` currently defines empty toast icons (`icon: ''`) for success, error, warning, and info. The corresponding tests expect `✅`, `❌`, `⚠️`, and `ℹ️`, which accounts for the five failing assertions. This is a product/test mismatch, not a TypeScript compilation failure.
+`src/PayGuard.Mobile/src/context/ToastContext.tsx` used to define empty toast icons (`icon: ''`) while the tests expected `✅`, `❌`, `⚠️`, and `ℹ️`. The icons are now defined (lines 81-84) and the suite passes.
 
-ESLint is also not clean. The 23 errors and 132 warnings should be triaged separately; do not describe the mobile project as lint-clean until that work is complete.
+ESLint is clean of **errors** (0 errors, 122 warnings). The warnings are `react-native/no-inline-styles` style nits, still untriaged — the mobile project is error-free but not warning-free, so do not describe it as fully lint-clean.
 
 ## What is implemented but not live-verified
 
@@ -157,4 +160,102 @@ Carried forward unchanged: production cutover still requires `scripts/validate-p
 | Documented admin credentials | The playbook printed `admin@payguard.com` / `Admin@123` as the auto-seeded default | ✅ Corrected. The seed reads `Admin__BootstrapPassword` (no hardcoded fallback; Production refuses to start without it), otherwise generates and logs a random password once, and sets `MustChangePassword`. The doc no longer carries a working default credential. |
 | Scratch databases | Not previously checked | ⚠️ **Found and cleaned: 17 orphaned `payguard_race_*` databases plus `payguard_migcheck`.** The payment race fixture drops its database on dispose, so a *normal* run is clean (re-verified: count unchanged after a green run) — the orphans accumulated from test hosts killed mid-run, including by command timeouts. Cleaned all 18; the migration-clone test again left nothing behind. Left open: an aborted test host can still leak one, since `DROP` cannot run after `SIGKILL`. |
 
+### Second pass — the CI jobs, run on a database built from nothing
+
+The smoke job was validated by booting `PayGuard.Web` against a **virgin database** created with
+`CREATE DATABASE ... TEMPLATE template0`, seeding, and running the smoke runner — which is what
+the job does. It failed four times before it passed:
+
+| # | Defect | Evidence | Fixed |
+|---|--------|----------|-------|
+| 1 | The job never set `Database__ApplyMigrationsOnStartup`, and migrations are opt-in | The host threw at startup: `relation "identity.AspNetRoles" does not exist` from `SeedRolesAsync`; the job's own gate would have reported "PayGuard.Web failed to start" | Set to `true` in both jobs |
+| 2 | The health gate was `/api/health/ready`, which aggregates MinIO and immudb — services neither job runs | `ready` returned 503 on the fresh database while the app was fully serving; no flow in either runner touches MinIO or immudb | Gate moved to `/api/health` (liveness) |
+| 3 | `seed-data-mock-comprehensive.sql` failed under `ON_ERROR_STOP=1` | `column "id" of relation "system_configurations" does not exist` — the columns are PascalCase, and unquoted identifiers fold to lowercase; `Category`/`Tier`/`IsSecret`/`ValueType` are NOT NULL with defaults and were never supplied | Identifiers quoted and `ON CONFLICT ("Key")` corrected; the file now exits 0 |
+| 4 | The job never set `Otp__AllowMockValidation`, so no registration could pass | `verify-email` → `400 Invalid or expired OTP`. `appsettings.json` ships `false`; compose only has `true` because docker-compose loads `.env`, which `dotnet run` does not | Set to `true` in both jobs |
+
+After those fixes the smoke job passes on a virgin database — **ALL 31 TESTS PASSED** with no
+`ADMIN_PASSWORD` (cleanup is skipped by design and the database is discarded) — and the account it
+creates appears in that database, proving the run really targeted the job's host rather than some
+other server. Both jobs now also pass `--no-launch-profile`, so `ASPNETCORE_URLS` is authoritative
+instead of coincidentally matching `launchSettings.json`, which binds 5105 as well.
+
+Left open: `payment-link-e2e` still fails at `POST /api/v1/Payments/initialize` with a 409 in a
+CI-shaped environment, while the same flow passes 23/23 against the compose stack. Initialize
+cannot return 409 itself, so the status is `ExceptionHandlingMiddleware` mapping an
+`InvalidOperationException`, and the body is the generic CONFLICT envelope — the exception needs a
+raised log level to identify. Payment provider routing is the prime suspect. Recorded in
+`PAYGARD_SETUP_AND_OPS.md` §6.5 rather than guessed at.
+
 Carried forward unchanged: production cutover still requires `scripts/validate-production-readiness.sh` against the real environment, and telephony credentials are still required in the prod `.env`.
+
+### Third pass — the mobile client's paths, checked against the live route table
+
+Every API path referenced by the mobile app and admin web was diffed against the authoritative route
+templates derived from controller source, then probed against a running host. Fourteen calls were
+hitting routes that do not exist — each a production 404 that axios turns into a generic screen
+failure, with no compiler or test error anywhere:
+
+| Client call | Live route | Impact |
+|---|---|---|
+| `POST /api/v1/auth/revoke` (`auth.ts`) | *none — the route was never written* | Mobile Sign Out destroyed the device's tokens but left the server session **live for the full 7-day refresh TTL**. A sign-out that does not sign out. |
+| 5 calls under `/api/payments/*` (`payments.ts`, `escrow.ts`) | `/api/v1/payments/*` | Escrow funding via card, payment verification, receipts, and virtual-account assign/get all 404'd. `POST /api/v1/payments/initialize` returns 401 unauthenticated — proof the versioned path is the real one. |
+| 8 calls under `/api/mock/{id}/*` (`escrow.ts`) | `/api/v1/mock/{id}/*` | The mock-flow escrow helpers 404'd while `mockCreate` two lines above used the versioned path correctly — invisible to inspection. |
+| `POST /api/v1/score-appeal` (`trustScore.ts`) | `POST /api/v1/trust-score/appeals` | Wrong path **and** wrong body key (`reason`; the record is `Statement`), so it failed even with the right URL. |
+
+The controller route prefix is versioned for everything except the Paystack webhook and the health
+endpoints, so `/api/x` is always wrong unless the server declares it with an absolute `~/api/...`
+template. `/api/trust-score/me` and `/api/users/{id}/trust-badge` are the only two paths in the mobile
+API layer that are correctly unversioned, and they are now allow-listed by name in a test.
+
+Fixes: the missing endpoint was implemented (see below); the other thirteen paths were corrected.
+`__tests__/ApiPathContract.test.ts` pins the exact URL and body of every affected call **and** scans
+the whole API layer for any unversioned `/api/` literal, with an assertion that the scan found more
+than 20 literals so it cannot pass vacuously.
+
+### Fourth pass — the API documentation did not describe the API
+
+`docs/api/PayGuard.postman_collection.json` was reconciled request-by-request against the live route
+table (Web + AdminApi swagger, which is served in Development): **13 of 37** requests pointed at
+routes that do not exist.
+
+| Stale entry | Reality |
+|---|---|
+| 9 requests under `/api/v1/transactions/*` | The controller's route is `api/escrow` — corrected to `/api/v1/escrow/*` |
+| The whole **Wallet** folder (balance, transfers, transactions) | No such controller, route, or table exists. Removed from the collection, matching the support playbook fix from the previous pass. |
+| `POST /api/v1/notifications/notification-id-here/read` | A literal placeholder where a `{{notificationId}}` variable belongs |
+| Description: "all 107 endpoints", spec "generated in project root" | Count removed (it rots); location corrected to `docs/api/swagger-spec.json`; the Development-only gating of `/swagger` noted |
+
+The collection also had no way to obtain a refresh token, so its Refresh Token request could never
+be run twice — `Login` and `Refresh Token` now both capture the rotated token into a `refreshToken`
+variable, and a `Revoke Refresh Token (Sign Out)` request was added. After the fixes: **35 requests,
+0 mismatches**, with the check re-run against the live spec.
+
+`docs/api/swagger-spec.json` is a stale **generated** artifact (107 paths against 125 served by
+`PayGuard.Web` alone, because 73 endpoints — chat, sessions, switch-role, delivery, the whole Dispute
+surface — were added without regeneration, and it is meant to cover AdminApi's 133 as well). It was
+not regenerated: a UI-only dump would silently drop the 55 admin paths and re-case every key. The
+`/auth/revoke` path was added surgically instead, and the broader regeneration is recorded here as
+open. **Treat the live `/swagger/v1/swagger.json` as the reference, not this file.**
+
+### The Sign Out endpoint
+
+`POST /api/v1/auth/revoke` was implemented rather than worked around on the client, because the
+alternative the client had was to call `logout-all`, which is wrong for "Sign Out" on one device. It
+is anonymous and idempotent on purpose: the client also calls it from the auth-expired force-logout,
+when the access token is already dead, and possession of the refresh token is itself the credential
+(there is no session id to present). Unknown and already-rotated handles return `200` so the endpoint
+cannot be used to test whether a stolen token is still live.
+
+The DB revoke, REVOKED audit event, Redis cache/jti cleanup, and jti blacklisting are now shared with
+`RevokeSessionAsync` through one helper, so the two revocation paths cannot drift — an asymmetry
+there would be a security bug, not a tidiness one. Verified against a running host: **10/10** — the
+route responds (was 404), the presented token is rejected afterwards (401), the access token minted
+from that session dies with it (401), repeated calls are idempotent, and an unknown token does not
+produce a distinguishable response.
+
+One boundary is documented rather than "fixed": revoking a handle that has already been rotated away
+is a no-op, because rotation is precisely what makes a token untraceable to its session. The mobile
+client persists the rotated token to SecureStorage on every refresh (single-flight), so Sign Out
+always presents the live handle. The residual race — Sign Out landing between a refresh's rotate and
+its persist — leaves an orphan token that is erased from the device and therefore held by nobody; it
+is recorded, not papered over.

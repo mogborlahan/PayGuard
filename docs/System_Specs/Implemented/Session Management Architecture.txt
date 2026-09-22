@@ -167,6 +167,18 @@ Refresh token rotation with reuse detection is what catches a stolen refresh tok
 ```
 Because every request already checks Redis/DB live (§4), deleting the key is sufficient — there is no propagation delay to reason about since there's no local caching layer to lag behind.
 
+### 6.1 Implemented endpoints
+
+| Trigger | Endpoint | Notes |
+|---|---|---|
+| User taps "Log out" | `POST /api/v1/auth/revoke` — body `{refreshToken}` | Anonymous and idempotent. The mobile client also calls it when its access token is already dead (the auth-expired force-logout), so requiring a bearer token would leave the refresh token alive for its full 7-day Redis TTL on a device the user has signed out of. Possession of the refresh token is the credential, exactly as with `/auth/refresh`. Unknown/already-rotated handles return `200` so the endpoint cannot be used to probe whether a stolen token is still live. |
+| User taps "Log out of all devices" | `POST /api/v1/auth/logout-all` | JWT required; also blacklists the caller's own JWT. |
+| User revokes another device | `POST /api/v1/auth/sessions/{id}/revoke` | JWT required; refuses the caller's own session (use `/auth/revoke` for that). |
+
+Steps 1 and 2 above (DB revoke + REVOKED audit event, then Redis cache/jti cleanup and jti blacklisting) are shared by all three endpoints through one helper, so the paths cannot drift apart. Step 3 (force-close the WebSocket) is deliberately omitted for self-revocation: the connection tracker is USER-scoped, not session-scoped, so publishing `session:revoked` would tear down the current session's own socket when the user revokes a different device. The revoked session still dies on its next request via the DB/cache/blacklist path.
+
+Revocation acts on the handle presented: a refresh token that has already been ROTATED away cannot be traced back to its session by design (rotation is exactly what makes it untraceable), so revoking a superseded handle is a documented no-op. The mobile client persists the rotated token to SecureStorage on every refresh (`client.ts` `performTokenRefresh`, single-flight), so Sign Out always presents the live handle.
+
 ---
 
 ## 7. Step-Up Authentication for Sensitive Actions

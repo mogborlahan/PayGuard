@@ -206,6 +206,15 @@ public class PostgresRaceFixture : IDisposable
     private readonly string _testConnectionString;
     private bool _disposed;
 
+    /// <summary>
+    /// Each test host sweeps once. A run that is killed (CI timeout, Ctrl-C, an agent command
+    /// timing out) cannot execute <see cref="Dispose"/>, so its database survives — seventeen had
+    /// accumulated on the shared dev Postgres before this was added. The happy path was never
+    /// leaking (verified: the count is unchanged after a green run), so this only ever cleans up
+    /// after an abnormal exit.
+    /// </summary>
+    private static int _swept;
+
     public PostgresRaceFixture()
     {
         _adminConnectionString =
@@ -217,12 +226,62 @@ public class PostgresRaceFixture : IDisposable
         IsAvailable = TryInitialize();
     }
 
+    /// <summary>
+    /// Drops this suite's leftover databases from previous aborted runs.
+    ///
+    /// A database is only ever dropped when nothing is connected to it, which is what makes this
+    /// safe to run alongside another test host: a fixture that is mid-test holds a (pooled)
+    /// connection, so it is skipped. As a second line of defence Postgres itself refuses to drop a
+    /// database with an active backend, and a failure here is swallowed — a leaked database must
+    /// never fail a test run.
+    /// </summary>
+    private static void SweepOrphanedDatabases(NpgsqlConnection admin)
+    {
+        if (Interlocked.Exchange(ref _swept, 1) == 1)
+            return;
+
+        try
+        {
+            var orphans = new List<string>();
+            using (var query = new NpgsqlCommand(
+                "SELECT datname FROM pg_database " +
+                "WHERE datname LIKE 'payguard_race_%' " +
+                "AND datname NOT IN (SELECT datname FROM pg_stat_activity WHERE datname IS NOT NULL)",
+                admin))
+            using (var reader = query.ExecuteReader())
+            {
+                while (reader.Read())
+                    orphans.Add(reader.GetString(0));
+            }
+
+            foreach (var orphan in orphans)
+            {
+                try
+                {
+                    using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{orphan}\"", admin);
+                    drop.ExecuteNonQuery();
+                }
+                catch
+                {
+                    // In use by another host after all — leave it; it will be collected later.
+                }
+            }
+        }
+        catch
+        {
+            // Best-effort housekeeping only.
+        }
+    }
+
     private bool TryInitialize()
     {
         try
         {
             using var admin = new NpgsqlConnection(_adminConnectionString);
             admin.Open();
+
+            SweepOrphanedDatabases(admin);
+
             using (var create = new NpgsqlCommand(
                 $"CREATE DATABASE \"{DatabaseName}\" TEMPLATE template0", admin))
             {

@@ -643,6 +643,116 @@ public class AuthServiceTests
             targetJti, It.IsAny<TimeSpan>()), Times.Once);
     }
 
+    // ── Sign-out: revoke by refresh token ────────────────────────────────
+
+    private static string HashRefreshToken(string token) => Convert.ToHexString(
+        System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(token)))
+        .ToLowerInvariant();
+
+    [Fact]
+    public async Task RevokeRefreshTokenAsync_RevokesOwningSessionAndDropsRedisHandles()
+    {
+        // The mobile Sign Out calls this with only the refresh token in hand — and it
+        // calls it for the CURRENT session, which RevokeSessionAsync deliberately refuses.
+        // Regression guard for the client-facing /api/v1/auth/revoke contract.
+        var user = new ApplicationUser { Id = Guid.NewGuid(), Email = "test@test.com" };
+        const string refreshToken = "sign-out-refresh-token";
+        var jti = Guid.NewGuid().ToString("N");
+        var sessionId = Guid.NewGuid();
+
+        _dbContext.UserSessions.Add(new UserSession
+        {
+            Id = sessionId,
+            UserId = user.Id,
+            Status = "Active",
+            CurrentJti = jti,
+            RefreshTokenHash = HashRefreshToken(refreshToken),
+            AbsoluteExpiresAt = DateTime.UtcNow.AddDays(5),
+        });
+        await _dbContext.SaveChangesAsync();
+
+        _redisDb.Setup(x => x.StringGetAsync($"refresh:{refreshToken}", It.IsAny<CommandFlags>()))
+                .ReturnsAsync(user.Id.ToString());
+        _redisDb.Setup(x => x.KeyDeleteAsync(It.IsAny<RedisKey>(), It.IsAny<CommandFlags>()))
+                .ReturnsAsync(true);
+        _redisDb.Setup(x => x.SetRemoveAsync(It.IsAny<RedisKey>(), It.IsAny<RedisValue>(), It.IsAny<CommandFlags>()))
+                .ReturnsAsync(true);
+        _tokenBlacklist.Setup(x => x.BlacklistJwtAsync(It.IsAny<string>(), It.IsAny<TimeSpan>()))
+                       .Returns(Task.CompletedTask);
+
+        var result = await _authService.RevokeRefreshTokenAsync(refreshToken);
+
+        Assert.True(result.IsSuccess);
+
+        var session = _dbContext.UserSessions.First(s => s.Id == sessionId);
+        Assert.Equal("Revoked", session.Status);
+        Assert.Equal("USER", session.RevokedBy);
+        Assert.Contains("signed out", session.RevocationReason!);
+        Assert.Contains(_dbContext.SessionEventLogs,
+            e => e.SessionId == sessionId && e.EventType == "REVOKED");
+
+        // The refresh handle must be gone from BOTH Redis indexes, or the token stays
+        // exchangeable for a fresh access token for the rest of its 7-day TTL.
+        _redisDb.Verify(x => x.KeyDeleteAsync(
+            $"refresh:{refreshToken}", It.IsAny<CommandFlags>()), Times.Once);
+        _redisDb.Verify(x => x.SetRemoveAsync(
+            $"user_tokens:{user.Id}", refreshToken, It.IsAny<CommandFlags>()), Times.Once);
+
+        // The access token minted from that session dies with it.
+        _tokenBlacklist.Verify(x => x.BlacklistJwtAsync(jti, It.IsAny<TimeSpan>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task RevokeRefreshTokenAsync_UnknownToken_IsIdempotentSuccess()
+    {
+        // Sign Out must never fail the client: a token already expired/rotated server-side
+        // is the expected case on an auth-expired logout. A failure would also leak, via
+        // response code, whether an arbitrary refresh token is still live.
+        _redisDb.Setup(x => x.StringGetAsync(It.IsAny<RedisKey>(), It.IsAny<CommandFlags>()))
+                .ReturnsAsync(RedisValue.Null);
+        _redisDb.Setup(x => x.KeyDeleteAsync(It.IsAny<RedisKey>(), It.IsAny<CommandFlags>()))
+                .ReturnsAsync(true);
+
+        var result = await _authService.RevokeRefreshTokenAsync("never-issued-token");
+
+        Assert.True(result.IsSuccess);
+        Assert.Empty(_dbContext.UserSessions);
+    }
+
+    [Fact]
+    public async Task RevokeRefreshTokenAsync_SessionAlreadyRevoked_StillClearsRedisHandle()
+    {
+        // Redis and the session table can disagree (session revoked by an admin, or by
+        // logout-all) — the orphaned refresh:{token} key must still be dropped.
+        var user = new ApplicationUser { Id = Guid.NewGuid(), Email = "test@test.com" };
+        const string refreshToken = "orphaned-refresh-token";
+
+        _dbContext.UserSessions.Add(new UserSession
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            Status = "Revoked",
+            CurrentJti = Guid.NewGuid().ToString("N"),
+            RefreshTokenHash = HashRefreshToken(refreshToken),
+        });
+        await _dbContext.SaveChangesAsync();
+
+        _redisDb.Setup(x => x.StringGetAsync($"refresh:{refreshToken}", It.IsAny<CommandFlags>()))
+                .ReturnsAsync(user.Id.ToString());
+        _redisDb.Setup(x => x.KeyDeleteAsync(It.IsAny<RedisKey>(), It.IsAny<CommandFlags>()))
+                .ReturnsAsync(true);
+        _redisDb.Setup(x => x.SetRemoveAsync(It.IsAny<RedisKey>(), It.IsAny<RedisValue>(), It.IsAny<CommandFlags>()))
+                .ReturnsAsync(true);
+
+        var result = await _authService.RevokeRefreshTokenAsync(refreshToken);
+
+        Assert.True(result.IsSuccess);
+        _redisDb.Verify(x => x.KeyDeleteAsync(
+            $"refresh:{refreshToken}", It.IsAny<CommandFlags>()), Times.Once);
+        // Already-revoked row is left alone (no second REVOKED audit event).
+        Assert.DoesNotContain(_dbContext.SessionEventLogs, e => e.EventType == "REVOKED");
+    }
+
     [Fact]
     public async Task RefreshTokenAsync_RepointsRedisIndexesAndClearsLegacyFlag()
     {

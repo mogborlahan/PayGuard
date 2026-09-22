@@ -399,6 +399,28 @@ The job passes no `ADMIN_PASSWORD`, so the audited cleanup step is skipped by de
 database is discarded. `deploy-production` depends on this job, so a broken contract blocks a
 deploy.
 
+Three settings in the job's start step are load-bearing; dropping any of them makes the job fail
+in a way that looks unrelated to its cause:
+
+| Setting | Why it is required |
+|---------|--------------------|
+| `Database__ApplyMigrationsOnStartup: "true"` | Migrations are opt-in. Without it `SeedRolesAsync` queries `identity.AspNetRoles` on an empty database and the host throws at startup — the log says `relation "identity.AspNetRoles" does not exist`, and the job reports "PayGuard.Web failed to start". |
+| `Otp__AllowMockValidation: "true"` | `appsettings.json` ships this `false`; the compose stack only has `true` because docker-compose loads `.env`, and `dotnet run` does not. Without it every registration stops at `verify-email` with `Invalid or expired OTP`. Production rejects the flag regardless of config. |
+| gate on `/api/health`, not `/api/health/ready` | Readiness aggregates postgres, redis, rabbitmq, **MinIO and immudb**. These jobs run the first three, so `ready` returns 503 forever. No flow in either runner touches MinIO or immudb. Liveness still fails when the host does not start, which is the case that matters. |
+
+The start step also passes `--no-launch-profile`, so `ASPNETCORE_URLS` is authoritative: plain
+`dotnet run` reads `launchSettings.json`, which binds 5105 as well and would silently ignore a
+changed port.
+
+> **Open item — `payment-link-e2e`.** The four defects above were found by running that job's
+database from scratch, and all four are fixed. That job still fails one step further on:
+`POST /api/v1/Payments/initialize` returns 409 in a CI-shaped environment, while the same flow
+passes 23/23 against the compose stack. Initialize itself never returns 409 — the status comes
+from `ExceptionHandlingMiddleware` mapping an `InvalidOperationException` — and the response body
+is the generic CONFLICT envelope, so the underlying exception needs a raised log level to
+identify. The payment provider routing is the prime suspect, since the compose stack may be
+supplying provider selection the job does not.
+
 Load profiles run under k6 for the places where latency matters:
 
 ```bash

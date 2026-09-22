@@ -1447,7 +1447,7 @@ export const escrowApi = {
 
   async getReceipt(id: string): Promise<PaymentReceiptResult> {
     const client = await getApiClient();
-    const {data} = await client.get(`/api/payments/${id}/receipt`);
+    const {data} = await client.get(`/api/v1/payments/${id}/receipt`);
     return data;
   },
 

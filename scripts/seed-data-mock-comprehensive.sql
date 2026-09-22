@@ -154,7 +154,10 @@ SELECT 'Comprehensive mock seed data reference loaded' AS result;
 -- ============================================================================
 -- 8. SYSTEM CONFIGURATIONS for Mock Mode
 -- ============================================================================
-INSERT INTO admin.system_configurations (id, key, value, description, created_at, updated_at)
+-- EF maps these columns PascalCase (no snake_case convention configured), so the identifiers
+-- must be quoted: unquoted `key` folds to lowercase and does not exist. `Category`, `Tier`,
+-- `IsSecret` and `ValueType` are NOT NULL with server defaults (0, 1, false, 0) and are left out.
+INSERT INTO admin.system_configurations ("Id", "Key", "Value", "Description", "CreatedAt", "UpdatedAt")
 VALUES
     (gen_random_uuid(), 'mock.enabled', 'true', 'Global mock mode toggle — when enabled, all external services auto-approve', NOW(), NOW()),
     (gen_random_uuid(), 'mock.auto_approve_payments', 'true', 'Auto-approve all payment transactions without real Paystack calls', NOW(), NOW()),
@@ -162,6 +165,6 @@ VALUES
     (gen_random_uuid(), 'mock.delivery_pin', '123456', 'Default delivery PIN used for testing — seller gives this to the rider', NOW(), NOW()),
     (gen_random_uuid(), 'mock.default_rider_phone', '08051234569', 'Default mock rider phone number for dispatch testing', NOW(), NOW()),
     (gen_random_uuid(), 'mock.default_rider_name', 'Emeka Nwosu (Mock Rider)', 'Default mock rider name for dispatch testing', NOW(), NOW())
-ON CONFLICT (key) DO NOTHING;
+ON CONFLICT ("Key") DO NOTHING;
 
 SELECT 'Mock mode configurations inserted' AS result;

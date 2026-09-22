@@ -411,7 +411,7 @@ Complete API documentation is available in [`docs/api/PAYGARD_COMPLETE_REFERENCE
 
 | Module | Base Path | Endpoints | Auth |
 |--------|-----------|-----------|------|
-| Auth | `/api/v1/auth` | 15 (register, login, refresh, verify-email, verify-phone, forgot-password, reset-password, send-voice-otp, step-up initiate/verify, logout-all, profile) | None / JWT |
+| Auth | `/api/v1/auth` | 20 (registration steps, login, refresh, revoke, verify-email, verify-phone, forgot-password, reset-password, send-voice-otp, step-up initiate/verify, logout-all, switch-role, sessions, change-password, profile) | None / JWT |
 | Transactions | `/api/v1/escrow` | 10 (CRUD, fund, deliver, confirm, release, cancel, dispute, auto-release, events) | JWT |
 | Payments | `/api/v1/payments` | 7 (initialize, verify, get, receipt, virtual-account assign/get/deactivate) | JWT |
 | Payment Links | `/api/v1/payment-links` | 9 (create, get, redeem, list, analytics, fee-preview, cancel, extend, dashboard) | JWT / None |

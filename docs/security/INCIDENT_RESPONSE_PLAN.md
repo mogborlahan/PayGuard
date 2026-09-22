@@ -77,8 +77,8 @@ This document defines PayGuard's procedures for detecting, containing, eradicati
 
 **Immediate containment (first 15 min):**
 - **SEV-1:** Isolate affected systems immediately
-  - Kill switch: `POST /api/v1/admin/kill-switch` (halt new escrows + disbursements)
-  - Revoke all admin sessions: `POST /api/v1/admin/revoke-all-tokens`
+  - Kill switch: `POST /api/v1/admin/lockdown/global` (halts registration, transactions and withdrawals at once; `POST /api/v1/admin/lockdown/toggle` for a single aspect)
+  - Revoke all admin sessions: `bash scripts/revoke-all-sessions.sh`, or per-account via `POST /api/v1/admin/users/{id}/revoke-tokens`
   - Block suspicious IPs at load balancer
   - Rotate JWT secret: `bash scripts/rotate-credentials.sh`
 - **SEV-2:** Revoke compromised credentials, block attacking IP
@@ -244,7 +244,7 @@ Data Breach Notification — PayGuard
 
 1. **Detect:** Fraud scoring alerts, unusual transaction patterns
 2. **Contain:**
-   - Activate kill switch for disbursements: `POST /api/v1/admin/kill-switch`
+   - Activate the kill switch for money movement: `POST /api/v1/admin/lockdown/toggle` with `{"aspect":"transactions","enable":true}`
    - Freeze affected accounts
    - Flag related transactions
 3. **Eradicate:** Review and reverse fraudulent transactions
@@ -306,19 +306,33 @@ Data Breach Notification — PayGuard
 
 ### A. Kill Switch Commands
 
-```bash
-# Halt all new escrows
-curl -X POST https://api.payguard.com/api/v1/admin/kill-switch \
-  -H "Authorization: Bearer $ADMIN_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"aspect": "new_escrows", "enabled": true, "reason": "Security incident"}'
+The kill switch is the lockdown endpoint. The only valid aspects are `registration`,
+`transactions` and `withdrawals`; `global`, `releases` and `disputes` are retired and are
+rejected with a 400.
 
-# Halt all disbursements
-curl -X POST https://api.payguard.com/api/v1/admin/kill-switch \
+```bash
+# Halt all three aspects at once
+curl -X POST https://api.payguard.com/api/v1/admin/lockdown/global \
   -H "Authorization: Bearer $ADMIN_TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"aspect": "disbursements", "enabled": true, "reason": "Security incident"}'
+  -d '{"enable": true, "reason": "Security incident INC-YYYY-NNNN"}'
+
+# Halt one aspect (repeat for registration / withdrawals)
+curl -X POST https://api.payguard.com/api/v1/admin/lockdown/toggle \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"aspect": "transactions", "enable": true, "reason": "Security incident INC-YYYY-NNNN"}'
+
+# Confirm what is actually live
+curl -X GET https://api.payguard.com/api/v1/admin/lockdown/status \
+  -H "Authorization: Bearer $ADMIN_TOKEN"
 ```
+
+> **Maker-checker applies.** `lockdown.*` is a Tier 2 configuration key, so a toggle
+> returns `{"pendingApproval": true, "enabled": <unchanged>}` and does **not** take
+> effect until a second SuperAdmin approves it. Treat `pendingApproval: true` as
+> **not contained** — escalate to the second approver immediately, and verify with
+> `/lockdown/status` rather than trusting the 200 OK.
 
 ### B. Emergency Credential Rotation
 

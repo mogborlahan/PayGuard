@@ -149,6 +149,23 @@ public class AuthController : BaseController
             : Unauthorized(new ErrorResponse(result.Error!, 401));
     }
 
+    /// <summary>
+    /// Revokes the caller's own refresh token — the mobile app's Sign Out. Anonymous
+    /// and idempotent by design; see <see cref="AuthService.RevokeRefreshTokenAsync"/>
+    /// for why a bearer token must not be required. POST /api/auth/revoke
+    /// </summary>
+    [AllowAnonymous]
+    [HttpPost("revoke")]
+    [ProducesResponseType(200)]
+    public async Task<IActionResult> Revoke([FromBody] RefreshTokenRequest request)
+    {
+        await _authService.RevokeRefreshTokenAsync(request.RefreshToken);
+
+        // Always 200, even for an unknown token: reporting "not found" here would turn
+        // the endpoint into an oracle for testing whether a stolen token is still live.
+        return Ok(new { message = "Session revoked successfully" });
+    }
+
     [AllowAnonymous]
     [HttpPost("verify-email")]
     [ProducesResponseType(200)]
