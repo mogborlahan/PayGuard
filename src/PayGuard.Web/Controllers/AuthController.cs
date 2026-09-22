@@ -152,7 +152,7 @@ public class AuthController : BaseController
     /// <summary>
     /// Revokes the caller's own refresh token — the mobile app's Sign Out. Anonymous
     /// and idempotent by design; see <see cref="AuthService.RevokeRefreshTokenAsync"/>
-    /// for why a bearer token must not be required. POST /api/auth/revoke
+    /// for why a bearer token must not be required. POST /api/v1/auth/revoke
     /// </summary>
     [AllowAnonymous]
     [HttpPost("revoke")]
@@ -336,7 +336,7 @@ public class AuthController : BaseController
     /// Lists the caller's own sessions — device/IP/last-activity for every session
     /// on the account, active first. IsCurrent marks the session backing this token
     /// so the UI can hide its revoke button (use logout-all to kill the current one).
-    /// GET /api/auth/sessions
+    /// GET /api/v1/auth/sessions
     /// </summary>
     [Authorize]
     [HttpGet("sessions")]
@@ -367,7 +367,7 @@ public class AuthController : BaseController
     /// <summary>
     /// Revokes ONE of the caller's sessions (a stale/other-device session) from the
     /// "My Sessions" manage dialog. The current session's revoke is refused — log
-    /// out-all for that. POST /api/auth/sessions/{id}/revoke
+    /// out-all for that. POST /api/v1/auth/sessions/{id}/revoke
     /// </summary>
     [Authorize]
     [HttpPost("sessions/{id:guid}/revoke")]

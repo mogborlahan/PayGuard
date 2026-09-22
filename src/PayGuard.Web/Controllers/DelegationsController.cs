@@ -188,18 +188,18 @@ public class DelegationsController : BaseController
                 return null; // password verified — fresh proof of control
 
             return Unauthorized(new ErrorResponse(
-                "Step-up password verification failed. Try again or call POST /api/auth/step-up/initiate for OTP.", 401));
+                "Step-up password verification failed. Try again or call POST /api/v1/auth/step-up/initiate for OTP.", 401));
         }
 
         var token = httpContext.Request.Headers["X-Step-Up-Token"].FirstOrDefault();
         if (string.IsNullOrEmpty(token))
             return Unauthorized(new ErrorResponse(
-                "Step-up authentication required for this delegation scope. Provide X-Step-Up-Password or call POST /api/auth/step-up/initiate.", 401));
+                "Step-up authentication required for this delegation scope. Provide X-Step-Up-Password or call POST /api/v1/auth/step-up/initiate.", 401));
 
         var isValid = await _stepUpService.ValidateStepUpTokenAsync(userId, token, "create_delegation");
         if (!isValid)
             return Unauthorized(new ErrorResponse(
-                "Step-up token is invalid or expired. Call POST /api/auth/step-up/initiate to get a new one.", 401));
+                "Step-up token is invalid or expired. Call POST /api/v1/auth/step-up/initiate to get a new one.", 401));
 
         return null; // token valid
     }

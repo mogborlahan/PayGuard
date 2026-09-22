@@ -904,7 +904,7 @@ app.UseMiddleware<UserAuditLoggingMiddleware>();
 app.MapControllers();
 if (!app.Environment.IsDevelopment() && !app.Environment.IsStaging()
     && string.Equals(builder.Configuration["Mock:Enabled"], "true", StringComparison.OrdinalIgnoreCase))
-    Log.Warning("Mock endpoints (/api/mock, /api/delivery/mock-enter-dtmf) are ENABLED outside Development/Staging (Mock:Enabled=true). Ensure this is intended.");
+    Log.Warning("Mock endpoints (/api/v1/mock, /api/v1/delivery/mock-enter-dtmf) are ENABLED outside Development/Staging (Mock:Enabled=true). Ensure this is intended.");
 app.MapHub<TransactionHub>("/hubs/transaction");
 app.MapHub<NotificationHub>("/hubs/notification");
 app.MapHub<DisputeChatHub>("/hubs/dispute-chat");

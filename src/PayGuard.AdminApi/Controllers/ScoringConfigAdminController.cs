@@ -41,7 +41,7 @@ public class ScoringConfigAdminController : AdminBaseController
 
     /// <summary>
     /// Lists all scoring config versions with their approval status.
-    /// GET /api/scoring-config-admin
+    /// GET /api/v1/ScoringConfigAdmin
     /// </summary>
     [HttpGet]
     [Authorize(Policy = Permissions.ConfigView)]
@@ -107,7 +107,7 @@ public class ScoringConfigAdminController : AdminBaseController
 
     /// <summary>
     /// Creates a new scoring config version (pending approval).
-    /// POST /api/scoring-config-admin
+    /// POST /api/v1/ScoringConfigAdmin
     /// Body: ScoringConfigCreateRequest
     /// </summary>
     [HttpPost]
@@ -177,7 +177,7 @@ public class ScoringConfigAdminController : AdminBaseController
     /// <summary>
     /// Approves a pending scoring config version — sets ApprovedBy + EffectiveFrom.
     /// The approving admin MUST be different from the creating admin (two-person rule).
-    /// POST /api/scoring-config-admin/{configId}/approve
+    /// POST /api/v1/ScoringConfigAdmin/{configId}/approve
     /// </summary>
     [HttpPost("{configId:guid}/approve")]
     [Authorize(Policy = Permissions.ConfigEdit)]
@@ -240,7 +240,7 @@ public class ScoringConfigAdminController : AdminBaseController
 
     /// <summary>
     /// Returns the details of a specific scoring config version.
-    /// GET /api/scoring-config-admin/{configId}
+    /// GET /api/v1/ScoringConfigAdmin/{configId}
     /// </summary>
     [HttpGet("{configId:guid}")]
     [Authorize(Policy = Permissions.ConfigView)]

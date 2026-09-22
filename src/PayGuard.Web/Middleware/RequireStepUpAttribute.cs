@@ -11,7 +11,7 @@ namespace PayGuard.Web.Middleware;
 /// Action filter that enforces step-up authentication for high-risk operations.
 /// The client must include a valid step-up token in the <c>X-Step-Up-Token</c> header,
 /// OR provide their password in the <c>X-Step-Up-Password</c> header as an alternative.
-/// Step-up tokens are obtained via <c>POST /api/auth/step-up/verify</c> after OTP verification.
+/// Step-up tokens are obtained via <c>POST /api/v1/auth/step-up/verify</c> after OTP verification.
 ///
 /// Supports optional action scoping via <c>[RequireStepUp(ActionType = "change_password")]</c>.///
 /// Usage:
@@ -59,7 +59,7 @@ public class RequireStepUpAttribute : Attribute, IAsyncActionFilter
 
             // Password was provided but incorrect — don't fall through to token check
             context.Result = new ObjectResult(new ErrorResponse(
-                "Step-up password verification failed. Try again or use POST /api/auth/step-up/initiate for OTP.", 401))
+                "Step-up password verification failed. Try again or use POST /api/v1/auth/step-up/initiate for OTP.", 401))
             {
                 StatusCode = 401
             };
@@ -73,8 +73,8 @@ public class RequireStepUpAttribute : Attribute, IAsyncActionFilter
         {
             var isVpnDetected = context.HttpContext.Items.ContainsKey("VPN_Detected");
             var message = isVpnDetected
-                ? "Step-up authentication required due to VPN/proxy detection. Provide X-Step-Up-Password header or call POST /api/auth/step-up/initiate."
-                : "Step-up authentication required. Provide X-Step-Up-Password header or call POST /api/auth/step-up/initiate.";
+                ? "Step-up authentication required due to VPN/proxy detection. Provide X-Step-Up-Password header or call POST /api/v1/auth/step-up/initiate."
+                : "Step-up authentication required. Provide X-Step-Up-Password header or call POST /api/v1/auth/step-up/initiate.";
 
             context.Result = new ObjectResult(new ErrorResponse(message, 401))
             {
@@ -92,7 +92,7 @@ public class RequireStepUpAttribute : Attribute, IAsyncActionFilter
                 ? $" for action '{ActionType}'"
                 : string.Empty;
             context.Result = new ObjectResult(new ErrorResponse(
-                $"Step-up token is invalid or expired{scopeMsg}. Call POST /api/auth/step-up/initiate to get a new one.", 401))
+                $"Step-up token is invalid or expired{scopeMsg}. Call POST /api/v1/auth/step-up/initiate to get a new one.", 401))
             {
                 StatusCode = 401
             };

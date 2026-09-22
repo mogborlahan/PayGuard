@@ -4,7 +4,7 @@
 
 PayGuard enables individuals and businesses to buy and sell online with confidence. Funds are held in escrow and only released when both parties confirm satisfaction — *"Pay First Without Risk."*
 
-> **Current Status (September 22, 2026):** The full .NET test matrix passes locally (1,593 passed, 11 skipped, 0 failed) and the solution builds clean with warnings-as-errors. Mobile TypeScript, ESLint and Jest pass (205 passed, 2 skipped across 33 suites (32 passed, 1 skipped)), and every e2e harness provisions and cleans up its own accounts against a live stack. The live route contract is a CI gate — the `endpoint-smoke-e2e` job runs the endpoint smoke runner against a booted API on every push and PR, and deploy depends on it. The full `docker compose up --build` stack runs and is verified healthy — `payguard-web` (:5001), `payguard-admin-api` (:5002), `payguard-audit-worker`, `payguard-asterisk`, and the shared dependency containers (`postgres`, `redis`, `rabbitmq`, `minio`, `immudb`/`immuguard`, `mailpit`, `adminer`). The earlier audit-worker and adminer crash-loops are fixed. Third-party staging flows (Paystack, Prembly, real telephony) remain deployment-dependent.
+> **Current Status (September 22, 2026):** The full .NET test matrix passes locally (1,617 passed, 11 skipped, 0 failed) and the solution builds clean with warnings-as-errors. Mobile TypeScript, ESLint and Jest pass (209 passed, 2 skipped; 0 lint errors), and every e2e harness provisions and cleans up its own accounts against a live stack. The contract between clients, docs and routes is CI-gated twice over: the `endpoint-smoke-e2e` job runs the endpoint smoke runner against a booted API and verifies the committed OpenAPI file still covers everything that API serves, and a services-free `api-path-contract` job checks every client path against the controller route output. Deploy depends on the smoke job. The full `docker compose up --build` stack runs and is verified healthy — `payguard-web` (:5001), `payguard-admin-api` (:5002), `payguard-audit-worker`, `payguard-asterisk`, and the shared dependency containers (`postgres`, `redis`, `rabbitmq`, `minio`, `immudb`/`immuguard`, `mailpit`, `adminer`). The earlier audit-worker and adminer crash-loops are fixed. Third-party staging flows (Paystack, Prembly, real telephony) remain deployment-dependent.
 
 ---
 
@@ -202,6 +202,9 @@ PayGuard/
 │   ├── e2e-smoke-test.js              # K6 end-to-end smoke tests
 │   ├── e2e-mobile-flow-test.js        # K6 mobile-flow smoke tests
 │   ├── e2e-payment-link-flow-test.js    # Node E2E: verify → cancel → redeem → fund
+│   ├── e2e-smoke-test.sh                # Live route-contract smoke runner (CI gate)
+│   ├── check-api-path-contract.mjs      # Client paths vs controller routes (no host needed)
+│   ├── generate-api-spec.mjs            # Rebuild docs/api/swagger-spec.json from BOTH apps
 │   └── load-test.js                   # K6 load/performance tests
 │
 ├── PayGuard.slnx                      # Monolithic solution (everything)

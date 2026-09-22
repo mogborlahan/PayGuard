@@ -145,7 +145,7 @@ public class DeliveryController : BaseController
     /// In production, this endpoint would be replaced by a telephony provider webhook.
     /// Requires authentication and is gated to Development/Staging (or Mock:Enabled=true
     /// outside those environments) via [MockOnly]. Strictly rate-limited.
-    /// POST /api/delivery/mock-enter-dtmf
+    /// POST /api/v1/delivery/mock-enter-dtmf
     /// Body: { "callSid": "...", "dtmfDigits": "1234" }
     /// </summary>
     [HttpPost("mock-enter-dtmf")]

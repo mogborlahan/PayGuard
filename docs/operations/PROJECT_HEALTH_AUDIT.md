@@ -21,7 +21,7 @@ The local base and staging Compose definitions parse. The mobile Compose definit
 | Full .NET Release build | **PASS** | `dotnet build PayGuard.slnx --configuration Release -p:TreatWarningsAsErrors=true --no-restore`; 0 warnings, 0 errors |
 | User solution tests | **PASS** | 874 passed, 1 skipped, 0 failed; the skipped test is `EscrowRepositoryTests.Update_SavesChanges` |
 | Admin solution tests | **PASS** | 717 passed, 0 skipped, 0 failed |
-| Full .NET test matrix | **PASS with 11 skips** | 1,596 passed, 11 skipped, 0 failed across 9 backend test projects |
+| Full .NET test matrix | **PASS with 11 skips** | 1,617 passed, 11 skipped, 0 failed across 9 backend test projects |
 | Web static JavaScript | **PASS** | `node --check` passed for the web application JavaScript files checked |
 | Mobile TypeScript | **PASS** | `npm run typecheck` completed successfully |
 | Mobile Jest | **PASS** | 209 passed, 2 skipped, 33 suites |
@@ -259,3 +259,78 @@ client persists the rotated token to SecureStorage on every refresh (single-flig
 always presents the live handle. The residual race — Sign Out landing between a refresh's rotate and
 its persist — leaves an orphan token that is erased from the device and therefore held by nobody; it
 is recorded, not papered over.
+
+### Fifth pass — making the first four passes repeatable, and a lockdown control that gated nothing
+
+The four passes above each found drift by hand. This pass turned the two useful techniques into
+guards that run without a human, and the process of doing so surfaced a security defect.
+
+**A lockdown aspect that enforced nothing.** `LockdownMiddleware` maps lockdown aspects to route
+patterns, and `EnforcedAspects` reports those aspects to the admin UI — so an operator setting
+`lockdown.releases` during a funds-release incident is told the aspect is active. Two entries named
+routes the app does not serve:
+
+| Aspect | Pattern in the table | Reality |
+|---|---|---|
+| `releases` | `escrow/{id}/(confirm-delivery\|release-funds)` | The route is `/release`, not `/release-funds`. **Only `confirm-delivery` matched.** |
+| `releases` | `/api/(v1/)?transactions/{id}/release` | `/api/transactions/*` does not exist — the controller's route is `api/escrow`. Dead. |
+| `disputes` | `/api/(v1/)?disputes$` | Dispute creation is `POST /api/v1/dispute/{transactionId}` (singular). **Matched nothing.** |
+| `disputes` | `/api/(v1/)?delivery/{id}/open-dispute` | The route is `/dispute-return`. Dead. |
+
+So `lockdown.releases` left `POST /api/v1/escrow/{id}/release` open, and `lockdown.disputes` gated
+nothing at all while still being advertised as enforced. Both middleware copies (Web and AdminApi)
+carried the same stale table. Corrected to the real routes, create-only for disputes so a disputes
+lockdown does not also block messaging or admin resolution.
+
+A pattern that stops matching is silent — no exception, no log — so the fix is guarded by
+`LockdownRouteTableTests` (21 cases), which asserts each aspect against a **real** route taken from
+the served OpenAPI document, asserts the four dead paths are no longer claimed by any aspect, and
+pins the create-only dispute boundary. Reverting the `releases` pattern to its buggy form was
+verified to fail 3 of those cases, so the test detects the defect rather than merely accompanying
+the fix.
+
+**Client-facing text that named dead paths.** 56 `/api/...` mentions in C# source (response strings,
+log messages, and XML doc comments that Swagger renders as endpoint descriptions) were checked
+against the live route table. The ones a client would actually follow were wrong, which is worse
+than a stale markdown file because the API itself hands them out:
+
+| Where | Said | Real |
+|---|---|---|
+| `PaymentService` (observed in a live 404 response) | `POST /api/payments/virtual-account/assign` | `/api/v1/...` |
+| `RequireStepUpAttribute`, `DelegationsController` (7 strings) | `POST /api/auth/step-up/initiate` | `/api/v1/...` |
+| `MockController` mock-flow guide (7 steps) | `/api/auth/register`, `/api/payment-links/create`, `/api/delivery/{id}/dispatch`, `/api/transactions/{id}/confirm-delivery` | All versioned, and `payment-links/create` was never a route (create is `POST` on the collection) |
+| Swagger-visible doc comments | `/api/score-appeal-admin/*`, `/api/scoring-config-admin/*` | The real paths are PascalCase (`/api/v1/ScoreAppealAdmin/*`) — `[Route("api/[controller]")]` keeps the controller name |
+
+All corrected. The remaining mentions are deliberate: the two absolute `~/api/...` routes, the
+unversioned health and Paystack-webhook paths, an external Termii URL, and the versioning
+convention's own documentation of the `api/x → api/v1/x` transformation.
+
+**The spec is now generated, and cannot silently rot.** `docs/api/swagger-spec.json` is built by
+`scripts/generate-api-spec.mjs` from both apps (neither documents the other's routes, so a
+Web-only dump would drop all 133 AdminApi paths). It went from 107 paths to **258**, and the
+`endpoint-smoke-e2e` job now runs `--check-coverage` against the host it already boots.
+
+**Client paths are checked without a host.** `scripts/check-api-path-contract.mjs` compares client
+source against controller source; the new `api-path-contract` CI job runs it in seconds with no
+services and no `npm install`. It covers 108 client references against 259 routes.
+
+**Verification, this pass**
+
+| Run | Result |
+|---|---|
+| Backend matrix | **1,617 passed, 11 skipped, 0 failed** (9 projects; +21 from the lockdown table tests) |
+| Client-path contract check | **OK** — 108 client paths, 259 routes, 0 mismatches |
+| C# API-string drift | **56 → 0** actionable (the remainder are deliberate) |
+| Postman collection vs live routes | **0 mismatches** of 35 requests |
+| Lockdown route table | **21/21**, and reverting the pattern fails 3 |
+
+**Still open — an IVR webhook that was never implemented.** `DeliveryService` hands the telephony
+provider `callbackUrl = "/api/delivery/ivr-webhook"` in three places (dispatch call, delivery call,
+re-announce), and no controller or minimal-API endpoint serves that path. `AsteriskAriMonitor`
+works around it for the self-hosted lab by subscribing to ARI events and replaying the hangup into
+`ProcessIvrWebhookAsync` in-process, and the mock path is exercised through
+`/api/v1/delivery/mock-enter-dtmf`. On a real Twilio/Africa's Talking deployment the provider has
+nowhere to deliver DTMF digits, so the phone-entered PIN leg cannot complete. The URL was left
+unchanged rather than "fixed" to a versioned path that also does not exist — a rename would hide the
+gap. Implementing it needs a provider-signature-verification design, so it is recorded rather than
+guessed at.

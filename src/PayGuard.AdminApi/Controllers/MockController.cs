@@ -622,13 +622,13 @@ public class MockController : AdminBaseController
             },
             sampleEscrowFlows = new[]
             {
-                new { flow = "1. Register user", action = "POST /api/auth/register with email + password (Test@123)" },
-                new { flow = "2. Login", action = "POST /api/auth/login" },
+                new { flow = "1. Register user", action = "POST /api/v1/auth/register {nin, deviceId, consentToNinVerification}, then set-email -> verify-email -> set-phone -> verify-phone -> setup-credentials" },
+                new { flow = "2. Login", action = "POST /api/v1/auth/login" },
                 new { flow = "3. Complete KYC", action = "Verify NIN (91234567891), Face Match, BVN (22123456781)" },
-                new { flow = "4. Create Payment Link", action = "POST /api/payment-links/create with item details" },
-                new { flow = "5. Fund Escrow (Buyer)", action = "GET /api/payment-links/{token} -> Pay -> auto-approves in mock mode" },
-                new { flow = "6. Dispatch Item (Seller)", action = "POST /api/delivery/{txnId}/dispatch with mock rider" },
-                new { flow = "7. Confirm Delivery (Buyer)", action = "POST /api/transactions/{txnId}/confirm-delivery" },
+                new { flow = "4. Create Payment Link", action = "POST /api/v1/payment-links with item details" },
+                new { flow = "5. Fund Escrow (Buyer)", action = "GET /api/v1/payment-links/{token} -> Pay -> auto-approves in mock mode" },
+                new { flow = "6. Dispatch Item (Seller)", action = "POST /api/v1/delivery/{txnId}/submit-dispatch with mock rider, then POST /api/v1/delivery/{txnId}/trigger-dispatch-call" },
+                new { flow = "7. Confirm Delivery (Buyer)", action = "POST /api/v1/delivery/{txnId}/confirm-delivery" },
                 new { flow = "8. Funds Released", action = "Auto-released or admin resolves via Admin Portal" },
             },
         });

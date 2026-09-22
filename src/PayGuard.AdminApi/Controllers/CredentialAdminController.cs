@@ -50,7 +50,7 @@ public class CredentialAdminController : AdminBaseController
     /// (POST /api/v1/kyc/rotate-credentials): version bumped, outstanding links
     /// under the old version revoked, escrow identity unchanged. The T-2 audit
     /// row carries the operator AND the subject, hashed into the chain.
-    /// POST /api/credential-admin/{userId}/rotate
+    /// POST /api/v1/credential-admin/{userId}/rotate
     /// </summary>
     [HttpPost("{userId:guid}/rotate")]
     [Authorize(Policy = Permissions.CredentialRotation)]

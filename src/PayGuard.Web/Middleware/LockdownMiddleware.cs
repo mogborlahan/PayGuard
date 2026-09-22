@@ -10,10 +10,17 @@ namespace PayGuard.Web.Middleware;
 /// Middleware that checks system lockdown state before allowing write operations
 /// on restricted endpoints. Each lockdown aspect maps to specific route patterns.
 ///
-/// lockdown.registration   → POST /api/auth/register
-/// lockdown.transactions   → POST /api/escrow (create)
-/// lockdown.releases       → POST /api/escrow/*/confirm-delivery, /api/transactions/*/release
-/// lockdown.disputes       → POST /api/disputes (create)
+/// lockdown.registration   → POST /api/v1/auth/register
+/// lockdown.transactions   → POST /api/v1/escrow (create)
+/// lockdown.releases       → POST /api/v1/escrow/{id}/confirm-delivery | /release | /auto-release
+/// lockdown.disputes       → POST /api/v1/escrow/{id}/dispute, /api/v1/dispute/{transactionId},
+///                           /api/v1/delivery/{id}/dispute-return (create only)
+///
+/// A pattern that names a route the app does not serve silently enforces NOTHING while
+/// still appearing in EnforcedAspects — so an operator who sets lockdown.releases during an
+/// incident is told the aspect is enforced and funds are still released. Keep these patterns
+/// checked against the live route table (scripts/check-api-path-contract.mjs covers clients;
+/// Swagger covers the server).
 ///
 /// Cache: reads cached for 15 seconds to avoid DB hammering.
 /// </summary>
@@ -29,10 +36,10 @@ public class LockdownMiddleware
     {
         (new Regex(@"^/api/(v1/)?auth/register$", RegexOptions.IgnoreCase | RegexOptions.Compiled), "registration"),
         (new Regex(@"^/api/(v1/)?escrow$", RegexOptions.IgnoreCase | RegexOptions.Compiled), "transactions"),
-        (new Regex(@"^/api/(v1/)?escrow/[^/]+/(confirm-delivery|release-funds)", RegexOptions.IgnoreCase | RegexOptions.Compiled), "releases"),
-        (new Regex(@"^/api/(v1/)?transactions/[^/]+/release", RegexOptions.IgnoreCase | RegexOptions.Compiled), "releases"),
-        (new Regex(@"^/api/(v1/)?disputes$", RegexOptions.IgnoreCase | RegexOptions.Compiled), "disputes"),
-        (new Regex(@"^/api/(v1/)?delivery/[^/]+/open-dispute", RegexOptions.IgnoreCase | RegexOptions.Compiled), "disputes"),
+        (new Regex(@"^/api/(v1/)?escrow/[^/]+/(confirm-delivery|release|auto-release)$", RegexOptions.IgnoreCase | RegexOptions.Compiled), "releases"),
+        (new Regex(@"^/api/(v1/)?escrow/[^/]+/dispute$", RegexOptions.IgnoreCase | RegexOptions.Compiled), "disputes"),
+        (new Regex(@"^/api/(v1/)?dispute/[^/]+$", RegexOptions.IgnoreCase | RegexOptions.Compiled), "disputes"),
+        (new Regex(@"^/api/(v1/)?delivery/[^/]+/dispute-return$", RegexOptions.IgnoreCase | RegexOptions.Compiled), "disputes"),
     };
 
     /// <summary>
@@ -116,7 +123,10 @@ public class LockdownMiddleware
         });
     }
 
-    private static string? GetMatchingAspect(string path)
+    // internal rather than private so the route table can be tested directly: a pattern
+    // that names a route the app does not serve silently enforces nothing, and that is
+    // invisible unless the table itself is asserted (see LockdownRouteTableTests).
+    internal static string? GetMatchingAspect(string path)
     {
         foreach (var (pattern, aspect) in _lockdownRoutes)
         {

@@ -131,7 +131,7 @@ if (!builder.Environment.IsProduction())
             Name = "Authorization", In = Microsoft.OpenApi.ParameterLocation.Header,
             Type = Microsoft.OpenApi.SecuritySchemeType.Http, Scheme = "bearer",
             BearerFormat = "JWT",
-            Description = "Enter your admin JWT token from /api/admin/auth/login"
+            Description = "Enter your admin JWT token from /api/v1/admin/auth/login"
         });
         options.AddSecurityRequirement(doc => new Microsoft.OpenApi.OpenApiSecurityRequirement
         {
@@ -1281,7 +1281,7 @@ static async Task SeedDefaultAdminAsync(UserManager<ApplicationUser> userManager
         // The generated password is logged ONCE at startup so the operator can
         // sign in and rotate it. MustChangePassword is set as a signal to rotate;
         // enforcement is handled by MustChangePasswordFilter + the admin
-        // change-password flow (POST /api/admin/auth/change-password).
+        // change-password flow (POST /api/v1/admin/auth/change-password).
         Log.Warning("Admin:BootstrapPassword not configured — generated a random bootstrap password " +
                     "for {Email}: {Password}. CHANGE THIS PASSWORD IMMEDIATELY.", adminEmail, adminPassword);
     }

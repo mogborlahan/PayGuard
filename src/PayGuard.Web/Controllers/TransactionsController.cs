@@ -298,7 +298,7 @@ public class TransactionsController : BaseController
     // LEGACY: flips a transaction to InProgress WITHOUT creating a delivery
     // record or buyer PIN, which strands the dispatch flow. The UI intentionally
     // no longer calls this — sellers use DeliveryController.SubmitDispatch
-    // (/api/delivery/{id}/submit-dispatch) which creates the delivery record + PIN.
+    // (/api/v1/delivery/{id}/submit-dispatch) which creates the delivery record + PIN.
     [HttpPost("{id:guid}/start-delivery")]
     [ProducesResponseType(typeof(TransactionResult), 200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]

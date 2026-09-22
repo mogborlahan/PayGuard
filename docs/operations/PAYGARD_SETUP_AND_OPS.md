@@ -385,9 +385,6 @@ response produced a silent exit with no tally), and the result summary is printe
 so a run can never end without saying how many checks passed. A cleanup that cannot run is counted
 as a failure, since it leaves an account on a shared environment.
 
-A cleanup that cannot run is counted as a failure, since it leaves an account on a shared
-environment.
-
 **This runner is a CI gate.** The `endpoint-smoke-e2e` job in `.github/workflows/ci.yml` boots
 `PayGuard.Web` against the job's Postgres/Redis/RabbitMQ, seeds mock-mode config, and runs the
 script on every push and pull request. It exists because the runner is a *route-existence*
@@ -407,6 +404,47 @@ in a way that looks unrelated to its cause:
 | `Database__ApplyMigrationsOnStartup: "true"` | Migrations are opt-in. Without it `SeedRolesAsync` queries `identity.AspNetRoles` on an empty database and the host throws at startup — the log says `relation "identity.AspNetRoles" does not exist`, and the job reports "PayGuard.Web failed to start". |
 | `Otp__AllowMockValidation: "true"` | `appsettings.json` ships this `false`; the compose stack only has `true` because docker-compose loads `.env`, and `dotnet run` does not. Without it every registration stops at `verify-email` with `Invalid or expired OTP`. Production rejects the flag regardless of config. |
 | gate on `/api/health`, not `/api/health/ready` | Readiness aggregates postgres, redis, rabbitmq, **MinIO and immudb**. These jobs run the first three, so `ready` returns 503 forever. No flow in either runner touches MinIO or immudb. Liveness still fails when the host does not start, which is the case that matters. |
+
+### 6.6 API contract checks
+
+Two scripts keep the clients, the docs and the routes from drifting apart. Both are wired into CI.
+
+```bash
+# Client paths vs controller routes — hermetic, no running host, seconds to run.
+node scripts/check-api-path-contract.mjs
+
+# Regenerate the combined OpenAPI file from BOTH apps (Web 5001 + AdminApi 5002).
+node scripts/generate-api-spec.mjs
+node scripts/generate-api-spec.mjs --check           # is the committed file current?
+node scripts/generate-api-spec.mjs --check-coverage  # does it document everything served?
+```
+
+**Route prefix rule.** `VersionPrefixConvention` rewrites `api/x` → `api/v1/x` for every controller
+except `PaystackWebhook` and `Health`. A client path that forgets `v1` is a production 404 that no
+compiler, test or build reports — axios rejects, the screen shows a generic failure. Fourteen mobile
+calls were in exactly that state, several of them two lines below a sibling call that had it right.
+`check-api-path-contract.mjs` reads the route templates out of controller source and the paths out of
+client source, so it needs no host and runs in the `api-path-contract` CI job on every push and PR.
+The only legitimately unversioned paths are the two the server declares with an absolute `~/api/...`
+template (`/api/trust-score/me`, `/api/users/{id}/trust-badge`); they are allow-listed by name so
+adding another is a deliberate edit. The script refuses to pass if it finds suspiciously few routes
+or client paths, so a moved directory fails loudly instead of silently checking nothing.
+
+**Regenerating the spec.** `docs/api/swagger-spec.json` is generated, and neither app documents the
+other's routes, so it must be merged from both — dumping `PayGuard.Web` alone silently drops every
+`/api/v1/Admin/*` path. Swagger is served in Development only, so start the stack (or run the two
+apps) first. The committed info block is curated in the script rather than taken from the apps,
+because neither configures one. Regeneration refuses to run if the two documents define the same
+schema name differently, rather than silently preferring one and producing a spec that is wrong
+about the other.
+
+The `endpoint-smoke-e2e` job also runs `--check-coverage` against the `PayGuard.Web` instance it
+already boots, so the committed file cannot slide behind the API again — it had drifted 73 endpoints
+(chat, sessions, switch-role, delivery, the whole Dispute surface) before this existed. AdminApi is
+not part of that job, and the script skips an unreachable source instead of failing on it.
+
+**When the live document is the reference.** If the committed file and a running app disagree, the
+running app wins: `http://localhost:5001/swagger/v1/swagger.json` is generated from the code.
 
 The start step also passes `--no-launch-profile`, so `ASPNETCORE_URLS` is authoritative: plain
 `dotnet run` reads `launchSettings.json`, which binds 5105 as well and would silently ignore a

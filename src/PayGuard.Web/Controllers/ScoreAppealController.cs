@@ -35,7 +35,7 @@ public class ScoreAppealController : BaseController
 
     /// <summary>
     /// List score appeals for the current user.
-    /// GET /api/trust-score/appeals
+    /// GET /api/v1/trust-score/appeals
     /// </summary>
     [HttpGet]
     [ProducesResponseType(typeof(IReadOnlyList<ScoreAppealResponse>), 200)]
@@ -56,7 +56,7 @@ public class ScoreAppealController : BaseController
 
     /// <summary>
     /// Create a new score appeal against a ledger event.
-    /// POST /api/trust-score/appeals
+    /// POST /api/v1/trust-score/appeals
     /// </summary>
     [HttpPost]
     [ProducesResponseType(typeof(ScoreAppealResponse), 200)]

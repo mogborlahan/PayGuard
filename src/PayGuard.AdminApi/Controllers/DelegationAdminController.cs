@@ -38,7 +38,7 @@ public class DelegationAdminController : AdminBaseController
 
     /// <summary>
     /// Lists delegations platform-wide (optionally filtered to one delegator).
-    /// GET /api/delegation-admin?userId=…
+    /// GET /api/v1/delegation-admin?userId=…
     /// </summary>
     [HttpGet]
     [Authorize(Policy = Permissions.DelegationsView)]
@@ -57,7 +57,7 @@ public class DelegationAdminController : AdminBaseController
     /// is recorded in the hash-chained audit row alongside the structured subject
     /// (delegator) — two distinct identities, never conflated, both hashed into the
     /// chain (T-2).
-    /// POST /api/delegation-admin/{id}/revoke
+    /// POST /api/v1/delegation-admin/{id}/revoke
     /// </summary>
     [HttpPost("{id:guid}/revoke")]
     [Authorize(Policy = Permissions.DelegationsRevoke)]

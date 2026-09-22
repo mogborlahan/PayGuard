@@ -34,7 +34,7 @@ public class ScoreAppealAdminController : AdminBaseController
 
     /// <summary>
     /// List score appeals, optionally filtered by status.
-    /// GET /api/score-appeal-admin?status=Open
+    /// GET /api/v1/ScoreAppealAdmin?status=Open
     /// </summary>
     [HttpGet]
     [Authorize(Policy = Permissions.DisputesView)]
@@ -76,7 +76,7 @@ public class ScoreAppealAdminController : AdminBaseController
 
     /// <summary>
     /// Grant a score appeal — reverses the penalty and triggers recompute.
-    /// POST /api/score-appeal-admin/{appealId}/grant
+    /// POST /api/v1/ScoreAppealAdmin/{appealId}/grant
     /// </summary>
     [HttpPost("{appealId:guid}/grant")]
     [Authorize(Policy = Permissions.DisputesResolve)]
@@ -132,7 +132,7 @@ public class ScoreAppealAdminController : AdminBaseController
 
     /// <summary>
     /// Deny a score appeal.
-    /// POST /api/score-appeal-admin/{appealId}/deny
+    /// POST /api/v1/ScoreAppealAdmin/{appealId}/deny
     /// </summary>
     [HttpPost("{appealId:guid}/deny")]
     [Authorize(Policy = Permissions.DisputesResolve)]
@@ -167,7 +167,7 @@ public class ScoreAppealAdminController : AdminBaseController
 
     /// <summary>
     /// Escalate a score appeal to UnderReview status.
-    /// POST /api/score-appeal-admin/{appealId}/escalate
+    /// POST /api/v1/ScoreAppealAdmin/{appealId}/escalate
     /// </summary>
     [HttpPost("{appealId:guid}/escalate")]
     [Authorize(Policy = Permissions.DisputesEscalate)]

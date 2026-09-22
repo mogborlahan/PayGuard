@@ -8,6 +8,41 @@ on:
 
 jobs:
   # ──────────────────────────────────────────────────
+  # API PATH CONTRACT — client paths vs controller routes
+  #
+  # Controller routes are versioned (`api/x` -> `api/v1/x`), so a client path that
+  # forgets the `v1` segment is a production 404 that no compiler, test, or build
+  # notices: axios rejects and the screen shows a generic failure. Fourteen calls
+  # were in exactly that state — five under /api/payments, the eight mock-flow
+  # escrow helpers (two lines below a mockCreate that had the right path), a
+  # score-appeal that also had the wrong body key, and the sign-out endpoint,
+  # which had never been written at all.
+  #
+  # No host, services, or npm install: the script reads route templates out of
+  # controller source and paths out of client source, so it runs in seconds and
+  # gates every PR. Slides into place before the build jobs to fail fast.
+  #
+  # submodules: recursive is required — the mobile app is a submodule, and without
+  # it the mobile half of the scan sees an empty directory. The script trips a
+  # size floor rather than passing vacuously, but checking it out is the point.
+  # ──────────────────────────────────────────────────
+  api-path-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check client paths against controller routes
+        run: node scripts/check-api-path-contract.mjs
+
+  # ──────────────────────────────────────────────────
   # USER API — Builds PayGuard.User.slnx
   # ──────────────────────────────────────────────────
   user-build-test:
@@ -481,6 +516,19 @@ jobs:
             tail -100 /tmp/payguard-web.log
             exit 1
           }
+
+      # The committed OpenAPI file is a merge of both apps' documents and is not
+      # regenerated automatically, so it silently fell 73 endpoints behind (chat,
+      # sessions, switch-role, delivery, the whole Dispute surface). This host is
+      # already up in Development, so swagger is served: assert the file documents
+      # everything this app serves and fail the build if it has drifted again.
+      # Only the Web document is checked here — AdminApi is not part of this job,
+      # and the script skips an unreachable source rather than failing on it.
+      - name: Verify the committed API spec covers every served path
+        env:
+          WEB_SWAGGER: http://localhost:5001/swagger/v1/swagger.json
+          ADMIN_SWAGGER: http://localhost:5999/not-running
+        run: node scripts/generate-api-spec.mjs --check-coverage
 
   # ──────────────────────────────────────────────────
   # QA VALIDATION GATE — Manual verification checklist

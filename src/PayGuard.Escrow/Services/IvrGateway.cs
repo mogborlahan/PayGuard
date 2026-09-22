@@ -57,7 +57,7 @@ public record IvrOutboundCallResult(
 /// <summary>
 /// Mock implementation of IIvrGateway for development and testing.
 /// Instead of placing real phone calls, it stores expected PINs in memory.
-/// Use the dedicated /api/delivery/{transactionId}/mock-enter-dtmf endpoint
+/// Use the dedicated /api/v1/delivery/mock-enter-dtmf endpoint
 /// to simulate DTMF entry and verify the mock flow end-to-end.
 /// </summary>
 public class MockIvrGateway : IIvrGateway

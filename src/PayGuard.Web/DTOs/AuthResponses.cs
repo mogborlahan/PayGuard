@@ -15,7 +15,7 @@ public record RegisterResponse(
     string? PhotoUrl = null);
 
 /// <summary>
-/// One row of the user's own session list (GET /api/auth/sessions). "My Sessions"
+/// One row of the user's own session list (GET /api/v1/auth/sessions). "My Sessions"
 /// gives users visibility into which devices/IPs are attached to their account —
 /// the same data ops sees in the admin Sessions view, scoped to the caller.
 /// IsCurrent marks the session backing the token used for this request.

@@ -559,7 +559,7 @@ public class PaymentService
     {
         var account = await _repository.GetVirtualAccountByUserIdAsync(userId);
         if (account is null)
-            return Result.Failure<VirtualAccountResult>("No virtual account assigned. Please request one via POST /api/payments/virtual-account/assign.");
+            return Result.Failure<VirtualAccountResult>("No virtual account assigned. Please request one via POST /api/v1/payments/virtual-account/assign.");
 
         if (!account.IsActive)
             return Result.Failure<VirtualAccountResult>("Your virtual account has been deactivated. Please request a new assignment.");
