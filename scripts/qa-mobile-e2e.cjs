@@ -12,15 +12,19 @@
  *     is Resolved/Dismissed — asserting status Dismissed → appealDeadline issued →
  *     appealed=true and status Escalated (raised to the senior tier).
  *
+ * The whole fixture is created here when nothing is supplied: the seller creates a
+ * directed payment link, the buyer redeems and pays it (mock adapter auto-succeeds →
+ * Funded), then the buyer raises the dispute through POST /api/v1/escrow/{id}/dispute
+ * with X-Step-Up-Password — the exact endpoint the mobile app calls, which is why the
+ * fixture double-checks the dispute path rather than SQL-inserting rows. Set
+ * E2E_SKIP_FIXTURE=1 to skip creation and rely on an existing dispute, or supply
+ * E2E_BUYER_LOGIN / E2E_SELLER_LOGIN to use accounts that already have one.
+ *
  * NOTE: the appeal leg permanently dismisses the chat fixture dispute (dev data only), so it
- * cannot be re-run against the same dispute — create a fresh one, or point the harness at
- * another pair with E2E_BUYER_LOGIN / E2E_SELLER_LOGIN.
+ * cannot be re-run against the same dispute — the fixture leg creates a fresh one every run.
  *
  * The two parties are provisioned by this script (register → OTP → credentials → KYC) unless
  * E2E_BUYER_LOGIN / E2E_SELLER_LOGIN supply existing accounts, and deleted again on the way out.
- * The one thing it cannot create for you is the fixture dispute itself: it exists to verify the
- * app's transport against a real dispute, so it needs a funded escrow between the two parties
- * with a dispute raised on it, and exits with code 3 (and a clear message) when there is none.
  *
  * Usage:
  *   WEB=http://localhost:5001 ADMIN=http://localhost:5002 \
@@ -53,6 +57,8 @@ const SELLER_ACCOUNT = {
   envPassword: process.env.E2E_SELLER_PASSWORD,
   envDeviceId: process.env.E2E_SELLER_DEVICE_ID,
 };
+// E2E_SKIP_FIXTURE=1: don't create the funded escrow + dispute, just look for one.
+const SKIP_FIXTURE = process.env.E2E_SKIP_FIXTURE === '1';
 
 let failures = 0;
 function check(name, ok, detail = '') {
@@ -61,18 +67,30 @@ function check(name, ok, detail = '') {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function jsonFetch(base, path, {method = 'GET', token, body} = {}) {
+async function jsonFetch(base, path, {method = 'GET', token, body, stepUpPassword} = {}) {
   const res = await fetch(`${base}${path}`, {
     method,
     headers: {
       'Content-Type': 'application/json',
       ...(token ? {Authorization: `Bearer ${token}`} : {}),
+      ...(stepUpPassword ? {'X-Step-Up-Password': stepUpPassword} : {}),
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   let data = null;
   try { data = await res.json(); } catch { /* no body */ }
   return {status: res.status, data};
+}
+
+/** Backoff for the Web app's strict per-client rate limits (429s have empty bodies). */
+async function backoff429(fn, tag, attempts = 4) {
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    const r = await fn();
+    if (r.status !== 429) return r;
+    console.log(`  (${tag}: 429, waiting 65s — rate limiter window)`);
+    await sleep(65_000);
+  }
+  return {status: 429, data: null};
 }
 
 async function partyLogin(name, acc) {
@@ -118,6 +136,7 @@ async function connect(name, token, transport) {
     .withUrl(HUB_URL, {accessTokenFactory: () => token, transport})
     .configureLogging(LogLevel.None)
     .build();
+  hub.__name = name;
   hub.events = [];
   ['NewMessage', 'userTyping', 'chat:locked', 'messageFlagged', 'adminJoined', 'Error', 'JoinedDispute'].forEach((ev) => {
     hub.on(ev, (p) => hub.events.push({ev, p, t: Date.now()}));
@@ -173,24 +192,112 @@ async function main() {
   console.log(`buyer=${buyerAccount.login} seller=${sellerAccount.login}`);
 
   const buyerToken = buyerAccount.token;
-  const sellerToken = sellerAccount.token;
+  // Mutable: switch-role rotates the session, so the pre-switch token is dead afterwards.
+  let sellerToken = sellerAccount.token;
+
+  // ── Fixture: funded escrow + a real dispute, built through the app's own endpoints ──
+  // Skipped when E2E_SKIP_FIXTURE=1 or when existing accounts were supplied (they are expected
+  // to already have a dispute — the pre-harness behaviour).
+  if (!SKIP_FIXTURE && (buyerAccount.provisioned || sellerAccount.provisioned)) {
+    console.log('\n── fixture: funded escrow → dispute (through the mobile endpoints) ──');
+    const escrowIdOf = (account) => account.escrowId || account.profile?.escrowId || account.profile?.buyerEscrowId;
+    const buyerEscrowId = escrowIdOf(buyerAccount);
+
+    // 1. Seller role — creating a payment link requires the Seller scope (escrow:create).
+    const switchRes = await backoff429(
+      () => jsonFetch(WEB, '/api/v1/auth/switch-role', {method: 'POST', token: sellerToken, body: {role: 'Seller'}}),
+      'switch-role');
+    const sellerToken2 = switchRes.status === 200 && switchRes.data?.accessToken ? switchRes.data.accessToken : sellerToken;
+    // switch-role issues a new access token AND retires the old one (the previous jti's
+    // session entry is gone, so it 401s). Carry the rotated token forward — every later
+    // seller call, REST or hub, must use it.
+    sellerToken = sellerToken2;
+    check('fixture: seller switched to Seller role', switchRes.status === 200 && !!sellerToken2, `status=${switchRes.status}`);
+
+    // 2. Directed payment link to this buyer.
+    const linkRes = await backoff429(
+      () => jsonFetch(WEB, '/api/v1/payment-links', {
+        method: 'POST', token: sellerToken2,
+        body: {
+          buyerPublicId: buyerEscrowId,
+          description: `QA mobile dispute fixture ${Date.now()}`,
+          detailedDescription: 'Fixture escrow for the dispute transport + appeal leg',
+          category: 'Electronics',
+          quantity: 1,
+          unitPrice: 12000,
+          currency: 'NGN',
+          inspectionWindowHours: 48,
+          deliveryFee: 1000,
+        },
+      }),
+      'create-link');
+    // ShareUrl is the path /pay/{token} (same shape the mobile app parses).
+    const shareUrl = linkRes.data?.shareUrl || '';
+    const linkToken = (String(shareUrl).match(/\/pay\/([^\/?#]+)/) || [])[1];
+    check('fixture: directed payment link created', linkRes.status === 200 && !!linkToken, `status=${linkRes.status}`);
+
+    // 3. Buyer redeems → escrow, then pays via the mock adapter.
+    const redeemRes = await backoff429(
+      () => jsonFetch(WEB, `/api/v1/payment-links/${linkToken}/redeem`, {method: 'POST', token: buyerToken}),
+      'redeem');
+    const txnId = redeemRes.data?.transactionId;
+    const amount = Number(redeemRes.data?.amount ?? 0);
+    check('fixture: link redeemed → escrow created', redeemRes.status === 200 && !!txnId, `status=${redeemRes.status}`);
+
+    const initRes = await backoff429(
+      () => jsonFetch(WEB, '/api/v1/payments/initialize', {
+        method: 'POST', token: buyerToken,
+        body: {transactionId: txnId, amount, currency: 'NGN', email: buyerAccount.login},
+      }),
+      'pay-init');
+    const reference = initRes.data?.paystackReference;
+    check('fixture: payment initialized', initRes.status === 200 && !!reference, `status=${initRes.status}`);
+
+    const verifyRes = await backoff429(
+      () => jsonFetch(WEB, '/api/v1/payments/verify', {
+        method: 'POST', token: buyerToken, body: {reference},
+      }),
+      'pay-verify');
+    check('fixture: payment verified (mock adapter)', verifyRes.status === 200, `status=${verifyRes.status}`);
+
+    // Wait for Funded on both sides before disputing — the state machine only allows the
+    // dispute transition from Funded/InProgress/Delivered.
+    let funded = false;
+    for (let i = 0; i < 20 && !funded; i++) {
+      const d = await jsonFetch(WEB, `/api/v1/escrow/${txnId}`, {token: buyerToken});
+      funded = String(d.data?.status || '').toLowerCase() === 'funded';
+      if (!funded) await sleep(1000);
+    }
+    check('fixture: escrow reached Funded', funded);
+
+    // 4. Raise the dispute the way the app does: POST /api/v1/escrow/{id}/dispute with the
+    //    password in X-Step-Up-Password ([RequireStepUp] 401s otherwise). This both flips the
+    //    transaction to Disputed and persists the Dispute record the lists read.
+    const disputeRes = await backoff429(
+      () => jsonFetch(WEB, `/api/v1/escrow/${txnId}/dispute`, {
+        method: 'POST', token: buyerToken, stepUpPassword: buyerAccount.password,
+        body: {reason: 'QA mobile fixture — item not as described, testing the dispute transport'},
+      }),
+      'open-dispute');
+    check('fixture: dispute opened via the mobile endpoint (step-up accepted)', disputeRes.status === 200, `status=${disputeRes.status} ${JSON.stringify(disputeRes.data || {}).slice(0, 150)}`);
+  }
 
   // Dispute id: use the most recent open dispute from the buyer's list.
-  const listRes = await jsonFetch(WEB, '/api/v1/dispute', {token: buyerToken});
+  const listRes = await backoff429(() => jsonFetch(WEB, '/api/v1/dispute', {token: buyerToken}), 'dispute-list');
   const disputes = Array.isArray(listRes.data) ? listRes.data : listRes.data?.items || [];
   const dispute = disputes
     .filter((d) => ['Open', 'UnderReview', 'Escalated'].includes(String(d.status || '')))
     .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))[0];
   if (!dispute) {
-    // Unlike the other suites, this harness needs live fixture DATA, not just accounts: a funded
-    // escrow between the two parties with a dispute raised on it. Creating that means driving the
-    // whole trade first, so the precondition stays explicit instead of being faked here.
+    // The fixture leg creates the dispute, so reaching this means either E2E_SKIP_FIXTURE=1
+    // with no dispute to find, or the fixture leg failed — say which.
     console.error(
       '\nNo open dispute found for ' + buyerAccount.login + '.\n' +
-      'This harness verifies the app\'s dispute transport against a real dispute, so it needs a\n' +
-      'funded escrow between the two parties with a dispute raised on it. Create one (drive the\n' +
-      'trade in the app, or raise a dispute on an escrow from a prior run), then re-run.\n' +
-      'Pass E2E_BUYER_LOGIN / E2E_SELLER_LOGIN to point it at accounts that already have one.',
+      (SKIP_FIXTURE
+        ? 'E2E_SKIP_FIXTURE=1 was set, so no fixture was created. Unset it, or point\n' +
+          'E2E_BUYER_LOGIN / E2E_SELLER_LOGIN at accounts that already have a dispute.\n'
+        : 'The fixture leg should have created one — check the fixture checks above for\n' +
+          'the step that failed (rate-limit backoffs print as they wait).\n'),
     );
     if (provisioned.length) {
       await provision.deleteUsers({adminUrl: ADMIN, adminToken, users: provisioned, reason: 'qa-mobile-e2e no-fixture cleanup'});
@@ -211,7 +318,14 @@ async function main() {
   const joinHub = async (h, id) => {
     h.events.length = 0;
     await h.invoke('JoinDisputeGroup', id);
-    return !!(await waitFor(`join`, () => seen(h, 'JoinedDispute')));
+    const ok = !!(await waitFor('join', () => seen(h, 'JoinedDispute')));
+    if (!ok) {
+      // The hub answers a rejected join with an Error event instead of a failed invoke —
+      // print it, otherwise the group checks below fail with nothing to go on.
+      const errs = h.events.filter((e) => e.ev === 'Error').map((e) => e.p);
+      console.log(`  [join failed: ${h.__name} @ ${id}] hub errors: ${JSON.stringify(errs) || '(none)'}`);
+    }
+    return ok;
   };
   const bJoined = await joinHub(buyer, DISPUTE_ID);
   const sJoined = await joinHub(seller, DISPUTE_ID);

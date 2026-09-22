@@ -326,6 +326,134 @@ jobs:
           }
 
   # ──────────────────────────────────────────────────
+  # ENDPOINT SMOKE — the live route contract against a real PayGuard.Web
+  # Runs scripts/e2e-smoke-test.sh, which walks health → the six-step registration
+  # (NIN → email OTP → phone OTP → credentials) → KYC → login → role switch →
+  # payment links → escrow lists → notifications → profile → step-up change-password.
+  #
+  # Why this job exists: the suite is a route-existence contract test. It caught a
+  # whole generation of drift that the unit suites cannot see — 27 documented paths
+  # missing their /v1 segment, wallet endpoints that no longer existed,
+  # /notifications/devices removed, payment-links/dashboard renamed to analytics, and
+  # a registration payload shape the API had not accepted for several releases. Every
+  # one of those is a 404/400 here and a green unit run, so without this job the build
+  # stays green while the API contract quietly breaks.
+  #
+  # The script provisions its own smoke account through the public API. No
+  # ADMIN_PASSWORD is supplied, so its audited cleanup step is skipped by design
+  # (the job's database is discarded). Supply it only where an Admin API is also up.
+  # ──────────────────────────────────────────────────
+  endpoint-smoke-e2e:
+    runs-on: ubuntu-latest
+    needs: [user-build-test]
+    timeout-minutes: 25
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: payguard
+          POSTGRES_PASSWORD: payguard_ci
+          POSTGRES_DB: payguard
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready -U payguard
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      rabbitmq:
+        image: rabbitmq:3-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: payguard
+          RABBITMQ_DEFAULT_PASS: payguard_ci
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build PayGuard.Web (Release)
+        run: dotnet build src/PayGuard.Web/PayGuard.Web.csproj --configuration Release
+
+      # Mock-mode credentials mirror the docker-compose Development run: the adapters
+      # auto-succeed when the key is empty or contains "test", which is what lets the
+      # smoke flow complete registration/KYC without a real provider.
+      - name: Start PayGuard.Web (background)
+        env:
+          ASPNETCORE_ENVIRONMENT: Development
+          ASPNETCORE_URLS: http://localhost:5001
+          CONNECTIONSTRINGS__DEFAULT: Host=localhost;Port=5432;Database=payguard;Username=payguard;Password=payguard_ci;Pooling=true
+          CONNECTIONSTRINGS__REDIS: localhost:6379,abortConnect=False
+          CONNECTIONSTRINGS__RABBITMQ: amqp://payguard:payguard_ci@localhost:5672
+          Paystack__SecretKey: sk_test_ci_dummy
+          PaymentLink__SigningKey: ci_test_payment_link_signing_key_32_chars
+          AuditExport__SigningKey: ci_test_audit_export_signing_key_32_chars
+        run: |
+          nohup dotnet run --project src/PayGuard.Web/PayGuard.Web.csproj --no-build --configuration Release > /tmp/payguard-web.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -sf http://localhost:5001/api/health/ready >/dev/null 2>&1; then
+              echo "PayGuard.Web healthy after ${i}s"
+              break
+            fi
+            sleep 2
+          done
+          curl -sf http://localhost:5001/api/health/ready >/dev/null 2>&1 || {
+            echo "::error::PayGuard.Web failed to start"
+            tail -100 /tmp/payguard-web.log
+            exit 1
+          }
+
+      # Mock-mode system configurations. The seed runs after Program.cs bootstraps the
+      # schema, so wait for the payment_links table rather than racing the first startup.
+      - name: Seed mock-mode system configurations
+        run: |
+          for i in $(seq 1 30); do
+            if docker run --rm --network host -e PGPASSWORD=payguard_ci \
+              postgres:16-alpine psql -h 127.0.0.1 -U payguard -d payguard -t -A \
+              -c 'SELECT 1 FROM payments.payment_links LIMIT 1;' >/dev/null 2>&1; then
+              echo "Schema ready after ${i}s"
+              break
+            fi
+            sleep 2
+          done
+          docker run --rm --network host -e PGPASSWORD=payguard_ci \
+            -v "$GITHUB_WORKSPACE/scripts:/scripts:ro" \
+            postgres:16-alpine psql -h 127.0.0.1 -U payguard -d payguard \
+            -v ON_ERROR_STOP=1 -f /scripts/seed-data-mock-comprehensive.sql
+
+      - name: Run endpoint smoke test
+        env:
+          BASE_URL: http://localhost:5001
+        run: |
+          bash scripts/e2e-smoke-test.sh || {
+            echo "::error::Endpoint smoke test failed — dumping web log"
+            tail -100 /tmp/payguard-web.log
+            exit 1
+          }
+
+  # ──────────────────────────────────────────────────
   # QA VALIDATION GATE — Manual verification checklist
   # ──────────────────────────────────────────────────
   qa-validation-gate:
@@ -346,7 +474,7 @@ jobs:
           echo ""
           echo "  1. Follow docs/operations/PAYGARD_SETUP_AND_OPS.md QA Test Plan checklist"
           echo "  2. Verify React Native app builds (run-android / run-ios)"
-          echo "  3. Run E2E smoke test:  ADMIN_PASSWORD=PayGuard_Admin_2026! bash scripts/e2e-smoke-test.sh"
+          echo "  3. Endpoint smoke test (automated in CI: endpoint-smoke-e2e job)"
           echo "  4. Run mobile flow test: k6 run scripts/e2e-mobile-flow-test.js"
           echo "  5. Payment-link flow E2E (automated in CI: payment-link-e2e job)"
           echo "  6. Verify SignalR real-time updates"
@@ -362,7 +490,7 @@ jobs:
   # ──────────────────────────────────────────────────
   deploy-production:
     runs-on: ubuntu-latest
-    needs: [qa-validation-gate, payment-link-e2e]
+    needs: [qa-validation-gate, payment-link-e2e, endpoint-smoke-e2e]
     if: github.ref == 'refs/heads/main'
     environment:
       name: production
