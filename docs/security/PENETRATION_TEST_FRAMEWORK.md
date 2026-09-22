@@ -48,11 +48,11 @@
 | `POST /api/v1/auth/reset-password` | None | 5/5min | Password reset abuse |
 | `POST /api/v1/escrow` | JWT | Global | Escrow manipulation |
 | `POST /api/v1/payment-links` | JWT+Role | 20/min | Payment link abuse |
-| `POST /api/payments/webhook` | HMAC | 100/min | Webhook replay, signature bypass |
-| `POST /api/mock/*` | JWT+MockOnly | Global | Mock endpoint abuse (dev only) |
-| `POST /api/delivery/mock-enter-dtmf` | JWT+MockOnly | 30/min | DTMF injection (dev only) |
+| `POST /api/v1/payments/webhook` | HMAC | 100/min | Webhook replay, signature bypass |
+| `POST /api/v1/mock/*` | JWT+MockOnly | Global | Mock endpoint abuse (dev only) |
+| `POST /api/v1/delivery/mock-enter-dtmf` | JWT+MockOnly | 30/min | DTMF injection (dev only) |
 | `GET /api/v1/admin/*` | JWT+Admin | 300/min | Admin API abuse |
-| `POST /api/v1/admin/kill-switch` | JWT+SuperAdmin | Global | Service disruption |
+| `POST /api/v1/admin/lockdown/toggle` | JWT+SuperAdmin | Global | Service disruption |
 
 ---
 

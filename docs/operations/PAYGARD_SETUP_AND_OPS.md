@@ -202,7 +202,7 @@ dotnet run --project src/PayGuard.AdminApi
 
 The Admin API starts on **http://localhost:5002** (via `launchSettings.json`).
 
-All admin endpoints are at `/api/admin/*` and require JWT authentication with an admin role.
+All admin endpoints are at `/api/v1/admin/*` and require JWT authentication with an admin role.
 
 ### 4.4 Hot Reload (Optional)
 
@@ -385,6 +385,20 @@ response produced a silent exit with no tally), and the result summary is printe
 so a run can never end without saying how many checks passed. A cleanup that cannot run is counted
 as a failure, since it leaves an account on a shared environment.
 
+A cleanup that cannot run is counted as a failure, since it leaves an account on a shared
+environment.
+
+**This runner is a CI gate.** The `endpoint-smoke-e2e` job in `.github/workflows/ci.yml` boots
+`PayGuard.Web` against the job's Postgres/Redis/RabbitMQ, seeds mock-mode config, and runs the
+script on every push and pull request. It exists because the runner is a *route-existence*
+contract test, and it catches a class of drift no unit test sees: documented paths missing their
+`/v1` segment, renamed or removed resources (`/api/transactions` → `/api/v1/escrow`), endpoints
+that were deleted but stayed in the docs, and a registration payload shape the API had rejected
+for several releases. Each of those is a 404/400 here and a green unit run everywhere else.
+The job passes no `ADMIN_PASSWORD`, so the audited cleanup step is skipped by design — the job's
+database is discarded. `deploy-production` depends on this job, so a broken contract blocks a
+deploy.
+
 Load profiles run under k6 for the places where latency matters:
 
 ```bash
@@ -422,7 +436,7 @@ Exit code `0` if all checks pass, `1` otherwise. Re-running for the same buyer/s
 |------------|----------|
 | Backend tests | **1,593 passed, 11 skipped, 0 failed** in latest full run across 9 projects |
 | Real-stack governance tests | **10 passed** against real Postgres/Redis (`PAYGUARD_TEST_REAL_STACK=true`); skipped in the default run |
-| Mobile Jest tests | **203 passed, 2 skipped, 0 failed** (31 suites passed, 1 skipped, 32 total) |
+| Mobile Jest tests | **205 passed, 2 skipped, 0 failed** (32 suites passed, 1 skipped, 33 total) |
 | TypeScript compilation | **0 errors** |
 | Mobile ESLint | **0 errors, 121 warnings** |
 | AdminWeb typecheck + build | **Clean**, served SPA bundle rebuilt from source |

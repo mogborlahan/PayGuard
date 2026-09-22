@@ -118,7 +118,7 @@ the feature exists end-to-end (backend + usable UI), not just an API endpoint.
 | Spec Item | Status | Location |
 |---|---|---|
 | Dispute open/list/detail/evidence/messages/appeal | ✅ Done | `PayGuard.Web/Controllers/DisputeController.cs` |
-| Evidence upload (MinIO, content-addressed, hashed) | ✅ Done | `POST /api/dispute/{id}/evidence/upload` |
+| Evidence upload (MinIO, content-addressed, hashed) | ✅ Done | `POST /api/v1/dispute/{id}/evidence/upload` |
 | Admin proposals/approvals (dual control) | ✅ Done | `RulingsController` (propose/confirm/reject/pending) |
 | Admin queue, assign, audit timeline | ✅ Done | `DisputesController` (AdminApi) |
 | Bond settle endpoint | ✅ Done | `BondSettlementController` (manual hold id) |

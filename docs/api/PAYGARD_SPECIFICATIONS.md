@@ -110,7 +110,7 @@ This log documents every intentional deviation from the PAYGUARD_UNIFIED_HARDENI
 - Config change events published to Redis channel `config:changed`
 - `ConfigChangeNotifier` listens and invalidates local cache
 - Kill switch entity with `IsActive`, `BlockedOperations`, `BlockedRoles`, `Reason`, `ActivatedAt`, `ActivatedBy`
-- Kill switch endpoints: `POST /api/admin/kill-switch/activate`, `POST /api/admin/kill-switch/deactivate`, `GET /api/admin/kill-switch/status`
+- Lockdown endpoints (the implemented form of the kill switch): `GET /api/v1/admin/lockdown/status`, `POST /api/v1/admin/lockdown/toggle`, `POST /api/v1/admin/lockdown/global`. Liveness is also exposed to clients unauthenticated at `GET /api/v1/system` (lockdown status).
 - `IKillSwitchCheck` interface with `IsOperationBlockedAsync`
 - `DbConfigurationProvider` loads rate limits, lockout thresholds, fee configs from DB
 
@@ -174,7 +174,7 @@ This log documents every intentional deviation from the PAYGUARD_UNIFIED_HARDENI
 - `ConfigChangeNotifier` in `PayGuard.Admin` publishes changes to Redis channel `config:changed`
 - `ConfigChangeListener` in `PayGuard.AdminApi` subscribes and logs changes
 - `DbConfigurationProvider` in `PayGuard.Web` loads configs from DB
-- Auto-reload not yet wired — configuration values only refresh on app restart or manual `POST /api/admin/config/reload`
+- Auto-reload not yet wired — configuration values only refresh on app restart. (`POST /api/admin/config/reload` does **not** exist; there is no manual reload endpoint. Config changes go through `PUT /api/v1/admin/config/governance/{key}` and are picked up on restart.)
 
 ### Open Questions (Spec Deliberately Leaves Open)
 

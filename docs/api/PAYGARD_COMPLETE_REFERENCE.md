@@ -57,7 +57,7 @@ To provide affordable, accessible, and transparent transaction protection servic
 | Mobile Frontend Stories | **38/38 (100%)** |
 | Test Projects | **9 backend projects** |
 | Total Tests | **1,593 passed, 11 skipped, 0 failed** (Sept 21, 2026) |
-| Mobile Tests | **203 passed, 2 skipped, 0 failed** |
+| Mobile Tests | **205 passed, 2 skipped, 0 failed** |
 | E2E Tests | **Live stack verified: smoke 32/32, payment-link 23/23, sessions 11/11, role-switch 14/14, registration→KYC→delegation all pass** |
 | Code Warnings | **0 in full Release build; mobile typecheck clean, ESLint 0 errors** |
 | Vulnerable Packages | **0** |
@@ -578,9 +578,9 @@ Users can also log in with their chosen username:
 }
 ```
 
-**Create Transaction:**
+**Create Transaction (Escrow):**
 ```http
-POST /api/transactions
+POST /api/v1/escrow
 Content-Type: application/json
 Authorization: Bearer <token>
 
@@ -808,13 +808,16 @@ app.UseAuditLogging();             // POST/PUT/DELETE/PATCH audit
 ### Protected Operations
 
 Operations requiring **step-up authentication** (OTP verification within last 5 minutes):
-- `POST /api/transactions/{id}/release`
-- `POST /api/transactions/{id}/cancel`
-- `POST /api/transactions/{id}/dispute`
-- `POST /api/transactions/{id}/auto-release`
-- `POST /api/wallet/transfer`
-- `POST /api/wallet/withdraw`
-- `POST /api/payments/virtual-account/deactivate`
+- `POST /api/v1/escrow/{id}/release`
+- `POST /api/v1/escrow/{id}/dispute`
+- `POST /api/v1/escrow/{id}/auto-release`
+- `POST /api/v1/dispute/{transactionId}` (open a dispute)
+- `POST /api/v1/payments/virtual-account/deactivate`
+- `POST /api/v1/auth/change-password`
+
+> `POST /api/v1/escrow/{id}/cancel` does **not** require step-up (cancelling returns funds
+to the buyer); the earlier list here was wrong on that point. The `POST /api/wallet/*`
+endpoints were removed and no longer exist.
 
 ---
 

@@ -139,7 +139,7 @@ POST /api/v1/auth/login
 | Logout | `POST /api/v1/auth/logout` |
 | Forgot Password | `POST /api/v1/auth/forgot-password` |
 | Reset Password | `POST /api/v1/auth/reset-password` |
-| Verify Token | `POST /api/admin/auth/verify` (admin) |
+| Verify Token | `POST /api/v1/admin/auth/verify` (admin) |
 
 ### 2.6 Single Device Enforcement
 
@@ -181,12 +181,14 @@ NotSubmitted → Pending (document uploaded)
 
 | Action | Endpoint | Notes |
 |--------|----------|-------|
-| NIN Verification | `POST /api/kyc/verify-nin` + Face | Combined NIN+Face for optimization |
-| BVN Verification | `POST /api/kyc/verify-bvn` + Face | Combined BVN+Face for optimization |
-| Face Match | `POST /api/kyc/verify-face` | Liveness check |
-| Bank Account | `POST /api/kyc/bank-account` | Settle account name must match BVN/NIN |
-| Upload Document | `POST /api/kyc/documents/upload` | Sellers only — buyers skip document upload |
-| KYC Status | `GET /api/kyc/status` | Returns current status + component breakdown |
+| NIN Verification | `POST /api/v1/kyc/verify-nin` | 
+| NIN + Face (combined) | `POST /api/v1/kyc/verify-nin-with-face` | One round trip; preferred for optimization |
+| BVN Verification | `POST /api/v1/kyc/verify-bvn` | |
+| BVN + Face (combined) | `POST /api/v1/kyc/verify-bvn-with-face` | One round trip; preferred for optimization |
+| Face Match | `POST /api/v1/kyc/verify-face` | Liveness check |
+| Bank Account | `POST /api/v1/kyc/bank-account` | Settle account name must match BVN/NIN |
+| Upload Document | `POST /api/v1/kyc/documents/upload` | Sellers only — buyers skip document upload |
+| KYC Status | `GET /api/v1/kyc/status` | Returns current status + component breakdown |
 
 ### 3.4 KYC Document Types
 
@@ -268,15 +270,23 @@ Created → AwaitingFunding → Funded → InProgress → Delivered → Released
 
 | Action | Endpoint |
 |--------|----------|
-| Create Transaction | `POST /api/transactions` |
-| List Transactions | `GET /api/transactions` |
-| Get Transaction | `GET /api/transactions/{id}` |
-| Fund Transaction | `POST /api/transactions/{id}/fund` |
-| Start Delivery | `POST /api/transactions/{id}/deliver` |
-| Confirm Delivery | `POST /api/transactions/{id}/confirm` |
-| Release Funds | `POST /api/transactions/{id}/release` |
-| Cancel Transaction | `POST /api/transactions/{id}/cancel` |
-| Open Dispute | `POST /api/transactions/{id}/dispute` |
+| Create Transaction | `POST /api/v1/escrow` |
+| List Transactions | `GET /api/v1/escrow` |
+| Buyer's Transactions | `GET /api/v1/escrow/buyer-transactions` |
+| Seller's Transactions | `GET /api/v1/escrow/seller-transactions` |
+| Get Transaction | `GET /api/v1/escrow/{id}` |
+| Transaction Events | `GET /api/v1/escrow/{id}/events` |
+| Fund Transaction | `POST /api/v1/escrow/{id}/fund` |
+| Start Delivery | `POST /api/v1/escrow/{id}/start-delivery` |
+| Confirm Delivery | `POST /api/v1/escrow/{id}/confirm-delivery` |
+| Release Funds | `POST /api/v1/escrow/{id}/release` |
+| Cancel Transaction | `POST /api/v1/escrow/{id}/cancel` |
+| Auto-Release | `POST /api/v1/escrow/{id}/auto-release` |
+| Reassign Buyer | `PUT /api/v1/escrow/{id}/buyer` |
+| Open Dispute | `POST /api/v1/escrow/{id}/dispute` |
+
+> The resource segment is `escrow`, not `transactions`; the previous revision of this table
+> used pre-versioning paths that 404 on the live API.
 
 ### 4.4 Timeline & Auto-Cancel
 
@@ -406,9 +416,9 @@ PayGuard uses **Paystack** for payment processing:
 
 ```
 1. User selects "Pay Now" on a transaction
-2. POST /api/payments/initialize → returns Paystack authorization URL
+2. POST /api/v1/payments/initialize → returns Paystack authorization URL
 3. User completes payment on Paystack checkout page
-4. Paystack sends webhook POST to /api/payments/webhook
+4. Paystack sends webhook POST to /api/v1/payments/webhook
 5. Webhook verified via HMAC-SHA256 signature
 6. Payment status updated → Escrow transaction funded
 7. User redirected back to app via callback URL
@@ -416,7 +426,7 @@ PayGuard uses **Paystack** for payment processing:
 
 ### 6.3 Webhook Processing
 
-Paystack sends webhooks to: `POST /api/payments/webhook`
+Paystack sends webhooks to: `POST /api/v1/payments/webhook`
 
 | Webhook Event | Action |
 |---------------|--------|
@@ -434,7 +444,8 @@ Paystack sends webhooks to: `POST /api/payments/webhook`
 
 Each user can have a dedicated NUBAN account number for receiving payments:
 ```
-POST /api/payments/virtual-account/assign
+POST /api/v1/payments/virtual-account/assign       # issue a NUBAN
+POST /api/v1/payments/virtual-account/deactivate   # step-up protected
 ```
 
 ### 6.6 Mock Payment Mode
@@ -456,41 +467,20 @@ When `Paystack:SecretKey` contains "mock" or "test" (case-insensitive):
 
 ---
 
-## 7. Wallet Management
+## 7. Wallet Management — REMOVED
 
-### 7.1 Wallet Features
-
-- Auto-created on user registration (NGN default)
-- Credit/debit transactions
-- Internal transfers between users
-- Withdrawals to external bank accounts
-- Admin freeze/unfreeze/close
-
-### 7.2 Wallet Endpoints
-
-| Action | Endpoint |
-|--------|----------|
-| Get Balance | `GET /api/wallet` |
-| List Transactions | `GET /api/wallet/transactions` |
-| Transfer | `POST /api/wallet/transfer` |
-| Withdraw | `POST /api/wallet/withdraw` |
-
-### 7.3 Wallet Statuses
-
-| Status | Meaning |
-|--------|---------|
-| `Active` | Wallet operational |
-| `Frozen` | Admin-frozen (no transactions) |
-| `Closed` | Permanently closed |
-
-### 7.4 Common Wallet Issues
-
-| Issue | Cause | Resolution |
-|-------|-------|------------|
-| `"Insufficient balance"` | Not enough funds | Check balance. Try lower amount. |
-| `"Wallet is frozen"` | Admin restriction | Contact support/admin |
-| `"Wallet not found"` | Not created yet | Wallet auto-created on first login |
-| Transfer fails | Concurrency conflict | Retry (distributed lock released) |
+> **There is no wallet product.** This section used to document a stored-balance wallet with
+> balance lookups, internal transfers, withdrawals, freeze/close states and `/api/wallet/*`
+> endpoints. None of it exists: there is no wallet controller, no wallet table, and no
+> `/api/wallet/*` route on either host.
+>
+> PayGuard holds money only as **escrowed funds** on `escrow.transactions`, moved by the
+> payment and payout adapters. There is no user-level balance to credit, debit, freeze or
+> withdraw.
+>
+> If a customer asks about a "wallet balance": PayGuard does not hold a balance for them.
+> Funds exist only for the duration of an escrow, and are then released to the seller or
+> refunded to the buyer. Any wallet URL a client still calls returns 404.
 
 ---
 
@@ -515,15 +505,23 @@ Open → UnderReview → Resolved (Released to seller / Refunded to buyer)
 
 | Action | Endpoint |
 |--------|----------|
-| Open Dispute | `POST /api/disputes` |
-| List Disputes | `GET /api/disputes` |
-| Get Dispute | `GET /api/disputes/{id}` |
-| Add Evidence | `POST /api/disputes/{id}/evidence` |
-| Send Message | `POST /api/disputes/{id}/messages` |
-| Get Messages | `GET /api/disputes/{id}/messages` |
-| Escalate | `POST /api/admin/disputes/{id}/escalate` |
-| Resolve | `POST /api/admin/disputes/{id}/resolve` |
-| Dismiss | `POST /api/admin/disputes/{id}/dismiss` |
+| Open Dispute | `POST /api/v1/dispute/{transactionId}` |
+| List My Disputes | `GET /api/v1/dispute` |
+| Get Dispute | `GET /api/v1/dispute/{id}` |
+| Get Dispute for Transaction | `GET /api/v1/dispute/transaction/{transactionId}` |
+| List Evidence | `GET /api/v1/dispute/{id}/evidence` |
+| Upload Evidence | `POST /api/v1/dispute/{id}/evidence/upload` |
+| Delete Evidence | `DELETE /api/v1/dispute/{id}/evidence/{evidenceId}` |
+| Send Message | `POST /api/v1/dispute/{id}/messages` |
+| Get Messages | `GET /api/v1/dispute/{id}/messages` |
+| Appeal (party, one-time) | `POST /api/v1/dispute/{id}/appeal` |
+| Pending (admin) | `GET /api/v1/dispute/pending` |
+| Escalate | `POST /api/v1/admin/disputes/{id}/escalate` |
+| Resolve | `POST /api/v1/admin/disputes/{id}/resolve` |
+| Dismiss | `POST /api/v1/admin/disputes/{id}/dismiss` |
+
+> The dispute resource is **singular** (`dispute`) on the Web API and is version-prefixed.
+> `POST /api/v1/escrow/{id}/dispute` is the same operation reached through the escrow path.
 
 ### 8.4 Auto-Escalation
 
@@ -640,11 +638,14 @@ When a seller's monthly volume hits **₦20,000,000**:
 
 | Action | Endpoint |
 |--------|----------|
-| View KYB Reviews | `GET /api/admin/kyc/pending` |
-| Approve KYB | `POST /api/admin/kyc/{id}/approve` |
-| Reject KYB | `POST /api/admin/kyc/{id}/reject` |
-| Verify KYB manually | `POST /api/admin/users/{id}/kyb/verify` |
-| View Growth KYB sellers | `GET /api/admin/kyb/threshold-sellers` |
+| View KYC Reviews | `GET /api/v1/admin/kyc/pending` |
+| Approve KYC Document | `POST /api/v1/admin/kyc/{documentId}/approve` |
+| Reject KYC Document | `POST /api/v1/admin/kyc/{documentId}/reject` |
+| Set KYC Status manually | `PUT /api/v1/admin/users/{id}/kyc-status` |
+| View Growth KYB sellers | `GET /api/v1/admin/kyb/threshold-sellers` |
+
+> `POST /api/admin/users/{id}/kyb/verify` does not exist; manual KYC action goes through
+> `PUT /api/v1/admin/users/{id}/kyc-status`.
 
 ---
 
@@ -719,12 +720,15 @@ Each delivery assigns a rider (informal) or courier (formal):
 
 | Action | Endpoint |
 |--------|----------|
-| List Notifications | `GET /api/notifications` |
-| Unread Count | `GET /api/notifications/unread-count` |
-| Mark Read | `POST /api/notifications/{id}/read` |
-| Mark All Read | `POST /api/notifications/read-all` |
-| Preferences | `GET/PUT /api/notifications/preferences` |
-| Register Device | `POST /api/notifications/devices` |
+| List Notifications | `GET /api/v1/notifications` (supports `?unreadOnly=true&page=&pageSize=`) |
+| Unread Count | `GET /api/v1/notifications/unread-count` |
+| Mark Read | `POST /api/v1/notifications/{id}/read` |
+| Preferences | `GET/PUT /api/v1/notifications/preferences` |
+| Digest | `GET /api/v1/notifications/digest` |
+
+> There is no `read-all` and no `notifications/devices` endpoint — marking all read is done
+> by the client issuing `{id}/read` per notification, and device tokens are registered through
+> the mobile push registration path, not the Web API.
 
 ### 12.4 Common Notification Issues
 
@@ -789,30 +793,44 @@ Each delivery assigns a rider (informal) or courier (formal):
 
 | Action | Endpoint |
 |--------|----------|
-| Dashboard | `GET /api/admin/dashboard` |
-| Trends | `GET /api/admin/dashboard/trends?days=30` |
-| SLA Status | `GET /api/admin/dashboard/sla` |
-| Sidebar Counts | `GET /api/admin/dashboard/sidebar` |
-| List Users | `GET /api/admin/users?page=&search=&role=` |
-| Get User | `GET /api/admin/users/{id}` |
-| Disable User | `POST /api/admin/users/{id}/disable` |
-| Enable User | `POST /api/admin/users/{id}/enable` |
-| Revoke Tokens | `POST /api/admin/users/{id}/revoke-tokens` |
-| Clear Device | `POST /api/admin/users/{id}/clear-device` |
-| Rotate Buyer EscrowID | `POST /api/admin/users/{id}/rotate-buyer-escrow` |
-| List Transactions | `GET /api/admin/transactions?page=&status=` |
-| Cancel Transaction | `POST /api/admin/transactions/{id}/cancel` |
-| Refund Transaction | `POST /api/admin/transactions/{id}/refund` |
-| Release Funds | `POST /api/admin/transactions/{id}/release` |
-| KYB Threshold Sellers | `GET /api/admin/kyb/threshold-sellers` |
-| Approve KYB | `POST /api/admin/kyc/{id}/approve` |
-| Reject KYB | `POST /api/admin/kyc/{id}/reject` |
-| Reset KYC | `POST /api/admin/users/{id}/reset-kyc` |
-| Set KYB Verified | `POST /api/admin/users/{id}/kyb/verify` |
-| Audit Logs | `GET /api/admin/audit-logs` |
-| Delivery Stats | `GET /api/admin/dashboard/delivery-stats` |
-| Config (CRUD) | `GET/PUT /api/admin/config/{key}` |
-| Toggle Kill Switch | `POST /api/admin/kill-switch/{action}` |
+| Dashboard | `GET /api/v1/admin/dashboard` |
+| Trends | `GET /api/v1/admin/dashboard/trends?days=30` |
+| SLA Status | `GET /api/v1/admin/dashboard/sla` |
+| Sidebar Counts | `GET /api/v1/admin/dashboard/sidebar` |
+| Delivery Stats | `GET /api/v1/admin/dashboard/delivery-stats` |
+| List Users | `GET /api/v1/admin/users?page=&search=&role=` |
+| Get User | `GET /api/v1/admin/users/{id}` |
+| Disable User | `POST /api/v1/admin/users/{id}/disable` |
+| Enable User | `POST /api/v1/admin/users/{id}/enable` |
+| Revoke Tokens | `POST /api/v1/admin/users/{id}/revoke-tokens` |
+| Clear Device | `POST /api/v1/admin/users/{id}/clear-device` |
+| Invite User | `POST /api/v1/admin/users/invite` |
+| Set KYC Status | `PUT /api/v1/admin/users/{id}/kyc-status` |
+| Set Trust Score | `PUT /api/v1/admin/users/{id}/trust-score` |
+| List Transactions | `GET /api/v1/admin/transactions?page=&status=` |
+| Get Transaction | `GET /api/v1/admin/transactions/{id}` |
+| Cancel Transaction | `POST /api/v1/admin/transactions/{id}/cancel` |
+| Refund Transaction | `POST /api/v1/admin/transactions/{id}/refund` |
+| Release Funds | `POST /api/v1/admin/transactions/{id}/release` |
+| KYB Threshold Sellers | `GET /api/v1/admin/kyb/threshold-sellers` |
+| Pending KYC Documents | `GET /api/v1/admin/kyc/pending` |
+| Approve KYC Document | `POST /api/v1/admin/kyc/{documentId}/approve` |
+| Reject KYC Document | `POST /api/v1/admin/kyc/{documentId}/reject` |
+| Audit Logs | `GET /api/v1/admin/audit-logs` |
+| Verify Audit Chain | `GET /api/v1/admin/audit-logs/verify-chain` |
+| Config Governance (read) | `GET /api/v1/admin/config/governance/{key}` |
+| Config Governance (edit) | `PUT /api/v1/admin/config/governance/{key}` |
+| Config Rollback | `POST /api/v1/admin/config/governance/{key}/rollback` |
+| Review Config Approval | `POST /api/v1/admin/config/approvals/{approvalId}/review` |
+| System Lockdown Status | `GET /api/v1/admin/lockdown/status` |
+| Toggle Lockdown Aspect | `POST /api/v1/admin/lockdown/toggle` |
+| Global Lockdown | `POST /api/v1/admin/lockdown/global` |
+
+> Corrections from the previous revision of this table: the whole family is version-prefixed
+> (`/api/v1/admin/...`); `users/{id}/rotate-buyer-escrow`, `users/{id}/reset-kyc` and
+> `users/{id}/kyb/verify` **do not exist** (KYC status is set through
+> `PUT users/{id}/kyc-status`); config lives under `config/governance/{key}`, not `config/{key}`;
+> and the kill switch is the `lockdown` controller, not `kill-switch/{action}`.
 
 ### 13.5 Maker-Checker Approvals
 
@@ -822,15 +840,21 @@ High-value operations (amount > threshold) require a **second admin approval**:
 - Release Funds
 - Resolve Dispute (seller/buyer)
 
-**Flow:** First admin creates approval request → Second admin approves via `POST /api/admin/approvals/{id}/approve`
+**Flow:** First admin creates the change (e.g. `PUT /api/v1/admin/config/governance/{key}`) →
+a second admin with the approve permission clears it via
+`POST /api/v1/admin/config/approvals/{approvalId}/review`.
 
 ### 13.6 Admin Login
 
 ```
 POST /api/v1/admin/auth/login
-{ "login": "admin@payguard.com", "password": "Admin@123" }
+{ "login": "admin@payguard.com", "password": "<Admin__BootstrapPassword>" }
 ```
-Default admin: `admin@payguard.com` / `Admin@123` (auto-seeded)
+The default admin is `admin@payguard.com`, seeded **only on a fresh database** with the
+password from `Admin__BootstrapPassword`. If that setting is unset the host generates a strong
+random password and logs it **once** at startup. There is no hardcoded fallback: Production
+refuses to start without it. The seeded admin carries `MustChangePassword`, so every admin
+call returns 403 until the password is rotated via `POST /api/v1/admin/auth/change-password`.
 
 ### 13.7 Common Admin Issues
 
@@ -838,7 +862,7 @@ Default admin: `admin@payguard.com` / `Admin@123` (auto-seeded)
 |-------|-------|------------|
 | `"The Login field is required"` | Wrong field name in request | Use `login` (not `email`/`username`) |
 | Dashboard 500 error | Missing DB table (delivery/return) | Run migrations. If table doesn't exist, error is caught. |
-| `"Kill switch active"` | System config halting operations | SuperAdmin can toggle via `/api/admin/kill-switch` |
+| `"Kill switch active"` | System lockdown aspect enabled | SuperAdmin toggles via `/api/v1/admin/lockdown/toggle` (`/status` reads the current state) |
 | `"Not authorized"` | Insufficient permissions | Check admin role permissions. Only SuperAdmin can config. |
 | User deletion fails | Self-deletion attempt | Admin cannot delete own account |
 | `"Maker-checker approval required"` | High-value transaction | Second admin must approve |
@@ -869,11 +893,14 @@ When a seller's monthly transaction volume reaches **₦20,000,000** without com
 ### 14.3 Admin KYB Verification
 
 ```
-POST /api/admin/users/{id}/kyb/verify
-{ "verified": true }
+PUT /api/v1/admin/users/{id}/kyc-status
+{ "status": "Verified", "reason": "KYB documents reviewed" }
 ```
 
-This sets `KybVerified = true` on the user and recalculates their seller trust score.
+This moves the user's KYC status to `Verified` and recalculates their seller trust score.
+There is no dedicated `kyb/verify` endpoint — the KYC-status update is the mechanism, and
+approving the uploaded business document at `POST /api/v1/admin/kyc/{documentId}/approve`
+is the normal route to it.
 
 ### 14.4 Monitoring Growth KYB
 
@@ -1028,7 +1055,7 @@ Every POST/PUT/DELETE/PATCH request by an admin is logged to **immudb** (immutab
 - Details/reason
 - Timestamp
 
-Admin audit logs are viewable at: `GET /api/admin/audit-logs`
+Admin audit logs are viewable at: `GET /api/v1/admin/audit-logs`
 
 ---
 

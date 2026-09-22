@@ -4,7 +4,7 @@
 
 PayGuard enables individuals and businesses to buy and sell online with confidence. Funds are held in escrow and only released when both parties confirm satisfaction — *"Pay First Without Risk."*
 
-> **Current Status (September 21, 2026):** The full .NET test matrix passes locally (1,593 passed, 11 skipped, 0 failed) and the solution builds clean with warnings-as-errors. Mobile TypeScript, ESLint and Jest pass (203 passed, 2 skipped across 32 suites), and every e2e harness provisions and cleans up its own accounts against a live stack. The full `docker compose up --build` stack runs and is verified healthy — `payguard-web` (:5001), `payguard-admin-api` (:5002), `payguard-audit-worker`, `payguard-asterisk`, and the shared dependency containers (`postgres`, `redis`, `rabbitmq`, `minio`, `immudb`/`immuguard`, `mailpit`, `adminer`). The earlier audit-worker and adminer crash-loops are fixed. Third-party staging flows (Paystack, Prembly, real telephony) remain deployment-dependent.
+> **Current Status (September 22, 2026):** The full .NET test matrix passes locally (1,593 passed, 11 skipped, 0 failed) and the solution builds clean with warnings-as-errors. Mobile TypeScript, ESLint and Jest pass (205 passed, 2 skipped across 33 suites (32 passed, 1 skipped)), and every e2e harness provisions and cleans up its own accounts against a live stack. The live route contract is a CI gate — the `endpoint-smoke-e2e` job runs the endpoint smoke runner against a booted API on every push and PR, and deploy depends on it. The full `docker compose up --build` stack runs and is verified healthy — `payguard-web` (:5001), `payguard-admin-api` (:5002), `payguard-audit-worker`, `payguard-asterisk`, and the shared dependency containers (`postgres`, `redis`, `rabbitmq`, `minio`, `immudb`/`immuguard`, `mailpit`, `adminer`). The earlier audit-worker and adminer crash-loops are fixed. Third-party staging flows (Paystack, Prembly, real telephony) remain deployment-dependent.
 
 ---
 
@@ -417,11 +417,11 @@ Complete API documentation is available in [`docs/api/PAYGARD_COMPLETE_REFERENCE
 | Payment Links | `/api/v1/payment-links` | 9 (create, get, redeem, list, analytics, fee-preview, cancel, extend, dashboard) | JWT / None |
 | KYC | `/api/v1/kyc` | 7 (submit, list, status, resubmit, review, pending, documents) | JWT / Admin |
 | Disputes | `/api/v1/dispute` | 12 (open, list, get, evidence, messages, resolve, dismiss, pending, by-transaction) | JWT / Admin |
-| Notifications | `/api/v1/notifications` | 8 (list, unread-count, mark-read, preferences, digest, devices register/unregister) | JWT |
+| Notifications | `/api/v1/notifications` | 5 (list, unread-count, mark-read, preferences get/set, digest) | JWT |
 | Admin | `/api/v1/admin` | 33+ (dashboard, users, transactions, KYC, disputes, payments, config, approvals, notifications, role catalogue at `meta/roles`) | Admin |
 | System | `/api/v1/system` | 1 (lockdown status — authoritative state polled by clients) | None |
 | Health | `/api/health` | 2 (basic, ready checks) | None |
-| Webhook | `/api/payments/webhook` | 1 (Paystack webhook) | HMAC-SHA256 |
+| Webhook | `/api/v1/payments/webhook` | 1 (Paystack webhook) | HMAC-SHA256 |
 
 ### Hosted Pages
 
@@ -449,7 +449,7 @@ Complete API documentation is available in [`docs/api/PAYGARD_COMPLETE_REFERENCE
 | AuthLogin | 5 requests/minute | `/api/v1/auth/login` |
 | AuthForgotPassword | 3 requests/minute | `/api/v1/auth/forgot-password` |
 | AuthResetPassword | 3 requests/minute | `/api/v1/auth/reset-password` |
-| Admin | 300 requests/minute | `/api/admin/*` |
+| Admin | 300 requests/minute | `/api/v1/admin/*` |
 | PayLink | 20 requests/minute | Payment link creation + redemption |
 | Webhook | 60 requests/minute | Paystack webhook handler |
 

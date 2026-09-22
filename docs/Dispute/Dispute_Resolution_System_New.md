@@ -2569,7 +2569,7 @@ export function PaymentOpsPage() {
 }
 ```
 
-`AnomaliesTable.tsx`, `RetryOperationModal.tsx`, `AcknowledgeAnomalyModal.tsx`, `OperationDetailDrawer.tsx`, and `StatusBadge.tsx` follow the exact same shape as the dispute-side equivalents in §13 — same mandatory written-justification pattern, same polling-based `useQuery` hooks against `/api/admin/payment-ops/*`.
+`AnomaliesTable.tsx`, `RetryOperationModal.tsx`, `AcknowledgeAnomalyModal.tsx`, `OperationDetailDrawer.tsx`, and `StatusBadge.tsx` follow the exact same shape as the dispute-side equivalents in §13 — same mandatory written-justification pattern, same polling-based `useQuery` hooks against `/api/v1/admin/payment-ops/*`.
 
 ---
 

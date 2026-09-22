@@ -64,7 +64,7 @@ To provide affordable, accessible, and transparent transaction protection servic
 | Mobile Frontend Stories | **38/38 (100%)** |
 | Test Projects | **9 backend projects** |
 | Total Tests | **1,572 passed, 10 skipped, 0 failed** (Sept 21, 2026) |
-| Mobile Tests | **203 passed, 2 skipped, 0 failed** |
+| Mobile Tests | **205 passed, 2 skipped, 0 failed** |
 | E2E Smoke Tests | **Local Compose stack verified directly; scripted tunnel smoke still to run** |
 | Code Warnings | **0 in full Release build with warnings-as-errors; mobile typecheck clean, ESLint 0 errors** |
 | Vulnerable Packages | **0** |
@@ -728,13 +728,15 @@ IPv4-mapped peers. `AdminAccess:AllowedNetworks` extends the RFC1918 defaults;
 
 ### Protected Operations (Require Step-up Auth)
 
-- `POST /api/transactions/{id}/release`
-- `POST /api/transactions/{id}/cancel`
-- `POST /api/transactions/{id}/dispute`
-- `POST /api/transactions/{id}/auto-release`
-- `POST /api/wallet/transfer`
-- `POST /api/wallet/withdraw`
-- `POST /api/payments/virtual-account/deactivate`
+- `POST /api/v1/escrow/{id}/release`
+- `POST /api/v1/escrow/{id}/dispute`
+- `POST /api/v1/escrow/{id}/auto-release`
+- `POST /api/v1/dispute/{transactionId}` (open a dispute)
+- `POST /api/v1/payments/virtual-account/deactivate`
+- `POST /api/v1/auth/change-password`
+
+`POST /api/v1/escrow/{id}/cancel` is **not** step-up protected, and the `POST /api/wallet/*`
+endpoints in the previous revision of this list no longer exist.
 
 ---
 

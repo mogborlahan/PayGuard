@@ -102,7 +102,7 @@ All 8 controllers (Auth, Transactions, Payments, KYC, Disputes, Notifications, A
 |-----------|---------|
 | `ExceptionHandlingMiddleware` | Maps exceptions to HTTP status codes: ArgumentException → 400, KeyNotFoundException → 404, UnauthorizedAccessException → 401, InvalidOperationException → 409, else → 500 |
 | `RequestLoggingMiddleware` | Logs `{Method} {Path} responded {StatusCode} in {ElapsedMs}ms` |
-| `AdminHostRestrictionMiddleware` | Blocks `/api/admin/*`, `/admin/*`, `/hubs/admin/*` from non-localhost/non-VPN IPs; returns 403 JSON |
+| `AdminHostRestrictionMiddleware` | Network admission control for the **entire Admin API host** (not path-based): default deny, allowing only loopback and RFC1918 networks; only `/api/health` (and `/swagger` outside Production) are exempt. `X-Forwarded-For` is honoured only when the immediate peer is in `AdminAccess:TrustedProxies`. Returns 403 JSON. |
 
 ## Technology Stack
 
@@ -240,7 +240,7 @@ All 18 NuGet package versions are centralized in `Directory.Packages.props`:
 | POST | `/{id}/dispute` | JWT | ⚠️ BypassActorCheck |
 | GET | `/{id}/events` | JWT | ✅ |
 
-### Payments (`/api/payments`) — 3 endpoints
+### Payments (`/api/v1/payments`) — 3 endpoints
 | Method | Route | Auth | Status |
 |--------|-------|------|--------|
 | POST | `/initialize` | JWT | ✅ |
@@ -256,7 +256,7 @@ All 18 NuGet package versions are centralized in `Directory.Packages.props`:
 | POST | `/review/{documentId}` | Admin | ✅ |
 | GET | `/pending` | Admin | ✅ |
 
-### Disputes (`/api/dispute`) — 8 endpoints
+### Disputes (`/api/v1/dispute`) — 8 endpoints
 | Method | Route | Auth | Status |
 |--------|-------|------|--------|
 | POST | `/{transactionId}` | JWT | ✅ |
@@ -275,7 +275,7 @@ All 18 NuGet package versions are centralized in `Directory.Packages.props`:
 | GET | `/unread-count` | JWT | ✅ |
 | POST | `/{id}/read` | JWT | ✅ |
 
-### Admin (`/api/admin`) — 28 endpoints
+### Admin (`/api/v1/admin`) — 28 endpoints
 Full CRUD for users, transactions, KYC, disputes, payments, config, audit logs. All Admin-role protected.
 
 ### Health — 2 endpoints
