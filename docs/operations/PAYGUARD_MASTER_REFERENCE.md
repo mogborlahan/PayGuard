@@ -717,9 +717,10 @@ app.UseAuditLogging();             // POST/PUT/DELETE/PATCH audit
 The admin restriction is **host-wide**, not path-based: it runs before static files and
 routing on the Admin API and denies by default, exempting only `/api/health*` (and Swagger
 outside Production). Restricting only `/admin*` and `/api[/vN]/admin*` left the privileged
-controllers whose routes do not carry the `admin` segment (`/api/Adapter`,
-`/api/credential-admin`, `/api/delegation-admin`, `/api/Rules`, `/api/ScoreAppealAdmin`,
-`/api/ScoringConfigAdmin`, `/api/SplitAdmin`) reachable from any network. It is enforced in
+controllers whose routes do not carry the `admin` segment (`/api/v1/Adapter`,
+`/api/v1/credential-admin`, `/api/v1/delegation-admin`, `/api/v1/RulesAdmin`,
+`/api/v1/ScoreAppealAdmin`, `/api/v1/ScoringConfigAdmin`, `/api/v1/SplitAdmin`) reachable from
+any network. It is enforced in
 Production **and Staging** (skipped only in Development/Test), honours `X-Forwarded-For`
 **only** when the immediate peer is named in `AdminAccess:TrustedProxies`, and normalises
 IPv4-mapped peers. `AdminAccess:AllowedNetworks` extends the RFC1918 defaults;
