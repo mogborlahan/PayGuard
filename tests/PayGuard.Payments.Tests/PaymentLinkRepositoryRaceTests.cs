@@ -185,6 +185,46 @@ public class PaymentLinkRepositoryRaceTests : IClassFixture<PostgresRaceFixture>
         // A cancelled link must never resurrect — the CAS requires Status = Active.
         Assert.Equal(0, winners);
     }
+
+    /// <summary>
+    /// Regression test for the one leaked `payguard_race_*` database that survived a *fully green*
+    /// full-solution run. Reproduction: CREATE DATABASE succeeds, the schema step then fails
+    /// (transient Postgres pressure from the other eight test projects), so the fixture reports
+    /// itself unavailable — the four tests above log SKIP and the run goes green, while the
+    /// database stays behind because Dispose only dropped when initialization had succeeded.
+    /// Removes the guard (`if (!_created) return;` -> the old `if (!IsAvailable) return;`) and this
+    /// fails on the second assertion, so it detects the defect rather than merely accompanying it.
+    /// </summary>
+    [Fact]
+    public void Fixture_Drops_A_Database_It_Created_But_Could_Not_Initialize()
+    {
+        using var fixture = new PostgresRaceFixture(failSchemaAfterCreate: true);
+
+        if (!fixture.WasDatabaseCreated)
+        {
+            _output.WriteLine("SKIP: no PostgreSQL available (set PAYGUARD_TEST_PG or run docker compose).");
+            return;
+        }
+
+        // Initialization failed (the tests would have skipped and the run stayed green)...
+        Assert.False(fixture.IsAvailable);
+        // ...but the database exists, so it is Dispose's to reclaim.
+        Assert.True(DatabaseExists(fixture.AdminConnectionString, fixture.DatabaseName));
+
+        fixture.Dispose();
+
+        Assert.False(DatabaseExists(fixture.AdminConnectionString, fixture.DatabaseName));
+    }
+
+    private static bool DatabaseExists(string adminConnectionString, string databaseName)
+    {
+        using var admin = new NpgsqlConnection(adminConnectionString);
+        admin.Open();
+        using var count = new NpgsqlCommand(
+            "SELECT count(*) FROM pg_database WHERE datname = @name", admin);
+        count.Parameters.AddWithValue("name", databaseName);
+        return Convert.ToInt64(count.ExecuteScalar()) > 0;
+    }
 }
 
 /// <summary>
@@ -198,30 +238,57 @@ public class PostgresRaceFixture : IDisposable
     private const string DefaultAdminConnectionString =
         "Host=localhost;Port=5432;Database=postgres;Username=payguard;Password=payguard_dev";
 
-    private static readonly string DatabaseName = $"payguard_race_{Guid.NewGuid():N}";
+    private readonly string _databaseName = $"payguard_race_{Guid.NewGuid():N}";
 
     public bool IsAvailable { get; }
 
     private readonly string _adminConnectionString;
     private readonly string _testConnectionString;
+    private readonly bool _failSchemaAfterCreate;
     private bool _disposed;
 
     /// <summary>
-    /// Each test host sweeps once. A run that is killed (CI timeout, Ctrl-C, an agent command
-    /// timing out) cannot execute <see cref="Dispose"/>, so its database survives — seventeen had
-    /// accumulated on the shared dev Postgres before this was added. The happy path was never
-    /// leaking (verified: the count is unchanged after a green run), so this only ever cleans up
-    /// after an abnormal exit.
+    /// Whether this run created a database at all. This is deliberately separate from
+    /// <see cref="IsAvailable"/>: creation and initialization are two different steps, and a database
+    /// that was created but could not be initialized still has to be dropped.
+    /// </summary>
+    private bool _created;
+
+    internal string DatabaseName => _databaseName;
+    internal string AdminConnectionString => _adminConnectionString;
+    internal bool WasDatabaseCreated => _created;
+
+    public PostgresRaceFixture() : this(failSchemaAfterCreate: false) { }
+
+    /// <summary>
+    /// Test-only seam: makes the schema step fail *after* the database exists, reproducing the
+    /// shape of the leak this fixture was fixed for (see <see cref="Dispose"/>).
+    /// </summary>
+    /// <summary>
+    /// Each test host sweeps once, because a run that is killed (CI timeout, Ctrl-C, an agent
+    /// command timing out) cannot execute <see cref="Dispose"/>, so its database survives —
+    /// seventeen had accumulated on the shared dev Postgres before this was added.
+    ///
+    /// It is housekeeping for abnormal exits only; it is NOT the guarantee. The one leaked database
+    /// seen after a green full-solution run was traced to a caller, not to an interrupted host:
+    /// PaymentLinkSponsorshipTests held this fixture in a field, and xUnit constructs a test class
+    /// once per test method, so its six Postgres-backed tests created six databases and disposed
+    /// none. Counting in a single green run of this project makes that visible (before: 6 — the
+    /// previous run's; after: 6 — this run's), which is why the fixture is now created per test
+    /// with <c>using</c> in that class. Application-level leaks belong in fixes like that one; this
+    /// sweep only ever reclaims databases no live fixture is holding.
     /// </summary>
     private static int _swept;
 
-    public PostgresRaceFixture()
+    internal PostgresRaceFixture(bool failSchemaAfterCreate)
     {
+        _failSchemaAfterCreate = failSchemaAfterCreate;
+
         _adminConnectionString =
             Environment.GetEnvironmentVariable("PAYGUARD_TEST_PG") is { Length: > 0 } custom
                 ? SwapDatabase(custom, "postgres")
                 : DefaultAdminConnectionString;
-        _testConnectionString = SwapDatabase(_adminConnectionString, DatabaseName);
+        _testConnectionString = SwapDatabase(_adminConnectionString, _databaseName);
 
         IsAvailable = TryInitialize();
     }
@@ -283,10 +350,14 @@ public class PostgresRaceFixture : IDisposable
             SweepOrphanedDatabases(admin);
 
             using (var create = new NpgsqlCommand(
-                $"CREATE DATABASE \"{DatabaseName}\" TEMPLATE template0", admin))
+                $"CREATE DATABASE \"{_databaseName}\" TEMPLATE template0", admin))
             {
                 create.ExecuteNonQuery();
             }
+
+            // The database exists from this point on, whatever happens next. Recorded before the
+            // schema step so a failure there cannot leave it behind (see Dispose).
+            _created = true;
 
             EnsureSchema();
             return true;
@@ -301,6 +372,9 @@ public class PostgresRaceFixture : IDisposable
 
     private void EnsureSchema()
     {
+        if (_failSchemaAfterCreate)
+            throw new InvalidOperationException("Injected schema-initialization failure (test-only seam).");
+
         var options = new DbContextOptionsBuilder<PaymentDbContext>()
             .UseNpgsql(_testConnectionString)
             .Options;
@@ -322,11 +396,21 @@ public class PostgresRaceFixture : IDisposable
         return builder.ConnectionString;
     }
 
+    /// <summary>
+    /// Drops this run's database whenever it was created — NOT only when initialization succeeded.
+    ///
+    /// The original guard was <c>if (!IsAvailable) return;</c>, which bails out of the only drop
+    /// this fixture can perform when CREATE DATABASE succeeded but the schema step then failed: the
+    /// tests log SKIP, the run stays green and the database stays behind. That is a second, later
+    /// version of the leak class fixed above — a resource acquired and not released — and it is
+    /// covered by Fixture_Drops_A_Database_It_Created_But_Could_Not_Initialize, which fails as
+    /// soon as the guard regresses.
+    /// </summary>
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
-        if (!IsAvailable) return;
+        if (!_created) return;
 
         try
         {
@@ -336,11 +420,11 @@ public class PostgresRaceFixture : IDisposable
             // contexts would block the drop otherwise).
             using (var kill = new NpgsqlCommand(
                        $"SELECT pg_terminate_backend(pid) FROM pg_stat_activity " +
-                       $"WHERE datname = '{DatabaseName}' AND pid <> pg_backend_pid()", admin))
+                       $"WHERE datname = '{_databaseName}' AND pid <> pg_backend_pid()", admin))
             {
                 kill.ExecuteNonQuery();
             }
-            using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{DatabaseName}\"", admin);
+            using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{_databaseName}\"", admin);
             drop.ExecuteNonQuery();
         }
         catch

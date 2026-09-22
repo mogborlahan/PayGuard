@@ -155,10 +155,14 @@ public class PaymentLinkSponsorshipTests
     [Fact]
     public async Task RevokeActiveByDelegation_RepositoryOnlyTargetsActiveLinks()
     {
-        if (!_fixture.IsAvailable)
+        // Created here, not in a field: the fixture provisions a throwaway database, and xUnit
+        // constructs this class once per test method — as a field it created a database per test
+        // (six of them) and disposed none, which is exactly the leak the sweep was cleaning up.
+        using var fixture = new PostgresRaceFixture();
+        if (!fixture.IsAvailable)
             return; // no reachable Postgres — the contract is still pinned by the service tests
 
-        await using var ctx = _fixture.CreateContext();
+        await using var ctx = fixture.CreateContext();
         var repo = new PaymentLinkRepository(ctx);
 
         // Redeemed link under the delegation — must SURVIVE revocation.
@@ -193,6 +197,4 @@ public class PaymentLinkSponsorshipTests
         Assert.Equal(PaymentLinkStatus.Revoked, reloaded.Single(l => l.Id == outstanding.Id).Status); // invalidated
         Assert.Equal(PaymentLinkStatus.Active, reloaded.Single(l => l.Id == unrelated.Id).Status);    // untouched
     }
-
-    private readonly PostgresRaceFixture _fixture = new();
 }

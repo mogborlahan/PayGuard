@@ -158,7 +158,7 @@ Carried forward unchanged: production cutover still requires `scripts/validate-p
 | Documentation routes | 27 auth paths had been corrected on September 21, but the same class of error remained elsewhere | ✅ Reconciled against the controllers. `/api/transactions/*` → `/api/v1/escrow/*` (and `/deliver`,`/confirm` → `/start-delivery`,`/confirm-delivery`); `/api/kyc/*`, `/api/disputes/*` (resource is singular `dispute`), `/api/notifications/*`, `/api/payments/*`, `/api/admin/*` → `/api/v1/...`. Removed endpoints that do not exist: `users/{id}/kyb/verify`, `users/{id}/reset-kyc`, `users/{id}/rotate-buyer-escrow`, `config/{key}`, `kill-switch/{action}` (it is `lockdown/{status,toggle,global}`), `config/reload`, `notifications/read-all`, `notifications/devices`. |
 | **Documented wallet** | The support playbook documented a wallet with balance, transfers, withdrawals and `/api/wallet/*` endpoints | ✅ **Removed — the feature does not exist.** No wallet controller, no wallet table, no `/api/wallet/*` route on either host. The section now states this explicitly so support does not chase 404s. |
 | Documented admin credentials | The playbook printed `admin@payguard.com` / `Admin@123` as the auto-seeded default | ✅ Corrected. The seed reads `Admin__BootstrapPassword` (no hardcoded fallback; Production refuses to start without it), otherwise generates and logs a random password once, and sets `MustChangePassword`. The doc no longer carries a working default credential. |
-| Scratch databases | Not previously checked | ⚠️ **Found and cleaned: 17 orphaned `payguard_race_*` databases plus `payguard_migcheck`.** The payment race fixture drops its database on dispose, so a *normal* run is clean (re-verified: count unchanged after a green run) — the orphans accumulated from test hosts killed mid-run, including by command timeouts. Cleaned all 18; the migration-clone test again left nothing behind. Left open: an aborted test host can still leak one, since `DROP` cannot run after `SIGKILL`. **Update (Sept 22):** one leaked from a *fully green* full-solution run, which the earlier claim did not cover. It is not reproducible on demand — running `PayGuard.Payments.Tests` alone went 0 → 0 (`before: 0 … after: 0`) — and the startup sweep reclaims it on the next run, so the leak is bounded, not cumulative. I did not reproduce it under the full solution and am recording it as unexplained rather than guessing at a cause. |
+| Scratch databases | Not previously checked | ⚠️ **Found and cleaned: 17 orphaned `payguard_race_*` databases plus `payguard_migcheck`.** The payment race fixture drops its database on dispose, so a *normal* run is clean (re-verified: count unchanged after a green run) — the orphans accumulated from test hosts killed mid-run, including by command timeouts. Cleaned all 18; the migration-clone test again left nothing behind. Left open: an aborted test host can still leak one, since `DROP` cannot run after `SIGKILL`. **Update (Sept 22):** one leaked from a *fully green* full-solution run, which the earlier claim did not cover. It is not reproducible on demand — running `PayGuard.Payments.Tests` alone went 0 → 0 (`before: 0 … after: 0`) — and the startup sweep reclaims it on the next run, so the leak is bounded, not cumulative. I did not reproduce it under the full solution and am recording it as unexplained rather than guessing at a cause. **Update 2 (Sept 22, later):** found — see "Sixth pass" below. It was reproducing on every single green run; the earlier 0 → 0 had been read off a run whose leftovers the same run's sweep had already reclaimed. |
 
 ### Second pass — the CI jobs, run on a database built from nothing
 
@@ -391,3 +391,65 @@ had no job anywhere in the pipeline — nothing compiled, linted or tested it, s
 build was discoverable only on a device, and its API-path/wire-contract suites (the client half of
 the drift guard) never ran. `admin-web-build` covers the React SPA, which `admin-build-test` does not
 build either.
+
+### Sixth pass — the pipeline that had never run, and the leak that reproduced every time
+
+The previous two passes added CI jobs and checked them by reading `.github/workflows/ci.yml`. This
+pass asked the runners instead (`gh run list`), and the answer was that **every push has been red,
+and every backend job has been dying at `Initialize containers` in ~12 seconds** — before the
+checkout, before the restore, before a single test. The E2E jobs I had "verified locally" had never
+executed in CI at all. Three independent defects, none visible in the workflow text:
+
+| Defect | Symptom | Root cause |
+|---|---|---|
+| postgres `--health-cmd pg_isready -U payguard` unquoted in `options:` | `unknown shorthand flag: 'U' in -U`, exit 125 | The runner passes `options` as arguments, so the unquoted value ends at `pg_isready` and `-U payguard` is parsed as docker flags. The redis and rabbitmq entries were already quoted; only postgres was not. |
+| the mobile submodule is a *separate private* repository | `fatal: repository 'https://github.com/PayGuard-NG/PayGuard-Mobile.git/' not found` | `actions/checkout` clones submodules with the workflow's own `GITHUB_TOKEN`, which cannot read a different repository — private or not. It needs a PAT. |
+| `asterisk-config/entrypoint.sh` committed **mode 100644** | `exec: "/usr/local/bin/entrypoint.sh": permission denied` | The file is bind-mounted as the container's entrypoint, so the exec bit is the whole contract. It works on Windows because a Windows bind mount ignores the mode and presents 0755, which is why years of local Asterisk lab runs never showed it. |
+
+Each mechanism was reproduced before it was fixed, and each fix verified:
+
+- `docker create --health-cmd pg_isready -U payguard …` → `unknown shorthand flag: 'U' in -U` (the
+  CI's exact error); the quoted form creates the container.
+- The two client jobs now assert `MOBILE_SUBMODULE_TOKEN` and fail with that instruction instead of
+  an opaque clone error, then clone `PayGuard-NG/PayGuard-Mobile` explicitly at the SHA the parent
+  pins (`git ls-tree HEAD src/PayGuard.Mobile`) — so the PAT needs read access to the mobile repo
+  only, never to this one.
+- An image built with the entrypoint at 0644 fails with the CI's exact message; at 0755 it runs. The
+  index is now 100755.
+
+**The leak that reproduced every time.** `PaymentLinkSponsorshipTests` held
+`private readonly PostgresRaceFixture _fixture = new();` — a field initializer, and xUnit constructs
+a test class **once per test method**. Six Postgres-backed tests meant six throwaway databases per
+run and **zero** disposals (xUnit does not dispose plain fields). Counting inside one green run of
+that project settles it: before 6, after 6, delta 6 created / 0 dropped. The earlier "0 → 0, not
+reproducible" reading was taken against a run whose sweep had just reclaimed the previous run's six,
+with this file's six not yet counted — the sweep was hiding the leak it was cleaning up.
+
+Fixed at the source: the fixture is now created per test with `using` in that one test. A green run of
+the project leaves **0**.
+
+A second, independent leak class was closed in the fixture itself: `Dispose` began with
+`if (!IsAvailable) return;`, which skips the only drop the fixture can perform when `CREATE DATABASE`
+succeeded but the schema step then failed — the tests log SKIP, the run stays green, and the database
+stays behind. It now tracks creation separately from initialization and drops whenever the database
+was created. `Fixture_Drops_A_Database_It_Created_But_Could_Not_Initialize` injects a post-creation
+failure through an internal seam and asserts the database is gone; reverting the guard to
+`if (!IsAvailable) return;` makes it fail and leaves a real leaked database behind, so it detects the
+defect rather than accompanying it.
+
+**Verification, this pass**
+
+| Run | Result |
+|---|---|
+| Full matrix (`PayGuard.slnx`, the pre-push shape) | **1,664 passed, 11 skipped, 0 failed** (9 projects; +1 from the new regression test) |
+| `dotnet build PayGuard.slnx -p:TreatWarningsAsErrors=true` | 0 warnings, 0 errors |
+| `payguard_race_*` databases, full-solution green run | **before 0 → after 0**; the same count was 6 → 6 before the fix, in one run |
+| Leak regression test, `Fixture_Drops…` | passes; with the old guard restored it fails and leaks a database (mutation-checked) |
+| `--health-cmd` quoting | reproduced the CI error unquoted; quoted form creates the container |
+| entrypoint exec bit, 0644 vs 0755 (Linux container) | 0644 → the CI's exact `permission denied`; 0755 → the wrapper runs |
+
+Carried forward unchanged: production cutover still requires
+`scripts/validate-production-readiness.sh` against the real environment, telephony credentials are
+still required in the prod `.env`, and G8b role swap is a per-environment ops step. New open item:
+**`MOBILE_SUBMODULE_TOKEN` must be added as a repository secret**, or `api-path-contract` and
+`mobile-client` stay red on purpose (they fail with the instruction rather than passing vacuously).
