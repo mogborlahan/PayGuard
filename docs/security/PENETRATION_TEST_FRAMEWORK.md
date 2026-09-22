@@ -51,6 +51,7 @@
 | `POST /api/v1/payments/webhook` | HMAC | 100/min | Webhook replay, signature bypass |
 | `POST /api/v1/mock/*` | JWT+MockOnly | Global | Mock endpoint abuse (dev only) |
 | `POST /api/v1/delivery/mock-enter-dtmf` | JWT+MockOnly | 30/min | DTMF injection (dev only) |
+| `POST /api/delivery/ivr-webhook` | Provider signature (HMAC) | 100/min | Signature bypass, forged call outcome/DTMF, replay of a captured callback. Unversioned by design (configured in the telephony provider); **503** when no secret is configured — fail-closed, so an unsigned callback can never confirm a delivery |
 | `GET /api/v1/admin/*` | JWT+Admin | 300/min | Admin API abuse |
 | `POST /api/v1/admin/lockdown/toggle` | JWT+SuperAdmin | Global | Service disruption |
 

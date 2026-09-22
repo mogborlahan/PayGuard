@@ -43,6 +43,75 @@ jobs:
         run: node scripts/check-api-path-contract.mjs
 
   # ──────────────────────────────────────────────────
+  # MOBILE CLIENT — typecheck, lint, Jest
+  #
+  # The mobile app is a git submodule and had no CI job at all: nothing in this pipeline
+  # compiled or tested it, so a change that broke the app's build or one of its contract tests
+  # could only be discovered on a device. Its 33 Jest suites include the API-path and wire-contract
+  # tests that exist precisely to catch client/server drift, which makes running them here the
+  # point of the contract check rather than a duplicate of it.
+  #
+  # submodules: recursive is required — without it src/PayGuard.Mobile is an empty directory and
+  # every step below would "pass" by finding nothing to do.
+  # ──────────────────────────────────────────────────
+  mobile-client:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install mobile dependencies
+        working-directory: src/PayGuard.Mobile
+        run: npm ci
+
+      - name: Typecheck
+        working-directory: src/PayGuard.Mobile
+        run: npm run typecheck
+
+      # `eslint .` exits non-zero on errors only; the repo carries pre-existing warnings.
+      - name: Lint
+        working-directory: src/PayGuard.Mobile
+        run: npm run lint
+
+      - name: Unit tests (Jest)
+        working-directory: src/PayGuard.Mobile
+        run: npm test -- --ci
+
+  # ──────────────────────────────────────────────────
+  # ADMIN WEB — typecheck + production build
+  #
+  # The React admin SPA is served from src/PayGuard.AdminApi/wwwroot/admin-react, and the
+  # admin-build-test job only builds C# — so a broken component or a type error in this app could
+  # reach main without anything failing. `npm run build` runs tsc (both tsconfigs, noEmit strict)
+  # and then vite build, which is the same command a release uses.
+  # ──────────────────────────────────────────────────
+  admin-web-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install AdminWeb dependencies
+        working-directory: src/PayGuard.AdminWeb
+        run: npm ci
+
+      - name: Typecheck + production build
+        working-directory: src/PayGuard.AdminWeb
+        run: npm run build
+
+  # ──────────────────────────────────────────────────
   # USER API — Builds PayGuard.User.slnx
   # ──────────────────────────────────────────────────
   user-build-test:
@@ -550,7 +619,8 @@ jobs:
           echo "Manual QA verification required before deployment:"
           echo ""
           echo "  1. Follow docs/operations/PAYGARD_SETUP_AND_OPS.md QA Test Plan checklist"
-          echo "  2. Verify React Native app builds (run-android / run-ios)"
+          echo "  2. Verify React Native app builds on a device (run-android / run-ios) — typecheck,"
+          echo "     lint and Jest are already automated in the mobile-client job"
           echo "  3. Endpoint smoke test (automated in CI: endpoint-smoke-e2e job)"
           echo "  4. Run mobile flow test: k6 run scripts/e2e-mobile-flow-test.js"
           echo "  5. Payment-link flow E2E (automated in CI: payment-link-e2e job)"

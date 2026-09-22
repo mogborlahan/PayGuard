@@ -80,7 +80,7 @@
 | Anti-phishing messaging | ✅ **Implemented** | UI shows explicit warning text for seller/buyer PIN screens. `PinDisplayedAt` + `WarningAcknowledged` booleans logged |
 | Value-based tiering (threshold check) | ✅ **Implemented** | `HighValueThreshold = 500_000m` in `DeliveryService.cs`. Below: standard flow. Above: formal courier requirements |
 | Delivery overdue check job | ✅ **Implemented** | `DeliveryOverdueCheckService.cs` — background service, runs every 10 minutes |
-| Webhook/callback receiver for IVR | ✅ **Implemented** | `ProcessIvrWebhookAsync()` in `DeliveryService.cs` handles callbacks. Mock endpoint for development |
+| Webhook/callback receiver for IVR | ✅ **Implemented** | `ProcessIvrWebhookAsync()` in `DeliveryService.cs` handles the call-completion side, and `POST /api/delivery/ivr-webhook` (`IvrWebhookController.cs`) is the provider-facing receiver: anonymous but signature-verified (Twilio native or HMAC-SHA256 shared secret), fail-closed when unconfigured, DTMF routed through `VerifyDtmfAsync`. The mock endpoint (`/api/v1/delivery/mock-enter-dtmf`) remains the development path |
 
 ### Gaps & Deviations
 

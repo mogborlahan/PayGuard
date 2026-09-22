@@ -56,8 +56,8 @@ To provide affordable, accessible, and transparent transaction protection servic
 | Backend Stories | **114/114 (100%)** |
 | Mobile Frontend Stories | **38/38 (100%)** |
 | Test Projects | **9 backend projects** |
-| Total Tests | **1,593 passed, 11 skipped, 0 failed** (Sept 21, 2026) |
-| Mobile Tests | **205 passed, 2 skipped, 0 failed** |
+| Total Tests | **1,663 passed, 11 skipped, 0 failed** (Sept 22, 2026) |
+| Mobile Tests | **209 passed, 2 skipped, 0 failed** |
 | E2E Tests | **Live stack verified: smoke 32/32, payment-link 23/23, sessions 11/11, role-switch 14/14, registration→KYC→delegation all pass** |
 | Code Warnings | **0 in full Release build; mobile typecheck clean, ESLint 0 errors** |
 | Vulnerable Packages | **0** |
@@ -207,6 +207,19 @@ Both APIs share the same infrastructure at runtime: PostgreSQL (same DB), Redis 
 ```yaml
 # .github/workflows/ci.yml
 jobs:
+  api-path-contract:            # client paths vs controller routes — no host, no npm install
+    - node scripts/check-api-path-contract.mjs
+
+  mobile-client:                # the mobile app is a submodule: needs submodules: recursive
+    - npm ci
+    - npm run typecheck
+    - npm run lint
+    - npm test -- --ci
+
+  admin-web-build:              # the React admin SPA (admin-build-test only builds C#)
+    - npm ci
+    - npm run build             # tsc (both tsconfigs) + vite build
+
   user-build-test:
     - dotnet restore PayGuard.User.slnx
     - build PayGuard.Web + all shared modules
@@ -216,6 +229,16 @@ jobs:
     - dotnet restore PayGuard.Admin.slnx
     - build PayGuard.AdminApi + all shared modules
     - test all admin-facing test projects
+    - RealStackGovernanceTests against the job's real Postgres/Redis
+
+  payment-link-e2e:             # needs user-build-test; boots a real PayGuard.Web
+    - build, start (Database__ApplyMigrationsOnStartup=true, Otp__AllowMockValidation=true)
+    - seed mock-mode configuration, run scripts/e2e-payment-link-flow-test.js
+
+  endpoint-smoke-e2e:           # needs user-build-test; boots a real PayGuard.Web
+    - build, start, seed
+    - bash scripts/e2e-smoke-test.sh
+    - node scripts/generate-api-spec.mjs --check-coverage
 ```
 
 ---

@@ -420,7 +420,9 @@ node scripts/generate-api-spec.mjs --check-coverage  # does it document everythi
 ```
 
 **Route prefix rule.** `VersionPrefixConvention` rewrites `api/x` → `api/v1/x` for every controller
-except `PaystackWebhook` and `Health`. A client path that forgets `v1` is a production 404 that no
+except `PaystackWebhook`, `IvrWebhook` and `Health` — the two webhook URLs are configured in
+external systems (Paystack's dashboard, the telephony provider's callback field), so they must stay
+stable. The IVR webhook's route is asserted against `DeliveryService.IvrWebhookPath` by a test. A client path that forgets `v1` is a production 404 that no
 compiler, test or build reports — axios rejects, the screen shows a generic failure. Fourteen mobile
 calls were in exactly that state, several of them two lines below a sibling call that had it right.
 `check-api-path-contract.mjs` reads the route templates out of controller source and the paths out of
@@ -450,14 +452,41 @@ The start step also passes `--no-launch-profile`, so `ASPNETCORE_URLS` is author
 `dotnet run` reads `launchSettings.json`, which binds 5105 as well and would silently ignore a
 changed port.
 
-> **Open item — `payment-link-e2e`.** The four defects above were found by running that job's
-database from scratch, and all four are fixed. That job still fails one step further on:
-`POST /api/v1/Payments/initialize` returns 409 in a CI-shaped environment, while the same flow
-passes 23/23 against the compose stack. Initialize itself never returns 409 — the status comes
-from `ExceptionHandlingMiddleware` mapping an `InvalidOperationException` — and the response body
-is the generic CONFLICT envelope, so the underlying exception needs a raised log level to
-identify. The payment provider routing is the prime suspect, since the compose stack may be
-supplying provider selection the job does not.
+> **CLOSED — `payment-link-e2e` (the 409).** The four defects above were found by running that
+> job's database from scratch, and all four are fixed. The remaining failure was reported here as
+> "`POST /api/v1/Payments/initialize` returns 409"; reproducing it on a CI-shaped database showed
+> the 409 is actually on **`POST /api/v1/Payments/verify`**, and the cause was not provider routing
+> at all but a **config-read caching bug**:
+>
+> 1. `AdapterConfigurationProvider.GetConfigAsync` caches an absent key as `string.Empty`.
+> 2. `GetStringAsync` returned that cached value verbatim instead of the caller's default, so
+>    `payment.active_provider` resolved to `"paystack"` on the *first* read in each 30-second
+>    window and to `""` on every read after it.
+> 3. `ConfigDrivenAdapterSelector.GetAdapterByName("")` then threw
+>    `InvalidOperationException: Provider '' is not registered for prefix 'payment'`, which
+>    `ExceptionHandlingMiddleware` maps to `409 CONFLICT`.
+>
+> The compose stack never showed it because `seed-data.sql` inserts a real
+> `payment.active_provider` row; the CI job seeds only mock-mode configuration, so the key is
+> absent. `verify` was simply the first payment call to land inside the cache window.
+>
+> **Proof:** the underlying message (`Provider '' is not registered for prefix 'payment'`) is in the
+> error-events sink, keyed by the response's `correlationId` — the middleware logs 4xx exceptions at
+> Warning *without* their message, which is why the body alone could not identify it. After the fix
+> the flow is **23/23 on a from-scratch CI-shaped database** (virgin database + mock seed + the
+> job's env, no `.env`).
+>
+> Fixes shipped: an absent-or-blank value now falls back to the supplied default (all four adapter
+> selectors, not just payments), and the selector treats a blank active-provider name as "unset"
+> rather than a provider literally named `''`. An explicitly configured *unknown* name still throws,
+> so a typo keeps failing loudly instead of silently routing payments elsewhere. Regression tests:
+> `AdapterConfigurationProviderTests` (7).
+
+**Two client-side CI jobs also exist now** (`mobile-client`, `admin-web-build`): the mobile app is a
+submodule and had no job at all, so nothing compiled or tested it, while `admin-build-test` builds
+only C#. The mobile job runs typecheck, lint and its 33 Jest suites (including the API-path and
+wire-contract tests); the AdminWeb job runs the same `npm run build` a release uses. Both need
+`submodules: recursive`/`npm ci` and Node 22.
 
 Load profiles run under k6 for the places where latency matters:
 
@@ -490,15 +519,17 @@ Exercises the exact API sequence the mobile app drives for the payment-link flow
 
 Exit code `0` if all checks pass, `1` otherwise. Re-running for the same buyer/seller pair requires the deterministic token slots to be freed — the script cleans prior `E2E Item %` links from the `payments.payment_links` table on startup (non-fatal if the Postgres container isn't reachable).
 
-### 6.7 Latest verified test results (September 21, 2026)
+### 6.7 Latest verified test results (September 22, 2026)
 
 | Test Suite | Expected |
 |------------|----------|
-| Backend tests | **1,593 passed, 11 skipped, 0 failed** in latest full run across 9 projects |
+| Backend tests | **1,663 passed, 11 skipped, 0 failed** in latest full run across 9 projects |
 | Real-stack governance tests | **10 passed** against real Postgres/Redis (`PAYGUARD_TEST_REAL_STACK=true`); skipped in the default run |
-| Mobile Jest tests | **205 passed, 2 skipped, 0 failed** (32 suites passed, 1 skipped, 33 total) |
+| Payment-link E2E | **23/23** against a database built from nothing with the CI job's env (`BASE_URL=http://localhost:<port> node scripts/e2e-payment-link-flow-test.js`) |
+| Mobile Jest tests | **209 passed, 2 skipped, 0 failed** (33 suites passed, 1 skipped, 34 total) |
 | TypeScript compilation | **0 errors** |
-| Mobile ESLint | **0 errors, 121 warnings** |
+| Mobile ESLint | **0 errors, 122 warnings** |
+| AdminWeb | typecheck + `vite build` clean |
 | AdminWeb typecheck + build | **Clean**, served SPA bundle rebuilt from source |
 | E2E smoke tests | **32/32 passed** against the rebuilt local stack, including its own cleanup |
 | E2E payment-link flow | **23/23 passed** — provisioned accounts, funded escrow, cleaned up |

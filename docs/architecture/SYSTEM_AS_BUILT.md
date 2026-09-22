@@ -313,6 +313,7 @@ the session check.
 |-------------|--------|----------------|
 | **Paystack** (payments) | ✅ **Real** | `PaystackClient.cs` — initialize/verify/deactivate transactions, virtual accounts |
 | **Prembly** (KYC) | ✅ **Real** | `PremblyIdentityVendor.cs` — BVN, NIN, face match verification |
+| **IVR callback endpoint** | ✅ **Implemented** | `IvrWebhookController.cs` — `POST /api/delivery/ivr-webhook` (unversioned; the URL the gateways hand providers). Anonymous, authenticated by signature and fail-closed: Twilio's `X-Twilio-Signature` against `Twilio:AuthToken`, else `X-Payguard-Signature` (HMAC-SHA256 over the raw body) against `Ivr:WebhookSecret`; **503** when neither is configured. Routes DTMF through `VerifyDtmfAsync` and stamps the call log with outcome/duration/recording via `ProcessIvrWebhookAsync`. `Ivr:PublicBaseUrl` makes the callback URL absolute — both providers require it, and Twilio signs that exact URL |
 | **Africa's Talking** (voice IVR) | 🔄 **Mock mode** | `AfricaTalkingVoiceGateway.cs` — API wired, uses mock if ApiKey not set |
 | **Twilio** (voice IVR) | 🔄 **Mock mode** | `TwilioVoiceGateway.cs` — API wired, uses mock if AuthToken not set; announces the code digit-by-digit when an `announcedPin` is supplied |
 | **Asterisk** (voice IVR — self-hosted lab) | ⚠️ **Opt-in, adapter-switchable** | `AsteriskIvrGateway.cs` — writes atomic `.call` files into a shared spool; `payguard-asterisk` compose service + `asterisk-config/` dialplan reads the announced code back digit-by-digit. Activated via Admin → Adapters → IVR (provider `asterisk`); dormant until switched |
@@ -443,11 +444,15 @@ The immutable audit pipeline is split between the API (`PayGuard.Web` / `PayGuar
 ## 12. Testing Strategy
 
 Latest full run (September 22, 2026):
-- **Backend:** 1,593 passed, 11 skipped, 0 failed across 9 .NET test projects. The 11 skips are one intentional repository test plus the ten opt-in `RealStackGovernanceTests`, which run against real Postgres/Redis in CI and pass 10/10 when enabled.
+- **Backend:** 1,663 passed, 11 skipped, 0 failed across 9 .NET test projects. The 11 skips are one intentional repository test plus the ten opt-in `RealStackGovernanceTests`, which run against real Postgres/Redis in CI and pass 10/10 when enabled.
 - **Backend build:** full Release solution build passed with warnings treated as errors (0 warnings, 0 errors).
 - **Mobile TypeScript:** passed (0 errors).
-- **Mobile Jest:** 205 passed, 2 skipped, 0 failed across 33 suites (32 passed, 1 skipped).
-- **Mobile ESLint:** 0 errors, 121 warnings (warnings are style-only, mostly inline-style hints).
+- **Mobile Jest:** 209 passed, 2 skipped, 0 failed across 33 suites (plus 1 skipped suite).
+- **Mobile ESLint:** 0 errors, 122 warnings (warnings are style-only, mostly inline-style hints).
+- **AdminWeb:** `tsc` (both tsconfigs) + `vite build` clean.
+
+CI runs the client halves of this matrix too (`mobile-client`, `admin-web-build`); both were outside
+the pipeline before, along with `api-path-contract`.
 - **AdminWeb:** typecheck and production build clean; the served SPA bundle is rebuilt from source.
 - **Real-stack governance:** 10/10 against real Postgres and Redis (opt-in `PAYGUARD_TEST_REAL_STACK`); the migration-clone test creates and drops its own database, leaving no scratch schema behind.
 - **Web static JavaScript:** syntax checks passed.

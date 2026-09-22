@@ -21,7 +21,7 @@ The local base and staging Compose definitions parse. The mobile Compose definit
 | Full .NET Release build | **PASS** | `dotnet build PayGuard.slnx --configuration Release -p:TreatWarningsAsErrors=true --no-restore`; 0 warnings, 0 errors |
 | User solution tests | **PASS** | 874 passed, 1 skipped, 0 failed; the skipped test is `EscrowRepositoryTests.Update_SavesChanges` |
 | Admin solution tests | **PASS** | 717 passed, 0 skipped, 0 failed |
-| Full .NET test matrix | **PASS with 11 skips** | 1,617 passed, 11 skipped, 0 failed across 9 backend test projects |
+| Full .NET test matrix | **PASS with 11 skips** | 1,663 passed, 11 skipped, 0 failed across 9 backend test projects |
 | Web static JavaScript | **PASS** | `node --check` passed for the web application JavaScript files checked |
 | Mobile TypeScript | **PASS** | `npm run typecheck` completed successfully |
 | Mobile Jest | **PASS** | 209 passed, 2 skipped, 33 suites |
@@ -158,7 +158,7 @@ Carried forward unchanged: production cutover still requires `scripts/validate-p
 | Documentation routes | 27 auth paths had been corrected on September 21, but the same class of error remained elsewhere | ✅ Reconciled against the controllers. `/api/transactions/*` → `/api/v1/escrow/*` (and `/deliver`,`/confirm` → `/start-delivery`,`/confirm-delivery`); `/api/kyc/*`, `/api/disputes/*` (resource is singular `dispute`), `/api/notifications/*`, `/api/payments/*`, `/api/admin/*` → `/api/v1/...`. Removed endpoints that do not exist: `users/{id}/kyb/verify`, `users/{id}/reset-kyc`, `users/{id}/rotate-buyer-escrow`, `config/{key}`, `kill-switch/{action}` (it is `lockdown/{status,toggle,global}`), `config/reload`, `notifications/read-all`, `notifications/devices`. |
 | **Documented wallet** | The support playbook documented a wallet with balance, transfers, withdrawals and `/api/wallet/*` endpoints | ✅ **Removed — the feature does not exist.** No wallet controller, no wallet table, no `/api/wallet/*` route on either host. The section now states this explicitly so support does not chase 404s. |
 | Documented admin credentials | The playbook printed `admin@payguard.com` / `Admin@123` as the auto-seeded default | ✅ Corrected. The seed reads `Admin__BootstrapPassword` (no hardcoded fallback; Production refuses to start without it), otherwise generates and logs a random password once, and sets `MustChangePassword`. The doc no longer carries a working default credential. |
-| Scratch databases | Not previously checked | ⚠️ **Found and cleaned: 17 orphaned `payguard_race_*` databases plus `payguard_migcheck`.** The payment race fixture drops its database on dispose, so a *normal* run is clean (re-verified: count unchanged after a green run) — the orphans accumulated from test hosts killed mid-run, including by command timeouts. Cleaned all 18; the migration-clone test again left nothing behind. Left open: an aborted test host can still leak one, since `DROP` cannot run after `SIGKILL`. |
+| Scratch databases | Not previously checked | ⚠️ **Found and cleaned: 17 orphaned `payguard_race_*` databases plus `payguard_migcheck`.** The payment race fixture drops its database on dispose, so a *normal* run is clean (re-verified: count unchanged after a green run) — the orphans accumulated from test hosts killed mid-run, including by command timeouts. Cleaned all 18; the migration-clone test again left nothing behind. Left open: an aborted test host can still leak one, since `DROP` cannot run after `SIGKILL`. **Update (Sept 22):** one leaked from a *fully green* full-solution run, which the earlier claim did not cover. It is not reproducible on demand — running `PayGuard.Payments.Tests` alone went 0 → 0 (`before: 0 … after: 0`) — and the startup sweep reclaims it on the next run, so the leak is bounded, not cumulative. I did not reproduce it under the full solution and am recording it as unexplained rather than guessing at a cause. |
 
 ### Second pass — the CI jobs, run on a database built from nothing
 
@@ -179,12 +179,29 @@ creates appears in that database, proving the run really targeted the job's host
 other server. Both jobs now also pass `--no-launch-profile`, so `ASPNETCORE_URLS` is authoritative
 instead of coincidentally matching `launchSettings.json`, which binds 5105 as well.
 
-Left open: `payment-link-e2e` still fails at `POST /api/v1/Payments/initialize` with a 409 in a
-CI-shaped environment, while the same flow passes 23/23 against the compose stack. Initialize
-cannot return 409 itself, so the status is `ExceptionHandlingMiddleware` mapping an
-`InvalidOperationException`, and the body is the generic CONFLICT envelope — the exception needs a
-raised log level to identify. Payment provider routing is the prime suspect. Recorded in
-`PAYGARD_SETUP_AND_OPS.md` §6.5 rather than guessed at.
+**CLOSED — the `payment-link-e2e` 409 was a config-cache bug, and it was misattributed.** The note
+here said `initialize` returned 409; reproducing it on a from-scratch CI-shaped database showed the
+409 comes from **`/payments/verify`**, and logs alone could not identify it because
+`ExceptionHandlingMiddleware` logs 4xx exceptions at Warning *without the message*. The message was
+recovered from the error-events sink via the response `correlationId`:
+`Provider '' is not registered for prefix 'payment'`.
+
+Mechanism: `AdapterConfigurationProvider.GetConfigAsync` caches an absent key as `string.Empty`, and
+`GetStringAsync` returned that cached value instead of the caller's default — so
+`payment.active_provider` resolved to the registered default on the first read of each 30-second
+window and to `""` on every read inside it, at which point
+`ConfigDrivenAdapterSelector.GetAdapterByName("")` threw and the middleware turned
+`InvalidOperationException` into a `409 CONFLICT`. The compose stack hid it because its seed writes a
+real `payment.active_provider` row; the CI job seeds only mock configuration, and `verify` was
+the first payment call to fall inside that window.
+
+Fixed at the source (blank/absent → the supplied default, for all four selector prefixes) plus a
+blank-name guard in the selector; an explicit *unknown* provider still throws. 7 regression tests in
+`PayGuard.Shared.Tests`. Verified **23/23** on a virgin database with the job's own env and no `.env`.
+
+Open item that replaces it: none for this job — `payment-link-e2e` now passes on a from-scratch
+database. (Still unverified: the job's behaviour on GitHub's runners, which is what the next push
+will show.)
 
 Carried forward unchanged: production cutover still requires `scripts/validate-production-readiness.sh` against the real environment, and telephony credentials are still required in the prod `.env`.
 
@@ -324,13 +341,53 @@ services and no `npm install`. It covers 108 client references against 259 route
 | Postman collection vs live routes | **0 mismatches** of 35 requests |
 | Lockdown route table | **21/21**, and reverting the pattern fails 3 |
 
-**Still open — an IVR webhook that was never implemented.** `DeliveryService` hands the telephony
-provider `callbackUrl = "/api/delivery/ivr-webhook"` in three places (dispatch call, delivery call,
-re-announce), and no controller or minimal-API endpoint serves that path. `AsteriskAriMonitor`
-works around it for the self-hosted lab by subscribing to ARI events and replaying the hangup into
-`ProcessIvrWebhookAsync` in-process, and the mock path is exercised through
-`/api/v1/delivery/mock-enter-dtmf`. On a real Twilio/Africa's Talking deployment the provider has
-nowhere to deliver DTMF digits, so the phone-entered PIN leg cannot complete. The URL was left
-unchanged rather than "fixed" to a versioned path that also does not exist — a rename would hide the
-gap. Implementing it needs a provider-signature-verification design, so it is recorded rather than
-guessed at.
+**CLOSED — the IVR webhook that was never implemented is now served.**
+`DeliveryService` handed the telephony provider `callbackUrl = "/api/delivery/ivr-webhook"` in three
+places (dispatch call, delivery call, re-announce) and nothing served that path: the Asterisk lab
+worked around it by replaying hangups in-process from the ARI monitor, the mock path went through
+`/api/v1/delivery/mock-enter-dtmf`, and on a real Twilio / Africa's Talking deployment the provider
+had nowhere to deliver the Gather result — so call logs never received a real duration, recording or
+outcome.
+
+`IvrWebhookController` now serves it. Design decisions worth recording:
+
+- **The path stays unversioned** (added to `VersionPrefixConvention.ExcludedControllers` alongside
+  the Paystack webhook) because it is configured in an external system; the route is asserted against
+  `DeliveryService.IvrWebhookPath` by a test, so the two cannot drift apart into dead code again.
+- **Anonymous, authenticated by signature, and fail-closed.** Twilio's native
+  `X-Twilio-Signature` (HMAC-SHA1 over URL + sorted params) is verified against `Twilio:AuthToken`;
+  providers that cannot sign use `X-Payguard-Signature` (HMAC-SHA256 over the raw body) keyed by
+  `Ivr:WebhookSecret`. With neither configured the endpoint answers **503** rather than accepting an
+  unsigned callback that could confirm a delivery.
+- **DTMF is routed through `VerifyDtmfAsync`,** the same verifier the in-app flow uses, and the leg
+  is derived from the delivery record's status — a caller-supplied leg would let a dispatch-code
+  callback claim the delivery leg. `IsDispatchLeg` on the command is unused by design.
+- **Unknown call SIDs are acknowledged with 200** (providers retry non-2xx; an unknown SID would be
+  retried until it aged out). Other failures return 500 so the provider does retry.
+- **`Ivr:PublicBaseUrl` makes the callback absolute.** Both providers require an absolute
+  `callBackUrl`, and Twilio signs that exact URL — a relative path was rejected/unusable. Unset, it
+  stays relative, which is what the mock/Asterisk lab gateways need.
+
+Covered by 39 new tests: parser/signature units, controller behaviour (400/503/500 semantics, DTMF
+routing, unknown-SID acknowledgement), and end-to-end calls through the real pipeline that assert a
+signed callback updates the append-only call log with the reported duration and outcome. Verified
+live as well: unversioned path reachable (400/503, never 404), `/api/v1/delivery/ivr-webhook` **404**
+(so the exemption is what serves it), signed unknown SID → `200 ignored`.
+
+**Verification, this pass**
+
+| Run | Result |
+|---|---|
+| Backend matrix | **1,663 passed, 11 skipped, 0 failed** (9 projects; +46 from these changes) |
+| Client-path contract check | **OK** — 108 client paths, 260 routes, 0 mismatches |
+| API spec vs live host | **0 missing** of 125 served paths |
+| `payment-link-e2e` on a from-scratch CI-shaped database | **23/23** (was failing at `/payments/verify`) |
+| New webhook route, against a live host | 400 / 500 / 503 / 200-ignored as designed; versioned path 404 |
+| Mobile | typecheck clean · lint 0 errors / 122 warnings · Jest **209 passed**, 33 suites |
+| AdminWeb | typecheck + production build clean, committed bundle byte-identical |
+
+**Two client CI jobs added** (`mobile-client`, `admin-web-build`). The mobile app is a submodule and
+had no job anywhere in the pipeline — nothing compiled, linted or tested it, so a change breaking its
+build was discoverable only on a device, and its API-path/wire-contract suites (the client half of
+the drift guard) never ran. `admin-web-build` covers the React SPA, which `admin-build-test` does not
+build either.
