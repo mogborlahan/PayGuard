@@ -210,7 +210,7 @@ jobs:
   api-path-contract:            # client paths vs controller routes — no host, no npm install
     - node scripts/check-api-path-contract.mjs
 
-  mobile-client:                # the mobile app is a submodule: needs submodules: recursive
+  mobile-client:                # clones the private mobile submodule with MOBILE_SUBMODULE_TOKEN
     - npm ci
     - npm run typecheck
     - npm run lint
@@ -240,6 +240,15 @@ jobs:
     - bash scripts/e2e-smoke-test.sh
     - node scripts/generate-api-spec.mjs --check-coverage
 ```
+
+**Required repository secret:** `MOBILE_SUBMODULE_TOKEN` — a fine-grained PAT with read access to
+`PayGuard-NG/PayGuard-Mobile`. `src/PayGuard.Mobile` is a submodule in a *separate private*
+repository, and a workflow's own `GITHUB_TOKEN` can only read its own repository, so
+`actions/checkout` with `submodules: recursive` fails with
+`fatal: repository 'https://github.com/PayGuard-NG/PayGuard-Mobile.git/' not found`. The two client
+jobs therefore check the secret first (a missing secret fails with an explicit message) and clone
+the submodule explicitly with it, at the commit the parent pins. The remaining jobs need no secret
+beyond the `production` environment secrets listed in `deploy-production`.
 
 ---
 

@@ -22,17 +22,47 @@ jobs:
   # controller source and paths out of client source, so it runs in seconds and
   # gates every PR. Slides into place before the build jobs to fail fast.
   #
-  # submodules: recursive is required — the mobile app is a submodule, and without
-  # it the mobile half of the scan sees an empty directory. The script trips a
-  # size floor rather than passing vacuously, but checking it out is the point.
+  # The mobile app is a submodule in another (private) repository, so it is cloned
+  # explicitly — without it the mobile half of the scan sees an empty directory. The
+  # script trips a size floor rather than passing vacuously, but checking it out is the
+  # point. Requires the MOBILE_SUBMODULE_TOKEN secret; see the step below.
   # ──────────────────────────────────────────────────
   api-path-contract:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+
+      # src/PayGuard.Mobile is a git submodule that lives in a DIFFERENT, PRIVATE
+      # repository (PayGuard-NG/PayGuard-Mobile), and the workflow's own GITHUB_TOKEN can
+      # only read the repository it belongs to. `submodules: recursive` therefore died with
+      # "fatal: repository 'https://github.com/PayGuard-NG/PayGuard-Mobile.git/' not found"
+      # on every run — the job never reached a single step. It is cloned explicitly instead,
+      # with a token that needs read access to the mobile repository only (not this one),
+      # at the exact commit the parent pins.
+      - name: Resolve the mobile submodule commit
+        id: mobile
+        env:
+          MOBILE_SUBMODULE_TOKEN: ${{ secrets.MOBILE_SUBMODULE_TOKEN }}
+        run: |
+          if [ -z "$MOBILE_SUBMODULE_TOKEN" ]; then
+            echo "::error::MOBILE_SUBMODULE_TOKEN is not set. src/PayGuard.Mobile is a private submodule in a separate repository, so the default GITHUB_TOKEN cannot clone it (checkout fails with 'repository not found'). Add a fine-grained PAT with read access to PayGuard-NG/PayGuard-Mobile as the repository secret MOBILE_SUBMODULE_TOKEN."
+            exit 1
+          fi
+          sha=$(git ls-tree HEAD src/PayGuard.Mobile | awk '{print $3}')
+          if [ -z "$sha" ]; then
+            echo "::error::src/PayGuard.Mobile is not recorded as a gitlink in this commit."
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout the mobile submodule
+        uses: actions/checkout@v4
         with:
-          submodules: recursive
+          repository: PayGuard-NG/PayGuard-Mobile
+          ref: ${{ steps.mobile.outputs.sha }}
+          path: src/PayGuard.Mobile
+          token: ${{ secrets.MOBILE_SUBMODULE_TOKEN }}
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -51,7 +81,8 @@ jobs:
   # tests that exist precisely to catch client/server drift, which makes running them here the
   # point of the contract check rather than a duplicate of it.
   #
-  # submodules: recursive is required — without it src/PayGuard.Mobile is an empty directory and
+  # The submodule is a private repository of its own, so it is cloned with the
+  # MOBILE_SUBMODULE_TOKEN secret: without it src/PayGuard.Mobile is an empty directory and
   # every step below would "pass" by finding nothing to do.
   # ──────────────────────────────────────────────────
   mobile-client:
@@ -59,8 +90,37 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+
+      # src/PayGuard.Mobile is a git submodule that lives in a DIFFERENT, PRIVATE
+      # repository (PayGuard-NG/PayGuard-Mobile), and the workflow's own GITHUB_TOKEN can
+      # only read the repository it belongs to. `submodules: recursive` therefore died with
+      # "fatal: repository 'https://github.com/PayGuard-NG/PayGuard-Mobile.git/' not found"
+      # on every run — the job never reached a single step. It is cloned explicitly instead,
+      # with a token that needs read access to the mobile repository only (not this one),
+      # at the exact commit the parent pins.
+      - name: Resolve the mobile submodule commit
+        id: mobile
+        env:
+          MOBILE_SUBMODULE_TOKEN: ${{ secrets.MOBILE_SUBMODULE_TOKEN }}
+        run: |
+          if [ -z "$MOBILE_SUBMODULE_TOKEN" ]; then
+            echo "::error::MOBILE_SUBMODULE_TOKEN is not set. src/PayGuard.Mobile is a private submodule in a separate repository, so the default GITHUB_TOKEN cannot clone it (checkout fails with 'repository not found'). Add a fine-grained PAT with read access to PayGuard-NG/PayGuard-Mobile as the repository secret MOBILE_SUBMODULE_TOKEN."
+            exit 1
+          fi
+          sha=$(git ls-tree HEAD src/PayGuard.Mobile | awk '{print $3}')
+          if [ -z "$sha" ]; then
+            echo "::error::src/PayGuard.Mobile is not recorded as a gitlink in this commit."
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout the mobile submodule
+        uses: actions/checkout@v4
         with:
-          submodules: recursive
+          repository: PayGuard-NG/PayGuard-Mobile
+          ref: ${{ steps.mobile.outputs.sha }}
+          path: src/PayGuard.Mobile
+          token: ${{ secrets.MOBILE_SUBMODULE_TOKEN }}
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -127,7 +187,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd pg_isready -U payguard
+          --health-cmd "pg_isready -U payguard"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -212,7 +272,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd pg_isready -U payguard
+          --health-cmd "pg_isready -U payguard"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -324,7 +384,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd pg_isready -U payguard
+          --health-cmd "pg_isready -U payguard"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -477,7 +537,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd pg_isready -U payguard
+          --health-cmd "pg_isready -U payguard"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5

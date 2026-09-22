@@ -486,7 +486,30 @@ changed port.
 submodule and had no job at all, so nothing compiled or tested it, while `admin-build-test` builds
 only C#. The mobile job runs typecheck, lint and its 33 Jest suites (including the API-path and
 wire-contract tests); the AdminWeb job runs the same `npm run build` a release uses. Both need
-`submodules: recursive`/`npm ci` and Node 22.
+Node 22.
+
+> **CI prerequisite — `MOBILE_SUBMODULE_TOKEN`.** `src/PayGuard.Mobile` lives in a *separate
+> private* repository (`PayGuard-NG/PayGuard-Mobile`), and a workflow's `GITHUB_TOKEN` can only read
+> its own repository, so `submodules: recursive` fails with `fatal: repository ... not found` on
+> every job that needs the submodule. Set a repository secret `MOBILE_SUBMODULE_TOKEN` — a
+> fine-grained PAT with **read** access to `PayGuard-NG/PayGuard-Mobile` (it does not need access to
+> this repo; the parent is checked out with the built-in token). The two client jobs check for it
+> first and fail with that instruction rather than an opaque clone error. Without it,
+> `api-path-contract` and `mobile-client` stay red.
+>
+> **CI has been red on every push for a different, silent reason — now fixed.** Three defects meant
+> no job but `admin-web-build` ever reached a single step:
+>
+> | Defect | Symptom | Fix |
+> |---|---|---|
+> | `--health-cmd pg_isready -U payguard` was **unquoted** in the `options:` of every postgres service | `unknown shorthand flag: 'U' in -U`, exit 125 in *Initialize containers* — the runner splits the unquoted value, so docker reads `-U` as a flag. Killed `user-build-test`, `admin-build-test`, `payment-link-e2e`, `endpoint-smoke-e2e` in ~12s, i.e. **no backend test or E2E job had ever run in CI** | quoted (the redis/rabbitmq health-cmds already were) |
+> | the mobile submodule is a *different private* repo | `repository not found` at checkout | explicit clone with `MOBILE_SUBMODULE_TOKEN` |
+> | `asterisk-config/entrypoint.sh` was committed **mode 100644** | `exec: "/usr/local/bin/entrypoint.sh": permission denied` in the Asterisk Lab Smoke | `git update-index --chmod=+x` (100755) — it works locally on Windows only because a Windows bind mount ignores the mode bit, which is why it was never seen |
+>
+> Both mechanisms were reproduced locally before being fixed, and the fixes verified: the quoted
+> `--health-cmd` creates the container where the unquoted form exits 125 with the CI's exact error,
+> and an image built with the entrypoint at 0644 fails with the CI's exact message while 0755 runs
+> it.
 
 Load profiles run under k6 for the places where latency matters:
 
