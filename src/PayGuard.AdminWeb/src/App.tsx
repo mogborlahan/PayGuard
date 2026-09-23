@@ -177,7 +177,7 @@ function ChangePassword({ onDone }: { onDone: () => void }) {
   return (
     <div className="login-page">
       <div className="login-card">
-        <div className="logo"><div className="logo-icon">pg</div></div>
+        <div className="logo"><img className="logo-icon" src="favicon.svg" width={40} height={40} alt="" /></div>
         <h1>Update Password</h1>
         <p className="subtitle">You must set a new password before continuing</p>
         <form onSubmit={submit}>

@@ -483,7 +483,7 @@ function renderSidebar() {
 
     document.getElementById('app').innerHTML =
         '<aside class="sidebar">'+
-            '<div class="sidebar-logo"><div class="sidebar-logo-icon">pg</div><div>'+
+            '<div class="sidebar-logo"><img class="sidebar-logo-icon" src="favicon.svg" width="32" height="32" alt=""><div>'+
             '<div class="sidebar-logo-text">payguard</div><div class="subtle-label">Test App</div></div>'+
             '<span class="sidebar-logo-badge">v2</span></div>'+
             '<div class="sidebar-user">'+

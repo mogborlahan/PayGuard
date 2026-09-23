@@ -8,7 +8,7 @@ function renderLogin() {
     state.view = 'login';
     document.getElementById('app').innerHTML =
     '<div class="login-page"><div class="login-card">'+
-        '<div class="logo"><div class="logo-icon">pg</div><div><h1 class="brand-word">payguard <small>test app</small></h1></div></div>'+
+        '<div class="logo"><img class="logo-icon" src="favicon.svg" width="40" height="40" alt=""><div><h1 class="brand-word">payguard <small>test app</small></h1></div></div>'+
         '<p class="subtitle">Sign in or register to test the escrow platform</p>'+
         '<div class="login-tabs">'+
             '<button class="login-tab active" id="loginTabLogin" onclick="showLoginForm()">Sign In</button>'+

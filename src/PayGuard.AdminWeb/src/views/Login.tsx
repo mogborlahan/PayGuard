@@ -27,7 +27,7 @@ export default function Login({ onLogin }: { onLogin: (res: LoginResponse) => vo
   return (
     <div className="login-page">
       <div className="login-card">
-        <div className="logo"><div className="logo-icon">pg</div></div>
+        <div className="logo"><img className="logo-icon" src="favicon.svg" width={40} height={40} alt="" /></div>
         <h1 className="brand-word" style={{ textAlign: 'center' }}>payguard <small>admin</small></h1>
         <p className="subtitle">Sign in to manage the platform</p>
         <form onSubmit={submit}>

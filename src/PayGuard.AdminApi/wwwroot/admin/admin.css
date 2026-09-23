@@ -20,13 +20,7 @@
 .login-card .logo-icon {
     width: 40px;
     height: 40px;
-    background: var(--accent);
-    border-radius: var(--radius-lg, 12px);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 17px;
-    color: #121212;
+    display: block;
 }
 
 .login-card .brand-word {

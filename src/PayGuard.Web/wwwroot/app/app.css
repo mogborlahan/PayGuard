@@ -233,15 +233,7 @@ body {
 .sidebar-logo-icon {
     width: 32px;
     height: 32px;
-    background: var(--theme-accent);
-    border-radius: var(--radius);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-weight: 400;
-    font-size: 15px;
-    color: #fff;
-    letter-spacing: 0.01em;
+    display: block;
 }
 
 .sidebar-logo-text {
@@ -518,14 +510,7 @@ body {
 .login-card .logo-icon {
     width: 40px;
     height: 40px;
-    background: var(--accent);
-    border-radius: var(--radius-lg);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-weight: 400;
-    font-size: 17px;
-    color: #fff;
+    display: block;
 }
 
 .login-card h1 {

@@ -144,7 +144,7 @@ function renderChangePassword() {
     document.getElementById('app').innerHTML = `
         <div class="login-page">
             <div class="login-card">
-                <div class="logo"><div class="logo-icon">pg</div></div>
+                <div class="logo"><img class="logo-icon" src="favicon.svg" width="40" height="40" alt=""></div>
                 <h1>Update Password</h1>
                 <p class="subtitle">You must set a new password before continuing</p>
                 <form id="changePasswordForm">
@@ -195,7 +195,7 @@ function renderLogin() {
     document.getElementById('app').innerHTML = `
         <div class="login-page">
             <div class="login-card">
-                <div class="logo"><div class="logo-icon">pg</div></div>
+                <div class="logo"><img class="logo-icon" src="favicon.svg" width="40" height="40" alt=""></div>
                 <h1 class="brand-word" style="text-align:center">payguard <small>admin</small></h1>
                 <p class="subtitle">Sign in to manage the platform</p>
                 <form id="loginForm">
