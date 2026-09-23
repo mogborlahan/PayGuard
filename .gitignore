@@ -10,6 +10,10 @@ obj/
 *.nupkg
 *.log
 *.svg
+# PayGuard logo kit — tracked despite *.svg (README/docs images + shipped favicons)
+!/PayGuard_Logo*.svg
+!**/favicon.svg
+!site/assets/*.svg
 *.DotSettings.user
 *.user
 *.suo

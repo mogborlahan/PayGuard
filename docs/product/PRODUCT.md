@@ -55,7 +55,7 @@ PayGuard is the transaction protection layer for Nigerian online commerce. Funds
 
 - **Name:** PayGuard. (Legacy working name "TrustPay" persists in a few artifacts — do not resurrect it.)
 - **Tagline:** "Pay First, Without Risk."
-- **Logo:** "PG" lettermark in a rounded square; white on indigo (web), black on gold (admin/mobile). On-disk logo kit is minimal (a favicon only) — no full PNG/SVG kit exists.
+- **Logo:** lowercase "pg" lettermark in Gibed (weight 400), dark `#080c18` on a gold circle — canonical gold `#F5A623`, mobile/OLED variant `#d4af37`. Kit: `PayGuard_Logo.svg` (canonical), `PayGuard_Logo_MobileGold.svg`, `PayGuard_Logo_Favicon.svg` at the repo root; every app ships `favicon.svg` beside its `index.html`; the landing site uses `site/assets/payguard-logo.svg`; the Expo icon is `src/PayGuard.Mobile/assets/icon.png` (1024×1024, rendered from the canonical SVG). In-app logo chips keep the platform accent (indigo web / gold admin+mobile).
 - **Color:** mobile gold accent `#d4af37` (distinct from admin gold `#F5A623` by intent), primary `#080c18`, escrow violet `#7C3AED`. The landing page's indigo `#818cf8` palette predates the unified guidelines and is documented drift.
 - **Type:** Comfortaa (brand face) + JetBrains Mono for amounts, reference IDs, and codes.
 - **Voice:** professional but approachable; active voice ("Complete your identity verification", not "Identity verification should be completed"); explicit status labels (Pending / In Progress / Dispatched…); verbs on buttons ("Create Escrow", "Release Funds"); "Sign In" not "Login".

@@ -1,5 +1,9 @@
 # PayGuard
 
+<p align="center">
+  <img src="PayGuard_Logo.svg" alt="PayGuard logo — lowercase pg in Gibed on a gold circle" width="140">
+</p>
+
 **Transaction Protection Platform for Nigerian Online Commerce**
 
 PayGuard enables individuals and businesses to buy and sell online with confidence. Funds are held in escrow and only released when both parties confirm satisfaction — *"Pay First Without Risk."*

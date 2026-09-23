@@ -23,6 +23,18 @@ PayGuard is a fintech escrow platform that enables secure peer-to-peer transacti
 
 ## 2. Logo Usage
 
+**Canonical logo files** (repository root — use these everywhere; never recreate the mark by hand):
+
+| File | Purpose |
+|------|---------|
+| `PayGuard_Logo.svg` | **Canonical** logo — lowercase `pg` in Gibed on a gold circle (`#F5A623`) |
+| `PayGuard_Logo_MobileGold.svg` | Mobile/OLED variant (`#d4af37`) — identical geometry, only the gold differs |
+| `PayGuard_Logo_Favicon.svg` | 64×64 favicon — the mark fills more of the circle so it stays legible at 16–32px |
+
+<img src="../../PayGuard_Logo.svg" alt="PayGuard canonical logo" width="140"> <img src="../../PayGuard_Logo_MobileGold.svg" alt="PayGuard mobile-gold variant" width="140"> <img src="../../PayGuard_Logo_Favicon.svg" alt="PayGuard favicon variant" width="70">
+
+> Each app ships a copy as `favicon.svg` beside its `index.html` (Web `/app`, Admin `/admin`, AdminReact `/admin-react` + Vite `public/`); the landing site reuses `site/assets/payguard-logo.svg`; the Expo app icon is `src/PayGuard.Mobile/assets/icon.png`.
+
 ### 2.1 Primary Logo Mark
 
 The PayGuard logo consists of the lowercase lettermark "pg" rendered in a rounded square:
