@@ -147,7 +147,10 @@ test exit=0
 ```
 One fix was needed mid-task: `colors.textDim` does not exist on the mobile theme type (`textMuted` is the token, `theme/index.ts:60`); the typechecker caught it and it was corrected to `colors.textMuted`.
 
-**Not committed.** The working tree holds the change; per repo policy nothing is committed without explicit instruction. Note that `src/PayGuard.Mobile` is a **submodule with its own repository** — the mobile change needs a commit there *and* a pointer bump here (two commits).
+**Committed** (on explicit instruction):
+- `src/PayGuard.Mobile` is a **submodule with its own repository**, so this took two commits.
+- Mobile repo, pushed to `origin/main`: `f17f915` `fix(mobile): stop showing the expected dispatch code (DD-T02)`. `TransactionDetailScreen.tsx` also carries a caller's in-flight inline-style extraction, so only the three `DD-T02` hunks were staged, via a patch built from the committed blob and applied with `git apply --cached`. The extraction was left uncommitted.
+- This repo: `4c6c8f3` (web + design system docs) and `f708b6f` (submodule pointer → `f17f915`).
 
 **Follow-ups raised by this task (not done here):**
 - The regression guard promised in the plan subtask 4 lands with **DD-T24** (test 1: no code value rendered adjacent to an editable input). Until then nothing stops the hint coming back.
@@ -198,5 +201,5 @@ dotnet test --filter DeliveryDetailContractTests  → Passed! Failed: 0, Passed:
 
 **Scope note — what was deliberately NOT done:** subtask 2 of the plan, returning only the half the caller is entitled to. Both clients already gate the display on role, and stripping the other half requires threading party context through five `MapDetail` call sites plus the transaction-detail joins in `EscrowService` — a breaking response-shape change with more regression risk than its severity justifies while the P0s are open. Raised as **DD-T27** rather than silently dropped.
 
-**Not committed** at the time of writing — see the commit note below.
+**Committed** (on explicit instruction): `2cbfcec` `fix(delivery): stop projecting the full-code hash to clients (DD-T04)` — DTO, mapping, contract tests, swagger spec, and the two docs that listed the hash as API-visible.
 
