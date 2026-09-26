@@ -1,5 +1,9 @@
 # PayGuard UI — Holistic Audit Sprint Plan
 
+> **Related:** `DELIVERY_DISPATCH_SPRINT_PLAN.md` (2026-09-26) covers design-system conformance and the
+> delivery/dispatch feature. Several tasks overlap — that plan's §2 maps each overlap and says which
+> plan owns the work, so the two do not collide.
+
 Sources (all 2026-09-06 re-run audits):
 - `docs/ui/MOBILE_UI_AUDIT.md` — **12/20 Acceptable** (0 P0 / 4 P1 / 8 P2 / 3 P3)
 - `docs/ui/WEB_UI_AUDIT.md` — **6/20 Poor** (2 P0 / 7 P1 / 8 P2 / 3 P3)
