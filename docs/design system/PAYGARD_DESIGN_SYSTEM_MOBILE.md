@@ -136,7 +136,9 @@ Props: { status: string; size?: 'sm' | 'md' }
 
 Pill shape (`Radius.pill`), font 12px (sm)/11px (xs), weight 700, letter-spacing 0.2.
 
-**Delivery IVR code flow (6+6):** dispatch mints one 12-digit code split 6+6. The seller's handoff call announces the first 6 digits (seller enters → Dispatch); the buyer's **Rider Arrived** call announces the last 6 digits (buyer enters → Package Received). The app only shows the half for the active leg (`sellerPin` / `buyerPin`); the full code is stored hashed (`FullCodeHash`). Mock mode fixes both halves to `111111`.
+**Delivery IVR code flow (6+6):** dispatch mints one 12-digit code split 6+6. The seller's handoff call announces the first 6 digits (seller enters → Dispatch); the buyer's **Rider Arrived** call announces the last 6 digits (buyer enters → Package Received). The app only shows the half for the active leg (`sellerPin` / `buyerPin`); the full code is stored hashed (`FullCodeHash`) and that hash is **never sent to the device** — `DeliveryRecordDetailResult` does not project it. Mock mode fixes both halves to `111111`.
+
+> **The code entry screens must never show the expected code.** Both `DispatchCodeCard` and the buyer `DeliveryCodeCard` previously rendered an "Expected code: \<pin\>" row immediately above the input, using the `codeHintRow` / `codeHintValue` styles. That made the verification a formality — the user was handed the digits the system then asked them to prove they had received out-of-band, so the attempt counters, the 3-strike lockout and the caller-ID binding could never fire. The code entry card now states that PayGuard does not show the code and asks for the digits the rider read aloud (`dispatchCodeHint` + `dispatchCodeAssurance`; the `codeHint*` styles were deleted). (Removed 2026-09-26, `DD-T02`.)
 
 ### 7.2 LoadingSpinner
 

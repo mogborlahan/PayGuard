@@ -1263,7 +1263,8 @@ hando
  call announces the ﬁrst 6 digits (seller enters → Dispatch); the buyer's **Rider 
 Arrived** call announces the last 6 digits (buyer enters → Package Received). The app
 only shows the half for the active leg (`sellerPin` / `buyerPin`); the full code is stored
-hashed (`FullCodeHash`). Mock mode ﬁxes both halves to `111111`. 
+hashed (`FullCodeHash`) and that hash is never sent to the device. Mock mode ﬁxes both
+halves to `111111`. 
 
 ### 7.2 LoadingSpinner
 
@@ -2238,7 +2239,8 @@ releases funds.
 
 The UI only reveals the half for the active leg (`sellerPin` at DispatchPinIssued,
 `buyerPin` at RiderArrived); the full code is stored solely as a SHA-256 hash
-(`FullCodeHash`). With the Mock IVR gateway both halves are the ﬁxed code `111111`
+(`FullCodeHash`), which is never returned by any client-facing API. With the Mock IVR
+gateway both halves are the ﬁxed code `111111`
 so the whole ﬂow is exercisable end-to-end in dev.
 
 ### 5.7 Forms

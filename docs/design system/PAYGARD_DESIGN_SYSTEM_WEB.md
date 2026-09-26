@@ -354,7 +354,9 @@ Every physical-delivery escrow mints a single random **12-digit code** split 6+6
 - **Seller handoff (dispatch leg):** after the delivery form is completed, the app places an outbound call to the dispatch (rider/bus) announcing the **first 6 digits**. The seller enters that code in the app → verified → the **Dispatch** action completes dispatch and the item moves to InTransit.
 - **Buyer arrival (delivery leg):** when the dispatch arrives, the buyer taps **Rider Arrived**, placing an outbound call that announces the **last 6 digits**. The buyer enters that code in the app → verified → **Package Received** completes delivery and releases funds.
 
-The UI only reveals the half for the active leg (`sellerPin` at DispatchPinIssued, `buyerPin` at RiderArrived); the full code is stored solely as a SHA-256 hash (`FullCodeHash`). With the Mock IVR gateway both halves are the fixed code `111111` so the whole flow is exercisable end-to-end in dev.
+The UI only reveals the half for the active leg (`sellerPin` at DispatchPinIssued, `buyerPin` at RiderArrived); the full code is stored solely as a SHA-256 hash (`delivery_records.full_code_hash`), which is **never returned by any client-facing API** — the hash is evidence-grade material kept server-side for audit and dispute review, and `DeliveryRecordDetailResult` does not project it. With the Mock IVR gateway both halves are the fixed code `111111` so the whole flow is exercisable end-to-end in dev.
+
+> **Do not render the expected code next to its input.** Both code cards previously displayed `Expected code: <pin>` directly above the field the user had to type it into, which made the verification a formality and meant the DTMF attempt counters, the 3-strike lockout and the caller-ID binding could never trigger from the UI. The code is never shown on the entry screen; each card states that PayGuard does not show it and asks for the digits the rider read aloud. (Removed 2026-09-26, `DD-T02`.)
 
 ### 5.7 Forms
 
