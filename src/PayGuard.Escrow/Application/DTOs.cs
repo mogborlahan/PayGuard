@@ -440,7 +440,15 @@ public record ReissueDeliveryResult(
     string Message);
 
 // ── Extended Delivery Record Result with IVR fields ─────────────────
-
+// Client-facing projection of the delivery record.
+//
+// SECURITY: `DeliveryRecord.FullCodeHash` (SHA-256 of the full 12-digit split
+// code) is deliberately NOT projected here. It is evidence-grade material under
+// `docs/System_Specs/Implemented/Dispatch Architecture.txt` §2 and §8 — it stays
+// server-side for the audit/dispute path and is never serialized to a client.
+// The two halves (SellerPin/BuyerPin) are returned because each client shows only
+// the half belonging to the active leg; callers must keep that role gating, and
+// the field is subject to removal once the API is scoped per party.
 public record DeliveryRecordDetailResult(
     Guid Id,
     Guid TransactionId,
@@ -463,7 +471,7 @@ public record DeliveryRecordDetailResult(
     string? FlaggedReviewReason,
     DateTime CreatedAt,
     // IVR-specific fields
-    string? FullCodeHash,
+    // NOTE: FullCodeHash is intentionally absent — see the security note above.
     string? SellerPin,
     string? BuyerPin,
     int DispatchAttemptCount,

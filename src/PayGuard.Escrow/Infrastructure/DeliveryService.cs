@@ -1373,6 +1373,8 @@ public class DeliveryService
 
     // ── Mapping ─────────────────────────────────────────────────────
 
+    // FullCodeHash is intentionally not projected — it never leaves the server.
+    // See the security note on DeliveryRecordDetailResult in Application/DTOs.cs.
     private static DeliveryRecordDetailResult MapDetail(DeliveryRecord r) => new(
         r.Id, r.TransactionId, r.Status.ToString(), r.DispatchType.ToString(),
         r.RiderOrBusName, r.RiderOrBusPhone, r.PickupStationName, r.PickupStationAddress,
@@ -1382,7 +1384,7 @@ public class DeliveryService
         r.GetStillWaitingPings().Count, r.LastStillWaitingPing(),
         r.PinAttemptCount, r.FlaggedForReview, r.FlaggedReviewReason,
         r.CreatedAt,
-        r.FullCodeHash, r.SellerPin, r.BuyerPin,
+        r.SellerPin, r.BuyerPin,
         r.DispatchAttemptCount, r.DeliveryAttemptCount,
         r.DispatchCallSid, r.DeliveryCallSid,
         r.DispatchCallRecordingUrl, r.DeliveryCallRecordingUrl,

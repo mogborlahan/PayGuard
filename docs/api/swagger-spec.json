@@ -15341,10 +15341,6 @@
             "type": "string",
             "format": "date-time"
           },
-          "fullCodeHash": {
-            "type": "string",
-            "nullable": true
-          },
           "sellerPin": {
             "type": "string",
             "nullable": true

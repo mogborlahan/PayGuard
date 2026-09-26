@@ -447,7 +447,7 @@ A scoring engine analyzing transaction patterns: amount vs. historical, velocity
 |-------|-------------|-------------|
 | `transactions` | Escrow transactions | `Id`, `BuyerId`, `SellerId`, `Amount`, `Currency`, `Status` (F# state), `Description`, `EscrowFee`, `TimelineDays`, `InspectionWindowHours` |
 | `transaction_events` | Transaction event log | `Id`, `TransactionId`, `EventType`, `ActorId`, `Metadata` (JSON) |
-| `delivery_records` | Dispatch/delivery records | `Id`, `TransactionId`, `Status` (14 states), `RiderOrBusName`, `RiderOrBusPhone`, `FullCodeHash`, `SellerPin`, `BuyerPin`, `HandoffPhotoUrl`, `StillWaitingPings` (JSON) |
+| `delivery_records` | Dispatch/delivery records | `Id`, `TransactionId`, `Status` (14 states), `RiderOrBusName`, `RiderOrBusPhone`, `FullCodeHash` (persisted only — **never returned by any client-facing API**; `DeliveryRecordDetailResult` omits it), `SellerPin`, `BuyerPin`, `HandoffPhotoUrl`, `StillWaitingPings` (JSON) |
 | `ivr_call_logs` | Append-only IVR call logs | `Id`, `DeliveryRecordId`, `Leg`, `Direction`, `DtmfEnteredHash`, `Result`, `CallDurationMs` |
 | `ivr_rate_limit_counters` | System-wide rate limiting | `WindowStart`, `WindowType`, `CallCount`, `MismatchCount` |
 | `return_records` | Return flow records | `Id`, `TransactionId`, `DisputeId`, `Status`, `FaultParty`, `CostResponsibility`, `ReturnDeadline`, `ReturnPin` |

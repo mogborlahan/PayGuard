@@ -48,7 +48,7 @@ src/FSharp/PayGuard.Fraud/        → F# risk evaluation engine
 | Table | Description | Key Columns |
 |-------|-------------|-------------|
 | `transactions` | Escrow transactions | `Id`, `BuyerId`, `SellerId`, `Amount`, `Status`, `Deadline`, `InspectionWindowEnd` |
-| `delivery_records` | Delivery tracking | `Id`, `TransactionId`, `Status`, `RiderOrBusName`, `RiderOrBusPhone`, `SellerPin`, `BuyerPin`, `FullCodeHash`, `DispatchCallSid`, `DeliveryCallSid`, `HandoffPhotoUrl`, `ReissueCount` |
+| `delivery_records` | Delivery tracking | `Id`, `TransactionId`, `Status`, `RiderOrBusName`, `RiderOrBusPhone`, `SellerPin`, `BuyerPin`, `FullCodeHash` (persisted only — **never exposed by any client-facing API**; the API projects `DeliveryRecordDetailResult`, which omits it), `DispatchCallSid`, `DeliveryCallSid`, `HandoffPhotoUrl`, `ReissueCount` |
 | `return_records` | Return flow | `Id`, `TransactionId`, `DisputeId`, `Status`, `FaultParty`, `CostResponsibility`, `ReturnPin`, `HandoffPhotoUrl` |
 | `rider_reputation` | Rider history | `PhoneNumber`, `TotalDeliveriesCount`, `DisputedDeliveriesCount` |
 | `ivr_call_logs` | Append-only IVR audit | `DeliveryRecordId`, `Leg`, `Direction`, `Result`, `CallDurationMs`, `ProviderCallSid` |
