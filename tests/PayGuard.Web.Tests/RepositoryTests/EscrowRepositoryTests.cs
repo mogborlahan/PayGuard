@@ -120,10 +120,30 @@ public class EscrowRepositoryTests
         Assert.Single(awaitingResults);
     }
 
-    [Fact(Skip = "EF Core InMemory provider limitation: Update() on tracked entities with navigation property changes throws DbUpdateConcurrencyException. Works correctly with PostgreSQL in production.")]
-    public async Task Update_SavesChanges()
+    [Fact]
+    public async Task UpdateAsync_PersistsAggregateChanges()
     {
-        await Task.CompletedTask;
+        // Formerly skipped: "EF Core InMemory provider limitation: Update() on tracked
+        // entities with navigation property changes throws DbUpdateConcurrencyException".
+        // UpdateAsync has since been hardened to reconcile child-event states against the
+        // database (forcing not-yet-persisted events to Added), which is exactly the fix
+        // for that failure — so the skip is obsolete and this now asserts the behavior.
+        var dbName = Guid.NewGuid().ToString();
+        using var ctx = CreateDbContext(dbName);
+        var repo = new EscrowRepository(ctx);
+        var tx = new Transaction(Guid.NewGuid(), Guid.NewGuid(), 750m, "NGN", "Update test", 7);
+        await repo.AddAsync(tx);
+
+        // Mutate the aggregate: status change + a new TransactionEvent navigation.
+        tx.MarkFunded();
+        await repo.UpdateAsync(tx);
+
+        // Fresh context on the SAME store proves persistence, not just the tracking graph.
+        using var verify = CreateDbContext(dbName);
+        var reloaded = await new EscrowRepository(verify).GetByIdAsync(tx.Id);
+        Assert.NotNull(reloaded);
+        Assert.Equal(TransactionStatus.Funded, reloaded!.Status);
+        Assert.Equal(2, reloaded.Events.Count); // Created + Funded
     }
 
     [Fact]

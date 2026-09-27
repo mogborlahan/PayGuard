@@ -505,6 +505,44 @@ namespace PayGuard.Escrow.Migrations
                     b.ToTable("pending_payment_operations", "escrow");
                 });
 
+            modelBuilder.Entity("PayGuard.Escrow.Domain.QueuedDomainEvent", b =>
+                {
+                    b.Property<Guid>("EventId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("AttemptCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<DateTimeOffset?>("PublishedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RoutingKey")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.HasKey("EventId");
+
+                    b.HasIndex("PublishedAt", "AttemptCount", "CreatedAt");
+
+                    b.ToTable("queued_domain_events", "escrow");
+                });
+
             modelBuilder.Entity("PayGuard.Escrow.Domain.ReturnRecord", b =>
                 {
                     b.Property<Guid>("Id")

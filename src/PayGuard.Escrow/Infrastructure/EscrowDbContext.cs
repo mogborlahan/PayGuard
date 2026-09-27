@@ -9,6 +9,7 @@ public class EscrowDbContext : DbContext
     public DbSet<TransactionEvent> TransactionEvents => Set<TransactionEvent>();
     public DbSet<LedgerEntry> LedgerEntries => Set<LedgerEntry>();
     public DbSet<PendingPaymentOperation> PendingPaymentOperations => Set<PendingPaymentOperation>();
+    public DbSet<QueuedDomainEvent> QueuedDomainEvents => Set<QueuedDomainEvent>();
     public DbSet<LedgerReconciliationAnomaly> LedgerReconciliationAnomalies => Set<LedgerReconciliationAnomaly>();
     public DbSet<BuyerReassignment> BuyerReassignments => Set<BuyerReassignment>();
     public DbSet<LinkAccessAttempt> LinkAccessAttempts => Set<LinkAccessAttempt>();
@@ -90,6 +91,17 @@ public class EscrowDbContext : DbContext
             // De-dup guard for outbox executor writes (spec §3.2/§9). Postgres unique index
             // permits multiple NULL rows, so legacy entries without a key are unaffected.
             entity.HasIndex(e => e.IdempotencyKey).IsUnique();
+        });
+
+        builder.Entity<QueuedDomainEvent>(entity =>
+        {
+            entity.ToTable("queued_domain_events");
+
+            entity.HasKey(e => e.EventId);
+            entity.Property(e => e.RoutingKey).HasMaxLength(100).IsRequired();
+            entity.Property(e => e.PayloadJson).HasColumnType("jsonb").IsRequired();
+            entity.Property(e => e.LastError).HasMaxLength(1000);
+            entity.HasIndex(e => new { e.PublishedAt, e.AttemptCount, e.CreatedAt });
         });
 
         builder.Entity<PendingPaymentOperation>(entity =>

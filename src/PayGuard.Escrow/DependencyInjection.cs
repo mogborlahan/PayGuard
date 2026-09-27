@@ -181,6 +181,12 @@ public static class DependencyInjection
         });
         // RabbitMQ is the only production event transport. The in-memory and mock buses
         // are intentionally not registered here; tests replace IEventBus explicitly.
+        //
+        // In rabbitmq mode the outbox decorator wraps the raw bus: events are committed to
+        // escrow.queued_domain_events in the SAME transaction as the state change they announce,
+        // and DomainEventOutboxWorker drains whatever the broker publish missed (§9 — the direct
+        // post-commit publish could lose an event to a crash or an outage). The worker publishes
+        // through IEventPublisher (raw), never through IEventBus, so a redrive cannot re-queue.
         var eventBusMode = configuration["EventBus:Mode"] ?? "rabbitmq";
         if (!eventBusMode.Equals("rabbitmq", StringComparison.OrdinalIgnoreCase))
         {
@@ -193,7 +199,13 @@ public static class DependencyInjection
         }
         else
         {
-            services.AddSingleton<IEventBus, RabbitMqEventBus>();
+            services.AddSingleton<RabbitMqEventBus>();
+            services.AddSingleton<IEventPublisher>(sp => sp.GetRequiredService<RabbitMqEventBus>());
+            services.AddScoped<IEventBus>(sp => new OutboxEventBus(
+                sp.GetRequiredService<RabbitMqEventBus>(),
+                sp.GetRequiredService<EscrowDbContext>(),
+                sp.GetRequiredService<ILogger<OutboxEventBus>>()));
+            services.AddHostedService<DomainEventOutboxWorker>();
         }
 
         // Background services

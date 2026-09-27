@@ -20,7 +20,6 @@ namespace PayGuard.Escrow.Infrastructure;
 public class TransactionAutoCancelService : BackgroundService
 {
     private readonly IServiceScopeFactory _scopeFactory;
-    private readonly IEventBus _eventBus;
     private readonly ILogger<TransactionAutoCancelService> _logger;
     private static readonly TimeSpan CheckInterval = TimeSpan.FromHours(1);
     private const int MaxRetries = 3;
@@ -28,11 +27,9 @@ public class TransactionAutoCancelService : BackgroundService
 
     public TransactionAutoCancelService(
         IServiceScopeFactory scopeFactory,
-        IEventBus eventBus,
         ILogger<TransactionAutoCancelService> logger)
     {
         _scopeFactory = scopeFactory;
-        _eventBus = eventBus;
         _logger = logger;
     }
 
@@ -71,6 +68,11 @@ public class TransactionAutoCancelService : BackgroundService
     {
         using var scope = _scopeFactory.CreateScope();
         var repository = scope.ServiceProvider.GetRequiredService<EscrowRepository>();
+        // IEventBus is SCOPED (OutboxEventBus shares the scope's EscrowDbContext so events are
+        // committed in the same transaction as the state change they describe). Resolving it
+        // from the sweep's own scope — not the root provider, which is what DI scope validation
+        // rejects for a singleton hosted service — publishes through the same transaction.
+        var eventBus = scope.ServiceProvider.GetRequiredService<IEventBus>();
 
         // Fetch all AwaitingFunding transactions; filter in-memory by per-transaction TimelineDays.
         var awaitingFunding = await repository.GetByStatusAsync(TransactionStatus.AwaitingFunding);
@@ -105,7 +107,7 @@ public class TransactionAutoCancelService : BackgroundService
                     // failure must not fail the sweep — the lazy link guard still covers the link.
                     try
                     {
-                        await _eventBus.PublishAsync(new TransactionEventMessage(
+                        await eventBus.PublishAsync(new TransactionEventMessage(
                             currentTxn.Id,
                             currentTxn.Reference,
                             "cancelled",

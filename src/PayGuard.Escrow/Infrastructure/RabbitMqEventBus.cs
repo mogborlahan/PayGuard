@@ -13,8 +13,12 @@ namespace PayGuard.Escrow.Infrastructure;
 ///
 /// Connection is injected from DI (created synchronously). The channel is created
 /// lazily on first publish to avoid async-in-constructor issues.
+///
+/// Implements <see cref="IEventPublisher"/> for the transactional outbox: the worker publishes
+/// already-queued payloads through <see cref="PublishRawAsync"/> so a redriven event cannot be
+/// re-queued by the outbox decorator.
 /// </summary>
-public class RabbitMqEventBus : IEventBus, IDisposable
+public class RabbitMqEventBus : IEventBus, IEventPublisher, IDisposable
 {
     private readonly IConnection _connection;
     private readonly ILogger<RabbitMqEventBus> _logger;
@@ -58,8 +62,7 @@ public class RabbitMqEventBus : IEventBus, IDisposable
             {
                 Persistent = true,
                 ContentType = "application/json",
-                MessageId = Guid.NewGuid().ToString("N"),
-                Timestamp = new AmqpTimestamp(DateTimeOffset.UtcNow.ToUnixTimeSeconds())
+                MessageId = ExtractEventId(@event)?.ToString()
             };
 
             await channel.BasicPublishAsync(
@@ -69,22 +72,48 @@ public class RabbitMqEventBus : IEventBus, IDisposable
                 basicProperties: props,
                 body: body,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
-
-            _logger.LogDebug("Published event {EventType} to exchange {Exchange} with routing key {RoutingKey}",
-                typeof(T).Name, ExchangeName, routingKey);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to publish event {EventType} to RabbitMQ", typeof(T).Name);
+            throw;
         }
     }
 
-    private static string ResolveRoutingKey(object @event) => @event switch
+    /// <inheritdoc />
+    public async Task PublishRawAsync(string routingKey, string payloadJson, CancellationToken cancellationToken = default)
+    {
+        if (_disposed)
+            throw new ObjectDisposedException(nameof(RabbitMqEventBus));
+
+        var channel = await _channelLazy.Value.ConfigureAwait(false);
+        var body = new ReadOnlyMemory<byte>(Encoding.UTF8.GetBytes(payloadJson));
+
+        var props = new BasicProperties
+        {
+            Persistent = true,
+            ContentType = "application/json"
+        };
+
+        await channel.BasicPublishAsync(
+            exchange: ExchangeName,
+            routingKey: routingKey,
+            mandatory: false,
+            basicProperties: props,
+            body: body,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static string ResolveRoutingKey(object @event) => @event switch
     {
         TransactionEventMessage m => $"transaction.{m.EventType}",
         PaymentLinkEventMessage m => $"payment-link.{m.EventType}",
         _ => $"event.{@event.GetType().Name}"
     };
+
+    private static Guid? ExtractEventId(object @event) =>
+        (@event as TransactionEventMessage)?.GetType()
+            .GetProperty("EventId") is { } p ? p.GetValue(@event) as Guid? : null;
 
     public void Dispose()
     {

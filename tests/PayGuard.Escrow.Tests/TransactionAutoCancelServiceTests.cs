@@ -44,14 +44,16 @@ public class TransactionAutoCancelServiceTests
 
         var services = new ServiceCollection();
         services.AddSingleton(repo);
+        // The service resolves IEventBus from the scope it creates (it is scoped in
+        // production: OutboxEventBus shares the scope's DbContext for the outbox).
+        services.AddSingleton<IEventBus>(new FakeEventBus());
         var provider = services.BuildServiceProvider();
 
-        var bus = new FakeEventBus();
         var service = new TransactionAutoCancelService(
             provider.GetRequiredService<IServiceScopeFactory>(),
-            bus,
             NullLogger<TransactionAutoCancelService>.Instance);
 
+        var bus = (FakeEventBus)provider.GetRequiredService<IEventBus>();
         return (service, bus);
     }
 
