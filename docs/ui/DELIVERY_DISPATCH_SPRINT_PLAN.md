@@ -132,32 +132,25 @@
 
 ## SPRINT D2 — Shared foundations
 
-### DD-T06 · One shared delivery-status → tone table for all three apps [P1 — Design]
+### ☑ DD-T06 · One shared delivery-status → tone table for all three apps [P1 — Design] — DONE 2026-09-27
 
 **Closes:** DD-10, DD-11 · **Size:** M · **Depends on:** —
-- Files: new shared table; consumers: `Web/wwwroot/app/app.js:329-336`, `Web/wwwroot/app/transactions.js:75`, `AdminWeb/src/views/Transactions.tsx:27-33`, `AdminApi/wwwroot/admin/admin.js:1320-1325`, `Mobile/src/components/StatusBadge.tsx:37-90`
-- Subtasks:
-  1. Write the canonical mapping as data (one row per state: canonical tone + each app's token/variant name), sourced from `PAYGARD_DESIGN_SYSTEM_{WEB,ADMIN,MOBILE}.md` §delivery-sub-states.
-  2. Include the states currently missing everywhere: `DispatchConfirmed`, `DeliveryConfirmed`, `Completed`, `Disputed`.
-  3. Include the role-adaptive pair (`InProgress`, `Funded`: blue as buyer / green as seller) — the web app must thread the active role into its lookup.
-  4. Generate or share the table per app in the idiom each already uses (plain JS object for web/vanilla, a TS record for AdminWeb and Mobile). Generate from one source if a shared build step is acceptable; otherwise keep one file per app with a checksum test (DD-T24).
-  5. Feed it into the existing admin consolidation **A-A8** rather than opening a parallel refactor.
-- Done when: all five call sites resolve state → tone from the table, and the previously-grey states are coloured.
-- Verifier: admin `npm run build`; mobile `npm run typecheck`.
+- Shipped as `config/delivery-status-tones.json` (47 states) → `scripts/generate-status-tone-tables.mjs` → four generated per-app tables, with `tests/web/deliveryStatusTones.test.mjs` proving they cannot drift. Full record and verifier output in the tracker's Log.
+- **Subtask 4 resolved as the "one file per app with a checksum test" option, not a shared build step** — the four consumers are three stacks with no common module system, and one is a separate git repository. The staleness test is stronger than a checksum: it regenerates and compares, and separately asserts coverage of the C# enums.
+- **Subtasks 1 and 2 done; subtask 3 done (web is role-adaptive for `Funded`/`InProgress`).** Subtask 5 is *not* done: the table is now the input A-A8 should consume, but the React consolidation itself is still A-A8's task.
+- **Deliberately out of scope: resolving the divergences between the three design documents.** The table records them per row; DD-T07 is where the product decision belongs. The sharpest one is `Delivered` — mobile's amber/Clock is right, because the buyer must still confirm, and web/admin's green is the misreading.
+- Subtasks 1–3 as originally written assumed the design docs agreed with each other. **They do not**, and none of the three agreed with the code; that premise is what made the task look larger than it is.
 
-### DD-T07 · Correct the web badge map and the list/detail divergence [P1 — Design]
+### ☑ DD-T07 · Correct the web badge map and the list/detail divergence [P1 — Design] — DONE 2026-09-27
 
 **Closes:** DD-10 · **Size:** S · **Depends on:** DD-T06
-- Files: `Web/wwwroot/app/app.js:329-336,364`; `transactions.js:75,259`; `app.css:1509`; `dashboard.js:48,70,188`; `kyc.js:51`; `profile.js:74`
-- Subtasks:
-  1. Add the four missing keys and correct the three wrong colours (`InProgress`, `Delivered` → purple, `Dispatched` → blue).
-  2. Define `.badge-teal` (or migrate the four trust-tier usages to a real token) — currently an undefined class renders unstyled.
-  3. Make the transactions list call `displayTxnStatus(t, delivery)` instead of its inline expression, so list and detail agree.
-  4. Fix the status filter so the "Dispatched" option matches what the list displays.
-  5. Delete the dead branch in `displayTxnStatus` or document the backend-preferred behaviour in the design doc.
-- Done when: no state renders grey unless the table says grey, and list/detail/status-filter all agree for `InProgress` with a delivery record.
-- Verifier: manual pass over the transaction list with one transaction in each delivery state.
+- All five subtasks done. Subtask 1 shipped as a **`toneTokens` rule** in `config/delivery-status-tones.json` — a tone is what a state means and it always resolves to the same colour on web/adminApi/adminWeb. 29 tokens converged; 2 declared exceptions; a test fails on any undeclared deviation. Mobile is deliberately exempt because it pairs colour with an icon. Full table of before/after and the reasoning is in the tracker's Log.
+- **Subtask 2's count was wrong:** there is one `badge-teal` usage, not four, and it is now `badge-purple` (the escrow brand token). The durable part is a new `publishedAssets` test that checks every `badge-*` class used under `wwwroot` exists in `app.css`.
+- **Subtask 5 resolved by deleting**, not documenting: `displayTxnStatus` duplicated `ComputeDisplayStatus` and was unreachable because both list endpoints populate `displayStatus`. A second copy of a server rule is worse than no copy.
+- Two plan premises were wrong and are corrected above: the list/filter divergence was worse than "the list and detail disagree" (a Funded-with-delivery row matched **no** filter option), and subtask 3's `displayTxnStatus(t, delivery)` was never called from the list at all.
+- `PAYGARD_DESIGN_SYSTEM_WEB.md` was corrected: it asserted `Delivered → purple` and `Cancelled/Rejected → red`, and now states the reconciled values and points at the canonical JSON.
 
+### DD-T08 · Add the missing delivery audit/outcome fields to the server contract [P1 — Contract]
 ### DD-T08 · Add the missing delivery audit/outcome fields to the server contract [P1 — Contract]
 
 **Closes:** DD-08, DD-24 · **Size:** M · **Depends on:** DD-D0 (DEC-3)
