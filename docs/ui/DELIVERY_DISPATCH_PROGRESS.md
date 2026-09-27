@@ -337,5 +337,7 @@ server   PayGuard.Web.Tests (full)                          → Passed! Failed: 
 - The "Verify & Dispatch" label survives on the dev-only box; renaming it is **DD-T10** subtask 4.
 - The watcher stops on the first error rather than retrying. A transient blip therefore leaves the seller on a stale card with a working "Re-send dispatch call" and a manual reload. Acceptable for now; a backoff belongs with DD-T31.
 
+**Committed:** `562f2d3` `fix(web): give the seller a dispatch path that is not the mock endpoint (DD-T03)` — the card, the watcher, the `closeModal` teardown, `tests/web/dispatchCodeCard.test.mjs`, the two gate tests, and the plan/tracker entries. **Not pushed** — no instruction to push yet.
+
 ---
 
