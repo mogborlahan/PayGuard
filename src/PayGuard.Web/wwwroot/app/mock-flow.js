@@ -1,5 +1,5 @@
 /* 
-   JS  PayGuard Test App  Mock Flow Wizard
+   JS  PayGuard  Mock Flow Wizard
    Step-by-step guided wizard for end-to-end mock testing.
    Also provides one-click mock action buttons.
     */

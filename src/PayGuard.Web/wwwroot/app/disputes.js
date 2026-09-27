@@ -1,5 +1,5 @@
 /* 
-   JS  PayGuard Test App  Disputes
+   JS  PayGuard  Disputes
     */
 
 // Uploads a file as multipart form data (the app's `api` helper is JSON-only,

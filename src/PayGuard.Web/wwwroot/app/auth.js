@@ -1,5 +1,5 @@
 /* 
-   JS  PayGuard Test App  Auth (Login/Register)
+   JS  PayGuard  Auth (Login/Register)
    Registration: NIN-only → Set Email + OTP → Set Phone + OTP → Create Username + Password
    Login: Username OR Email + Password (with reveal eye)
     */
@@ -8,8 +8,8 @@ function renderLogin() {
     state.view = 'login';
     document.getElementById('app').innerHTML =
     '<div class="login-page"><div class="login-card">'+
-        '<div class="logo"><img class="logo-icon" src="favicon.svg" width="40" height="40" alt=""><div><h1 class="brand-word">payguard <small>test app</small></h1></div></div>'+
-        '<p class="subtitle">Sign in or register to test the escrow platform</p>'+
+        '<div class="logo"><img class="logo-icon" src="favicon.svg" width="40" height="40" alt=""><div><h1 class="brand-word">payguard</h1></div></div>'+
+        '<p class="subtitle">Sign in or register to protect your escrow transaction</p>'+
         '<div class="login-tabs">'+
             '<button class="login-tab active" id="loginTabLogin" onclick="showLoginForm()">Sign In</button>'+
             '<button class="login-tab" id="loginTabRegister" onclick="showRegisterForm()">Register</button>'+

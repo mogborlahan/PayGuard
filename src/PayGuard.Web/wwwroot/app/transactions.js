@@ -1,5 +1,5 @@
 /* 
-   JS  PayGuard Test App  Transactions
+   JS  PayGuard  Transactions
     */
 
 async function loadTransactions() {

@@ -19,11 +19,11 @@
 | | |
 |---|---|
 | **Sprint** | **D1 — Blockers** (D0-F is specced and waiting on DD-T01) |
-| **Current task** | ☑ **DD-T03** — web `[MockOnly]` dependency for seller verification (just completed) |
-| **Next up** | **DD-T05** (P0 — dev-asset strip) → **DD-T28** (P0, L — inbound delivery leg; now unblocked by DD-T01, still needs DD-T27) |
-| **Blocked on a human** | **Nothing.** `DD-D0` closed 2026-09-26, so DD-T08 and DD-T18 are unblocked |
-| **P0 open** | 1 of 5 (DD-T05) — DD-T28 waiting on DD-T27 |
-| **Overall** | 4 / 31 tasks done · **5 / 5 decisions signed off** |
+| **Current task** | ☑ **DD-T05** — dev-asset strip (just completed) |
+| **Next up** | **DD-T08** (P1 — missing delivery audit/outcome fields; unblocked by DEC-3) → **DD-T27** (P1 — the split-code half, which gates DD-T28/T30) → **DD-T28** (P0, L — inbound delivery leg) |
+| **Blocked on a human** | **Nothing** |
+| **P0 open** | 1 of 5 — DD-T28, waiting on DD-T27 (P1) |
+| **Overall** | 5 / 31 tasks done · **5 / 5 decisions signed off** |
 
 **Critical path:** DD-D0 → DD-T01 → DD-T08 → DD-T11 → DD-T15. Everything else can run in parallel with a second pair of hands.
 
@@ -43,7 +43,7 @@
 | DD-T02 | Delete the "Expected code" hint from both code-entry UIs | P0 | DD-04 | — | ☑ | `rg 'Expected code' src/PayGuard.Web/wwwroot/app src/PayGuard.Mobile/src` → **0 matches**; mobile `npm run typecheck` / `npm run lint` / `npm test -- --ci` all pass — see Log |
 | DD-T03 | Remove the web app's dependency on a `[MockOnly]` endpoint for seller verification | P0 | DD-05 | DD-D0 ✅ (DEC-2) | ☑ | New `tests/web/dispatchCodeCard.test.mjs` 18/18 across both web suites, two proven to fail on regression; two new `MockOnlyGateTests` prove `confirm-dispatch` is reachable (400, not the gate's 404) with `Mock:Enabled` unset; web 509/509 — see Log |
 | DD-T04 | Stop sending `FullCodeHash` to clients | P0 | DD-06 | — | ☑ | 4 contract tests pass, one proven to fail on regression; escrow 216/216, web 501/501, full solution builds — see Log |
-| DD-T05 | Verify-and-close the dev-asset strip | P0 | P2-02 | existing `W-A2` | ☐ | |
+| DD-T05 | Verify-and-close the dev-asset strip | P0 | P2-02 | existing `W-A2` | ☑ | Verified against real `dotnet publish -c Release` output — no dev asset, no credential, no "Test App" under `wwwroot`; 7 new guard tests, 3 mutation-proven; web 28/28, Web.Tests 509/509 — see Log |
 
 ## Sprint D2 — Shared foundations
 
@@ -338,6 +338,47 @@ server   PayGuard.Web.Tests (full)                          → Passed! Failed: 
 - The watcher stops on the first error rather than retrying. A transient blip therefore leaves the seller on a stale card with a working "Re-send dispatch call" and a manual reload. Acceptable for now; a backoff belongs with DD-T31.
 
 **Committed:** `562f2d3` `fix(web): give the seller a dispatch path that is not the mock endpoint (DD-T03)` — the card, the watcher, the `closeModal` teardown, `tests/web/dispatchCodeCard.test.mjs`, the two gate tests, and the plan/tracker entries. **Not pushed** — no instruction to push yet.
+
+---
+
+### ☑ DD-T05 — Verify-and-close the dev-asset strip — 2026-09-27
+
+**Subtask 3 was the live one: W-A2 had never been cut.** All three assets were still in place. Verified against real `dotnet publish -c Release` output rather than by inspection, which is the plan's actual done-when.
+
+**What each asset turned out to be — the three were not the same kind of thing, and treating them as one list is what made the plan wrong:**
+
+| Asset | Reality | Action |
+|---|---|---|
+| `edit_add_fns.txt` | 107 lines of scratch JS, zero references. **Gitignored** (`.gitignore:65 edit_*.txt`), so it never appeared in `git status` — but `dotnet publish` copies `wwwroot` from disk and does not consult `.gitignore`, so any local publish shipped it | deleted |
+| `webrtc-rider.html` | **not dead** — the documented browser client for the opt-in Asterisk WebRTC adapter, with a real `PJSIP/webrtc-rider` endpoint in `pjsip.conf` and a gateway that dials it. Carries a default SIP password at `:38`, which is the actual P2-02 problem | **moved** to `asterisk-config/webrtc-rider.html` — the "move to a `dev/` gated path" option W-A2 already allowed — and the two docs that pointed at `/app/webrtc-rider.html` now point at the new path. Deleting it would have broken a documented workflow |
+| `mock-flow.js` script tag | load-bearing **in Development** — that is where the wizard is supposed to work | **kept.** See the deviation below |
+
+**Branding.** W-A2 chunk 3 named the `<title>` and the `auth.js` `<h1>`, but the one a customer actually saw was a third: `app.js:520` rendered a `Test App` label in the sidebar on every authenticated screen. That, the title, the login `<h1>`, the "test the escrow platform" subtitle, and the `PayGuard Test App` banner in 11 file headers are all gone. `rg -i "test app" src/PayGuard.Web/wwwroot` is now empty.
+
+**The durable part is the guard, not the deletion.** W-A2 stripped these files once and nothing stopped them returning. `tests/web/publishedAssets.test.mjs` (7 tests) walks the published tree and enforces a **closed allowlist** — a new file nobody thought about is exactly the case that got through before.
+
+Two of those tests were wrong on the first pass and the guard caught its own blind spots:
+- The file-type test allowed `.txt` by extension. **The file that got through was itself a `.txt`**, so a *new* scratch `.txt` sailed past. Now `.txt` is allowed by exact path (`robots.txt`, `sitemap.txt`) and extension.
+- The credential test matched `value="…"` followed by `id="pass"`. The real tag has `id="pass"` *first*. It would never have matched the artefact it was written for. Now each `<input>` tag is read and interrogated about its parts, so attribute order is irrelevant.
+
+**Mutation-proven:** restoring both dev assets under `wwwroot` turns 3 tests red; a brand-new `notes_for_later.txt` turns the allowlist test red; restoring the `Test App` title turns the branding test red.
+
+```
+web      node --test "tests/web/*.test.mjs"                 → 28 pass, 0 fail   (21 before + 7 new)
+server   dotnet publish PayGuard.Web -c Release            → clean; wwwroot/app has no dev asset,
+                                                            only robots.txt, and no "test app" match
+server   dotnet build PayGuard.Web                         → Build succeeded, 0 Warning(s), 0 Error(s)
+server   PayGuard.Web.Tests (full)                         → Passed! Failed: 0, Passed: 509, Total: 509
+server   Asterisk* (moved file must not break the gateway)  → Passed! Failed: 0, Passed: 33, Total: 33
+```
+
+**Deviation from the plan, deliberately.** Subtask 2 says confirm the `mock-flow.js` script tag is gone. It stays. DD-T01 — completed a day earlier — made the server-advertised capability flag the control, and the audit itself flagged the overlap, calling W-A2 "the blunt fix" and DD-03's "the durable one". Removing the tag would make the wizard dead in Development, which is the only environment where it is legitimate, and would contradict the task just signed off. Subtask 2 is therefore satisfied in substance rather than literally: the wizard is published but inert wherever the server says the capability is off. W-A2 in `UI_AUDIT_SPRINT_PLAN.md` is updated to say so, so the two plans no longer disagree.
+
+**Answered W-B7's open question while in here:** exactly one third-party script tag survives under `wwwroot` — `signalr.min.js` from `cdn.jsdelivr.net` (`app/index.html:17`), version-pinned, no `integrity`, and load-bearing (`disputes.js` degrades to REST polling without it). Recorded in W-B7 so it is not re-investigated. Still **W-B7**, not this task.
+
+**Follow-up raised by this task (not done here):**
+- **DD-T01's web gate still has no committed test.** Its proof was a throwaway `vm` harness (see the DD-T01 log entry). `dispatchCodeCard.test.mjs` now proves the pattern works against the real shipped files, so porting the capability-gate assertions is cheap — but it remains the gap P2-03 names. Worth doing before DD-T24 formalises the suite.
+- The `docs/design system/New/` directory in the working tree is untracked and was left alone; it is not mine and is not part of this task.
 
 ---
 

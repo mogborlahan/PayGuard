@@ -94,9 +94,12 @@ The same announce-only flow can ring a **browser** instead of a SIP softphone:
   Asterisk on plain `ws`.
 - The `webrtc` IVR provider (`AsteriskWebRtcGateway`) is the same call-file mechanism
   dialing `PJSIP/webrtc-rider`. Switch it active in Admin → Adapters → IVR.
-- Rider client: serve the web app and open `/app/webrtc-rider.html` (SIP.js from CDN;
-  dev-only page). Register, then answer when PayGuard calls and read the announced code
-  to the seller/buyer.
+- Rider client: `webrtc-rider.html`, in **this** directory (SIP.js from CDN). Serve the
+  directory from any static server and open `/webrtc-rider.html` — e.g.
+  `npx serve asterisk-config`. It is deliberately **not** under `PayGuard.Web/wwwroot`:
+  it ships with a default SIP password, so keeping it in the web root would publish it
+  to customers (DD-T05, audit P2-02). Register, then answer when PayGuard calls and read
+  the announced code to the seller/buyer.
 
 Mobile-native riders would integrate `react-native-webrtc` against the same WS
 endpoint — same server, new client.

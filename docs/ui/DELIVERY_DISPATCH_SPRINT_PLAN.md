@@ -122,6 +122,8 @@
 
 ### DD-T05 · Verify-and-close the dev-asset strip [P0 — Implementation integrity]
 
+> ✅ **Done 2026-09-27**, W-A2 cut in the process. Verified against real `dotnet publish -c Release` output. **Subtask 2 satisfied in substance, not literally:** the `mock-flow.js` script tag **stays**, because DD-T01 made the capability flag the control and removing the tag would make the wizard dead in Development, the only environment where it is legitimate. `webrtc-rider.html` was moved to `asterisk-config/`, not deleted — it is the documented client for the opt-in Asterisk WebRTC adapter. Enforced going forward by `tests/web/publishedAssets.test.mjs`.
+
 **Closes:** P2-02 · **Size:** S · **Depends on:** existing **W-A2**
 - Subtasks: 1) Confirm `wwwroot/app/webrtc-rider.html` and `edit_add_fns.txt` are deleted; 2) confirm the `mock-flow.js` script tag is gone from `index.html`; 3) if W-A2 has not been cut, do it here instead and mark W-A2 done.
 - Done when: no dev asset is reachable under `/app/` in a production publish.

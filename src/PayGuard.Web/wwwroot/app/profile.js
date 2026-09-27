@@ -1,5 +1,5 @@
 /* 
-   JS  PayGuard Test App  Profile Page
+   JS  PayGuard  Profile Page
     */
 
 // Profile as a full page view, not a modal (Requirement #2)

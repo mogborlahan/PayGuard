@@ -1,5 +1,5 @@
 /* 
-   JS  PayGuard Test App  Escrow (Payment Links)
+   JS  PayGuard  Escrow (Payment Links)
     */
 
 //  Seller: Load Payment Links 

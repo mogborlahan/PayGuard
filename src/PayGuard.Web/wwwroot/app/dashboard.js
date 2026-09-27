@@ -1,5 +1,5 @@
 /* 
-   JS  PayGuard Test App  Dashboard
+   JS  PayGuard  Dashboard
     */
 
 async function loadDashboard() {

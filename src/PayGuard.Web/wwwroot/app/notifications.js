@@ -1,5 +1,5 @@
 /* 
-   JS  PayGuard Test App  Notifications
+   JS  PayGuard  Notifications
     */
 
 async function loadNotifications() {

@@ -1,5 +1,5 @@
 /* 
-   JS  PayGuard Test App  KYC
+   JS  PayGuard  KYC
    Simplified: registration auto-verifies NIN, face/liveness, email, phone.
    Only remaining KYC steps: BVN verification + Bank Account setup.
    Buyers and sellers see the same view until KYB threshold is crossed.

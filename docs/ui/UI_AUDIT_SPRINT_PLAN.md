@@ -42,12 +42,15 @@ Work each numbered task as its own commit. Run the relevant verifier before comm
 - Done when: below 768px a user can reach every nav item, switch role, and sign out with keyboard only.
 
 **W-A2. Strip dev/test artifacts from the shipped bundle** [P0 — Implementation Integrity]
+
+> ✅ **Done 2026-09-27**, under `DELIVERY_DISPATCH_SPRINT_PLAN.md` **DD-T05**, with one chunk changed — see the deviation note below. Verified against real `dotnet publish -c Release` output.
+
 - Files: `app/index.html:30` (mock-flow.js), `webrtc-rider.html`, `app/edit_add_fns.txt`, title/branding
 - Chunks:
-  1. Remove the `mock-flow.js` `<script>` tag and its usages from `app/index.html` + `app.js`.
-  2. Delete `webrtc-rider.html` and `edit_add_fns.txt` from `wwwroot/app` (or move to a `dev/` gated path).
-  3. Change `<title>PayGuard — Test App</title>` → `PayGuard` and `auth.js:11` `<h1>` → `PayGuard`.
-- Done when: no mock wizard, no dev credentials, no scratch `.txt`, no "Test App" branding anywhere served to customers.
+  1. ~~Remove the `mock-flow.js` `<script>` tag and its usages from `app/index.html` + `app.js`.~~ **Not done, deliberately.** DD-T01 made the server-advertised capability flag the control; the tag stays so the wizard still works in Development, and is inert everywhere else. Removing it would kill the dev workflow the flag exists to enable.
+  2. `webrtc-rider.html` and `edit_add_fns.txt` are out of `wwwroot`. `edit_add_fns.txt` was pure scratch and is deleted. `webrtc-rider.html` is a real dev tool for the opt-in Asterisk WebRTC adapter, so it was **moved to `asterisk-config/webrtc-rider.html`** — the "move to a `dev/` gated path" option this chunk already allowed — rather than deleted, and the two docs that pointed at `/app/webrtc-rider.html` now point at the new path.
+  3. `<title>` is `PayGuard`, and `auth.js` no longer says "payguard test app" / "test the escrow platform". Also cleared the customer-facing `Test App` label in the `app.js` sidebar and the `PayGuard Test App` banner in 11 file headers — the audit named the title and h1, but the sidebar label was the one a user actually saw.
+- Done when: no dev credentials, no scratch files, no "Test App" branding anywhere served to customers. Enforced by `tests/web/publishedAssets.test.mjs`, which allowlists file types rather than denylisting known bad ones — the original `.txt` was itself a `.txt`, so a new scratch file would not have been caught by extension.
 
 ### Sprint 2 — Web P1
 
@@ -99,7 +102,7 @@ Work each numbered task as its own commit. Run the relevant verifier before comm
 - **W-B4. Replace `window.prompt` step-up with a real modal** [P2] — `transactions.js:693-706`; render an accessible password-capture modal reusing `openModal` (post W-A4), keep `X-Step-Up-Password` header.
 - **W-B5. Remove inline `<script>` built into `innerHTML`** [P2] — `transactions.js:395`; replace `setTimeout` inline script with post-insert `setTimeout`.
 - **W-B6. Unify landing/app brand tokens** [P2] — create a shared CSS custom-property file; both `index.html:36-75` and `app.css:84-155` consume it.
-- **W-B7. Add SRI or self-host remaining CDNs** [P2] — sip.js from unpkg (`webrtc-rider.html` — already deleted in W-A2; verify nothing else remains).
+- **W-B7. Add SRI or self-host remaining CDNs** [P2] — sip.js from unpkg (`webrtc-rider.html` — removed from the published bundle in W-A2, but the file itself lives at `asterisk-config/webrtc-rider.html` and still loads it from unpkg). **The "verify nothing else remains" question is now answered** (DD-T05, 2026-09-27): one third-party script tag survives under `wwwroot` — `signalr.min.js` from `cdn.jsdelivr.net` at `app/index.html:17`, version-pinned but with no `integrity` attribute, and it is **load-bearing**: `disputes.js` degrades to REST polling without it, so self-hosting it is the real fix. `fonts.googleapis.com` is a stylesheet and a separate concern.
 - **W-B8. Password toggles keyboard-operable** [P2] — `auth.js:20/72/586`, `app.js:626` — drop `tabindex="-1"`.
 - **W-B9. Add `aria-label` to switch-role icon** [P2] — `app.js:496`.
 
