@@ -34,9 +34,10 @@ const TXN = {
   buyerName: 'Ben Buyer',
 };
 
-const delivery = status => ({
+const delivery = (status, hasReissue = true) => ({
   id: 'txn-1',
   status,
+  hasReissueAvailable: hasReissue,
   dispatchedAt: '2026-09-27T10:00:00Z',
   riderOrBusName: 'Rider B',
   lastStillWaitingPing: null,
@@ -51,7 +52,7 @@ const delivery = status => ({
  * one by hand. The identifiers that DO matter — state, apiGet, openModal — are
  * explicit.
  */
-async function renderCard({deliveryStatus, viewer = 'seller', mockEnabled = false}) {
+async function renderCard({deliveryStatus, viewer = 'seller', mockEnabled = false, hasReissue = true}) {
   const captured = {};
   const posted = [];
 
@@ -86,7 +87,7 @@ async function renderCard({deliveryStatus, viewer = 'seller', mockEnabled = fals
     sameUser: (a, b) => String(a).toLowerCase() === String(b).toLowerCase(),
     apiGet: async url => {
       if (url.startsWith('/escrow/')) return TXN;
-      if (url.endsWith('/delivery')) return deliveryStatus ? delivery(deliveryStatus) : null;
+      if (url.endsWith('/delivery')) return deliveryStatus ? delivery(deliveryStatus, hasReissue) : null;
       if (url.endsWith('/return')) return null;
       return null;
     },
@@ -165,6 +166,78 @@ async function runInlineScript(html) {
   for (const fn of pending.splice(0)) await fn();
 
   return {calls, code};
+}
+
+/**
+ * Runs one tick of the shipped status watcher and reports whether it re-rendered.
+ *
+ * This is the behavioural half of the ownership check. The string assertions below prove
+ * the code mentions `pgOwner`; only running it proves the watcher actually *refuses* to
+ * re-render. A verdict that arrives while the seller is looking at a different transaction
+ * must leave the screen alone — the overlay is only ever removed by closeModal, so without
+ * this the seller gets dragged back into a call they walked away from, at the exact moment
+ * they decided to do something else.
+ */
+async function runWatcherVerdict({owner, verdictStatus = 'DispatchLocked'}) {
+  const state = {ticks: 0, renders: 0, cleared: 0, overlay: null};
+
+  const explicit = {
+    console, Date, JSON, Math, Promise, Set, Map, Number, String, Boolean,
+    Array, Object, RegExp, Error, parseInt, parseFloat, isNaN,
+    state: {
+      user: {id: SELLER_ID},
+      mockEnabled: false,
+      showMockActions: false,
+      activeRole: 'Seller',
+    },
+    sameUser: (a, b) => String(a).toLowerCase() === String(b).toLowerCase(),
+    apiGet: async url => {
+      if (url.startsWith('/escrow/')) return TXN;
+      if (url.endsWith('/delivery')) return delivery(verdictStatus);
+      return null;
+    },
+    apiPost: async () => ({ok: true}),
+    // A re-render always routes through openModal, so counting it detects showTransactionDetail
+    // being re-entered without having to stub a function declared in the file under test.
+    openModal: () => { state.renders++; },
+    closeModal: () => {},
+    toast: () => {},
+    setTimeout: () => 0,
+    // A truthy handle: stopDispatchStatusWatch() only calls clearInterval when the timer it
+    // is holding is truthy, so a stub returning 0 would silently disable the self-stop.
+    setInterval: fn => { state.tick = fn; return 1; },
+    clearInterval: () => { state.cleared++; },
+    document: {
+      getElementById(id) {
+        if (id !== 'modalOverlay') return null;
+        if (owner === undefined) return null;
+        return {dataset: {pgOwner: owner}};
+      },
+    },
+  };
+
+  const sandbox = new Proxy(explicit, {
+    has: () => true,
+    get: (target, key) => {
+      if (key === Symbol.unscopables || key === 'then' || typeof key === 'symbol') return undefined;
+      if (key in target) return target[key];
+      return () => '';
+    },
+    set: (target, key, value) => { target[key] = value; return true; },
+  });
+
+  const context = vm.createContext(sandbox);
+  vm.runInContext(SOURCE, context, {filename: 'transactions.js'});
+
+  context.startDispatchStatusWatch('txn-1');
+  assert.equal(typeof state.tick, 'function', 'the watcher must arm an interval');
+  state.ticks++;
+  await state.tick();
+  // The watcher re-renders without awaiting it (it is already stopping), so the re-render's
+  // own awaits settle on later microtasks. Drain them before deciding whether it happened.
+  for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve));
+
+  return state;
 }
 
 test('waiting seller sees the IVR-waiting card and no code box in production', async () => {
@@ -274,6 +347,27 @@ test('a verified dispatch runs no auto-trigger side effects at all', async () =>
   assert.deepEqual(calls.watched, [], 'the seller is no longer waiting on a call');
 });
 
+test('a locked dispatch explains itself and offers a way out', async () => {
+  // Three failed DTMF attempts leave the record at DispatchLocked. The watcher treats that
+  // as a verdict worth re-rendering for, so the card MUST have a state to render — if it
+  // does not, the seller is re-opened onto a modal that says nothing about what went wrong
+  // or what to do next, which is the exact "present and failing" shape this task removes.
+  const {html} = await renderCard({deliveryStatus: 'DispatchLocked', mockEnabled: false, hasReissue: true});
+
+  assert.match(html, /Dispatch Code Failed/);
+  assert.match(html, /three times/, 'says what actually happened, not just "error"');
+  assert.match(html, /reissueDelivery\('txn-1'\)/, 'offers the real recovery action');
+  assert.doesNotMatch(html, /dispatchCodeInput/, 'no code box on a locked dispatch');
+  assert.doesNotMatch(html, /completeDispatchAfterIvr/, 'the IVR never verified anything here');
+});
+
+test('a locked dispatch with no re-issues left says so instead of offering a dead button', async () => {
+  const {html} = await renderCard({deliveryStatus: 'DispatchLocked', mockEnabled: false, hasReissue: false});
+
+  assert.match(html, /escalated for review/);
+  assert.doesNotMatch(html, /reissueDelivery/, 'a button that always fails is worse than none');
+});
+
 test('closing the modal stops the status watcher', () => {
   const appSource = readFileSync(
     new URL('../../src/PayGuard.Web/wwwroot/app/app.js', import.meta.url),
@@ -282,4 +376,68 @@ test('closing the modal stops the status watcher', () => {
   const closeModal = appSource.slice(appSource.indexOf('function closeModal'));
   assert.match(closeModal.slice(0, 400), /stopDispatchStatusWatch/,
     'a watcher left running would re-open a modal the seller already closed');
+});
+
+test('the modal records which transaction it belongs to', () => {
+  const appSource = readFileSync(
+    new URL('../../src/PayGuard.Web/wwwroot/app/app.js', import.meta.url),
+    'utf8',
+  );
+
+  // The watcher re-renders the transaction detail when the IVR reaches a verdict, and the
+  // overlay outlives sidebar navigation — only closeModal removes it. Without an owner tag
+  // the watcher cannot tell "the seller is watching this call" from "the seller is looking
+  // at something else and this modal is just still on screen", and would yank them back.
+  const openModal = appSource.slice(appSource.indexOf('function openModal'),
+    appSource.indexOf('function openModal') + 800);
+  assert.match(openModal, /pgOwner/,
+    'openModal must tag the overlay with its owner');
+  assert.match(openModal, /function openModal\(width, content, owner\)/,
+    'openModal must accept an owner argument');
+
+  const tx = readFileSync(
+    new URL('../../src/PayGuard.Web/wwwroot/app/transactions.js', import.meta.url),
+    'utf8',
+  );
+  assert.match(tx, /openModal\(640,[\s\S]*?,\s*id\);/,
+    'the transaction detail must pass its id as the owner');
+});
+
+test('the watcher refuses to re-render a modal that is no longer this transaction', () => {
+  const tx = readFileSync(
+    new URL('../../src/PayGuard.Web/wwwroot/app/transactions.js', import.meta.url),
+    'utf8',
+  );
+  const watcher = tx.slice(tx.indexOf('function startDispatchStatusWatch'));
+
+  assert.match(watcher, /dataset\.pgOwner/,
+    'the ownership check is the whole point of the re-render path');
+  // And it must be a comparison against this transaction, not merely a presence check.
+  assert.match(watcher, /pgOwner\s*!==\s*String\(id\)/,
+    'presence alone is not enough — a different transaction is still a different owner');
+});
+
+test('a verdict re-renders when the open modal is still this transaction', async () => {
+  const state = await runWatcherVerdict({owner: 'txn-1'});
+
+  assert.equal(state.renders, 1,
+    'the seller waiting on this call must be shown the outcome when it arrives');
+  assert.ok(state.cleared > 0, 'the watcher must stop itself once it has a verdict');
+});
+
+test('a verdict does not re-render a modal owned by another transaction', async () => {
+  const state = await runWatcherVerdict({owner: 'txn-OTHER'});
+
+  assert.equal(state.renders, 0,
+    'the overlay outlives navigation, so a verdict for a transaction the seller has moved ' +
+    'on from must not drag them back into it');
+  assert.ok(state.cleared > 0,
+    'the watcher must still stop itself — bailing out must not leave a timer running');
+});
+
+test('a verdict with no open modal re-renders nothing and still stops the watcher', async () => {
+  const state = await runWatcherVerdict({owner: undefined});
+
+  assert.equal(state.renders, 0, 'no modal means no owner, so there is nothing to update');
+  assert.ok(state.cleared > 0, 'an unverifiable owner must fail safe, not poll forever');
 });
