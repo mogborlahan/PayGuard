@@ -380,5 +380,7 @@ server   Asterisk* (moved file must not break the gateway)  → Passed! Failed: 
 - **DD-T01's web gate still has no committed test.** Its proof was a throwaway `vm` harness (see the DD-T01 log entry). `dispatchCodeCard.test.mjs` now proves the pattern works against the real shipped files, so porting the capability-gate assertions is cheap — but it remains the gap P2-03 names. Worth doing before DD-T24 formalises the suite.
 - The `docs/design system/New/` directory in the working tree is untracked and was left alone; it is not mine and is not part of this task.
 
+**Committed:** `099b4a0` `fix(web): get the dev assets out of the published bundle (DD-T05)`. **Not pushed** — no instruction to push yet.
+
 ---
 
