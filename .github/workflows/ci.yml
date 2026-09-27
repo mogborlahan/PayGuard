@@ -73,6 +73,39 @@ jobs:
         run: node scripts/check-api-path-contract.mjs
 
   # ──────────────────────────────────────────────────
+  # WEB CLIENT JS TESTS — the vanilla PayGuard.Web app
+  #
+  # `tests/web/` had a test file since before this pipeline existed and no job ever ran
+  # it, so a green CI said nothing about the web app (audit P2-03, P2-05). That was merely
+  # untidy while the suite was one file; it is not any more:
+  #
+  #   - dispatchCodeCard.test.mjs proves the seller's dispatch-completion path, including
+  #     that the card's generated inline script is valid JavaScript and calls the real
+  #     endpoints;
+  #   - publishedAssets.test.mjs is the *only* thing stopping a dev asset or a hard-coded
+  #     credential from being published to customers again (DD-T05). A guard that never
+  #     runs is not a guard, so it has to be in here to count.
+  #
+  # Deliberately its own job rather than a step in api-path-contract: that job requires
+  # the private MOBILE_SUBMODULE_TOKEN and exits before its later steps when the secret is
+  # absent, which would silently skip the web tests too. Nothing here needs the submodule,
+  # a service, or `npm install` — the suite is `node:test` plus node builtins only.
+  # ──────────────────────────────────────────────────
+  web-js-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Web client tests (node:test)
+        run: node --test "tests/web/*.test.mjs"
+
+  # ──────────────────────────────────────────────────
   # MOBILE CLIENT — typecheck, lint, Jest
   #
   # The mobile app is a git submodule and had no CI job at all: nothing in this pipeline
