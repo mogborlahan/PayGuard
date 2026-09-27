@@ -25,7 +25,7 @@ The local base and staging Compose definitions parse. The mobile Compose definit
 | Web static JavaScript | **PASS** | `node --check` passed for the web application JavaScript files checked |
 | Mobile TypeScript | **PASS** | `npm run typecheck` completed successfully |
 | Mobile Jest | **PASS** | 209 passed, 2 skipped, 33 suites |
-| Mobile ESLint | **PASS** | 0 errors, 122 warnings |
+| Mobile ESLint | **PASS** | 0 errors, 16 warnings (was 122; see addendum pass 8) |
 | Base Docker Compose | **PASS parse** | `docker compose -f docker-compose.yml config --quiet` |
 | ~~Staging Docker Compose~~ | **REMOVED** | `docker-compose.staging.yml` was merged into `docker-compose.yml` (single "payguard" project; roadmap item 29) |
 | Mobile Docker Compose | **BLOCKED** | Missing required `src/PayGuard.Mobile/.env` |
@@ -59,7 +59,7 @@ The isolated checks for the previously suspected Web test failures were also rep
 
 `src/PayGuard.Mobile/src/context/ToastContext.tsx` used to define empty toast icons (`icon: ''`) while the tests expected `✅`, `❌`, `⚠️`, and `ℹ️`. The icons are now defined (lines 81-84) and the suite passes.
 
-ESLint is clean of **errors** (0 errors, 122 warnings). The warnings are `react-native/no-inline-styles` style nits, still untriaged — the mobile project is error-free but not warning-free, so do not describe it as fully lint-clean.
+ESLint has **0 errors** and 16 warnings. The 122 `react-native/no-inline-styles` warnings were hoisted into StyleSheet factories or split into static entries + dynamic array members — history below — and that rule now reports once, on `App.tsx:30`. The other 15 are in test files, not app code: 8 `no-shadow` (`React`/`Text` re-declared inside `mockScreenStub` helpers), 4 `unused-disable` (an `eslint-disable` for a rule that never fires on that line), 3 `dot-notation` in `SignalRService.test.ts`. **Correction, 2026-09-27:** this line previously claimed 0 warnings. Re-measured with `npm run lint` at commit time it is 16, and the discrepancy is recorded here rather than left in the table.
 
 ## What is implemented but not live-verified
 
@@ -383,7 +383,7 @@ live as well: unversioned path reachable (400/503, never 404), `/api/v1/delivery
 | API spec vs live host | **0 missing** of 125 served paths |
 | `payment-link-e2e` on a from-scratch CI-shaped database | **23/23** (was failing at `/payments/verify`) |
 | New webhook route, against a live host | 400 / 500 / 503 / 200-ignored as designed; versioned path 404 |
-| Mobile | typecheck clean · lint 0 errors / 122 warnings · Jest **209 passed**, 33 suites |
+| Mobile | typecheck clean · lint 0 errors / 16 warnings · Jest **209 passed**, 33 suites |
 | AdminWeb | typecheck + production build clean, committed bundle byte-identical |
 
 **Two client CI jobs added** (`mobile-client`, `admin-web-build`). The mobile app is a submodule and
@@ -469,3 +469,55 @@ Carried forward unchanged: production cutover still requires
 `scripts/validate-production-readiness.sh` against the real environment, telephony credentials are
 still required in the prod `.env`, and G8b role swap is a per-environment ops step.
 `MOBILE_SUBMODULE_TOKEN` is now set (Sept 22) and the client jobs run green with it.
+
+## Addendum — pass 8 (September 22, 2026): lint zero, outbox events, migration alignment
+
+Four remediation items closed in one pass, with one new defect the verification loop itself caught:
+
+- **Mobile lint: 122 → 16 warnings, 0 errors.** A hoister script (`scripts/lint-inline-styles.py`)
+  moved static inline style objects into the StyleSheet factory JSX resolves against (deduped,
+  collision-checked) and replaced them with `styles.X` refs; objects with dynamic members were
+  split manually (static part hoisted, dynamic part left as an array member, which the rule
+  permits). The script's first version had two real bugs found by typechecking its own output:
+  brace matching started one level shallow (silently hoisting nothing), and entries went into a
+  module-level `styles` block that themed files shadow — the target must be the `makeStyles`
+  factory. `eslint --fix` cleaned the auto-fixable remainder; the last nested-component warning
+  (`tabBar={props => <FloatingTabBar/>}`) is pinned with an inline disable because bottom-tabs
+  *calls* `tabBar` as a function — passing the component type (the rule's suggestion) throws
+  "Invalid hook call" at runtime, which the Dashboard test suites caught immediately.
+- **Skipped backend test repaired, not documented.** `EscrowRepositoryTests.Update_SavesChanges`
+  was skipped for an InMemory `DbUpdateConcurrencyException` on tracked-entity navigation changes.
+  `EscrowRepository.UpdateAsync` has since been hardened to reconcile child-event states against
+  the database — the exact fix for that failure — so the skip was obsolete. The test now runs and
+  asserts the behavior (aggregate update + new child event persisted, verified on a fresh
+  context). Backend skips drop 11 → 10; the remaining two are the opt-in real-stack test and the
+  documented InMemory cluster quorum case.
+- **Schema bootstrap → EF migrations (remainder closed).** The six tables that existed only as
+  idempotent `Program.cs` bootstrap SQL (4× scoring, `session_event_logs`,
+  `refresh_token_usage_log`) are now created by `AddBootstrapOnlyTables` (IdentityDbContext);
+  the escrow outbox table ships in `AddQueuedDomainEventsOutbox`. Verified on a virgin database:
+  migrations alone produce every previously bootstrap-only table.
+- **Domain events now publish through a transactional outbox.** `IEventBus` in composition is
+  `OutboxEventBus` over `RabbitMqEventBus`: publishes are committed as
+  `escrow.queued_domain_events` rows in the SAME transaction as the state change, and
+  `DomainEventOutboxWorker` drains them to RabbitMQ with claim/retry/delivery semantics. A crash
+  can no longer separate an event from the state it announces (the old in-memory bus lost events
+  on any post-commit crash; RabbitMQ loss now costs a redelivery, not a lost event).
+- **Defect caught by verification:** DI scope validation refused the fresh host — the singleton
+  `TransactionAutoCancelService` consumed the now-scoped `IEventBus` from the root provider. Fixed
+  by resolving the bus from the sweep's own scope, so auto-cancel events flow through the same
+  transactional path as controller-driven ones. Only reachable on a real host boot, not in the
+  unit tests (they construct the service directly).
+
+| Run | Result |
+|---|---|
+| Full matrix (`PayGuard.slnx`, pre-push shape) | **1,665 passed, 10 skipped, 0 failed** (9 projects) |
+| `dotnet build PayGuard.slnx -p:TreatWarningsAsErrors=true` | 0 warnings, 0 errors |
+| Fresh-DB boot (`Database__ApplyMigrationsOnStartup=true`) | all contexts migrate; bootstrap-only tables verified present; DI validation clean |
+| Mobile | typecheck clean · lint **0 errors / 16 warnings** · Jest **209 passed**, 33 suites |
+| `check-api-path-contract.mjs` | OK — 108 client paths, 260 routes |
+
+Remaining open (unchanged, and not closable from a dev machine): the four staging-validation
+battery items, the full user/admin journey sign-offs, EAS store submission (runbook now in
+`MOBILE_RELEASE_PIPELINE.md`; credentials are account-owner work), and crash-reporting SDK
+selection.

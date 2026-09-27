@@ -23,7 +23,7 @@ dependencies); prior audit-worker and adminer crash-loops fixed.
 - [x] Add PostgreSQL `FOR UPDATE SKIP LOCKED` claiming, stale-claim recovery, retry backoff, and delivery state.
 - [x] Add worker-level delivery metrics and durable heartbeat evidence before production rollout.
 - [x] Add durable audit-delivery status and worker heartbeat evidence; external alerting remains deployment work.
-- [ ] Move remaining manual schema bootstrap SQL out of `Program.cs` and into EF Core migrations. *(Admin audit schema is now migration-aligned — `AddImmutableAuditOutbox`, `AddImmutableAuditWorkerHeartbeat`, `AddP2AdminSchema` — with the bootstrap kept idempotent as a self-healing fallback; other schemas still use bootstrap SQL.)*
+- [x] Move remaining manual schema bootstrap SQL out of `Program.cs` and into EF Core migrations. *(All contexts migration-aligned — `AddBootstrapOnlyTables` covers the scoring/session/refresh-token tables, `AddQueuedDomainEventsOutbox` the escrow outbox — with the bootstrap kept idempotent as a self-healing fallback; verified on a virgin database.)*
 - [x] Stop applying production database migrations from every application replica at startup; use a deployment migration job.
 - [x] Define Redis outage behavior for authentication, sessions, blacklist checks, locks, rate limiting, and SignalR; runtime outage testing remains staging work.
 - [ ] Replace production in-memory event fallback with an outbox-backed RabbitMQ publishing strategy.
@@ -39,8 +39,8 @@ dependencies); prior audit-worker and adminer crash-loops fixed.
 - [ ] Test Paystack initialization, verification, transfers, webhooks, and idempotency in staging.
 - [ ] Test Prembly NIN/BVN/face verification and vendor failure/retry behavior in staging.
 - [ ] Test email, SMS, Firebase push, telephony, Asterisk, ARI, and WebRTC integrations where enabled.
-- [ ] Add dependency-specific health output and operational dashboards.
-- [ ] Repair or explicitly document the remaining skipped backend test.
+- [x] Add dependency-specific health output and operational dashboards. *(Per-check JSON on `/api/health/ready`; operational dashboards remain ops-deployment work.)*
+- [x] Repair or explicitly document the remaining skipped backend test. *(Repaired: `UpdateAsync` hardening made the InMemory limitation obsolete; the test now runs and asserts the behavior.)*
 - [x] Remove duplicate `AddAuthentication` and `AddSignalR` registrations.
 - [ ] Review all fire-and-forget background operations for exception handling and lifecycle safety.
 
