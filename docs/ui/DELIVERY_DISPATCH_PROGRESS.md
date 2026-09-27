@@ -19,11 +19,11 @@
 | | |
 |---|---|
 | **Sprint** | **D1 — Blockers** (D0-F is specced and waiting on DD-T01) |
-| **Current task** | ☑ **DD-T01** — mock capability gate (just completed) |
-| **Next up** | **DD-T03** (P0 — web `[MockOnly]` dependency for seller verification) → **DD-T05** (P0) → **DD-T28** (P0, L — inbound delivery leg; now unblocked by DD-T01, still needs DD-T27) |
-| **Blocked on a human** | **Nothing.** `DD-D0` closed 2026-09-26, so DD-T03, DD-T08 and DD-T18 are unblocked |
-| **P0 open** | 2 of 5 (DD-T03, DD-T05) — DD-T28 waiting on DD-T27 |
-| **Overall** | 3 / 30 tasks done · **5 / 5 decisions signed off** |
+| **Current task** | ☑ **DD-T03** — web `[MockOnly]` dependency for seller verification (just completed) |
+| **Next up** | **DD-T05** (P0 — dev-asset strip) → **DD-T28** (P0, L — inbound delivery leg; now unblocked by DD-T01, still needs DD-T27) |
+| **Blocked on a human** | **Nothing.** `DD-D0` closed 2026-09-26, so DD-T08 and DD-T18 are unblocked |
+| **P0 open** | 1 of 5 (DD-T05) — DD-T28 waiting on DD-T27 |
+| **Overall** | 4 / 31 tasks done · **5 / 5 decisions signed off** |
 
 **Critical path:** DD-D0 → DD-T01 → DD-T08 → DD-T11 → DD-T15. Everything else can run in parallel with a second pair of hands.
 
@@ -41,7 +41,7 @@
 |---|---|---|---|---|---|---|
 | DD-T01 | Gate every mock surface behind a server capability flag | P0 | DD-01, DD-02, DD-03 | — | ☑ | Server flag + shared predicate; web gate 24/24 behavioural assertions; mobile 13 new + 2 nav tests, typecheck/lint clean; web 507/507 — see Log |
 | DD-T02 | Delete the "Expected code" hint from both code-entry UIs | P0 | DD-04 | — | ☑ | `rg 'Expected code' src/PayGuard.Web/wwwroot/app src/PayGuard.Mobile/src` → **0 matches**; mobile `npm run typecheck` / `npm run lint` / `npm test -- --ci` all pass — see Log |
-| DD-T03 | Remove the web app's dependency on a `[MockOnly]` endpoint for seller verification | P0 | DD-05 | DD-D0 ✅ (DEC-2) | ☐ | Unblocked 2026-09-26 |
+| DD-T03 | Remove the web app's dependency on a `[MockOnly]` endpoint for seller verification | P0 | DD-05 | DD-D0 ✅ (DEC-2) | ☑ | New `tests/web/dispatchCodeCard.test.mjs` 18/18 across both web suites, two proven to fail on regression; two new `MockOnlyGateTests` prove `confirm-dispatch` is reachable (400, not the gate's 404) with `Mock:Enabled` unset; web 509/509 — see Log |
 | DD-T04 | Stop sending `FullCodeHash` to clients | P0 | DD-06 | — | ☑ | 4 contract tests pass, one proven to fail on regression; escrow 216/216, web 501/501, full solution builds — see Log |
 | DD-T05 | Verify-and-close the dev-asset strip | P0 | P2-02 | existing `W-A2` | ☐ | |
 
@@ -104,6 +104,16 @@ Raised by `DD-D0` on 2026-09-26. Three of the five decisions turned out to need 
 
 ---
 
+## Raised during implementation
+
+Not part of any sprint. Added when a task finished and left something real behind.
+
+| # | Task | Sev | Closes | Depends on | Status | Evidence |
+|---|---|---|---|---|---|---|
+| DD-T31 | Push delivery status from the IVR webhook to the transaction hub, and replace the DD-T03 polling watcher with a subscription | P1 | — | DD-T03 | ☐ | Raised 2026-09-27. `NotifyTransactionUpdate` is private to `TransactionsController`; the IVR webhook holds no `IHubContext<TransactionHub>`, so **nothing is pushed when the IVR confirms a dispatch** — the hub the plan assumed already carries this event does not. DD-T03 shipped bounded polling instead |
+
+---
+
 ## Verifier quick reference
 
 | Area | Command | Run from |
@@ -111,7 +121,7 @@ Raised by `DD-D0` on 2026-09-26. Three of the five decisions turned out to need 
 | Mobile types / lint / tests | `npm run typecheck` · `npm run lint` · `npm test -- --ci` | `src/PayGuard.Mobile` |
 | Admin build (typecheck + Vite) | `npm run build` | `src/PayGuard.AdminWeb` |
 | Backend | `dotnet build` · `dotnet test tests/PayGuard.Web.Tests/PayGuard.Web.Tests.csproj` | repo root |
-| Web JS tests (not yet in CI) | `node --test tests/web/` | repo root |
+| Web JS tests (not yet in CI) | `node --test "tests/web/*.test.mjs"` | repo root |
 | API path contract (in CI) | `node scripts/check-api-path-contract.mjs` | repo root |
 
 **Mobile is a git submodule** (`src/PayGuard.Mobile`, its own repository). A change there needs its own commit in that repo *and* a pointer bump in the parent — two commits, not one.
@@ -283,6 +293,49 @@ Mobile gained 13 new tests in `__tests__/MockCapabilityGate.test.tsx` (fail-clos
 **Carried in the same push, not authored here:** the transactional outbox (`8ef1ac8`), per-dependency readiness detail (`782fc3e`), the Identity bootstrap-tables migration (`9ee3c32`), the ops audit/release-pipeline docs (`32a334a`), and the caller's mobile work — inline-style hoisting, verified-phone mapping, the acceptance-screen API host leak, brand assets and EAS channels. The mobile `android/` tree was excluded and gitignored: it is `expo prebuild` output, ~1.2 GB of Gradle artefacts including a JVM crash log and a second copy of every bundled font.
 
 **Note for the record:** the health audit claimed mobile ESLint was at 0 warnings. Re-measured at commit time it is 0 errors / 16 warnings, so the audit was corrected to the measured number before being committed.
+
+---
+
+### ☑ DD-T03 — Remove the web app's dependency on a `[MockOnly]` endpoint for seller verification — 2026-09-27
+
+**Why (finding DD-05):** the seller's only route to completing the dispatch leg was `verifyAndConfirmDispatch` → `POST /api/v1/delivery/mock-enter-dtmf` → `confirm-dispatch`. The first hop is `[MockOnly]`, so in a production-like environment the button 404'd: a control that is present and failing, and the sole path to moving an item into transit. **The audit was right that the leg was unreachable, and right that it is server-side work, not a UI bug.**
+
+**What the code already had (checked before writing anything):** `DeliveryService.VerifyDtmfAsync` moves a dispatch-leg match to `DispatchConfirmed` and deliberately stops there; `ConfirmDispatchAsync` then requires the seller and moves the delivery to `InTransit`. `IvrWebhookController` routes real provider DTMF callbacks into that same verifier. **So the production path existed end to end — only the client could not reach or observe it.** No server behaviour changed in this task.
+
+**Changed — web** (`src/PayGuard.Web/wwwroot/app/`):
+
+| File | Change |
+|---|---|
+| `transactions.js` | `canShowDispatchCode` now includes `DispatchConfirmed`. The card renders two mutually exclusive states: *waiting* (call placed, the rider is entering the code) and *verified* (the IVR accepted it — the only action left is `completeDispatchAfterIvr` → the real `confirm-dispatch`). New `startDispatchStatusWatch` / `stopDispatchStatusWatch` carry the IVR verdict back into the open modal. The code-entry box is now gated on `state.mockEnabled === true` and relabelled *development only*; `verifyAndConfirmDispatch` keeps a matching capability guard for defence in depth. The dispatch call is no longer re-placed once verified. |
+| `app.js` | `closeModal()` stops the watcher — otherwise a closed modal re-opens itself when the verdict lands. |
+
+**The card and the two-step flow are now the same thing the spec describes:** the seller never types the dispatch code, the rider reads it back on the IVR call, and "Complete dispatch" is a separate explicit act.
+
+**Tests added — `tests/web/dispatchCodeCard.test.mjs` (new, committed).** The plan noted "there is no JS test runner in `PayGuard.Web`". There is one for the extracted row-actions module, and it generalises: the file evaluates the **real shipped `transactions.js`** in a `vm` context behind a Proxy sandbox, stubs `openModal` to capture the HTML, and asserts the rendered markup. Eight tests cover the waiting card in a production environment (no code box, no mock-route button, one dispatch call, watcher started), the same with mock on, the verified state, role gating, and the absence of the card before a code exists. The last two are static guards: `mock-enter-dtmf` must have exactly one call site, and it must refuse before any request when the capability flag is off.
+
+Also fixed the run command in `transactionsActions.test.mjs` — `node --test tests/web/` does not work on Node 22 (it resolves the directory as a module); the working form is `node --test "tests/web/*.test.mjs"`.
+
+**Runtime check** (the plan marked this task *[needs runtime check]*). The browser half is covered by rendering the real file, and the server half by a new pair of tests in `MockOnlyGateTests` that use the **404-vs-400 distinction**: a `[MockOnly]` route answers 404 in the non-development test host, whereas `POST /api/v1/delivery/{id}/confirm-dispatch` reaches its action and returns the business-rule 400 for an unknown transaction. Asserted both with `Mock:Enabled` unset and set to `true` (in which case it must *still* be 400 — the mock flag is not what opens the production path). `DeliveryTwoStepFlowTests` already covered the service layer beneath it (9/9).
+
+```
+web      node --check app.js, transactions.js              → SYNTAX OK
+web      node --test "tests/web/*.test.mjs"                 → 18 pass, 0 fail
+server   dotnet build PayGuard.Web                          → Build succeeded, 0 Warning(s), 0 Error(s)
+server   DeliveryTwoStepFlowTests                           → Passed! Failed: 0, Passed: 9, Total: 9
+server   MockOnlyGateTests (incl. 2 new)                    → Passed! Failed: 0, Passed: 5, Total: 5
+server   PayGuard.Web.Tests (full)                          → Passed! Failed: 0, Passed: 509, Total: 509
+```
+
+**Mutation-proven** (a green test that cannot go red proves nothing): dropping the `state.mockEnabled` gate from `showDispatchCodeEntry` fails test 1; dropping `DispatchConfirmed` from `canShowDispatchCode` fails tests 4 and 5; adding `[MockOnly]` to `ConfirmDispatch` fails the new gate test. All three were reverted and re-run green.
+
+**Not verified:** a full-stack run against a live database and a real IVR provider. `docker version` did not respond in this environment, so the compose stack could not be brought up. The gap is narrow — it would exercise the telephony provider's callback, which is `IvrWebhookController`'s concern and already has its own endpoint tests — but it is a gap, and it is the one the plan asked about.
+
+**Deviation from the plan, deliberately.** Subtask 2 said that if the server-push option were chosen, the modal should subscribe to the existing SignalR transaction hub. It cannot, as written: `NotifyTransactionUpdate` is a **private method of `TransactionsController`**, and the IVR webhook holds no `IHubContext<TransactionHub>` at all — **nothing is pushed when the IVR confirms a dispatch.** Subscribing would have produced a hub that never receives the event, i.e. the same "control present and failing" defect one sprint earlier. The honest client-only options were bounded polling or a silent stale card; polling was chosen, at 4s with a 5-minute ceiling, stopping on any error and on modal close. The server-side push is real work against a shared DTO and an anonymous webhook's DI graph, so it is raised as **DD-T31** rather than smuggled into a P0 that the plan scoped to the web app.
+
+**Follow-ups raised by this task (not done here):**
+- **DD-T31** — push delivery status from the IVR webhook to the transaction hub, and replace the polling watcher with a hub subscription. Also worth deciding there whether `IvrWebhookController` should be the only new publisher, or whether the outbox (`8ef1ac8`) should carry delivery transitions generally.
+- The "Verify & Dispatch" label survives on the dev-only box; renaming it is **DD-T10** subtask 4.
+- The watcher stops on the first error rather than retrying. A transient blip therefore leaves the seller on a stale card with a working "Re-send dispatch call" and a manual reload. Acceptable for now; a backoff belongs with DD-T31.
 
 ---
 

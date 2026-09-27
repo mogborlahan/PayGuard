@@ -2,7 +2,7 @@
  * Node tests for the pure transactions-row actions builder
  * (src/PayGuard.Web/wwwroot/app/transaction-row-actions.js).
  *
- * Run: node --test tests/web/
+ * Run: node --test "tests/web/*.test.mjs"
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';

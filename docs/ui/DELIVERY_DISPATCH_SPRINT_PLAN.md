@@ -93,6 +93,8 @@
 
 ### DD-T03 · Remove the web app's dependency on a `[MockOnly]` endpoint for seller verification [P0 — Functional]
 
+> ✅ **Done 2026-09-27.** Verifier output in `DELIVERY_DISPATCH_PROGRESS.md` §Log. Took option (a) — the real IVR webhook already drove the record to `DispatchConfirmed`, so the web app now watches for that and completes off the real `confirm-dispatch`. **Subtask 2's mechanism was not possible as written:** the transaction hub is never pushed to on the IVR path, so bounded polling shipped instead and the server-side push is **DD-T31**.
+
 **Closes:** DD-05 · **Size:** L · **Depends on:** DD-D0 (DEC-2)
 - Files: `src/PayGuard.Web/wwwroot/app/transactions.js:318,952-996`; `src/PayGuard.Web/Controllers/DeliveryController.cs:151-152`; `src/PayGuard.Escrow/.../DeliveryService.cs`
 - Subtasks:

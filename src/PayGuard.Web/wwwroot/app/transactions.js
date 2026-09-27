@@ -199,10 +199,24 @@ async function showTransactionDetail(id) {
     // (announced on the handoff call) and only the BUYER enters the delivery code
     // (announced to the rider on arrival). The backend gates verification the same
     // way, so showing the form to the other party would just burn attempt counters.
-    // Dispatch Code card: shown to seller after dispatch submitted (before dispatch confirmed)
+    // Dispatch Code card: shown to seller after dispatch submitted, and kept visible
+    // through DispatchConfirmed so the seller can act on the IVR's verdict (DD-05).
+    //
+    // DispatchConfirmed is the state the REAL IVR webhook produces when the rider enters
+    // the seller's 6 digits on the call. It was previously outside this gate, which meant
+    // the seller was never offered the one step that actually completes dispatch.
     const canShowDispatchCode = isSeller && delivery && (
-        delivery.status === 'DispatchPinIssued' || delivery.status === 'DispatchCallInProgress'
+        delivery.status === 'DispatchPinIssued' ||
+        delivery.status === 'DispatchCallInProgress' ||
+        delivery.status === 'DispatchConfirmed'
     );
+    // The IVR has verified the rider entered the code; only "Complete dispatch" is left.
+    const dispatchIvrVerified = !!(delivery && delivery.status === 'DispatchConfirmed');
+    // The code-entry form is a DEVELOPMENT affordance. In production the rider types the
+    // digits on the IVR call, not the seller in a browser — a seller-side code box would
+    // be a second verification path where the seller confirms their own code, which is
+    // exactly what the split code exists to prevent.
+    const showDispatchCodeEntry = canShowDispatchCode && state.mockEnabled === true;
     // DTMF code entry — only for the buyer's delivery code (seller's dispatch code
     // is handled by the inline Dispatch Code card above)
     const canStillWait = t.status === 'InProgress' && isBuyer && delivery && delivery.status === 'InTransit';
@@ -305,24 +319,44 @@ async function showTransactionDetail(id) {
         // Dispatch Code Card (seller, after dispatch submitted)
         (canShowDispatchCode ?
         '<div class="modal-section dispatch-code-pulse" id="dispatchCodeSection" style="margin-bottom:16px;border-radius:12px;padding:20px">'+
-            '<div class="modal-section-title" style="color:var(--accent);margin-bottom:8px">Dispatch Code</div>'+
+            '<div class="modal-section-title" style="color:var(--accent);margin-bottom:8px">'+
+                (dispatchIvrVerified ? 'Dispatch Code Verified' : 'Dispatch Code')+'</div>'+
+
+            // ── Verified: the IVR accepted the code. Complete the dispatch. ──
+            (dispatchIvrVerified ?
+            '<div style="color:var(--text-muted);font-size:13px;margin-bottom:12px">'+
+                'The rider entered your dispatch code on the call. Complete the dispatch to move the item into transit.</div>'+
+            '<div style="display:flex;gap:12px;margin-top:12px">'+
+                '<button class="btn btn-sm btn-primary" id="completeDispatchBtn" onclick="completeDispatchAfterIvr(\''+id+'\')"> Complete dispatch</button>'+
+                '<button class="btn btn-sm btn-outline" onclick="closeModal()">Close</button>'+
+            '</div>' : '') +
+
+            // ── Waiting: the rider is entering the code on the call. ──
+            (!dispatchIvrVerified ?
             '<div id="dispatchCallPlacing" style="display:flex;align-items:center;gap:8px;padding:8px 0;color:var(--accent);font-size:13px;font-weight:500">'+
                 '<span class="spinner-sm"></span> Calling rider with dispatch code...</div>'+
             '<div id="dispatchCallReady" style="display:none;color:var(--text-muted);font-size:13px;margin-bottom:4px">'+
-                'Enter the 6-digit code the rider read to you from the dispatch call.</div>'+
+                'We have called the rider with your dispatch code. They are entering it on the call now.</div>'+
             '<div style="color:var(--text-dim);font-size:12px;margin-bottom:12px">'+
-                'PayGuard never shows the code here. Enter only the digits the rider read aloud on the call.</div>'+
-            '<div class="form-group"><label style="font-size:13px">Dispatch Code (6 digits)</label>'+
+                'PayGuard never shows the code here, and you do not type it in. The rider reads it back on the call, and this page updates when they do.</div>'+
+
+            // ── Development only: simulate the DTMF the IVR would collect. ──
+            (showDispatchCodeEntry ?
+            '<div class="form-group"><label style="font-size:13px">Dispatch Code (6 digits) — development only</label>'+
             '<input id="dispatchCodeInput" type="text" maxlength="6" pattern="[0-9]{6}" inputmode="numeric" '+
             'style="font-size:24px;letter-spacing:8px;text-align:center;font-family:monospace" placeholder="000000" autocomplete="off">'+
             '</div>'+
             '<div style="display:flex;gap:12px;margin-top:12px">'+
-                '<button class="btn btn-sm btn-primary" id="verifyDispatchCodeBtn" onclick="verifyAndConfirmDispatch(\''+id+'\')"> Verify & Dispatch</button>'+
+                '<button class="btn btn-sm btn-primary" id="verifyDispatchCodeBtn" onclick="verifyAndConfirmDispatch(\''+id+'\')"> Verify &amp; Dispatch</button>'+
                 '<button class="btn btn-sm btn-outline" onclick="closeModal()">Cancel</button>'+
-            '</div>'+
+            '</div>' :
+            '<div style="display:flex;gap:12px;margin-top:12px">'+
+                '<button class="btn btn-sm btn-outline" onclick="closeModal()">Close</button>'+
+            '</div>') +
+
             '<div style="text-align:center;margin-top:12px">'+
                 '<a href="#" style="font-size:13px;color:var(--accent)" onclick="resendDispatchCall(\''+id+'\');return false">Re-send dispatch call to rider</a>'+
-            '</div>'+
+            '</div>' : '') +
         '</div>' : '')+
 
         // Delivery Code Card (buyer, rider arrived)
@@ -392,16 +426,29 @@ async function showTransactionDetail(id) {
             '</div></div>' : ''))+
 
         '<div class="modal-actions"><button class="btn btn-outline" onclick="closeModal()">Close</button></div>'+
-        // Auto-trigger dispatch call when the dispatch code section is visible
+        // Auto-trigger the dispatch call, and watch for the IVR's verdict.
+        //
+        // The call is only placed while the code is still unverified: once the IVR has
+        // accepted it the record is DispatchConfirmed and re-dialling the rider would be
+        // noise. The watcher is what replaces the removed code box — it polls the delivery
+        // and re-opens the modal when the rider has entered the code, so the seller is not
+        // left staring at a waiting state that never resolves.
         (canShowDispatchCode ? '<script>setTimeout(async function(){'+
             'var p=document.getElementById("dispatchCallPlacing");'+
             'var r=document.getElementById("dispatchCallReady");'+
             'if(p)p.style.display="flex";'+
-            'try{await apiPost("/delivery/'+id+'/trigger-dispatch-call");}catch(e){}'+
-            'if(p)p.style.display="none";'+
-            'if(r)r.style.display="block";'+
-            'var i=document.getElementById("dispatchCodeInput");if(i)i.focus();'+
-        '},100)<\/script>' : '')
+            (dispatchIvrVerified ? '' :
+                'try{await apiPost("/delivery/'+id+'/trigger-dispatch-call");}catch(e){}'+
+                'if(p)p.style.display="none";'+
+                'if(r)r.style.display="block";'+
+                // The DTMF box only exists in a mock-capable environment. Focusing a
+                // missing element is a no-op, so only ask for it when it was rendered.
+                (showDispatchCodeEntry ?
+                    'var i=document.getElementById("dispatchCodeInput");if(i)i.focus();' : '')+
+                'startDispatchStatusWatch('+JSON.stringify(id)+');'
+            ) +
+        '},100)<\/script>'
+        : '')
     );
 }
 
@@ -949,8 +996,100 @@ async function reAnnounceRiderCode(id) {
     }
 }
 
-// ── Dispatch Code Verification (seller, auto-confirm) ─────────────
+// ── Dispatch Code Verification (seller) ───────────────────────────
+//
+// The seller never types the dispatch code in production. The rider enters it on the IVR
+// call, the webhook at IvrWebhookController runs the same verifier, and the record moves to
+// DispatchConfirmed. This watcher is what carries that result back to an open modal.
+//
+// Only the production path needs it: in development the seller drives the DTMF directly from
+// the code box, so there is nothing to wait for.
+
+const DISPATCH_WATCH_INTERVAL_MS = 4000;
+const DISPATCH_WATCH_MAX_MS = 5 * 60 * 1000;
+
+let dispatchWatchTimer = null;
+
+function stopDispatchStatusWatch() {
+    if (dispatchWatchTimer) {
+        clearInterval(dispatchWatchTimer);
+        dispatchWatchTimer = null;
+    }
+}
+
+/**
+ * Polls the delivery record while the seller waits on the IVR call, and re-opens the modal
+ * once the status changes.
+ *
+ * Bounded and self-stopping: a seller who leaves the tab open on a call that never connects
+ * must not keep a timer running for the life of the page. It also stops on any error, since
+ * a watcher that spams a failing endpoint is worse than no watcher — the seller can still
+ * reload, and "Re-send dispatch call" is right there.
+ */
+function startDispatchStatusWatch(id) {
+    stopDispatchStatusWatch();
+
+    const startedAt = Date.now();
+    dispatchWatchTimer = setInterval(async function () {
+        if (Date.now() - startedAt > DISPATCH_WATCH_MAX_MS) {
+            stopDispatchStatusWatch();
+            return;
+        }
+        let detail = null;
+        try {
+            detail = await apiGet('/delivery/' + id + '/delivery');
+        } catch (e) {
+            stopDispatchStatusWatch();
+            return;
+        }
+        if (!detail || !detail.status) {
+            stopDispatchStatusWatch();
+            return;
+        }
+
+        // Anything past the waiting state means the IVR reached a verdict — confirmed,
+        // or locked after three failed attempts. Both need the seller to act, and the
+        // re-render is what tells them which happened.
+        const verdict = detail.status === 'DispatchConfirmed' || detail.status === 'DispatchLocked';
+        if (verdict) {
+            stopDispatchStatusWatch();
+            showTransactionDetail(id);
+        }
+    }, DISPATCH_WATCH_INTERVAL_MS);
+}
+
+/**
+ * Completes the dispatch once the IVR has verified the code. Calls the real
+ * confirm-dispatch endpoint — this is the one leg that was genuinely unreachable from the
+ * web app before, because the only route to it sat behind the mock DTMF endpoint.
+ */
+async function completeDispatchAfterIvr(id) {
+    const btn = $('completeDispatchBtn');
+    if (btn) { btn.disabled = true; btn.textContent = ' Completing...'; }
+    try {
+        const res = await apiPost('/delivery/' + id + '/confirm-dispatch');
+        if (res) {
+            stopDispatchStatusWatch();
+            toast('Dispatch complete! Item is now in transit.', 'success');
+            closeModal();
+            showTransactionDetail(id);
+        }
+    } catch (e) {
+        toast('Could not complete the dispatch: ' + (e.message || 'Unknown error'), 'warning');
+    }
+    if (btn) { btn.disabled = false; btn.textContent = ' Complete dispatch'; }
+}
+
+/**
+ * Development-only: simulate the DTMF the IVR would collect, then complete the dispatch.
+ * Guarded because it posts to the [MockOnly] mock-enter-dtmf route, and because the row is
+ * reachable from the console via window even when the card correctly omits the code box.
+ */
 async function verifyAndConfirmDispatch(id) {
+    if (state.mockEnabled !== true) {
+        toast('The dispatch code is entered by the rider on the call, not here', 'warning');
+        return;
+    }
     const codeInput = $('dispatchCodeInput');
     const code = codeInput?.value?.trim();
     if (!code || code.length !== 6 || !/^[0-9]{6}$/.test(code)) {
@@ -1203,6 +1342,7 @@ Object.assign(window, {
     showConfirmDeliveryPinForm, verifyDeliveryCode, confirmDeliveryByPin, confirmDispatch,
     triggerDispatchCall, riderIsHere, reAnnounceRiderCode,
     verifyAndConfirmDispatch, resendDispatchCall,
+    completeDispatchAfterIvr, startDispatchStatusWatch, stopDispatchStatusWatch,
     verifyAndConfirmDelivery, resendRiderCode,
     pingStillWaiting,
     updateDispatchSubmitState, setDispatchTypeFromSelect,

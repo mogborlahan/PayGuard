@@ -630,6 +630,9 @@ function openModal(width, content) {
     document.body.appendChild(overlay);
 }
 function closeModal() {
+    // The dispatch status watcher polls on a timer; it must not outlive the modal it
+    // belongs to, or a closed modal would re-open itself when the IVR verdict lands.
+    if (typeof stopDispatchStatusWatch === 'function') stopDispatchStatusWatch();
     const overlay = document.getElementById('modalOverlay');
     if (overlay) overlay.remove();
 }

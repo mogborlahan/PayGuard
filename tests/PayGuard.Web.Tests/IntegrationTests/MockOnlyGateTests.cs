@@ -81,4 +81,51 @@ public class MockOnlyGateTests : IntegrationTestBase
         // (MockOnly gate) when Mock:Enabled is unset in a non-dev environment.
         Assert.Equal(System.Net.HttpStatusCode.NotFound, response.StatusCode);
     }
+
+    /// <summary>
+    /// DD-T03 runtime check, and the negative of the test above: the seller completes the
+    /// dispatch leg from the web app through <c>confirm-dispatch</c>, which replaced the
+    /// <c>mock-enter-dtmf</c> round trip.
+    ///
+    /// The distinction that matters is 404-vs-400. Were this route mock-gated it would
+    /// answer 404 here — the "control is present and failing" state audit finding #5
+    /// describes. Reaching the action is proven by the business-rule rejection it returns
+    /// for a transaction that does not exist, and the [MockOnly] filter never produces a
+    /// 400. The test host runs in "Test", which the gate treats as non-development, so
+    /// this is the same fail-closed production environment the seller will meet.
+    /// </summary>
+    [Fact]
+    public async Task ConfirmDispatch_WithoutMockConfig_IsReachableAndRejectedOnBusinessRules()
+    {
+        var client = CreateAuthenticatedClient(Factory, SellerId, "Seller");
+
+        var response = await client.PostAsync(
+            $"/api/v1/delivery/{Guid.NewGuid()}/confirm-dispatch", ToJson(new { }));
+
+        Assert.NotEqual(System.Net.HttpStatusCode.NotFound, response.StatusCode);
+        await AssertBadRequest(response);
+    }
+
+    /// <summary>
+    /// The same route with the mock opt-in turned on must still answer 400, not 200 —
+    /// proof that <c>Mock:Enabled</c> is not what makes the production dispatch path
+    /// reachable, and that no mock branch short-circuits it.
+    /// </summary>
+    [Fact]
+    public async Task ConfirmDispatch_WithMockEnabledTrue_StillRejectedOnBusinessRules()
+    {
+        using var mockFactory = Factory.WithWebHostBuilder(builder =>
+            builder.ConfigureAppConfiguration((_, cfg) =>
+                cfg.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Mock:Enabled"] = "true"
+                })));
+
+        var client = CreateAuthenticatedClient(mockFactory, SellerId, "Seller");
+
+        var response = await client.PostAsync(
+            $"/api/v1/delivery/{Guid.NewGuid()}/confirm-dispatch", ToJson(new { }));
+
+        await AssertBadRequest(response);
+    }
 }
