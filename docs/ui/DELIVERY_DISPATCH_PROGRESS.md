@@ -382,5 +382,7 @@ server   Asterisk* (moved file must not break the gateway)  → Passed! Failed: 
 
 **Committed:** `099b4a0` `fix(web): get the dev assets out of the published bundle (DD-T05)`. **Not pushed** — no instruction to push yet.
 
+**Scoping note carried into DD-T27 (2026-09-27, no code yet):** the plan defers DD-T27 as size L, "a breaking response-shape change" that may leak through the list/dashboard joins. Both beliefs were checked and are wrong — the clients are already safe on optional + truthiness guards, and `EscrowService` only ever projects `DeliveryBrief(Status, RiderName, RiderPhone)`, which has no pins. It is size M and server-only. Full measurement is recorded in the plan's DD-T27 section. The one genuine design decision is that `DeliveryController:337` and `AdminController:883` currently share `GetDeliveryByTransactionAsync`, so scoping it has to decide between a fail-closed customer path and a named admin exception.
+
 ---
 

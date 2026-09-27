@@ -460,16 +460,25 @@ Created by `DD-D0` on 2026-09-26. These did not exist when the plan was written:
 
 ### DD-T27 · Return only the caller's entitled split-code half [P1 — Security]
 
-**Raised by:** `DD-T04`, which removed the hash but left both halves on the wire. **Size:** L · **Depends on:** —
+> 📐 **Scoped 2026-09-27** (no code written yet). The two risks this task was deferred for **do not exist**, and it is size **M**, not L. Measured, not assumed:
+>
+> - **Both clients are already safe.** `transactions.js:243-246` and `TransactionDetailScreen.tsx:809-813` each read one pin, gated on role *and* on the value being truthy; the mobile type is already `sellerPin?: string`. Nulling the other half is **server-only** — no client change, no response-shape break in practice.
+> - **Subtask 1's open question is answered: party context is already threaded into every command.** `SubmitDispatchCommand.SellerId`, `ConfirmDispatchCommand.SellerId`, `ConfirmDeliveryByPinCommand.BuyerId`, `PingStillWaitingCommand.BuyerId`, `ReissueDeliveryCommand.ActorId`. `DeliveryService` can resolve the parties itself via `_repository.GetByIdAsync(transactionId)`.
+> - **Subtask 3's stated leak risk does not exist.** `EscrowService` never projects pins: it builds a private `DeliveryBrief(Status, RiderName, RiderPhone)` (`EscrowService.cs:395`) from `GetDeliveryStatusMapAsync`. The list and dashboard joins **cannot** leak the code because they never carried it.
+> - **`GetDeliveriesBatchAsync` is dead code** — zero callers in `src/` or `tests/`. The per-transaction party-scoping problem it implies was never live. Worth deleting (DD-T26).
+>
+> The real work is one projection and one fork: `MapDetail` gains a `PinScope`, the four command call sites scope by the id they already hold, and `GetDeliveryByTransactionAsync` splits into a fail-closed customer overload (takes `callerId`, resolves the party) and a named `GetDeliveryForAdminAsync` for the documented admin exception — `AdminController:883` and `DeliveryController:337` currently share one method, which is the only place a wrong choice could actually leak.
+
+**Raised by:** `DD-T04`, which removed the hash but left both halves on the wire. **Size:** M (was L) · **Depends on:** —
 - Why: each client already gates the display on role (`transactions.js:226-229`, `TransactionDetailScreen.tsx:797-802`), but the server still sends *both* halves to both parties, so a tampered or buggy client can render the other party's code. `Dispatch Architecture.txt:94,124` treats the split as the security control, so it should not depend on client honesty.
-- Files: `Escrow/Infrastructure/DeliveryService.cs` (six `MapDetail` call sites: `:275, :826, :1067, :1229, :1334` and the transaction-detail join in `EscrowService.cs:355`), `Web/Controllers/DeliveryController.cs`, `AdminApi/Controllers/AdminController.cs:876-888`, the command records.
+- Files: `Escrow/Infrastructure/DeliveryService.cs` (the six `MapDetail` call sites: `:275, :826, :1067, :1229, :1334, :1353` — note `:1353` is dead), `Web/Controllers/DeliveryController.cs:337`, `AdminApi/Controllers/AdminController.cs:876-888`, `Web/Controllers/MockFlowController.cs:570`.
 - Subtasks:
-  1. Resolve the caller's party (buyer/seller) for the transaction — the controller already has the authenticated identity; confirm how it is threaded into the commands.
-  2. Add a party-scoped projection: `MapDetail(r, callerRole)` returns `SellerPin` only to the seller and `BuyerPin` only to the buyer. The **admin** endpoint is a deliberate exception (admins/dispute reviewers legitimately need both) — document that exception explicitly so it is not mistaken for a leak.
-  3. Re-check every client read path against the narrowed payload — both clients must already be safe, but the transaction-list and dashboard joins (`EscrowService.cs:355,431`) may surface delivery data without party context.
+  1. ~~Resolve the caller's party~~ **done above — already in every command.**
+  2. Add a party-scoped projection: `MapDetail(r, PinScope)` returns `SellerPin` only to the seller and `BuyerPin` only to the buyer. Default to **fail-closed**, not to `Both`. The **admin** endpoint is a deliberate exception (admins/dispute reviewers legitimately need both) — give it a separately *named* method so the exception is greppable and cannot be reached by accident.
+  3. ~~Re-check every client read path~~ **done above — already safe, no client change needed.**
   4. Extend `DeliveryDetailContractTests` to assert the party-scoped shape.
 - Done when: a buyer response contains no `sellerPin` and a seller response contains no `buyerPin`, proven by a test; admins still see both.
-- **Not started.** Sequenced after D1 because it is a breaking response-shape change and carries more regression risk than its severity warrants while the P0s are open.
+- **Not started.** Was sequenced after D1 because it was believed to be a breaking change with a live leak in the list/dashboard joins. Both beliefs were wrong; it can proceed now.
 
 ---
 
