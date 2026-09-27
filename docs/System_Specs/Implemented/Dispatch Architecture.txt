@@ -163,6 +163,27 @@ Target call duration ≤10s is the design goal, but timeout enforcement should a
 **5.4 — Anti-phishing messaging (both legs)**
 - Both the seller's and buyer's in-app PIN screens must show explicit, concrete warning text (not generic security boilerplate) — see §3.1 copy. Log a boolean "warning displayed" flag with timestamp for audit purposes.
 
+> **Implementation status (DD-T08, 2026-09-27).** The *logging* half of this clause is now
+> implemented and the flag is readable through the API:
+> `delivery_records.warning_displayed` / `warning_displayed_at` and
+> `return_records.warning_displayed` / `warning_displayed_at`, surfaced on
+> `DeliveryRecordDetailResult` as `warningDisplayed` / `warningDisplayedAt`, and accepted as the
+> optional `warningDisplayed` field on `SubmitDispatchRequest` and `SubmitReturnDispatchRequest`.
+> Migration `AddDispatchWarningAuditFields`.
+>
+> The *display* half is still outstanding, and until it lands this flag reads `false` on every
+> row. That `false` means "no client has claimed to have shown a warning", **not** "a warning was
+> shown and the client failed to say so". Do not read it as evidence of a compliance failure.
+> Neither the web client (`wwwroot/app/transactions.js`) nor the mobile client currently renders
+> the §3.1 phishing copy on the dispatch or return-dispatch forms; the web form's "informal
+> dispatch warning" is the separate §1.5 tracking-disclosure acknowledgment, not this clause.
+> Client-side rendering is DD-T10/DD-T11.
+>
+> The flag is deliberately optional rather than server-enforced. A hard requirement would make
+> the field a value any client can send without displaying anything, which turns an audit
+> record into a self-attestation. Optional means the column records only what a client actually
+> claimed, and `warningDisplayedAt` — not the boolean — is the load-bearing evidence.
+
 **5.5 — Fraud engine hook**
 - Feed the following signals into your existing fraud engine per delivery: time between `dispatch_confirmed_at` and `delivery_confirmed_at` versus expected transit time for the declared route/distance; any lockout events; ANI mismatches; rider phone number's rolling reputation score. Flag outliers for manual review rather than auto-completing the transaction silently.
 

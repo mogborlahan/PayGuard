@@ -111,6 +111,22 @@ public class DeliveryRecord : BaseEntity
     /// <summary>When the informal dispatch acknowledgment was signed.</summary>
     public DateTime? InformalAcknowledgedAt { get; private set; }
 
+    /// <summary>
+    /// Whether the anti-phishing warning text was shown to the seller before they submitted
+    /// dispatch details.
+    /// </summary>
+    /// <remarks>
+    /// Required by "Dispatch Architecture.txt" §5.4: the seller's and buyer's PIN screens must
+    /// show explicit, concrete warning text, and the fact that it was shown must be logged with
+    /// a timestamp "for audit purposes". <see cref="IvrCallLog.DisclosurePlayed"/> records the
+    /// same fact per call on the call leg; this records it for the submission itself, which
+    /// happens before any call is placed and would otherwise be unevidenced.
+    /// </remarks>
+    public bool WarningDisplayed { get; private set; }
+
+    /// <summary>When the anti-phishing warning was displayed to the seller.</summary>
+    public DateTime? WarningDisplayedAt { get; private set; }
+
     /// <summary>Transaction value at time of dispatch (used for tiering checks).</summary>
     public decimal TransactionAmount { get; private set; }
 
@@ -159,7 +175,8 @@ public class DeliveryRecord : BaseEntity
         string deliveryPin,
         string? handoffPhotoUrl,
         DateTime? handoffPhotoTakenAt,
-        bool informalAcknowledged = false)
+        bool informalAcknowledged = false,
+        bool warningDisplayed = false)
     {
         if (Status != DeliveryStatus.AwaitingDispatch)
             throw new InvalidOperationException($"Cannot submit dispatch: delivery is in {Status} status.");
@@ -187,6 +204,13 @@ public class DeliveryRecord : BaseEntity
         InformalAcknowledged = informalAcknowledged;
         if (informalAcknowledged)
             InformalAcknowledgedAt = DateTime.UtcNow;
+        // The timestamp is recorded whenever the client says the warning was shown. A client
+        // that omits the field entirely leaves this false, which is the honest reading: an
+        // unclaimed warning is not evidence that one was seen, and audit evidence that can be
+        // asserted without displaying anything is worthless as evidence.
+        WarningDisplayed = warningDisplayed;
+        if (warningDisplayed)
+            WarningDisplayedAt = DateTime.UtcNow;
         Status = DeliveryStatus.DispatchPinIssued; // Now goes to IVR-ready state
         DispatchedAt = DateTime.UtcNow;
         UpdatedAt = DateTime.UtcNow;

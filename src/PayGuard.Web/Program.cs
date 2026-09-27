@@ -540,6 +540,8 @@ using (var scope = app.Services.CreateScope())
                 ""DispatchCallRecordingUrl"" character varying(1000), ""DeliveryCallRecordingUrl"" character varying(1000),
                 ""DispatchConfirmedAt"" timestamp with time zone, ""LockedReason"" character varying(200),
                 ""ReissuedFromId"" uuid, ""ReissueCount"" integer NOT NULL DEFAULT 0,
+                ""WarningDisplayed"" boolean NOT NULL DEFAULT false,
+                ""WarningDisplayedAt"" timestamp with time zone,
                 ""CreatedAt"" timestamp with time zone NOT NULL, ""UpdatedAt"" timestamp with time zone NOT NULL,
                 PRIMARY KEY (""Id""),
                 CONSTRAINT FK_delivery_records_transactions_TransactionId FOREIGN KEY (""TransactionId"") REFERENCES escrow.transactions(""Id"") ON DELETE CASCADE)");
@@ -556,6 +558,8 @@ using (var scope = app.Services.CreateScope())
                 ""ReturnPin"" character varying(6) NOT NULL, ""HandoffPhotoUrl"" character varying(1000) NOT NULL,
                 ""HandoffPhotoTakenAt"" timestamp with time zone NOT NULL, ""DispatchedAt"" timestamp with time zone,
                 ""ConfirmedAt"" timestamp with time zone, ""SellerDisputedCondition"" boolean NOT NULL DEFAULT false,
+                ""WarningDisplayed"" boolean NOT NULL DEFAULT false,
+                ""WarningDisplayedAt"" timestamp with time zone,
                 ""CreatedAt"" timestamp with time zone NOT NULL, ""UpdatedAt"" timestamp with time zone NOT NULL,
                 PRIMARY KEY (""Id""),
                 CONSTRAINT FK_return_records_transactions_TransactionId FOREIGN KEY (""TransactionId"") REFERENCES escrow.transactions(""Id"") ON DELETE CASCADE)");

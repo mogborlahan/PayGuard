@@ -1,5 +1,14 @@
 namespace PayGuard.Web.DTOs;
 
+/// <summary>
+/// Request DTO for submitting dispatch details.
+///
+/// <c>WarningDisplayed</c> exists because "Dispatch Architecture.txt" §5.4 requires the
+/// anti-phishing warning to be logged with a timestamp as audit evidence. It is optional and
+/// defaults to false so every shipped client keeps working unchanged; a client that omits it
+/// records "the warning was not claimed as shown", which is the honest reading. An audit flag
+/// that a client can assert without displaying anything is not evidence of anything.
+/// </summary>
 public record SubmitDispatchRequest(
     string DispatchType,
     string RiderOrBusName,
@@ -10,7 +19,8 @@ public record SubmitDispatchRequest(
     string? FormalCourierTrackingCode,
     string? HandoffPhotoUrl,
     DateTime? HandoffPhotoTakenAt,
-    bool InformalAcknowledged = false);
+    bool InformalAcknowledged = false,
+    bool WarningDisplayed = false);
 
 public record ConfirmDeliveryPinRequest(string Pin);
 
@@ -28,12 +38,19 @@ public record ConfirmDispatchRequest();
 /// </summary>
 public record VerifyDeliveryCodeRequest(string Code);
 
+/// <summary>
+/// Request DTO for submitting a return dispatch. Carries the same anti-phishing
+/// <c>WarningDisplayed</c> flag as <see cref="SubmitDispatchRequest"/> for the same reason:
+/// the buyer is shown a warning before a return is dispatched, and §5.4 requires that the
+/// fact it was shown is logged.
+/// </summary>
 public record SubmitReturnDispatchRequest(
     string RiderOrBusName,
     string RiderOrBusPhone,
     string? PickupStationName,
     string HandoffPhotoUrl,
-    DateTime HandoffPhotoTakenAt);
+    DateTime HandoffPhotoTakenAt,
+    bool WarningDisplayed = false);
 
 public record ConfirmReturnPinRequest(string Pin);
 

@@ -532,6 +532,23 @@ public class EscrowRepository
         await _context.IvrCallLogs
             .FirstOrDefaultAsync(l => l.ProviderCallSid == providerCallSid);
 
+    /// <summary>
+    /// Returns the most recent completed call for one leg, or null if that leg has not
+    /// completed a call yet.
+    /// </summary>
+    /// <remarks>
+    /// Separate from <see cref="GetIvrCallLogsByDeliveryAsync"/> because the delivery detail
+    /// endpoint needs exactly one row and must not load the whole call history to get it. The
+    /// ordering is by CreatedAt descending, with Id as the tie-break so two calls created in
+    /// the same tick return a deterministic row rather than an arbitrary one.
+    /// </remarks>
+    public virtual async Task<IvrCallLog?> GetLatestIvrCallLogAsync(Guid deliveryRecordId, IvrCallLeg leg) =>
+        await _context.IvrCallLogs
+            .Where(l => l.DeliveryRecordId == deliveryRecordId && l.Leg == leg)
+            .OrderByDescending(l => l.CreatedAt)
+            .ThenByDescending(l => l.Id)
+            .FirstOrDefaultAsync();
+
     // ── IVR Rate Limit Counters ───────────────────────────────────────
 
     /// <summary>

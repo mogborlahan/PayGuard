@@ -224,7 +224,8 @@ public class DeliveryService
                 legacyPin,
                 command.HandoffPhotoUrl,
                 command.HandoffPhotoTakenAt,
-                command.InformalAcknowledged);
+                command.InformalAcknowledged,
+                command.WarningDisplayed);
 
             // Generate IVR split codes (fixed 111111/111111 in mock mode for full tests)
             var split = GenerateIvrSplit();
@@ -272,7 +273,7 @@ public class DeliveryService
                 "Dispatch submitted for transaction {Ref} ({TxnId}) — type={Type}, rider={Rider}, IVR codes generated",
                 transaction.Reference, transaction.Id, command.DispatchType, command.RiderOrBusPhone);
 
-            return Result.Success(MapDetail(record));
+            return Result.Success(await MapDetailAsync(record));
         }
         catch (ArgumentException ex)
         {
@@ -823,7 +824,7 @@ public class DeliveryService
             _logger.LogWarning(ex, "Failed to send in-transit notification to buyer");
         }
 
-        return Result.Success(MapDetail(record));
+        return Result.Success(await MapDetailAsync(record));
     }
 
     /// <summary>
@@ -1064,7 +1065,7 @@ public class DeliveryService
             _logger.LogWarning(ex, "Failed to send delivery confirmation notification to seller");
         }
 
-        return Result.Success(MapDetail(record));
+        return Result.Success(await MapDetailAsync(record));
     }
 
     // ── IVR Webhook Handler ──────────────────────────────────────────
@@ -1226,7 +1227,7 @@ public class DeliveryService
                 "Still-waiting ping recorded for transaction {TxnId} (ping #{Count})",
                 command.TransactionId, record.GetStillWaitingPings().Count);
 
-            return Result.Success(MapDetail(record));
+            return Result.Success(await MapDetailAsync(record));
         }
         catch (InvalidOperationException ex)
         {
@@ -1278,7 +1279,7 @@ public class DeliveryService
         try
         {
             var pin = GenerateLegacyPin(); // fixed 111111 in mock mode for full tests
-            record.SubmitReturnDispatch(command.RiderOrBusName, command.RiderOrBusPhone, command.PickupStationName, pin, command.HandoffPhotoUrl, command.HandoffPhotoTakenAt);
+            record.SubmitReturnDispatch(command.RiderOrBusName, command.RiderOrBusPhone, command.PickupStationName, pin, command.HandoffPhotoUrl, command.HandoffPhotoTakenAt, command.WarningDisplayed);
             await _repository.UpdateReturnRecordAsync(record);
             try { await _notificationService.SendAsync(new SendNotificationCommand(transaction.SellerId, "return.dispatched", "in-app", transaction.SellerId.ToString(), "Return Dispatched", $"Return PIN: {pin}.")); } catch { }
             return Result.Success(MapReturn(record));
@@ -1331,7 +1332,7 @@ public class DeliveryService
     public virtual async Task<DeliveryRecordDetailResult?> GetDeliveryByTransactionAsync(Guid transactionId)
     {
         var record = await _repository.GetDeliveryByTransactionAsync(transactionId);
-        return record is not null ? MapDetail(record) : null;
+        return record is not null ? await MapDetailAsync(record) : null;
     }
 
     public virtual async Task<ReturnRecordResult?> GetReturnByTransactionAsync(Guid transactionId)
@@ -1350,7 +1351,7 @@ public class DeliveryService
     {
         if (transactionIds.Count == 0) return [];
         var records = await _repository.GetDeliveriesByTransactionIdsAsync(transactionIds);
-        return records.Select(MapDetail).ToList();
+        return records.Select(r => MapDetail(r)).ToList();
     }
 
     public virtual async Task<IReadOnlyList<ReturnRecordResult>> GetReturnsBatchAsync(IReadOnlyList<Guid> transactionIds)
@@ -1375,7 +1376,23 @@ public class DeliveryService
 
     // FullCodeHash is intentionally not projected — it never leaves the server.
     // See the security note on DeliveryRecordDetailResult in Application/DTOs.cs.
-    private static DeliveryRecordDetailResult MapDetail(DeliveryRecord r) => new(
+    /// <summary>
+    /// Maps a delivery record to its client-facing detail, including the outcome of the most
+    /// recent dispatch-leg IVR call.
+    /// </summary>
+    /// <remarks>
+    /// The call outcome is read from <see cref="IvrCallLog"/> rather than stored on the record.
+    /// IvrCallLog is already the append-only audit table for exactly this fact, so a second copy
+    /// on delivery_record would be a second source of truth that could disagree with the
+    /// evidence a dispute would actually be argued from. See the note on the DTO.
+    /// </remarks>
+    private async Task<DeliveryRecordDetailResult> MapDetailAsync(DeliveryRecord r)
+    {
+        var latestDispatchCall = await _repository.GetLatestIvrCallLogAsync(r.Id, IvrCallLeg.Dispatch);
+        return MapDetail(r, latestDispatchCall);
+    }
+
+    private static DeliveryRecordDetailResult MapDetail(DeliveryRecord r, IvrCallLog? latestDispatchCall = null) => new(
         r.Id, r.TransactionId, r.Status.ToString(), r.DispatchType.ToString(),
         r.RiderOrBusName, r.RiderOrBusPhone, r.PickupStationName, r.PickupStationAddress,
         r.FormalCourierName, r.FormalCourierTrackingCode,
@@ -1389,7 +1406,10 @@ public class DeliveryService
         r.DispatchCallSid, r.DeliveryCallSid,
         r.DispatchCallRecordingUrl, r.DeliveryCallRecordingUrl,
         r.DispatchConfirmedAt, r.LockedReason, r.ReissueCount,
-        !r.HasExceededMaxReissues);
+        !r.HasExceededMaxReissues,
+        r.WarningDisplayed, r.WarningDisplayedAt,
+        r.InformalAcknowledged, r.InformalAcknowledgedAt,
+        latestDispatchCall?.Result.ToString(), latestDispatchCall?.CreatedAt);
 
     private static ReturnRecordResult MapReturn(ReturnRecord r) => new(
         r.Id, r.TransactionId, r.DisputeId, r.Status.ToString(),

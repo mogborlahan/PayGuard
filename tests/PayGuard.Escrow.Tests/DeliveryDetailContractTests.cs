@@ -53,7 +53,13 @@ public class DeliveryDetailContractTests
         DispatchConfirmedAt: null,
         LockedReason: null,
         ReissueCount: 0,
-        HasReissueAvailable: true);
+        HasReissueAvailable: true,
+        WarningDisplayed: true,
+        WarningDisplayedAt: DateTime.UtcNow,
+        InformalAcknowledged: true,
+        InformalAcknowledgedAt: DateTime.UtcNow,
+        LatestDispatchCallOutcome: "NoAnswer",
+        LatestDispatchCallAt: DateTime.UtcNow);
 
     [Fact]
     public void DetailResult_ExposesNoHashBearingProperty()
@@ -118,5 +124,85 @@ public class DeliveryDetailContractTests
         {
             Assert.Contains(required, names);
         }
+    }
+
+    [Fact]
+    public void DetailResult_ProjectsThePhishingWarningAuditFields()
+    {
+        // "Dispatch Architecture.txt" §5.4 requires the anti-phishing warning to be shown
+        // to both parties and requires the fact it was shown to be logged with a timestamp
+        // "for audit purposes". The timestamp is the evidence; the boolean without it is
+        // just a claim. Both must be readable, or the compliance claim is unverifiable
+        // and the audit trail is write-only.
+        var names = typeof(DeliveryRecordDetailResult)
+            .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Select(p => p.Name)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        Assert.Contains(nameof(DeliveryRecordDetailResult.WarningDisplayed), names);
+        Assert.Contains(nameof(DeliveryRecordDetailResult.WarningDisplayedAt), names);
+    }
+
+    [Fact]
+    public void DetailResult_ProjectsTheInformalAcknowledgementAuditFields()
+    {
+        // "delivery_and_return_flow.txt" step 1.5 requires the informal-dispatch
+        // disclosure to be logged as "Boolean + Timestamp". Both were persisted but
+        // neither was readable through the API.
+        var names = typeof(DeliveryRecordDetailResult)
+            .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Select(p => p.Name)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        Assert.Contains(nameof(DeliveryRecordDetailResult.InformalAcknowledged), names);
+        Assert.Contains(nameof(DeliveryRecordDetailResult.InformalAcknowledgedAt), names);
+    }
+
+    [Fact]
+    public void DetailResult_ProjectsTheLatestDispatchCallOutcome()
+    {
+        // §5.8/DD-T12 need the outcome of the last outbound call to render specific copy
+        // ("didn't answer" vs "wrong code" vs "call dropped"). A generic status string
+        // cannot distinguish those, which is why this field exists.
+        var json = JsonSerializer.Serialize(Sample(), JsonOptions);
+
+        Assert.Contains("latestDispatchCallOutcome", json, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("NoAnswer", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void LatestDispatchCallOutcome_IsAStringNotAnEnum()
+    {
+        // A deliberate constraint, not an accident. IvrCallLog is the append-only table
+        // that already records the spec's five outcomes (Match/Mismatch/NoAnswer/Dropped/
+        // Timeout) per call. Projecting that same fact as a strongly-typed enum on the DTO
+        // would suggest the value is a validated, closed set owned by the DTO; it is not —
+        // it is whatever the call log says, and the call log is the evidence a dispute
+        // would be argued from. Null ("no dispatch call has completed yet") is a real and
+        // distinct state that a non-nullable enum cannot express. Asserting the shape here
+        // documents the decision so a later reader does not "improve" it into an enum.
+        var prop = typeof(DeliveryRecordDetailResult)
+            .GetProperty(nameof(DeliveryRecordDetailResult.LatestDispatchCallOutcome));
+
+        Assert.NotNull(prop);
+        Assert.Equal(typeof(string), prop!.PropertyType);
+    }
+
+    [Fact]
+    public void DetailResult_NullDispatchOutcomeSurvivesSerialization()
+    {
+        // The state a seller is in while the outbound call is still ringing must reach the
+        // client as null, not as a missing key the UI has to guess about, and not coerced
+        // to some "pending" sentinel that is not in the spec's taxonomy.
+        var sample = Sample() with
+        {
+            LatestDispatchCallOutcome = null,
+            LatestDispatchCallAt = null
+        };
+
+        var json = JsonSerializer.Serialize(sample, JsonOptions);
+
+        Assert.Contains("latestDispatchCallOutcome", json, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("null", json, StringComparison.Ordinal);
     }
 }

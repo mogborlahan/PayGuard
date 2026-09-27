@@ -94,6 +94,19 @@ first_seen_at
 **Step 1.5 — User acknowledgment**
 - If seller selects informal dispatch type, require an explicit acknowledgment before submission is allowed: informal dispatch disclosure + "clear photo and accurate rider details protect you" messaging. Log acknowledgment (boolean + timestamp). (DEC-3, 2026-09-26 — this step previously specified a *non-blocking* modal that merely recorded the acknowledgment. It is now blocking, matching what all three clients actually ship. The gate is deliberate: this acknowledgment is the seller's confirmation that they read the anti-phishing warning, and an unacknowledged warning is not evidence of anything. See `Dispatch Architecture.txt` §5.4, which requires the warning-displayed flag to be logged as audit evidence.)
 
+> **Implementation status (DD-T08, 2026-09-27).** "Log acknowledgment (boolean + timestamp)"
+> is now satisfied end to end: `delivery_records.informal_acknowledged` /
+> `informal_acknowledged_at` were already being written, and are now also **readable** through
+> the API as `informalAcknowledged` / `informalAcknowledgedAt` on
+> `DeliveryRecordDetailResult`. They were previously write-only — the evidence existed in the
+> database and could not be inspected by any client or auditor.
+>
+> The same read path also exposes `warningDisplayed` / `warningDisplayedAt` from
+> `Dispatch Architecture.txt` §5.4. That flag is the §5.4 anti-phishing warning, which is a
+> *different* disclosure from this acknowledgment and does not yet have client-side rendering;
+> see the §5.4 status note there before reading `warningDisplayed: false` as a compliance
+> failure.
+
 ---
 
 ## Phase 2 — Return Flow (mirrors Phase 1, with deltas below)

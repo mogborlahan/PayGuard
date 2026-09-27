@@ -48,7 +48,8 @@ public class DeliveryController : BaseController
             request.PickupStationName, request.PickupStationAddress,
             request.FormalCourierName, request.FormalCourierTrackingCode,
             request.HandoffPhotoUrl, request.HandoffPhotoTakenAt,
-            request.InformalAcknowledged);
+            request.InformalAcknowledged,
+            request.WarningDisplayed);
 
         var result = await _deliveryService.SubmitDispatchAsync(command);
         if (result.IsFailure)
@@ -281,7 +282,8 @@ public class DeliveryController : BaseController
             transactionId, userId,
             request.RiderOrBusName, request.RiderOrBusPhone,
             request.PickupStationName,
-            request.HandoffPhotoUrl, request.HandoffPhotoTakenAt);
+            request.HandoffPhotoUrl, request.HandoffPhotoTakenAt,
+            request.WarningDisplayed);
 
         var result = await _deliveryService.SubmitReturnDispatchAsync(command);
         if (result.IsFailure)

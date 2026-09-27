@@ -247,7 +247,8 @@ public record SubmitDispatchCommand(
     string? FormalCourierTrackingCode,
     string? HandoffPhotoUrl,
     DateTime? HandoffPhotoTakenAt,
-    bool InformalAcknowledged = false);
+    bool InformalAcknowledged = false,
+    bool WarningDisplayed = false);
 
 public record ConfirmDeliveryByPinCommand(
     Guid TransactionId,
@@ -273,7 +274,8 @@ public record SubmitReturnDispatchCommand(
     string RiderOrBusPhone,
     string? PickupStationName,
     string HandoffPhotoUrl,
-    DateTime HandoffPhotoTakenAt);
+    DateTime HandoffPhotoTakenAt,
+    bool WarningDisplayed = false);
 
 public record ConfirmReturnReceiptByPinCommand(
     Guid TransactionId,
@@ -483,4 +485,25 @@ public record DeliveryRecordDetailResult(
     DateTime? DispatchConfirmedAt,
     string? LockedReason,
     int ReissueCount,
-    bool HasReissueAvailable);
+    bool HasReissueAvailable,
+    // ── Audit evidence (DD-T08) ────────────────────────────────────────────────
+    // "Dispatch Architecture.txt" §5.4 requires the anti-phishing warning to be logged
+    // with a timestamp; "delivery_and_return_flow.txt" step 1.5 requires the informal
+    // acknowledgment to be logged as boolean + timestamp. All four were being persisted
+    // (or, for the acknowledgment, persisted already) but none of them were readable
+    // through the API, so the evidence existed and could not be inspected.
+    bool WarningDisplayed,
+    DateTime? WarningDisplayedAt,
+    bool InformalAcknowledged,
+    DateTime? InformalAcknowledgedAt,
+    // The outcome of the most recent dispatch-leg IVR call, as IvrCallResult.ToString().
+    //
+    // Deliberately NOT a new DispatchCallOutcome enum. IvrCallResult already carries the
+    // spec's taxonomy (Match/Mismatch/NoAnswer/Dropped/Timeout, "Dispatch Architecture.txt"
+    // line 70) and IvrCallLog is the append-only table that records it for every call.
+    // A second enum stored on delivery_record would be a second source of truth for a fact
+    // already written down, free to disagree with the call log. Null means "no dispatch call
+    // has completed yet" — which is distinct from any of the five outcomes, and is the
+    // state a seller is actually in while the call is still ringing.
+    string? LatestDispatchCallOutcome,
+    DateTime? LatestDispatchCallAt);

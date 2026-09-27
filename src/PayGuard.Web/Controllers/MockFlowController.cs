@@ -543,6 +543,10 @@ public class MockFlowController : BaseController
     {
         var userId = GetUserId();
 
+        // WarningDisplayed is deliberately left at its default of false. This endpoint
+        // fabricates a return dispatch from thin air — no warning was ever shown, so claiming
+        // otherwise would put a false audit record in the table. The mock data is meant to
+        // prove the flow works, not to impersonate a seller who read a disclosure.
         var command = new SubmitReturnDispatchCommand(
             id, userId,
             "Chioma Okafor (Mock Return Rider)", "08059876543",

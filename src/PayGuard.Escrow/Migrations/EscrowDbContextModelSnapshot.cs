@@ -196,6 +196,12 @@ namespace PayGuard.Escrow.Migrations
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("WarningDisplayed")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("WarningDisplayedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.HasKey("Id");
 
                     b.HasIndex("DeliveryCallSid");
@@ -607,6 +613,12 @@ namespace PayGuard.Escrow.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("WarningDisplayed")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("WarningDisplayedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");

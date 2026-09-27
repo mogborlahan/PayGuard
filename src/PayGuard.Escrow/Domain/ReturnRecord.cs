@@ -57,6 +57,23 @@ public class ReturnRecord : BaseEntity
 
     private ReturnRecord() { }
 
+    /// <summary>
+    /// Whether the anti-phishing warning text was shown to the buyer before they submitted the
+    /// return dispatch details.
+    /// </summary>
+    /// <remarks>
+    /// The return leg carries the same audit requirement as the outbound leg
+    /// ("Dispatch Architecture.txt" §5.4): the warning must be shown, and the fact that it was
+    /// shown must be logged with a timestamp. Returns are the leg where a buyer is most likely
+    /// to be contacted by a genuine-looking stranger, so the warning is if anything more
+    /// important here. See <see cref="DeliveryRecord.WarningDisplayed"/> for why the flag is
+    /// optional rather than enforced.
+    /// </remarks>
+    public bool WarningDisplayed { get; private set; }
+
+    /// <summary>When the anti-phishing warning was displayed to the buyer.</summary>
+    public DateTime? WarningDisplayedAt { get; private set; }
+
     public ReturnRecord(
         Guid transactionId,
         Guid disputeId,
@@ -82,7 +99,8 @@ public class ReturnRecord : BaseEntity
         string? pickupStationName,
         string returnPin,
         string handoffPhotoUrl,
-        DateTime handoffPhotoTakenAt)
+        DateTime handoffPhotoTakenAt,
+        bool warningDisplayed = false)
     {
         if (Status != ReturnStatus.ReturnRequired)
             throw new InvalidOperationException($"Cannot submit return dispatch: return is in {Status} status.");
@@ -100,6 +118,9 @@ public class ReturnRecord : BaseEntity
         ReturnPin = returnPin;
         HandoffPhotoUrl = handoffPhotoUrl;
         HandoffPhotoTakenAt = handoffPhotoTakenAt;
+        WarningDisplayed = warningDisplayed;
+        if (warningDisplayed)
+            WarningDisplayedAt = DateTime.UtcNow;
         Status = ReturnStatus.ReturnDispatchSubmitted;
         DispatchedAt = DateTime.UtcNow;
         UpdatedAt = DateTime.UtcNow;

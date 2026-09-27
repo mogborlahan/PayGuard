@@ -15388,6 +15388,37 @@
           },
           "hasReissueAvailable": {
             "type": "boolean"
+          },
+          "warningDisplayed": {
+            "type": "boolean",
+            "description": "Whether the anti-phishing warning (Dispatch Architecture.txt 5.4) was shown to the seller before dispatch was submitted. Always false on rows created before this field existed."
+          },
+          "warningDisplayedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "UTC timestamp of when the anti-phishing warning was displayed. The audit evidence required by Dispatch Architecture.txt 5.4; null means no warning is on record."
+          },
+          "informalAcknowledged": {
+            "type": "boolean",
+            "description": "Whether the seller acknowledged the informal-dispatch disclosure (delivery_and_return_flow.txt step 1.5). Applies to informal/bus-park dispatch only."
+          },
+          "informalAcknowledgedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "UTC timestamp of the informal-dispatch acknowledgment. Null when the disclosure was never shown or never accepted."
+          },
+          "latestDispatchCallOutcome": {
+            "type": "string",
+            "nullable": true,
+            "description": "Outcome of the most recent dispatch-leg IVR call, as IvrCallResult.ToString(): Match, Mismatch, NoAnswer, Dropped or Timeout. Null means no dispatch call has completed yet - a state distinct from all five outcomes. Projected from escrow.ivr_call_logs rather than stored on the record, so there is a single source of truth for call evidence."
+          },
+          "latestDispatchCallAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "UTC timestamp of the call whose outcome is reported in latestDispatchCallOutcome."
           }
         },
         "additionalProperties": false
@@ -16981,6 +17012,11 @@
           },
           "informalAcknowledged": {
             "type": "boolean"
+          },
+          "warningDisplayed": {
+            "type": "boolean",
+            "default": false,
+            "description": "Set true only when the client has actually displayed the anti-phishing warning. Optional so existing clients keep working; when omitted the record shows warningDisplayed=false, which is the honest reading."
           }
         },
         "additionalProperties": false
@@ -17021,6 +17057,11 @@
           "handoffPhotoTakenAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "warningDisplayed": {
+            "type": "boolean",
+            "default": false,
+            "description": "Set true only when the client has actually displayed the anti-phishing warning to the buyer. Same optional-by-design contract as SubmitDispatchRequest.warningDisplayed."
           }
         },
         "additionalProperties": false
