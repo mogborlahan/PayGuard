@@ -1318,10 +1318,7 @@ async function revokeUserSession(id, email) {
 // the RAW status — unlike user-facing surfaces which show the headline
 // (Refunded/Released) via displayStatus.
 function adminStatusColor(s) {
-    if (s === 'Dispatched' || s === 'Released' || s === 'PayoutSettled' || s === 'Delivered' || s === 'InTransit' || s === 'DispatchConfirmed') return 'green';
-    if (s === 'Pending' || s === 'PayoutInitiated' || s === 'InProgress' || s === 'DispatchSubmitted' || s === 'DispatchPinIssued' || s === 'RiderArrived' || s === 'DispatchCallInProgress' || s === 'DeliveryCallInProgress') return 'yellow';
-    if (s === 'Cancelled' || s === 'Refunded' || s === 'PayoutFailed' || s === 'DispatchLocked' || s === 'DeliveryLocked' || s === 'DeliveryOverdue' || s === 'DeliveryDisputed') return 'red';
-    return 'blue';
+    return adminStatusTone(s);
 }
 
 // Status options for the filter dropdown. Payout states are surfaced raw here

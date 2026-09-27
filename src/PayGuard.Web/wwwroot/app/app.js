@@ -358,15 +358,13 @@ const apiDel = (p, options) => api('DELETE', p, null, options);
 
 //  Status Badge — accepts a status key and optional display label
 //  If label is omitted, uses the raw status value as display text
+//
+//  The colour comes from the generated status→tone table (status-tones.js, generated from
+//  config/delivery-status-tones.json). This used to carry its own inline map of ~30 states,
+//  which is how the four states missing from it rendered grey and how the web app came to
+//  disagree with mobile and the admin surfaces about what a status looks like.
 function statusBadge(s, label) {
-    const m = {
-        'Released':'green','Verified':'green','Active':'green','Resolved':'green','Funded':'green','Delivered':'green','Dispatched':'green','InTransit':'green','Used':'green',
-        'Pending':'yellow','AwaitingFunding':'yellow','InProgress':'yellow','UnderReview':'yellow','Open':'yellow','DispatchPinIssued':'yellow','DispatchCallInProgress':'yellow','DeliveryCallInProgress':'yellow','PayoutInitiated':'yellow','RiderArrived':'yellow',
-        'Cancelled':'red','Refunded':'red','Rejected':'red','Dismissed':'red','Expired':'red','Revoked':'red','DispatchLocked':'red','DeliveryLocked':'red','DeliveryOverdue':'red','DeliveryDisputed':'red','PayoutFailed':'red','Incomplete':'gray',
-        'PayoutSettled':'green',
-        'Created':'blue','AwaitingDispatch':'gray','NotSubmitted':'gray',
-    };
-    const c = m[s] || 'gray';
+    const c = statusToneFor(s, state.activeRole);
     const displayText = label || s;
     return `<span class="badge badge-${c}"><span class="badge-dot ${c}"></span>${esc(displayText)}</span>`;
 }
@@ -405,16 +403,20 @@ const friendlyStatusLabels = {
   function friendlyStatus(s) { return friendlyStatusLabels[s] || s; }
 
 // Returns the effective display status for a transaction given its delivery record
-function displayTxnStatus(t, delivery) {
-    // The backend DisplayStatus is authoritative — it already accounts for delivery
-    // (Dispatched) and for refunded/released transactions whose raw status is an
-    // internal payout state (Refunded/Released). Only derive locally when absent.
-    if (t.displayStatus) return t.displayStatus;
-    // If delivery has been submitted, show 'Dispatched' even if tx is Funded or InProgress
-    if (delivery && delivery.status && delivery.status !== 'AwaitingDispatch') {
-        if (t.status === 'Funded' || t.status === 'InProgress') return 'Dispatched';
-    }
-    return t.status;
+//
+// The backend DisplayStatus is authoritative and is the ONLY thing this should return.
+// EscrowService.ComputeDisplayStatus already applies the delivery rule ("Dispatched" for a
+// funded or in-progress transaction that has an active delivery record) and already folds
+// the internal payout states into their Refunded/Released headlines. Both list endpoints
+// populate it, so the derivation below used to be unreachable in practice.
+//
+// It was still here, which is worse than unreachable: it was a second copy of a server rule,
+// so the day ComputeDisplayStatus changed this would quietly disagree with it and nobody
+// would find out from a test. The delivery argument is kept for shape compatibility with
+// callers, and the branch is gone. If you find yourself wanting to restore it, the fix is
+// on the server, not here.
+function displayTxnStatus(t, delivery) { // eslint-disable-line no-unused-vars
+    return t.displayStatus || t.status;
 }
 
 // Parse a description string of the form "[Category] Description text — short"
@@ -618,9 +620,14 @@ async function switchRole() {
 }
 
 //  Modal Helpers 
-function openModal(width, content) {
+// `owner` is the entity the modal is about (a transaction id, for example). The
+// transaction detail's dispatch watcher reads it back to check that a verdict
+// landing now belongs to the modal the seller is actually looking at, rather than
+// re-opening a modal they have navigated away from.
+function openModal(width, content, owner) {
     closeModal();
     const overlay = Object.assign(document.createElement('div'), { className: 'modal-overlay', id: 'modalOverlay' });
+    overlay.dataset.pgOwner = owner == null ? '' : String(owner);
     overlay.addEventListener('click', e => { if (e.target === overlay) closeModal(); });
     const modal = Object.assign(document.createElement('div'), { className: 'modal', id: 'modalContent' });
     modal.style.width = width + 'px';

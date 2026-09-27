@@ -17,12 +17,21 @@ async function loadTransactions() {
                 '<button class="btn btn-sm btn-outline" onclick="loadTransactions()">'+iconSvg('refresh')+' Refresh</button></div></div>'+
         '<div class="filter-bar">'+
             '<span class="filter-label">Status:</span>'+
+            // These are DISPLAY statuses, and the filter below matches on exactly what the
+            // list renders. That is the whole point: the old option set was raw statuses,
+            // with the label "Dispatched" bolted onto a value of "InProgress". So a funded
+            // transaction with an active delivery record displayed "Dispatched" but matched
+            // no option at all, while an in-progress transaction with no delivery record
+            // matched "Dispatched" and displayed "InProgress". The list and its own filter
+            // disagreed, in both directions.
             '<select id="statusFilter" onchange="doFilter()">'+
                 '<option value="">All Statuses</option>'+
                 '<option value="Created">Created</option><option value="AwaitingFunding">Awaiting Funding</option>'+
-                '<option value="Funded">Funded</option><option value="InProgress">Dispatched</option>'+
-                '<option value="Delivered">Delivered</option><option value="Disputed">Disputed</option>'+
-                '<option value="Released">Released</option><option value="Cancelled">Cancelled</option>'+
+                '<option value="Funded">Funded</option><option value="Dispatched">Dispatched</option>'+
+                '<option value="InProgress">In Progress</option><option value="Delivered">Delivered</option>'+
+                '<option value="Disputed">Disputed</option><option value="UnderReview">Under Review</option>'+
+                '<option value="Released">Released</option><option value="Refunded">Refunded</option>'+
+                '<option value="Cancelled">Cancelled</option>'+
             '</select>'+
         '</div>';
 
@@ -39,7 +48,10 @@ async function loadTransactions() {
         const items = Array.isArray(txns) ? txns : [];
 
         let filtered = items;
-        if (state.statusFilter) filtered = filtered.filter(t => t.status === state.statusFilter);
+        // Filter on the same value the list displays, not on the raw status. See the select
+        // above: matching raw status is what made "Dispatched" a filter that never found
+        // a dispatched row.
+        if (state.statusFilter) filtered = filtered.filter(t => displayTxnStatus(t) === state.statusFilter);
 
         const totalCount = filtered.length;
         const pages = Math.ceil(totalCount/state.pageSize)||1;
@@ -75,7 +87,7 @@ async function loadTransactions() {
                     '<td class="cell-mono">'+esc(t.reference||shortId(t.id))+'</td>'+
                     '<td class="dash-txn-item"><span class="dash-txn-name">'+esc(parsed.shortText||shortId(t.id))+'</span></td>'+
                     '<td><strong>'+formatMoney(isBuyer ? t.amount : sellerPayout(t))+'</strong></td>'+
-                    '<td>'+statusBadge(t.displayStatus || (t.status === 'InProgress' ? 'Dispatched' : t.status))+'</td>'+
+                    '<td>'+statusBadge(displayTxnStatus(t))+'</td>'+
                     '<td class="cell-mono" style="font-size:12px;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+
                         (t.riderName ? esc(t.riderName) + (t.riderPhone ? '<br><span style="font-size:11px;color:var(--text-muted)">'+esc(t.riderPhone)+'</span>' : '') : '<span style="color:var(--text-muted)">—</span>')+
                     '</td>'+
@@ -208,10 +220,14 @@ async function showTransactionDetail(id) {
     const canShowDispatchCode = isSeller && delivery && (
         delivery.status === 'DispatchPinIssued' ||
         delivery.status === 'DispatchCallInProgress' ||
-        delivery.status === 'DispatchConfirmed'
+        delivery.status === 'DispatchConfirmed' ||
+        delivery.status === 'DispatchLocked'
     );
     // The IVR has verified the rider entered the code; only "Complete dispatch" is left.
     const dispatchIvrVerified = !!(delivery && delivery.status === 'DispatchConfirmed');
+    // Three failed DTMF attempts lock the dispatch. The rider never gave a matching code,
+    // so the seller has to start again with a fresh one — see reissueDelivery().
+    const dispatchLocked = !!(delivery && delivery.status === 'DispatchLocked');
     // The code-entry form is a DEVELOPMENT affordance. In production the rider types the
     // digits on the IVR call, not the seller in a browser — a seller-side code box would
     // be a second verification path where the seller confirms their own code, which is
@@ -320,10 +336,27 @@ async function showTransactionDetail(id) {
         (canShowDispatchCode ?
         '<div class="modal-section dispatch-code-pulse" id="dispatchCodeSection" style="margin-bottom:16px;border-radius:12px;padding:20px">'+
             '<div class="modal-section-title" style="color:var(--accent);margin-bottom:8px">'+
-                (dispatchIvrVerified ? 'Dispatch Code Verified' : 'Dispatch Code')+'</div>'+
+                (dispatchLocked ? 'Dispatch Code Failed' :
+                 dispatchIvrVerified ? 'Dispatch Code Verified' : 'Dispatch Code')+'</div>'+
+
+            // ── Locked: three wrong attempts. The only way forward is a fresh code. ──
+            (dispatchLocked ?
+            '<div style="color:var(--text-muted);font-size:13px;margin-bottom:12px">'+
+                'The rider entered the wrong code three times, so the call is locked and the item has not been dispatched. '+
+                (delivery.hasReissueAvailable
+                    ? 'Issue a new dispatch code and call the rider again.'
+                    : 'This transaction has used its re-issues and has been escalated for review.')+'</div>'+
+            (delivery.hasReissueAvailable ?
+            '<div style="display:flex;gap:12px;margin-top:12px">'+
+                '<button class="btn btn-sm btn-primary" id="reissueDispatchBtn" onclick="reissueDelivery(\''+id+'\')"> Issue a new code</button>'+
+                '<button class="btn btn-sm btn-outline" onclick="closeModal()">Close</button>'+
+            '</div>' :
+            '<div style="display:flex;gap:12px;margin-top:12px">'+
+                '<button class="btn btn-sm btn-outline" onclick="closeModal()">Close</button>'+
+            '</div>') : '') +
 
             // ── Verified: the IVR accepted the code. Complete the dispatch. ──
-            (dispatchIvrVerified ?
+            (dispatchIvrVerified && !dispatchLocked ?
             '<div style="color:var(--text-muted);font-size:13px;margin-bottom:12px">'+
                 'The rider entered your dispatch code on the call. Complete the dispatch to move the item into transit.</div>'+
             '<div style="display:flex;gap:12px;margin-top:12px">'+
@@ -332,7 +365,7 @@ async function showTransactionDetail(id) {
             '</div>' : '') +
 
             // ── Waiting: the rider is entering the code on the call. ──
-            (!dispatchIvrVerified ?
+            (!dispatchIvrVerified && !dispatchLocked ?
             '<div id="dispatchCallPlacing" style="display:flex;align-items:center;gap:8px;padding:8px 0;color:var(--accent);font-size:13px;font-weight:500">'+
                 '<span class="spinner-sm"></span> Calling rider with dispatch code...</div>'+
             '<div id="dispatchCallReady" style="display:none;color:var(--text-muted);font-size:13px;margin-bottom:4px">'+
@@ -448,8 +481,7 @@ async function showTransactionDetail(id) {
                 'startDispatchStatusWatch('+JSON.stringify(id)+');'
             ) +
         '},100)<\/script>'
-        : '')
-    );
+        : ''), id);
 }
 
 // Build chained timeline HTML
@@ -1053,6 +1085,14 @@ function startDispatchStatusWatch(id) {
         const verdict = detail.status === 'DispatchConfirmed' || detail.status === 'DispatchLocked';
         if (verdict) {
             stopDispatchStatusWatch();
+
+            // Re-render only if the seller is still looking at this transaction. The
+            // modal overlay outlives sidebar navigation (it is only ever removed by
+            // closeModal), so without this a seller who wandered off to another view
+            // would be yanked back into this modal by a verdict they never saw arrive.
+            // Fails safe: if ownership cannot be confirmed, stop rather than interrupt.
+            const overlay = document.getElementById('modalOverlay');
+            if (!overlay || overlay.dataset.pgOwner !== String(id)) return;
             showTransactionDetail(id);
         }
     }, DISPATCH_WATCH_INTERVAL_MS);
@@ -1078,6 +1118,35 @@ async function completeDispatchAfterIvr(id) {
         toast('Could not complete the dispatch: ' + (e.message || 'Unknown error'), 'warning');
     }
     if (btn) { btn.disabled = false; btn.textContent = ' Complete dispatch'; }
+}
+
+/**
+ * Issues a fresh dispatch code after the IVR locked the call, and re-arms the waiting state.
+ *
+ * Without this the web app had no recovery from a locked dispatch at all: the record sat at
+ * DispatchLocked with no control anywhere in the UI, and the mobile app — which has had one
+ * since the two-step flow landed — was the only place a seller could get unstuck. Re-issuing
+ * mints new split codes server-side, so the new halves never pass through the client; this
+ * only re-reads the detail and shows the seller their own half, which the card already gates
+ * on `isSeller`.
+ */
+async function reissueDelivery(id) {
+    const btn = $('reissueDispatchBtn');
+    if (btn) { btn.disabled = true; btn.textContent = ' Issuing...'; }
+    try {
+        const res = await apiPost('/delivery/' + id + '/reissue-delivery');
+        if (res) {
+            stopDispatchStatusWatch();
+            toast('A new dispatch code has been issued.', 'success');
+            closeModal();
+            // The re-render places the call to the rider with the new code, which is the
+            // whole point of re-issuing.
+            showTransactionDetail(id);
+        }
+    } catch (e) {
+        toast('Could not issue a new code: ' + (e.message || 'Unknown error'), 'warning');
+    }
+    if (btn) { btn.disabled = false; btn.textContent = ' Issue a new code'; }
 }
 
 /**
@@ -1342,7 +1411,7 @@ Object.assign(window, {
     showConfirmDeliveryPinForm, verifyDeliveryCode, confirmDeliveryByPin, confirmDispatch,
     triggerDispatchCall, riderIsHere, reAnnounceRiderCode,
     verifyAndConfirmDispatch, resendDispatchCall,
-    completeDispatchAfterIvr, startDispatchStatusWatch, stopDispatchStatusWatch,
+    completeDispatchAfterIvr, startDispatchStatusWatch, stopDispatchStatusWatch, reissueDelivery,
     verifyAndConfirmDelivery, resendRiderCode,
     pingStillWaiting,
     updateDispatchSubmitState, setDispatchTypeFromSelect,

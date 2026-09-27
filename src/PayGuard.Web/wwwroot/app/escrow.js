@@ -77,7 +77,7 @@ async function loadPaymentLinks() {
             // computes SellerPayout per link; fall back to the old value for
             // stale cached payloads that predate the field.
             '<td><strong>'+formatMoney(l.sellerPayout != null ? l.sellerPayout : (l.escrowAmount||l.totalPrice/1.01))+'</strong></td>'+
-            '<td>'+statusBadge(l.status)+' '+((l.linkType || 'Directed') === 'Open' ? '<span class="badge badge-yellow">Open</span>' : '<span class="badge badge-teal">Directed</span>')+'</td>'+
+            '<td>'+statusBadge(l.status)+' '+((l.linkType || 'Directed') === 'Open' ? '<span class="badge badge-yellow">Open</span>' : '<span class="badge badge-purple">Directed</span>')+'</td>'+
             '<td>'+(l.viewCount||0)+'</td>'+
             '<td>'+formatDate(l.createdAt)+'</td>'+
             '<td><div class="btn-group">'+

@@ -340,12 +340,30 @@ Hover: `--border-light`, `--bg-card-hover`
 Status → Badge mapping:
 - Pending/AwaitingFunding → yellow
 - Funded/InProgress → blue (buyer) / green (seller)
-- Delivery sub-states → DispatchPinIssued/DispatchCallInProgress/RiderArrived/DeliveryCallInProgress → yellow; InTransit/DispatchConfirmed → green
-- Delivered → purple
+- Delivery sub-states → DispatchPinIssued/DispatchCallInProgress/RiderArrived/DeliveryCallInProgress → yellow; InTransit/DispatchConfirmed → blue
+- Delivered → yellow
 - Released/Completed → green
-- Cancelled/Rejected → red
+- Cancelled/Rejected → grey
 - Delivery lock/overdue → red (DispatchLocked/DeliveryLocked/DeliveryOverdue)
 - Dispatched → blue
+- Refunded → blue
+
+**This list is a summary, not the source of truth.** The canonical mapping is
+`config/delivery-status-tones.json` (every state, with the rule that turns a tone into a
+colour), and the badge classes in this table are generated from it. Two entries were
+corrected in DD-T07 and the reasoning is worth keeping, because the old values were not
+arbitrary — they encoded a plausible-looking assumption that the mobile app got right:
+
+- **`Delivered` was purple, now yellow.** Delivered means the item arrived but the buyer
+  must still confirm and release, so an action is outstanding. Anything in the "finished"
+  range reads as though there is nothing left to do, which is precisely the wrong message
+  at the one moment the buyer is being asked to do something.
+- **`Cancelled` was red, now grey.** A cancellation is a stop, not a failure. Red on a
+  cancelled row reads as "this went wrong", and greys it alongside the genuinely
+  inactive states, which is what it is.
+
+`InTransit`/`Dispatched` moving from green to blue follows the same rule: green is
+reserved for `done`, and an item on its way is not finished.
 
 #### Delivery IVR code flow (6+6 split)
 

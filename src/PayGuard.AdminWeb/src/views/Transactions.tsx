@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { esc, local, money } from '../lib/format';
 import type { DeliveryRecord, TransactionDetail, TransactionListItem } from '../lib/types';
+import { STATUS_BADGE } from '../lib/statusTones';
 import { Badge, Modal, Spinner, toast } from '../components/ui';
 
 const STATUS_OPTIONS = [
@@ -24,13 +25,10 @@ const STATUS_OPTIONS = [
   { value: 'PayoutFailed', label: 'Payout Failed (follow-up)' },
 ];
 
-const STATUS_BADGE: Record<string, string> = {
-  Created: 'badge-gray', AwaitingFunding: 'badge-yellow', Funded: 'badge-green',
-  InProgress: 'badge-blue', Delivered: 'badge-green', Disputed: 'badge-red',
-  UnderReview: 'badge-yellow', Released: 'badge-green', Refunded: 'badge-blue',
-  Cancelled: 'badge-gray', PayoutInitiated: 'badge-yellow', PayoutSettled: 'badge-green',
-  PayoutFailed: 'badge-red',
-};
+// STATUS_BADGE now comes from the generated table (src/lib/statusTones.ts, from
+// config/delivery-status-tones.json). It used to be a local 13-key map that knew nothing
+// about the delivery sub-states, so every delivery badge in this view — and there are four
+// on the detail panel alone — fell through to badge-gray.
 
 export default function Transactions() {
   const [items, setItems] = useState<TransactionListItem[] | null>(null);

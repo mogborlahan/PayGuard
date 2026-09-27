@@ -54,6 +54,33 @@ const files = walk(ROOT).map(f => ({full: f, rel: relative(ROOT, f).replaceAll('
 const read = f => readFileSync(f.full, 'utf8');
 const textFiles = files.filter(f => ['.js', '.mjs', '.html', '.css'].includes(extname(f.rel)));
 
+test('every badge class used in the markup exists in the stylesheet', () => {
+  // `.badge-teal` was used by escrow.js for the "Directed" payment-link badge and no such
+  // class was ever defined, so it rendered as bare unstyled text — a colour that looks
+  // like a deliberate choice while conveying nothing. The only way to notice was to look at
+  // the page, so this asks the stylesheet instead.
+  const css = readFileSync(join(ROOT, 'app/app.css'), 'utf8');
+  const defined = new Set([...css.matchAll(/^\.badge-([a-z-]+)\s*[,{]/gm)].map(m => m[1]));
+
+  const used = new Set();
+  for (const file of textFiles) {
+    if (extname(file.rel) !== '.js') continue;
+    for (const m of readFileSync(file.full, 'utf8').matchAll(/badge-([a-z-]+)/g)) used.add(m[1]);
+  }
+  // `badge-dot` is a structural class with no per-colour variant of its own.
+  used.delete('dot');
+
+  assert.ok(defined.size > 0, 'app.css defines no badge classes, so this test would pass vacuously');
+  assert.ok(used.size > 0, 'no badge class is used, so this test would pass vacuously');
+
+  const undefinedClasses = [...used].filter(c => !defined.has(c));
+  assert.deepEqual(
+    undefinedClasses,
+    [],
+    'badge classes used in the app but not defined in app.css: ' + undefinedClasses.join(', '),
+  );
+});
+
 test('wwwroot is not empty — the walk actually found something to check', () => {
   assert.ok(files.length > 10, `expected a real asset tree, found ${files.length} files`);
   assert.ok(files.some(f => f.rel === 'app/index.html'), 'the app shell must be present');

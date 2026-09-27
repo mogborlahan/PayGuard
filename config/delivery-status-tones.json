@@ -1,0 +1,674 @@
+{
+  "$comment": [
+    "CANONICAL delivery/transaction status -> tone table (DD-T06).",
+    "This file is the single source of truth. Every per-app table is generated from it by",
+    "scripts/generate-status-tone-tables.mjs and must not be edited by hand.",
+    "",
+    "`tone` is the semantic meaning, and is the same for every app. It is NOT a colour: the",
+    "three apps have different palettes and different badge vocabularies, and two of them",
+    "deliberately read some states differently (mobile pairs colour with an icon, admin has",
+    "no role context, web has a full CSS token set). So each app gets its own token per",
+    "state, and `tone` is what makes divergence reviewable instead of accidental.",
+    "",
+    "Tone vocabulary:",
+    "  neutral   nothing meaningful is happening yet",
+    "  waiting   a person has to act before anything can move",
+    "  secured   money and/or the item are safely held (ROLE-ADAPTIVE on web)",
+    "  moving    the item or the money is actually in motion",
+    "  done      finished, nothing left to do",
+    "  problem   blocked, failed, or disputed -- needs attention",
+    "  cancelled stopped before completion, not an error",
+    "  refunded  money went back to the buyer",
+    "",
+    "`note` records a decision worth remembering. Where an app deliberately does not follow",
+    "the tone->token rule below, the row says so in `exceptions`, and a test enforces that",
+    "every deviation is written down rather than accidental.",
+    "",
+    "`web` may be an object ({buyer, seller}) for the role-adaptive states. The web app",
+    "threads its active role into the lookup; the other apps have no role context and so",
+    "always use the single value."
+  ],
+  "schemaVersion": 2,
+  "toneTokens": {
+    "$comment": [
+      "The rule (DD-T07). A tone is what the state MEANS, and it always resolves to the same",
+      "colour on web, adminApi and adminWeb: green means finished, blue means in motion or",
+      "money held, yellow means a person has to act, red means blocked, grey means stopped or",
+      "inactive. Before this rule existed the three apps disagreed about six states, and the",
+      "reasoning lived in three switch statements nobody could review together.",
+      "",
+      "Mobile has its own column below and is NOT held to this rule. It renders colour and an",
+      "icon together, so grey-with-an-X reads as 'archived' where grey-alone would read as",
+      "'nothing to see here' -- a genuinely different channel, not a disagreement."
+    ],
+    "neutral": {
+      "web": "gray",
+      "adminApi": "gray",
+      "adminWeb": "badge-gray"
+    },
+    "waiting": {
+      "web": "yellow",
+      "adminApi": "yellow",
+      "adminWeb": "badge-yellow"
+    },
+    "secured": {
+      "web": "blue",
+      "adminApi": "blue",
+      "adminWeb": "badge-blue"
+    },
+    "moving": {
+      "web": "blue",
+      "adminApi": "blue",
+      "adminWeb": "badge-blue"
+    },
+    "done": {
+      "web": "green",
+      "adminApi": "green",
+      "adminWeb": "badge-green"
+    },
+    "problem": {
+      "web": "red",
+      "adminApi": "red",
+      "adminWeb": "badge-red"
+    },
+    "cancelled": {
+      "web": "gray",
+      "adminApi": "gray",
+      "adminWeb": "badge-gray"
+    },
+    "refunded": {
+      "web": "blue",
+      "adminApi": "blue",
+      "adminWeb": "badge-blue"
+    },
+    "mobile": {
+      "$comment": "Mobile's background/text token names, keyed by tone.",
+      "neutral": {
+        "bg": "muted",
+        "text": "textMuted"
+      },
+      "waiting": {
+        "bg": "warningLight",
+        "text": "warning"
+      },
+      "secured": {
+        "bg": "infoLight",
+        "text": "info"
+      },
+      "moving": {
+        "bg": "infoLight",
+        "text": "info"
+      },
+      "done": {
+        "bg": "successLight",
+        "text": "success"
+      },
+      "problem": {
+        "bg": "dangerLight",
+        "text": "danger"
+      },
+      "cancelled": {
+        "bg": "muted",
+        "text": "textMuted"
+      },
+      "refunded": {
+        "bg": "muted",
+        "text": "textMuted"
+      }
+    }
+  },
+  "states": {
+    "Created": {
+      "tone": "neutral",
+      "web": "blue",
+      "adminApi": "blue",
+      "adminWeb": "badge-blue",
+      "mobile": {
+        "bg": "muted",
+        "text": "textMuted",
+        "icon": "Info"
+      },
+      "exceptions": [
+        "web",
+        "adminApi",
+        "adminWeb"
+      ],
+      "note": "All three colour-only apps already agreed on blue and none of the design docs mention Created, so it was left alone. A created transaction is not yet visible work; grey would read as 'archived', which is a different and wrong claim."
+    },
+    "Pending": {
+      "tone": "waiting",
+      "web": "yellow",
+      "adminApi": "yellow",
+      "adminWeb": "badge-yellow",
+      "mobile": {
+        "bg": "warningLight",
+        "text": "warning",
+        "icon": "Clock"
+      },
+      "note": "Not a TransactionStatus member (that enum has AwaitingFunding). Clients have always handled it, so the table does too rather than leaving it to the grey fallback."
+    },
+    "Rejected": {
+      "tone": "problem",
+      "web": "red",
+      "adminApi": "red",
+      "adminWeb": "badge-red",
+      "mobile": {
+        "bg": "dangerLight",
+        "text": "danger",
+        "icon": "AlertTriangle"
+      },
+      "note": "Reconciled in DD-T07. Red everywhere: unlike Cancelled, a rejection is a genuine negative outcome (KYC, counterparty), not a stop. Mobile had it muted with an XCircle, which read it as an archive action."
+    },
+    "AwaitingFunding": {
+      "tone": "waiting",
+      "web": "yellow",
+      "adminApi": "yellow",
+      "adminWeb": "badge-yellow",
+      "mobile": {
+        "bg": "warningLight",
+        "text": "warning",
+        "icon": "Clock"
+      }
+    },
+    "Funded": {
+      "tone": "secured",
+      "web": {
+        "buyer": "blue",
+        "seller": "green"
+      },
+      "adminApi": "blue",
+      "adminWeb": "badge-blue",
+      "mobile": {
+        "bg": "infoLight",
+        "text": "info",
+        "icon": "Lock"
+      },
+      "note": "Role-adaptive per PAYGARD_DESIGN_SYSTEM_WEB.md: blue to the buyer (their money is committed and the item is not moving) and green to the seller (the money is theirs and the item still has to move). The other two apps have no role context and take the rule's blue. Web's previous unconditional green was the DD-10 finding.",
+      "exceptions": [
+        "web"
+      ]
+    },
+    "InProgress": {
+      "tone": "secured",
+      "web": {
+        "buyer": "blue",
+        "seller": "green"
+      },
+      "adminApi": "blue",
+      "adminWeb": "badge-blue",
+      "mobile": {
+        "bg": "infoLight",
+        "text": "info",
+        "icon": "Send"
+      },
+      "note": "Reconciled in DD-T07 on the colour-only apps. Escrow is holding the money and nothing is moving yet, which is `secured`, not `waiting` -- admin had it yellow, which read as \"someone still has to do something\", which is Funded/AwaitingFunding territory.",
+      "exceptions": [
+        "web"
+      ]
+    },
+    "Delivered": {
+      "tone": "waiting",
+      "web": "yellow",
+      "adminApi": "yellow",
+      "adminWeb": "badge-yellow",
+      "mobile": {
+        "bg": "warningLight",
+        "text": "warning",
+        "icon": "Clock"
+      },
+      "note": "Reconciled in DD-T07. Mobile was right: Delivered means the item arrived but the buyer must still confirm and release, so a green checkmark reads as finished while an action is outstanding. Now yellow everywhere, matching the `waiting` tone. PAYGARD_DESIGN_SYSTEM_WEB.md says purple, which is corrected to yellow there."
+    },
+    "Disputed": {
+      "tone": "problem",
+      "web": "red",
+      "adminApi": "red",
+      "adminWeb": "badge-red",
+      "mobile": {
+        "bg": "dangerLight",
+        "text": "danger",
+        "icon": "AlertTriangle"
+      }
+    },
+    "UnderReview": {
+      "tone": "waiting",
+      "web": "yellow",
+      "adminApi": "yellow",
+      "adminWeb": "badge-yellow",
+      "mobile": {
+        "bg": "warningLight",
+        "text": "warning",
+        "icon": "Clock"
+      }
+    },
+    "Released": {
+      "tone": "done",
+      "web": "green",
+      "adminApi": "green",
+      "adminWeb": "badge-green",
+      "mobile": {
+        "bg": "successLight",
+        "text": "success",
+        "icon": "Check"
+      }
+    },
+    "Refunded": {
+      "tone": "refunded",
+      "web": "blue",
+      "adminApi": "blue",
+      "adminWeb": "badge-blue",
+      "mobile": {
+        "bg": "muted",
+        "text": "textMuted",
+        "icon": "Refresh"
+      },
+      "note": "Reconciled in DD-T07. A refund is a completed, correct outcome, so red overstated it. Now blue on web/adminApi (as AdminWeb already had) and muted on mobile, where the Refresh icon carries the meaning."
+    },
+    "Cancelled": {
+      "tone": "cancelled",
+      "web": "gray",
+      "adminApi": "gray",
+      "adminWeb": "badge-gray",
+      "mobile": {
+        "bg": "muted",
+        "text": "textMuted",
+        "icon": "XCircle"
+      },
+      "note": "Reconciled in DD-T07. A cancellation is a stop, not a failure, so it is grey now -- matching what mobile and AdminWeb already did."
+    },
+    "PayoutInitiated": {
+      "tone": "waiting",
+      "web": "yellow",
+      "adminApi": "yellow",
+      "adminWeb": "badge-yellow",
+      "mobile": {
+        "bg": "warningLight",
+        "text": "warning",
+        "icon": "Clock"
+      }
+    },
+    "PayoutSettled": {
+      "tone": "done",
+      "web": "green",
+      "adminApi": "green",
+      "adminWeb": "badge-green",
+      "mobile": {
+        "bg": "successLight",
+        "text": "success",
+        "icon": "Check"
+      }
+    },
+    "PayoutFailed": {
+      "tone": "problem",
+      "web": "red",
+      "adminApi": "red",
+      "adminWeb": "badge-red",
+      "mobile": {
+        "bg": "dangerLight",
+        "text": "danger",
+        "icon": "AlertTriangle"
+      }
+    },
+    "Open": {
+      "tone": "waiting",
+      "web": "yellow",
+      "adminApi": "yellow",
+      "adminWeb": "badge-yellow",
+      "mobile": {
+        "bg": "warningLight",
+        "text": "warning",
+        "icon": "Clock"
+      }
+    },
+    "Resolved": {
+      "tone": "done",
+      "web": "green",
+      "adminApi": "green",
+      "adminWeb": "badge-green",
+      "mobile": {
+        "bg": "successLight",
+        "text": "success",
+        "icon": "Check"
+      }
+    },
+    "Dismissed": {
+      "tone": "cancelled",
+      "web": "gray",
+      "adminApi": "gray",
+      "adminWeb": "badge-gray",
+      "mobile": {
+        "bg": "muted",
+        "text": "textMuted",
+        "icon": "XCircle"
+      },
+      "note": "Reconciled in DD-T07 to grey, with the other `cancelled` states."
+    },
+    "Escalated": {
+      "tone": "problem",
+      "web": "red",
+      "adminApi": "red",
+      "adminWeb": "badge-red",
+      "mobile": {
+        "bg": "dangerLight",
+        "text": "danger",
+        "icon": "AlertTriangle"
+      }
+    },
+    "Finalized": {
+      "tone": "done",
+      "web": "green",
+      "adminApi": "green",
+      "adminWeb": "badge-green",
+      "mobile": {
+        "bg": "successLight",
+        "text": "success",
+        "icon": "Check"
+      }
+    },
+    "AwaitingDispatch": {
+      "tone": "waiting",
+      "web": "yellow",
+      "adminApi": "yellow",
+      "adminWeb": "badge-yellow",
+      "mobile": {
+        "bg": "warningLight",
+        "text": "warning",
+        "icon": "Clock"
+      },
+      "note": "Web rendered this grey, which read as \"nothing to do here\" when in fact the seller still has to submit dispatch details. Now yellow, the `waiting` tone."
+    },
+    "DispatchSubmitted": {
+      "tone": "moving",
+      "web": "blue",
+      "adminApi": "blue",
+      "adminWeb": "badge-blue",
+      "mobile": {
+        "bg": "infoLight",
+        "text": "info",
+        "icon": "Send"
+      },
+      "note": "Deprecated PIN flow, kept on the server for backward compatibility and retired by DD-T28. Admin had it yellow; it is blue now as part of the `moving` rule."
+    },
+    "DeliveryConfirmed": {
+      "tone": "done",
+      "web": "green",
+      "adminApi": "green",
+      "adminWeb": "badge-green",
+      "mobile": {
+        "bg": "successLight",
+        "text": "success",
+        "icon": "CheckCircle"
+      }
+    },
+    "DeliveryOverdue": {
+      "tone": "problem",
+      "web": "red",
+      "adminApi": "red",
+      "adminWeb": "badge-red",
+      "mobile": {
+        "bg": "dangerLight",
+        "text": "danger",
+        "icon": "AlertTriangle"
+      }
+    },
+    "DeliveryDisputed": {
+      "tone": "problem",
+      "web": "red",
+      "adminApi": "red",
+      "adminWeb": "badge-red",
+      "mobile": {
+        "bg": "dangerLight",
+        "text": "danger",
+        "icon": "AlertTriangle"
+      }
+    },
+    "DispatchPinIssued": {
+      "tone": "waiting",
+      "web": "yellow",
+      "adminApi": "yellow",
+      "adminWeb": "badge-yellow",
+      "mobile": {
+        "bg": "warningLight",
+        "text": "warning",
+        "icon": "Clock"
+      }
+    },
+    "DispatchCallInProgress": {
+      "tone": "waiting",
+      "web": "yellow",
+      "adminApi": "yellow",
+      "adminWeb": "badge-yellow",
+      "mobile": {
+        "bg": "warningLight",
+        "text": "warning",
+        "icon": "Clock"
+      }
+    },
+    "DispatchConfirmed": {
+      "tone": "moving",
+      "web": "blue",
+      "adminApi": "blue",
+      "adminWeb": "badge-blue",
+      "mobile": {
+        "bg": "infoLight",
+        "text": "info",
+        "icon": "Send"
+      },
+      "note": "Reconciled in DD-T07. Blue now. Admin had it green, which conflated \"the IVR accepted the code\" with \"the item arrived\"."
+    },
+    "DispatchLocked": {
+      "tone": "problem",
+      "web": "red",
+      "adminApi": "red",
+      "adminWeb": "badge-red",
+      "mobile": {
+        "bg": "dangerLight",
+        "text": "danger",
+        "icon": "AlertTriangle"
+      }
+    },
+    "InTransit": {
+      "tone": "moving",
+      "web": "blue",
+      "adminApi": "blue",
+      "adminWeb": "badge-blue",
+      "mobile": {
+        "bg": "infoLight",
+        "text": "info",
+        "icon": "Send"
+      },
+      "note": "Reconciled in DD-T07. Blue now: green is reserved for `done`, and an item on its way isn't finished. This is mobile's original reading."
+    },
+    "DeliveryCallInProgress": {
+      "tone": "waiting",
+      "web": "yellow",
+      "adminApi": "yellow",
+      "adminWeb": "badge-yellow",
+      "mobile": {
+        "bg": "warningLight",
+        "text": "warning",
+        "icon": "Clock"
+      }
+    },
+    "DeliveryLocked": {
+      "tone": "problem",
+      "web": "red",
+      "adminApi": "red",
+      "adminWeb": "badge-red",
+      "mobile": {
+        "bg": "dangerLight",
+        "text": "danger",
+        "icon": "AlertTriangle"
+      }
+    },
+    "RiderArrived": {
+      "tone": "waiting",
+      "web": "yellow",
+      "adminApi": "yellow",
+      "adminWeb": "badge-yellow",
+      "mobile": {
+        "bg": "warningLight",
+        "text": "warning",
+        "icon": "Clock"
+      },
+      "note": "The outbound \"Rider is Here\" leg is suppressed by DEC-2; the state remains on the server until DD-T28 retires it."
+    },
+    "ReturnRequired": {
+      "tone": "waiting",
+      "web": "yellow",
+      "adminApi": "yellow",
+      "adminWeb": "badge-yellow",
+      "mobile": {
+        "bg": "warningLight",
+        "text": "warning",
+        "icon": "Clock"
+      }
+    },
+    "ReturnDispatchSubmitted": {
+      "tone": "moving",
+      "web": "blue",
+      "adminApi": "blue",
+      "adminWeb": "badge-blue",
+      "mobile": {
+        "bg": "infoLight",
+        "text": "info",
+        "icon": "Send"
+      }
+    },
+    "ReturnReceiptConfirmed": {
+      "tone": "done",
+      "web": "green",
+      "adminApi": "green",
+      "adminWeb": "badge-green",
+      "mobile": {
+        "bg": "successLight",
+        "text": "success",
+        "icon": "Check"
+      }
+    },
+    "ReturnOverdue": {
+      "tone": "problem",
+      "web": "red",
+      "adminApi": "red",
+      "adminWeb": "badge-red",
+      "mobile": {
+        "bg": "dangerLight",
+        "text": "danger",
+        "icon": "AlertTriangle"
+      }
+    },
+    "ReturnEscalated": {
+      "tone": "problem",
+      "web": "red",
+      "adminApi": "red",
+      "adminWeb": "badge-red",
+      "mobile": {
+        "bg": "dangerLight",
+        "text": "danger",
+        "icon": "AlertTriangle"
+      }
+    },
+    "Dispatched": {
+      "tone": "moving",
+      "web": "blue",
+      "adminApi": "blue",
+      "adminWeb": "badge-blue",
+      "mobile": {
+        "bg": "infoLight",
+        "text": "info",
+        "icon": "Send"
+      },
+      "note": "Reconciled in DD-T07. Not a server enum member -- ComputeDisplayStatus (EscrowService.cs) layers this headline over a funded/in-progress transaction that has an active delivery record. Blue now, for the same reason as InTransit."
+    },
+    "Completed": {
+      "tone": "done",
+      "web": "green",
+      "adminApi": "green",
+      "adminWeb": "badge-green",
+      "mobile": {
+        "bg": "successLight",
+        "text": "success",
+        "icon": "Check"
+      },
+      "note": "One of the four states that were missing from web and admin entirely."
+    },
+    "Verified": {
+      "tone": "done",
+      "web": "green",
+      "adminApi": "green",
+      "adminWeb": "badge-green",
+      "mobile": {
+        "bg": "successLight",
+        "text": "success",
+        "icon": "Check"
+      }
+    },
+    "Active": {
+      "tone": "done",
+      "web": "green",
+      "adminApi": "green",
+      "adminWeb": "badge-green",
+      "mobile": {
+        "bg": "successLight",
+        "text": "success",
+        "icon": "Check"
+      }
+    },
+    "Used": {
+      "tone": "done",
+      "web": "green",
+      "adminApi": "green",
+      "adminWeb": "badge-green",
+      "mobile": {
+        "bg": "successLight",
+        "text": "success",
+        "icon": "Check"
+      }
+    },
+    "Expired": {
+      "tone": "cancelled",
+      "web": "gray",
+      "adminApi": "gray",
+      "adminWeb": "badge-gray",
+      "mobile": {
+        "bg": "muted",
+        "text": "textMuted",
+        "icon": "XCircle"
+      },
+      "note": "Reconciled in DD-T07 to grey, with the other `cancelled` states."
+    },
+    "Revoked": {
+      "tone": "cancelled",
+      "web": "gray",
+      "adminApi": "gray",
+      "adminWeb": "badge-gray",
+      "mobile": {
+        "bg": "muted",
+        "text": "textMuted",
+        "icon": "XCircle"
+      },
+      "note": "Reconciled in DD-T07 to grey, with the other `cancelled` states."
+    },
+    "NotSubmitted": {
+      "tone": "neutral",
+      "web": "gray",
+      "adminApi": "gray",
+      "adminWeb": "badge-gray",
+      "mobile": {
+        "bg": "muted",
+        "text": "textMuted",
+        "icon": "Info"
+      }
+    },
+    "Incomplete": {
+      "tone": "problem",
+      "web": "red",
+      "adminApi": "red",
+      "adminWeb": "badge-red",
+      "mobile": {
+        "bg": "dangerLight",
+        "text": "danger",
+        "icon": "AlertTriangle"
+      }
+    }
+  }
+}
