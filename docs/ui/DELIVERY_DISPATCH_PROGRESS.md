@@ -274,7 +274,15 @@ Mobile gained 13 new tests in `__tests__/MockCapabilityGate.test.tsx` (fail-clos
 
 **A wrong turn worth recording:** I initially "corrected" `MockOnlyGateTests` on the belief that nothing strips a `/v1` path segment, and rewrote its URLs to `/api/mock/counterparties`. That was wrong — `VersionPrefixConvention` *prepends* `api/v1/` to every controller route, so the original test was correct and my rewrite made it vacuous. Caught because the corrected tests failed. `MockOnlyGateTests` is restored to its committed state, byte-identical.
 
-**Not committed** — per repo policy nothing is committed without explicit instruction. Note the mobile tree still carries the caller's in-flight inline-style extraction, which overlaps `MainTabs.tsx`, `MockFlowScreen.tsx` and `TransactionDetailScreen.tsx`; a clean commit will need the same index-only patch technique used for DD-T02.
+**Committed** (2026-09-27):
+- `3dd867b` `docs(delivery): record the DEC-1..DEC-5 decisions and amend both specs` — DD-D0, both spec files, the audit §4.1 decision table, the new D0-F sprint and this tracker.
+- `f74322c` `fix(web): hide every mock surface behind a server capability flag (DD-T01)` — shared predicate, capability endpoint, the web gate, and `MockCapabilityEndpointTests`.
+- `766d269` (mobile repo, pushed) `fix(mobile): hide every mock surface behind a server capability flag (DD-T01)` — capability probe, hook, nav gating, the guarded `MockFlowScreen`, the Mock Actions panel, and 15 new tests.
+- `c785dd9` `chore(mobile): bump PayGuard.Mobile pointer to 766d269`.
+
+**Carried in the same push, not authored here:** the transactional outbox (`8ef1ac8`), per-dependency readiness detail (`782fc3e`), the Identity bootstrap-tables migration (`9ee3c32`), the ops audit/release-pipeline docs (`32a334a`), and the caller's mobile work — inline-style hoisting, verified-phone mapping, the acceptance-screen API host leak, brand assets and EAS channels. The mobile `android/` tree was excluded and gitignored: it is `expo prebuild` output, ~1.2 GB of Gradle artefacts including a JVM crash log and a second copy of every bundled font.
+
+**Note for the record:** the health audit claimed mobile ESLint was at 0 warnings. Re-measured at commit time it is 0 errors / 16 warnings, so the audit was corrected to the measured number before being committed.
 
 ---
 
