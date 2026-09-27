@@ -18,12 +18,12 @@
 
 | | |
 |---|---|
-| **Sprint** | **D1 — Blockers** |
-| **Current task** | ☑ **DD-T04** — stop sending `FullCodeHash` to clients (just completed) |
-| **Next up** | **DD-T01** (P0, M — needs a new server endpoint for the mock-capability flag) → **DD-T05** (P0, S — verify-and-close `W-A2`) |
-| **Blocked on a human** | **DD-D0** — the five `DEC-*` decisions (audit §4). Blocks DD-T03, DD-T08, DD-T18, and parts of DD-T10 |
-| **P0 open** | 2 of 5 (DD-T01, DD-T05; DD-T03 waits on DEC-2) |
-| **Overall** | 2 / 27 tasks done · 0 decisions signed off |
+| **Sprint** | **D1 — Blockers** (D0-F is specced and waiting on DD-T01) |
+| **Current task** | ☑ **DD-T01** — mock capability gate (just completed) |
+| **Next up** | **DD-T03** (P0 — web `[MockOnly]` dependency for seller verification) → **DD-T05** (P0) → **DD-T28** (P0, L — inbound delivery leg; now unblocked by DD-T01, still needs DD-T27) |
+| **Blocked on a human** | **Nothing.** `DD-D0` closed 2026-09-26, so DD-T03, DD-T08 and DD-T18 are unblocked |
+| **P0 open** | 2 of 5 (DD-T03, DD-T05) — DD-T28 waiting on DD-T27 |
+| **Overall** | 3 / 30 tasks done · **5 / 5 decisions signed off** |
 
 **Critical path:** DD-D0 → DD-T01 → DD-T08 → DD-T11 → DD-T15. Everything else can run in parallel with a second pair of hands.
 
@@ -33,15 +33,15 @@
 
 | # | Task | Sev | Closes | Depends on | Status | Evidence |
 |---|---|---|---|---|---|---|
-| DD-D0 | Sign off DEC-1 … DEC-5 (split-code length, delivery call direction, acknowledgment gating, photo exemption, slip instruction) | P0 | audit §4 | — | ⏸ | Awaiting product sign-off. DEC-2 is a fraud-model decision, not a UI one |
+| DD-D0 | Sign off DEC-1 … DEC-5 (split-code length, delivery call direction, acknowledgment gating, photo exemption, slip instruction) | P0 | audit §4 | — | ☑ | All five signed off 2026-09-26 — see Log. Spawned DD-T28/29/30 for the code work |
 
 ## Sprint D1 — Blockers
 
 | # | Task | Sev | Closes | Depends on | Status | Evidence |
 |---|---|---|---|---|---|---|
-| DD-T01 | Gate every mock surface behind a server capability flag | P0 | DD-01, DD-02, DD-03 | — | ☐ | |
+| DD-T01 | Gate every mock surface behind a server capability flag | P0 | DD-01, DD-02, DD-03 | — | ☑ | Server flag + shared predicate; web gate 24/24 behavioural assertions; mobile 13 new + 2 nav tests, typecheck/lint clean; web 507/507 — see Log |
 | DD-T02 | Delete the "Expected code" hint from both code-entry UIs | P0 | DD-04 | — | ☑ | `rg 'Expected code' src/PayGuard.Web/wwwroot/app src/PayGuard.Mobile/src` → **0 matches**; mobile `npm run typecheck` / `npm run lint` / `npm test -- --ci` all pass — see Log |
-| DD-T03 | Remove the web app's dependency on a `[MockOnly]` endpoint for seller verification | P0 | DD-05 | DD-D0 (DEC-2) | ⏸ | |
+| DD-T03 | Remove the web app's dependency on a `[MockOnly]` endpoint for seller verification | P0 | DD-05 | DD-D0 ✅ (DEC-2) | ☐ | Unblocked 2026-09-26 |
 | DD-T04 | Stop sending `FullCodeHash` to clients | P0 | DD-06 | — | ☑ | 4 contract tests pass, one proven to fail on regression; escrow 216/216, web 501/501, full solution builds — see Log |
 | DD-T05 | Verify-and-close the dev-asset strip | P0 | P2-02 | existing `W-A2` | ☐ | |
 
@@ -51,7 +51,7 @@
 |---|---|---|---|---|---|---|
 | DD-T06 | One shared delivery-status → tone table for all three apps | P1 | DD-10, DD-11 | — | ☐ | Feeds existing `A-A8` |
 | DD-T07 | Correct the web badge map and the list/detail divergence | P1 | DD-10 | DD-T06 | ☐ | |
-| DD-T08 | Add the missing delivery audit/outcome fields to the server contract | P1 | DD-08, DD-24 | DD-D0 (DEC-3) | ⏸ | |
+| DD-T08 | Add the missing delivery audit/outcome fields to the server contract | P1 | DD-08, DD-24 | DD-D0 ✅ (DEC-3) | ☐ | Unblocked 2026-09-26 |
 | DD-T09 | Decide the admin delivery surface (build vs defer) | P1 | DD-28 | — | ☐ | |
 
 ## Sprint D3 — The IVR flow, done correctly
@@ -71,7 +71,7 @@
 | DD-T15 | "Delivery stuck" panel on web and mobile | P1 | DD-07 | DD-T10, DD-T11 | ☐ | |
 | DD-T16 | Admin Delivery view: list, IVR call log, reissue, stats | P1 | DD-07, DD-28 | DD-T09 | ☐ | |
 | DD-T17 | One mobile `DispatchForm` component | P1 | DD-18 | — | ☐ | |
-| DD-T18 | Real photo capture, and the slip instruction | P1 | DD-22 | DD-D0 (DEC-4, DEC-5) | ☐ | |
+| DD-T18 | Real photo capture, and the slip instruction | P1 | DD-22 | DD-D0 ✅ (DEC-4, DEC-5) | ☐ | Unblocked 2026-09-26. **Scope split:** this task owns capture/upload + image validation; the mint-on-open and the shared slip copy are **DD-T30** — do not duplicate |
 | DD-T19 | Form correctness sweep across all three clients | P1 | DD-21, DD-23, DD-25, DD-27 | DD-T17 | ☐ | |
 
 ## Sprint D5 — Design conformance
@@ -90,7 +90,17 @@
 | DD-T24 | Delivery/dispatch test coverage | P2 | P2-03 | D1–D4 | ☐ | Security invariant first |
 | DD-T25 | CI gates for the three clients | P2 | P2-03, P2-04, P2-05 | DD-T24 | ☐ | |
 | DD-T26 | Housekeeping (dead code, touch targets, `Mobile.RN`, text floor) | P2 | P2-01, P2-06, P2-07, P2-08 | D1–D4 | ☐ | |
-| DD-T27 | Return only the caller's entitled split-code half | P1 | DD-06 (remainder) | — | ☐ | Raised by DD-T04; breaking response shape, sequenced after D1 |
+| DD-T27 | Return only the caller's entitled split-code half | P1 | DD-06 (remainder) | — | ☐ | Raised by DD-T04; breaking response shape, sequenced after D1. Also a hard prerequisite for DD-T30 |
+
+## Sprint D0-F — Decision follow-through
+
+Raised by `DD-D0` on 2026-09-26. Three of the five decisions turned out to need code, not just spec amendments.
+
+| # | Task | Sev | Closes | Depends on | Status | Evidence |
+|---|---|---|---|---|---|---|
+| DD-T28 | Wire the inbound delivery leg; delete the outbound one | **P0** | DEC-2 | DD-T01, DD-T27 | ☐ | Security control specified in §4/§5.3 but never built — ANI binding is not in force today |
+| DD-T29 | Remove the `FORMAL_COURIER` handoff-photo exemption | P1 | DEC-4 | DD-T18 | ☐ | Makes courier dispatch harder to complete until real capture lands — accepted deliberately |
+| DD-T30 | Mint the split code when the dispatch form opens | P1 | DEC-5 | DD-T27 | ☐ | Includes abandoned-form expiry, or every abandoned form leaks a live code |
 
 ---
 
@@ -202,4 +212,69 @@ dotnet test --filter DeliveryDetailContractTests  → Passed! Failed: 0, Passed:
 **Scope note — what was deliberately NOT done:** subtask 2 of the plan, returning only the half the caller is entitled to. Both clients already gate the display on role, and stripping the other half requires threading party context through five `MapDetail` call sites plus the transaction-detail joins in `EscrowService` — a breaking response-shape change with more regression risk than its severity justifies while the P0s are open. Raised as **DD-T27** rather than silently dropped.
 
 **Committed** (on explicit instruction): `2cbfcec` `fix(delivery): stop projecting the full-code hash to clients (DD-T04)` — DTO, mapping, contract tests, swagger spec, and the two docs that listed the hash as API-visible.
+
+### ☑ DD-D0 — Sign off DEC-1 … DEC-5 — 2026-09-26
+
+**Outcome:** all five decided and recorded with rationale and consequence in `DELIVERY_DISPATCH_UI_AUDIT.md` §4.1. Nothing is blocked on a human any more.
+
+| ID | Decision | Cost |
+|---|---|---|
+| DEC-1 | Amend the spec to 12-digit 6+6 | doc-only |
+| DEC-2 | **Wire the inbound delivery leg**; the spec is the target, the code is the deviation | substantial → **DD-T28 (P0)** |
+| DEC-3 | Keep the blocking acknowledgment; amend the spec | doc-only |
+| DEC-4 | **Photo mandatory for every dispatch type, `FORMAL_COURIER` included** *(against recommendation)* | 3 clients → **DD-T29** |
+| DEC-5 | **Mint the split code before the form completes** *(against recommendation)* | server + 2 clients → **DD-T30** |
+
+**Spec amendments made:**
+| File | Change |
+|---|---|
+| `Dispatch Architecture.txt` | 4-digit/8-digit → 6-digit/12-digit at lines 11, 42-44, 93, 96, 105, 134 (DEC-1); §3.1 rewritten for mint-on-open + slip instruction + abandoned-form expiry (DEC-5); `handoff_photo_url` marked mandatory for every dispatch type (DEC-4); decision note added to §4 recording that the current outbound code is the bug, not the endorsed design (DEC-2) |
+| `delivery_and _return_flow.txt` | `delivery_pin` marked superseded with a pointer to the split code; §1.1 photo now required unconditionally with the withdrawn exemption and its reasoning; §1.1 generation moved ahead of form completion; §1.5 acknowledgment now blocking (DEC-3, DEC-4, DEC-5) |
+
+**Verified:** no `4-digit`/`8-digit` reference remains in `Dispatch Architecture.txt` (grep → 0); code fences balanced in both spec files (12 and 6); `DEC-4` makes the forward leg consistent with the return leg, which never had a courier exemption (`delivery_and _return_flow.txt:103`).
+
+**Two things the decisions do not fix, recorded so they are not lost:**
+- DEC-5's chosen ordering has a limit that minting earlier does not remove: the seller can only ever write their **own 6 digits**. The buyer half is never shown to the seller, so the copy must not say "the code" or "the full code". This is now written into both the spec and DD-T30 subtask 4.
+- DEC-4 makes courier dispatch materially harder to complete until **DD-T18** lands real photo capture — until then "photo" is a pasted URL on web and a text field on mobile. Accepted deliberately; the alternative fix is to ship DD-T18 first, not to restore the exemption.
+
+**Not committed** — per repo policy nothing is committed without explicit instruction.
+
+### ☑ DD-T01 — Gate every mock surface behind a server capability flag — 2026-09-26
+
+**Why (DD-01, DD-02, DD-03):** all three clients shipped money-moving mock controls to users who should never see them. The mobile Mock Actions panel was gated on `!isRefunded` alone — no `__DEV__`, no flag, no role check — so a production user was offered M-Dispatch (skips the dispatch form, the handoff photo, the acknowledgment and the high-value gate) and M-Confirm (completes delivery with no IVR verification at all). The mobile `MockFlowScreen` was nav-reachable for any seller and fabricated a consent record (`handoffPhotoUrl: ''`, `informalAcknowledged: true`). The web sidebar offered the whole wizard to every seller, and a **client-side toggle alone** armed M-Fund/M-Dispatch/M-Confirm/M-Release on real transaction rows.
+
+**Changed — server:**
+| File | Change |
+|---|---|
+| `Infrastructure/MockOnlyAttribute.cs` | extracted the env/`Mock:Enabled` predicate into `static bool IsEnabled(...)` so the filter and the advertised flag cannot drift |
+| `Controllers/MockCapabilityController.cs` | **new** — `GET /api/v1/mockcapability/status` → `{ enabled }` |
+| `tests/…/MockCapabilityEndpointTests.cs` | **new** — 6 tests: reachable unauthenticated, never 404s, false by default, true when explicitly enabled, and **agrees with the gate in both directions** |
+
+The endpoint is deliberately **not** `[MockOnly]`: it must answer truthfully in Production, because a 404 is ambiguous (route missing? server down? mock off?) and would force every client to guess. Returning `{enabled:false}` is unambiguous and leaks nothing.
+
+**Changed — web:** `state.mockEnabled` (default `false`) resolved before first render; the "Testing" sidebar section is now conditional; `refreshView('mock-flow')` and `loadMockFlow()` render an explanation instead of the wizard on a deep link; `toggleMockActions` refuses; the row-button gate is now `mockEnabled && showMockActions` (was `showMockActions` alone — the exact DD-03 bypass); and all eight money-moving helpers are exported through a single `guardMockActions` wrapper, so a new helper cannot be added to the export list and ship unguarded.
+
+**Changed — mobile:** `fetchMockCapability`/`refreshMockCapability` in `api/client.ts` (bare axios, modelled on the existing `fetchLockdownStatus`, because the shared interceptor logs a user out on 401 and this must work before a session exists); new `useMockCapability` hook; probe kicked off once in `App.tsx` with rendering deliberately not gated on it; `MoreStack` registers `MockFlow` only when the flag is true; `MockFlowScreen` split into an unguarded `MockFlowWizard` body plus a guarded export (`__DEV__` checked first and unconditionally); Mock Actions panel now needs `__DEV__ && mockEnabled && !isRefunded`, and each of the four handlers re-checks it.
+
+**Verifier output:**
+```
+server   dotnet build PayGuard.slnx                        → Build succeeded, 0 Warning(s), 0 Error(s)
+server   MockOnlyGateTests + MockCapabilityEndpointTests   → Passed! Failed: 0, Passed: 9, Total: 9
+server   PayGuard.Web.Tests (full)                         → Passed! Failed: 0, Passed: 507, Total: 507
+web      node --check × 4 (app, mock-flow, transactions,
+         transaction-row-actions)                         → all OK
+web      behavioural harness, real files in a vm sandbox   → ALL PASS: 24 passed, 0 failed
+mobile   npm run typecheck                                 → exit 0
+mobile   npm run lint                                      → 0 errors, 16 warnings (all pre-existing)
+mobile   npm test -- --ci                                  → 228 passed, 2 skipped, 230 total
+```
+The web harness is a throwaway script, not committed: there is no JS test runner in `PayGuard.Web`, so it loads the real shipped files into a `vm` context with stubbed browser globals and asserts behaviour. Its 24 assertions include the two that matter most — *toggle on + capability off ⇒ row buttons hidden* (the DD-03 bypass) and *`fetchMockCapability` fails closed on network error, 404, malformed body, missing field, and non-boolean `enabled`*. **It proves the logic; it does not regression-protect it** — that is DD-T24/DD-T25.
+
+Mobile gained 13 new tests in `__tests__/MockCapabilityGate.test.tsx` (fail-closed matrix, listener contract, and the guarded screen including an explicit `__DEV__ = false` release-path case) plus 2 in `NavigationReset.test.tsx` asserting the Mock Flow entry is absent and the route unreachable when the flag is off. The RN jest preset sets `__DEV__ = true`, so the release path is pinned by setting the global explicitly rather than by relying on the environment.
+
+**A wrong turn worth recording:** I initially "corrected" `MockOnlyGateTests` on the belief that nothing strips a `/v1` path segment, and rewrote its URLs to `/api/mock/counterparties`. That was wrong — `VersionPrefixConvention` *prepends* `api/v1/` to every controller route, so the original test was correct and my rewrite made it vacuous. Caught because the corrected tests failed. `MockOnlyGateTests` is restored to its committed state, byte-identical.
+
+**Not committed** — per repo policy nothing is committed without explicit instruction. Note the mobile tree still carries the caller's in-flight inline-style extraction, which overlaps `MainTabs.tsx`, `MockFlowScreen.tsx` and `TransactionDetailScreen.tsx`; a clean commit will need the same index-only patch technique used for DD-T02.
+
+---
 

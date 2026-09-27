@@ -18,6 +18,7 @@
 | Sprint | Theme | Tasks | Findings closed | Est. commits |
 |---|---|---|---|---|
 | **D0** | **Decisions** (no code) | DEC-1 … DEC-5 | §4 of the audit | 0 (doc edits) |
+| **D0-F** | **Decision follow-through** — code work the decisions created | DD-T28 … DD-T30 | DEC-2, DEC-4, DEC-5 | 3–4 |
 | **D1** | **Blockers** — what a production user can reach today | DD-T01 … DD-T05 | DD-01…DD-07, P2-02 | 5–7 |
 | **D2** | **Shared foundations** — one source of truth + server contract | DD-T06 … DD-T09 | DD-08, DD-10, DD-11, DD-24, DD-28 | 6–8 |
 | **D3** | **The IVR flow, done correctly** | DD-T10 … DD-T14 | DD-04, DD-08, DD-17, DD-19, DD-20 | 6–8 |
@@ -44,6 +45,8 @@
 ## SPRINT D0 — Decisions (blocking, doc-only)
 
 **DD-D0. Sign off DEC-1 … DEC-5** [Blocking]
+
+> ✅ **Done 2026-09-26.** All five decisions recorded with rationale and consequence in `DELIVERY_DISPATCH_UI_AUDIT.md` §4.1, and both spec files amended. DEC-1 and DEC-3 were doc-only. **DEC-2, DEC-4 and DEC-5 each require code work**, tracked as DD-T28, DD-T29 and DD-T30 in sprint D0-F. This task was scoped as doc-only; that scope was wrong and is corrected here.
 - Files: `docs/System_Specs/Implemented/Dispatch Architecture.txt`, `docs/System_Specs/Implemented/delivery_and _return_flow.txt`, and the three `docs/design system/PAYGARD_DESIGN_SYSTEM_*.md`
 - Subtasks:
   1. **DEC-1** code length: amend the dispatch spec to 12-digit 6+6 (recommended) or change the implementation to 8-digit 4+4.
@@ -361,6 +364,52 @@
   5. Delete the dead `wwwroot/css/site.css` (conflicting palette) and note the Razor `:root` duplication.
 - Done when: following any of the three regeneration checklists reproduces the current UI.
 - **Do this last in D5** — otherwise you document code you are about to change.
+
+---
+
+## SPRINT D0-F — Decision follow-through
+
+Created by `DD-D0` on 2026-09-26. These did not exist when the plan was written: three of the five decisions turned out to require code, not just spec amendments. **DEC-2 is the substantial one — it is a security control that was specified but never built.**
+
+### DD-T28 · Wire the inbound delivery leg and remove the outbound one [P0 — Security]
+
+**Closes:** DEC-2 · **Size:** L · **Depends on:** DD-T01 (so the mock path is separable), DD-T27
+- **What is wrong today:** the delivery leg places an *outbound* "Rider is Here" call. `Dispatch Architecture.txt` §4 mandates a *rider-initiated inbound* call, because an outbound call proves the rider's number is reachable while an inbound call from the declared number proves possession of that SIM at the moment of handoff. The spec-correct endpoint `POST /{id}/initiate-delivery-call` (`DeliveryController.cs:127`) exists and has **zero callers** — the only occurrence of that path in the repo is its own route attribute.
+- **Why it is P0:** the ANI/caller-ID binding in §5.3 is not in force. §5.3's own caveat ("never make ANI match alone sufficient") was written on the assumption that the binding existed; without it, the delivery leg has no possession proof at all.
+- Files: `src/PayGuard.Escrow/Infrastructure/DeliveryService.cs:375-413` (the unused inbound path — reuse it) and `:441-492` + `:531` (the outbound path — remove); `src/PayGuard.Web/Controllers/DeliveryController.cs:127`; both clients' "Rider arrived" entry point; the IVR webhook handler that must carry the inbound leg.
+- Subtasks:
+  1. Route the delivery leg through the inbound path: the buyer is instructed to have the rider dial the toll-free number, and the webhook resolves the caller by ANI against `rider_phone_number` on the matching `IN_TRANSIT` record.
+  2. Implement §4.1's rejection behaviour — ANI mismatch gets a generic rejection, is logged as an anomaly, and the record is not updated. Do not reveal *why* it was rejected.
+  3. Implement the dropped-call-mid-DTMF case: the system SMS to the rider number telling them to call back within 5 minutes, and that the entry was not recorded (§4.2). There is no "no answer" case on this leg, because the rider is the caller.
+  4. **Delete** the outbound delivery call and its client entry points. Leaving both live is how this drifted in the first place; two paths, one of which silently provides no binding, is the failure mode to avoid.
+  5. Add a test that asserts the delivery leg records `IvrCallDirection.Inbound` and that a mismatched ANI cannot reach `DELIVERY_CONFIRMED`.
+- Done when: a delivery can only be confirmed through the inbound leg, and no code path places an outbound call to the rider on the delivery leg.
+- Verifier: escrow tests + a `[needs runtime check]` pass on a real inbound call.
+- **Do not skip subtask 4.** A "both paths available" outcome does not close this task.
+
+### DD-T29 · Remove the `FORMAL_COURIER` handoff-photo exemption [P1 — Product integrity]
+
+**Closes:** DEC-4 · **Size:** S–M · **Depends on:** DD-T18 (real capture first, if possible)
+- **What is wrong today:** all three clients exempt `FORMAL_COURIER` from the mandatory handoff photo, following the old `delivery_and _return_flow.txt:68`. DEC-4 withdrew that exemption; the spec now requires a photo for every dispatch type, consistent with the return leg which never had an exemption.
+- Files: mobile `TransactionDetailScreen.tsx:286-296`; web `transactions.js:860-865`; the admin dispatch form; `docs/design system/PAYGARD_DESIGN_SYSTEM_{MOBILE,WEB}.md` (record the rule so it is not re-added).
+- Subtasks:
+  1. Remove the conditional in all three clients — the photo becomes unconditionally required on the forward dispatch.
+  2. Update the help/validation copy so a courier selection explains that a handoff photo is still required. The current copy says *"Photo is required for informal rider/bus-park dispatch"*, which will become false.
+  3. Keep the tracking code requirement for `FORMAL_COURIER` — the record should end up carrying two independent evidence items, not one.
+- Done when: no client branches on dispatch type when deciding whether a photo is required, and the copy matches.
+- **Accepted cost, recorded deliberately:** a seller dispatching via a courier must now supply a photo of a handoff they did not witness. Until DD-T18 lands, that photo is a pasted URL on web and a text field on mobile, so this makes courier dispatch *harder* to complete in the interim. If that proves unacceptable, the fix is to ship DD-T18 first — not to restore the exemption.
+
+### DD-T30 · Mint the split code when the dispatch form opens [P1 — Contract]
+
+**Closes:** DEC-5 · **Size:** M · **Depends on:** DD-T27
+- **What is wrong today:** `DeliveryService.cs:230` mints the split code inside `SubmitDispatchAsync`. The handoff photo is captured *during* form completion, so a code that only exists on submit cannot appear in the photo — which is why the spec's slip instruction was unsatisfiable.
+- Files: `src/PayGuard.Escrow/Infrastructure/DeliveryService.cs:169-174,222-236`; a new endpoint to obtain/refresh the split when the form opens; both clients' dispatch form.
+- Subtasks:
+  1. Mint the split when the dispatch form opens (server endpoint returns `sellerPin` for the seller, `buyerPin` for the buyer) rather than on submit. `SubmitDispatchAsync` then reuses the existing split instead of generating a new one.
+  2. **Expiry for abandoned forms** — a record left at `DISPATCH_PIN_ISSUED` past the configured window reissues a fresh split on the next form open, under the existing §7 reissue accounting so the per-transaction cap still applies. Without this, every abandoned form leaks a live code.
+  3. Ship the slip instruction in both clients with **identical** wording: *"write the 6 digits shown above on a slip and include it in the photo"*. Replace web's current "transaction reference" copy (`transactions.js:799,1055`) and add the instruction to mobile, which has none.
+  4. **Hard limit — do not ask the seller to write "the code" or "the full code."** The seller can only ever know their own 6 digits. Minting earlier does not change this, and revealing the buyer half to satisfy the instruction would collapse the split-code design.
+- Done when: a seller can see their 6 digits, photograph a slip carrying them, and submit — with the photo and the code minted from the same split.
 
 ---
 

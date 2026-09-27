@@ -8,7 +8,7 @@ Your existing system has: Escrow Orchestrator (transaction state machine), Notif
 
 | Component | Responsibility |
 |---|---|
-| **PIN Split Service** | Generates the 8-digit code, splits it, issues halves to seller/buyer, owns lockout logic |
+| **PIN Split Service** | Generates the 12-digit code, splits it, issues halves to seller/buyer, owns lockout logic |
 | **IVR Gateway Adapter** | Talks to your telephony provider (Africa's Talking, Termii, or similar with Nigerian toll-free/DTMF support), places/receives calls, captures DTMF, enforces call-timing rules |
 | **Call Verification Handler** | Webhook/callback receiver that interprets IVR call outcomes and drives `delivery_record` state transitions |
 
@@ -39,9 +39,9 @@ delivery_record
   rider_or_bus_name
   rider_phone_number            -- the bound number, both calls must match this
   pickup_station_name (nullable)
-  full_code_hash                -- store hashed, never plaintext, 8-digit
-  seller_pin                    -- first 4 digits, shown only to seller
-  buyer_pin                     -- last 4 digits, shown only to buyer
+  full_code_hash                -- store hashed, never plaintext, 12-digit
+  seller_pin                    -- first 6 digits, shown only to seller
+  buyer_pin                     -- last 6 digits, shown only to buyer
   dispatch_attempt_count        -- resets to 0 on reissue
   delivery_attempt_count
   dispatch_call_sid             -- provider's call reference
@@ -50,7 +50,8 @@ delivery_record
   delivery_call_recording_url
   dispatch_confirmed_at
   delivery_confirmed_at
-  handoff_photo_url             -- still mandatory, independent of call outcome
+  handoff_photo_url             -- mandatory for EVERY dispatch type, incl. FORMAL_COURIER;
+                                  -- independent of call outcome
   handoff_photo_taken_at
   locked_reason (nullable)      -- e.g. "brute_force_suspected"
   reissued_from_id (nullable)   -- points to prior locked record, for audit trail
@@ -88,12 +89,14 @@ Reuse `rider_reputation` from the prior design unchanged — it keys off `rider_
 
 **Trigger:** transaction reaches `PAYMENT_CONFIRMED`, seller notified → `delivery_record` created at `AWAITING_DISPATCH`.
 
-**Step 3.1 — Code generation**
-- Seller submits rider name, phone, pickup station (if any), and the mandatory handoff photo — same as before.
-- On submit: PIN Split Service generates an 8-digit code, splits it into `seller_pin` (first 4) and `buyer_pin` (last 4), stores only `full_code_hash`.
+**Step 3.1 — Code generation (minted when the dispatch form opens, not on submit)**
+- The split code is minted **before** the seller completes the dispatch form, so the seller knows their own `seller_pin` while filling it in and can act on the slip instruction below. Minting on submit is not sufficient: the photo is captured *during* form completion, so a code that only comes into existence afterwards cannot appear in it.
+- PIN Split Service generates a 12-digit code, splits it into `seller_pin` (first 6) and `buyer_pin` (last 6), stores only `full_code_hash`.
 - Seller sees `seller_pin` in-app. Buyer is notified and shown `buyer_pin` in-app (not yet needed, but pre-issued so buyer isn't scrambling at delivery time).
 - Status → `DISPATCH_PIN_ISSUED`.
-- UI copy at this point, verbatim-ish: *"Give this 4-digit code to your rider only when you hand them the package in person. Never read it out over a phone call beforehand."*
+- Because the code now predates submission, an abandoned form leaves a minted-but-unused code on the record. Abandoned codes must expire: a record still sitting at `DISPATCH_PIN_ISSUED` and untouched past the configured window reissues a fresh split when the form is next opened, under the same §7 reissue accounting so the per-transaction cap still applies.
+- **Slip instruction — the photo carries the seller's own half.** Tell the seller to write the 6 digits shown in their app on a slip and include it in the photo. Only `seller_pin` can ever appear: the buyer half is shown to the buyer alone, so no client may ask the seller to write "the code" or "the full code". Both clients use identical wording here.
+- UI copy at this point, verbatim-ish: *"Give this 6-digit code to your rider only when you hand them the package in person. Never read it out over a phone call beforehand."*
 
 **Step 3.2 — Seller triggers the call**
 - At the physical point of handoff, seller taps "Confirm Dispatch" in-app.
@@ -102,8 +105,8 @@ Reuse `rider_reputation` from the prior design unchanged — it keys off `rider_
 
 **Step 3.3 — IVR script (outbound, to rider)**
 ```
-[Recorded disclosure, ~2s]: "This call is recorded. Enter the 4-digit code
-given to you by the sender, followed by the hash key."
+  [Recorded disclosure, ~2s]: "This call is recorded. Enter the 6-digit code
+  given to you by the sender, followed by the hash key."
 [DTMF capture window, max 8s]
 ```
 - Rider (who got the PIN verbally from the seller in person) enters it via keypad.
@@ -131,7 +134,7 @@ Target call duration ≤10s is the design goal, but timeout enforcement should a
 [If ANI doesn't match any expected rider number: generic rejection message,
  log as anomaly, do not reveal why]
 [Recorded disclosure, ~2s]: "This call is recorded. Enter the buyer's
-4-digit delivery code."
+  6-digit delivery code."
 [DTMF capture window, max 8s]
 ```
 - Compare against `buyer_pin`.
@@ -140,6 +143,8 @@ Target call duration ≤10s is the design goal, but timeout enforcement should a
 - **No answer scenario doesn't apply here** (rider is the caller) — but **dropped call mid-DTMF** should prompt an immediate "call back within 5 minutes to retry, your entry was not recorded" system SMS to the rider number, rather than silently failing.
 
 **Note the asymmetry deliberately:** dispatch is a system-initiated outbound call (verifying the rider is reachable at the declared number and physically received the seller's PIN); delivery is a rider-initiated inbound call (verifying the call is genuinely coming from that same SIM at the moment of handoff). Don't collapse these into the same call direction — the direction itself is part of the binding proof.
+
+> **Decision DEC-2 (2026-09-26) — this section is the target, the code is the deviation.** The implementation currently places an *outbound* "Rider is Here" call on the delivery leg, and the spec-correct `POST /{id}/initiate-delivery-call` endpoint had no callers. That left the ANI/caller-ID binding in §5.3 not actually in force: an outbound call proves the rider's number is reachable, not that the call came from that SIM at handoff. DEC-2 resolves in favour of this spec — the inbound leg gets wired, and the outbound delivery call and its client entry point are removed rather than left alongside it. Do not read the current code as evidence that outbound is acceptable; it is the bug this decision fixes.
 
 ---
 

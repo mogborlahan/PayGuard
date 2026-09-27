@@ -18,7 +18,7 @@ pickup_station_name (nullable)
 pickup_station_address (nullable)
 formal_courier_name (nullable)
 formal_courier_tracking_code (nullable)
-delivery_pin (6-digit code, generated on dispatch)
+delivery_pin (6-digit code, generated on dispatch)  -- SUPERSEDED, see note after this block
 handoff_photo_url
 handoff_photo_taken_at
 dispatched_at
@@ -26,6 +26,8 @@ confirmed_at (nullable)
 still_waiting_pinged_at (nullable, array/log)
 created_at / updated_at
 ```
+
+> **`delivery_pin` is superseded by the split code.** The single 6-digit `delivery_pin` above is replaced by the 12-digit split code defined in `Dispatch Architecture.txt` §3.1: `full_code_hash` (persisted, never exposed to any client-facing API), `seller_pin` (first 6, seller only) and `buyer_pin` (last 6, buyer only), minted when the dispatch form opens rather than on submit. `DEC-1` aligned the length with the implementation (6+6, not the 4+4 this file previously inherited) and `DEC-5` moved generation ahead of form completion so the seller's half can appear in the handoff photo.
 
 **`return_record`**
 ```
@@ -65,12 +67,13 @@ first_seen_at
 
 **Step 1.1 — Seller dispatch submission**
 - Form fields: dispatch type selector (informal rider / bus park / formal courier), name, phone, pickup station (conditional field, only if bus/park selected), photo upload.
-- Validation: name + phone required always. Phone must pass basic format check. Photo required if `dispatch_type != FORMAL_COURIER` (make mandatory for informal from day one — don't make it optional, per the discussion's fraud-gap concern).
+- Validation: name + phone required always. Phone must pass basic format check. Photo required for **every** dispatch type, `FORMAL_COURIER` included (DEC-4, 2026-09-26). The earlier draft exempted formal courier on the theory that the courier's own tracking is the evidence; that exemption is withdrawn — a courier handoff is still a change of possession, and the photo is the only artifact tying the named courier to this specific transaction at this specific moment. Formal courier additionally requires the tracking code, so the record carries two independent evidence items, not one.
+- Code generation happens **before** the seller completes the form (DEC-5, 2026-09-26), so `seller_pin` is already on screen while the photo is being taken. Generating on submit made the slip instruction unsatisfiable, because the photo is captured before submit completes.
 - On submit:
-  - Generate `delivery_pin` (6-digit, random, unique per transaction).
-  - Store photo with metadata linking to `transaction_id` (embed transaction ref as required visible text in photo — instruct seller UI to show "write this code on a slip and include it in the photo").
+  - Mint the 12-digit split code if the form was opened without one (see `Dispatch Architecture.txt` §3.1 for the generate-on-open and expiry rules). The legacy single `delivery_pin` (6-digit) described in earlier drafts of this step is superseded by the split code.
+  - Store photo with metadata linking to `transaction_id`, and require the seller's own `seller_pin` to be visible in it: instruct the seller UI to show *"write the 6 digits shown above on a slip and include it in the photo"*. Only the seller's half may be named in that instruction — the buyer half is never shown to the seller, so the copy must not say "the code" or "the full code".
   - Set status → `DISPATCH_SUBMITTED`.
-  - Send PIN + dispatch details to buyer via notification.
+  - Send the buyer's half + dispatch details to buyer via notification.
   - Upsert `rider_reputation` row for this phone number (increment `total_deliveries_count`, update `last_used_at`).
 
 **Step 1.2 — Buyer confirmation**
@@ -89,7 +92,7 @@ first_seen_at
 - Above threshold: either require `dispatch_type = FORMAL_COURIER` with tracking code, or trigger a manual "courtesy call" task assigned to support staff (log outcome as a note on `delivery_record`). Reuse your existing fraud-engine trigger (first-time seller + high value) to also route into this path regardless of value.
 
 **Step 1.5 — User acknowledgment**
-- If seller selects informal dispatch type, show a non-blocking acknowledgment modal before allowing submission: informal dispatch disclosure + "clear photo and accurate rider details protect you" messaging. Log acknowledgment (boolean + timestamp) — no need to gate submission on it, just record it.
+- If seller selects informal dispatch type, require an explicit acknowledgment before submission is allowed: informal dispatch disclosure + "clear photo and accurate rider details protect you" messaging. Log acknowledgment (boolean + timestamp). (DEC-3, 2026-09-26 — this step previously specified a *non-blocking* modal that merely recorded the acknowledgment. It is now blocking, matching what all three clients actually ship. The gate is deliberate: this acknowledgment is the seller's confirmation that they read the anti-phishing warning, and an unacknowledged warning is not evidence of anything. See `Dispatch Architecture.txt` §5.4, which requires the warning-displayed flag to be logged as audit evidence.)
 
 ---
 
