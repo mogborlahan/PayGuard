@@ -52,16 +52,49 @@ const state = {
     devices: [],
     paymentImages: [],
     lastValidationErrors: null, // populated by api() on 400 validation failures
-    showMockActions: false, // toggle for mock action buttons
+    // Server-advertised mock capability. Fail-closed default: false until the server
+    // says otherwise. Every mock surface in this client is gated on it.
+    mockEnabled: false,
+    showMockActions: false, // toggle for mock action buttons (requires mockEnabled)
 };
+
+// ── Mock capability ────────────────────────────────────────────────
+// Whether this environment serves mock endpoints, per the server's
+// GET /api/v1/mockcapability/status. Fetched WITHOUT the api() helper on purpose:
+// it must work before login and before a token exists, and it must never trigger
+// the auth-refresh/redirect path on failure.
+//
+// Fail-closed — a network error, a non-OK status, a malformed body or a missing
+// field all leave mockEnabled false. The server's [MockOnly] filter is the real
+// security control; this is the UI half, and the safe direction for the UI half to
+// fail is "hide everything".
+async function fetchMockCapability() {
+    try {
+        const res = await fetch('/api/v1/mockcapability/status', {
+            headers: { 'Accept': 'application/json' },
+            cache: 'no-store'
+        });
+        if (!res.ok) return false;
+        const body = await res.json();
+        return body?.enabled === true;
+    } catch {
+        return false;
+    }
+}
 
 const API = '/api/v1';
 let toastContainer;
 
 //  Init 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
     toastContainer = Object.assign(document.createElement('div'), { className: 'toast-container' });
     document.body.appendChild(toastContainer);
+
+    // Resolve mock capability BEFORE the first render, so the sidebar never paints a
+    // "Testing" section that is about to be removed — and never briefly shows mock
+    // controls to a user who should not see them.
+    state.mockEnabled = await fetchMockCapability();
+    if (!state.mockEnabled) state.showMockActions = false;
 
     const token = sessionStorage.getItem('pg_test_token');
     const refresh = sessionStorage.getItem('pg_test_refresh');
@@ -457,9 +490,9 @@ function renderSidebar() {
             { id: 'kyc', icon: 'kyc', label: 'KYC Verification' },
             { id: 'disputes', icon: 'disputes', label: 'Disputes' },
         ]},
-        { label: 'Testing', items: isBuyer ? [] : [
+        { label: 'Testing', items: (!isBuyer && state.mockEnabled) ? [
             { id: 'mock-flow', icon: 'eye', label: 'Mock Flow' },
-        ]},
+        ] : []},
         { label: 'Alerts', items: [
             { id: 'notifications', icon: 'notifications', label: 'Notifications' },
         ]},
@@ -523,8 +556,30 @@ function refreshView() {
         case 'disputes': loadDisputes(); break;
         case 'notifications': loadNotifications(); break;
         case 'profile': loadProfilePage(); break;
-        case 'mock-flow': loadMockFlow(); break;
+        case 'mock-flow':
+            // Defence in depth: the sidebar no longer links here when mock is off, but
+            // switchView('mock-flow') is reachable from the console and any stale view
+            // state. Show an explanation rather than a page of 404-ing controls.
+            if (!state.mockEnabled) { renderMockUnavailable(); break; }
+            loadMockFlow();
+            break;
     }
+}
+
+// Deep-link / stale-state landing for the mock wizard in an environment that does not
+// serve mock endpoints.
+function renderMockUnavailable() {
+    const main = $('mainContent');
+    if (!main) return;
+    main.innerHTML =
+    '<div class="section-header"><h2>Mock Flow</h2></div>'+
+    '<div class="card"><div class="card-body">'+
+    '<p style="color:var(--text-muted);margin-bottom:8px">'+
+    'The mock flow is <strong>unavailable in this environment</strong>. It is only served in '+
+    'Development and Staging, or where <code>Mock:Enabled=true</code> is explicitly configured.</p>'+
+    '<p style="color:var(--text-muted);font-size:13px;margin:0">'+
+    'No test data was created and no action was taken.</p>'+
+    '</div></div>';
 }
 
 //  Role Switch 

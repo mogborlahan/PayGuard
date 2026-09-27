@@ -5,8 +5,24 @@
     */
 
 // ── Mock Mode State ────────────────────────────────────────────────
+// Every entry point in this file is behind the server-advertised capability flag.
+// The flag is fetched once at boot into state.mockEnabled and defaults to false, so
+// "mock is off" is the state that survives a failed or unanswered capability check.
+function mockSurfacesAvailable() {
+    return state.mockEnabled === true;
+}
+
+// Guard used by the wizard, the quick-flow runner and the toggle. Returns true when
+// the caller may proceed; otherwise it has already told the user why not.
+function requireMockSurfaces(what) {
+    if (mockSurfacesAvailable()) return true;
+    toast('Mock ' + what + ' is unavailable in this environment', 'warning');
+    return false;
+}
+
 // Toggle mock action visibility on transaction rows
 function toggleMockActions() {
+    if (!requireMockSurfaces('actions')) return;
     state.showMockActions = !state.showMockActions;
     if (state.showMockActions) {
         toast('Mock actions visible on transaction rows', 'info');
@@ -20,6 +36,7 @@ function toggleMockActions() {
 // ── Mock Flow Wizard Entry Point ──────────────────────────────────
 
 function showMockFlowWizard() {
+    if (!requireMockSurfaces('flow')) return;
     closeModal();
     openModal(720,
         '<h3> Mock Flow Wizard</h3>'+
@@ -414,6 +431,7 @@ function showFlowSummary() {
 // ── Quick Mock Flow (one-click complete flow) ──────────────────────
 
 async function runQuickMockFlow(includeDispute) {
+    if (!requireMockSurfaces('flow')) return;
     var confirmMsg = includeDispute
         ? 'Run complete mock flow with dispute?\n\nThis will:\n1. Create escrow\n2. Fund\n3. Dispatch\n4. Open dispute\n5. Resolve dispute\n6. Return item\n7. Refund\n\nAll with auto-generated mock data.'
         : 'Run complete mock flow?\n\nThis will:\n1. Create escrow\n2. Fund\n3. Dispatch\n4. Confirm delivery\n5. Release funds\n\nAll with auto-generated mock data.';
@@ -464,6 +482,9 @@ async function runQuickMockFlow(includeDispute) {
 // ── Page Entry Point (called by app.js refreshView) ──────────────
 
 function loadMockFlow() {
+    // Reached from refreshView, which already checks the flag — this is the second
+    // check so a direct call from the console renders the explanation, not the wizard.
+    if (!mockSurfacesAvailable()) { renderMockUnavailable(); return; }
     renderLoading();
     const main = $('mainContent');
     if (!main) return;

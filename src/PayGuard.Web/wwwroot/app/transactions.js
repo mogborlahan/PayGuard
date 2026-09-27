@@ -55,8 +55,11 @@ async function loadTransactions() {
                 var parsed = parseDescription(t.description);
                 var completedDate = (t.status === 'Released' || t.status === 'Completed') ? (t.releasedAt || t.updatedAt || '') : '';
 
-                // Check if mock actions are visible
-                var showMock = state.showMockActions;
+                // Check if mock actions are visible. Both conditions are required: the
+                // user-facing toggle AND the server-advertised capability. The toggle alone
+                // used to arm M-Fund/M-Dispatch/M-Confirm/M-Release on real rows, which in
+                // production are buttons that 404.
+                var showMock = state.mockEnabled === true && state.showMockActions === true;
 
                 // Terminal rows (cancelled/refunded) carry NO action buttons — the
                 // decision + HTML are built by the pure, unit-tested
@@ -1117,6 +1120,24 @@ async function disputeReturnCondition(id) {
 
 // ── Mock Action Helpers (single-click mock steps) ──────────────────
 
+// Wraps each mock helper so it refuses to run unless the server advertised mock
+// capability. Returns a same-named function that no-ops (with a warning) when the
+// capability is absent, rather than calling through to a 404 — and, more importantly,
+// rather than being one refactor away from reaching a live endpoint.
+function guardMockActions(helpers) {
+    const guarded = {};
+    for (const [name, fn] of Object.entries(helpers)) {
+        guarded[name] = async function (...args) {
+            if (state.mockEnabled !== true) {
+                toast('Mock ' + name + ' is unavailable in this environment', 'warning');
+                return null;
+            }
+            return fn.apply(this, args);
+        };
+    }
+    return guarded;
+}
+
 async function mockFundStep(id) {
     toast('Mock: Funding escrow...', 'info');
     const res = await apiPost('/mock/'+id+'/fund');
@@ -1188,7 +1209,14 @@ Object.assign(window, {
     showReturnDispatchForm, submitReturnDispatch,
     showConfirmReturnPinForm, confirmReturnByPin,
     disputeReturnCondition,
-    // Mock action helpers
-    mockFundStep, mockDispatchStep, mockConfirmDeliveryStep, mockReleaseStep,
-    mockDisputeStep, mockResolveStep, mockReturnStep, mockRefundStep,
+    // Mock action helpers. Exported through a capability guard rather than bound
+    // directly: these eight functions move real money and real escrow state
+    // (M-Dispatch skips the dispatch form, M-Confirm skips IVR verification), and they
+    // are reachable from the console via window even when the row buttons that call
+    // them are correctly hidden. Guarding the single export point means a new helper
+    // cannot be added to this list by accident and ship unguarded.
+    ...guardMockActions({
+        mockFundStep, mockDispatchStep, mockConfirmDeliveryStep, mockReleaseStep,
+        mockDisputeStep, mockResolveStep, mockReturnStep, mockRefundStep,
+    }),
 });
