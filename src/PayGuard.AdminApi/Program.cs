@@ -1214,7 +1214,30 @@ if (!app.Environment.IsDevelopment() && !app.Environment.IsStaging()
     && string.Equals(builder.Configuration["Mock:Enabled"], "true", StringComparison.OrdinalIgnoreCase))
     Log.Warning("Mock endpoints (/api/v1/admin/mock) are ENABLED outside Development/Staging (Mock:Enabled=true). Ensure this is intended.");
 app.MapHub<AdminHub>("/hubs/admin");
-app.MapHealthChecks("/api/health/ready");
+// Per-dependency detail (name, status, description, duration, error) — same contract as the
+// Web host, so an operator can see WHICH dependency failed instead of a bare 503.
+app.MapHealthChecks("/api/health/ready", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions
+{
+    ResponseWriter = async (context, report) =>
+    {
+        context.Response.ContentType = "application/json";
+        var payload = new
+        {
+            status = report.Status.ToString(),
+            totalDurationMs = report.TotalDuration.TotalMilliseconds,
+            entries = report.Entries.OrderBy(e => e.Key).ToDictionary(
+                e => e.Key,
+                e => new
+                {
+                    status = e.Value.Status.ToString(),
+                    description = e.Value.Description,
+                    durationMs = e.Value.Duration.TotalMilliseconds,
+                    error = e.Value.Exception?.Message
+                })
+        };
+        await context.Response.WriteAsJsonAsync(payload);
+    }
+});
 
 // Same JSON-404 rule as the Web host: an unknown /api/** path must never be answered with the
 // SPA shell, which a client reads as a real (200, cacheable, HTML) response.

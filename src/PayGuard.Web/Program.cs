@@ -908,7 +908,31 @@ if (!app.Environment.IsDevelopment() && !app.Environment.IsStaging()
 app.MapHub<TransactionHub>("/hubs/transaction");
 app.MapHub<NotificationHub>("/hubs/notification");
 app.MapHub<DisputeChatHub>("/hubs/dispute-chat");
-app.MapHealthChecks("/api/health/ready");
+app.MapHealthChecks("/api/health/ready", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions
+{
+    // Per-dependency detail (name, status, description, duration, exception data) so an
+    // operator — or a compose healthcheck log — can see WHICH dependency failed instead of
+    // a bare 503. Status codes stay 200/503 by overall status.
+    ResponseWriter = async (context, report) =>
+    {
+        context.Response.ContentType = "application/json";
+        var payload = new
+        {
+            status = report.Status.ToString(),
+            totalDurationMs = report.TotalDuration.TotalMilliseconds,
+            entries = report.Entries.OrderBy(e => e.Key).ToDictionary(
+                e => e.Key,
+                e => new
+                {
+                    status = e.Value.Status.ToString(),
+                    description = e.Value.Description,
+                    durationMs = e.Value.Duration.TotalMilliseconds,
+                    error = e.Value.Exception?.Message
+                })
+        };
+        await context.Response.WriteAsJsonAsync(payload);
+    }
+});
 
 // Client-side routes get the SPA shell, but unknown /api/** paths must answer a JSON 404.
 // The shell is a cacheable 200 with an HTML body, which an API client cannot distinguish
