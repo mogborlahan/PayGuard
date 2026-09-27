@@ -124,6 +124,49 @@ async function renderCard({deliveryStatus, viewer = 'seller', mockEnabled = fals
   return {html: captured.html, posted, context};
 }
 
+/**
+ * Executes the inline <script> the card embeds, and reports what it called.
+ *
+ * Asserting the script's *text* is not enough: it is built by string concatenation,
+ * so a dropped `+` or a stray quote would emit syntactically invalid JavaScript that
+ * still contains every substring the other tests look for. The browser would throw on
+ * it and the dispatch call would simply never happen. Running it is what closes that
+ * hole — and it needs no DOM beyond a `getElementById` that returns a fake element.
+ */
+async function runInlineScript(html) {
+  const match = html.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(match, 'the card must embed an auto-trigger script');
+  const code = match[1];
+
+  const calls = {posted: [], watched: [], elements: []};
+  const element = id => ({id, style: {display: ''}, focus() { calls.elements.push(id + '.focus'); }});
+  const elements = new Map();
+
+  const scriptSandbox = {
+    console,
+    JSON,
+    setTimeout: fn => { pending.push(fn); return 0; },
+    document: {
+      getElementById(id) {
+        if (!elements.has(id)) elements.set(id, element(id));
+        return elements.get(id);
+      },
+    },
+    apiPost: async (url, body) => { calls.posted.push({url, body}); return {ok: true}; },
+    startDispatchStatusWatch: id => { calls.watched.push(id); },
+  };
+  scriptSandbox.startDispatchStatusWatch.__watched = calls.watched;
+
+  const pending = [];
+  const context = vm.createContext(scriptSandbox);
+
+  // Throws on invalid JavaScript, which is the assertion that matters.
+  vm.runInContext('(function(){' + code + '})()', context, {filename: 'dispatchCard.inline.js'});
+  for (const fn of pending.splice(0)) await fn();
+
+  return {calls, code};
+}
+
 test('waiting seller sees the IVR-waiting card and no code box in production', async () => {
   const {html} = await renderCard({deliveryStatus: 'DispatchPinIssued', mockEnabled: false});
 
@@ -193,6 +236,42 @@ test('the mock DTMF route is reachable from exactly one guarded function', () =>
   assert.match(guard, /state\.mockEnabled !== true/, 'the mock path fails closed on the capability flag');
   assert.doesNotMatch(guard.slice(0, guard.indexOf('state.mockEnabled')), /apiPost/,
     'the capability check must come before any request');
+});
+
+test('the emitted auto-trigger script is valid JavaScript and does what it claims', async () => {
+  const {html} = await renderCard({deliveryStatus: 'DispatchPinIssued', mockEnabled: false});
+
+  // runInlineScript throws on a syntax error, which is the point: the script is
+  // assembled by string concatenation inside the card.
+  const {calls} = await runInlineScript(html);
+
+  assert.deepEqual(
+    calls.posted.map(c => c.url),
+    ['/delivery/txn-1/trigger-dispatch-call'],
+    'exactly one dispatch call, to the transaction being viewed',
+  );
+  assert.deepEqual(calls.watched, ['txn-1'],
+    'the watcher starts with the transaction id, so it watches the right record');
+  assert.deepEqual(calls.elements, [],
+    'production must not reach for the code input that was never rendered');
+});
+
+test('the auto-trigger focuses the code box when, and only when, it was rendered', async () => {
+  const mocked = await runInlineScript(
+    (await renderCard({deliveryStatus: 'DispatchPinIssued', mockEnabled: true})).html);
+  assert.deepEqual(mocked.calls.elements, ['dispatchCodeInput.focus']);
+
+  const production = await runInlineScript(
+    (await renderCard({deliveryStatus: 'DispatchPinIssued', mockEnabled: false})).html);
+  assert.deepEqual(production.calls.elements, []);
+});
+
+test('a verified dispatch runs no auto-trigger side effects at all', async () => {
+  const {html} = await renderCard({deliveryStatus: 'DispatchConfirmed', mockEnabled: true});
+  const {calls} = await runInlineScript(html);
+
+  assert.deepEqual(calls.posted, [], 'never re-dial a rider whose code already verified');
+  assert.deepEqual(calls.watched, [], 'the seller is no longer waiting on a call');
 });
 
 test('closing the modal stops the status watcher', () => {
