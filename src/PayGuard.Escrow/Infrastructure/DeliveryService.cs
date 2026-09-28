@@ -273,7 +273,7 @@ public class DeliveryService
                 "Dispatch submitted for transaction {Ref} ({TxnId}) — type={Type}, rider={Rider}, IVR codes generated",
                 transaction.Reference, transaction.Id, command.DispatchType, command.RiderOrBusPhone);
 
-            return Result.Success(await MapDetailAsync(record));
+            return Result.Success(await MapDetailAsync(record, PinScope.Seller));
         }
         catch (ArgumentException ex)
         {
@@ -373,83 +373,19 @@ public class DeliveryService
     // ── Delivery IVR Call Leg ────────────────────────────────────────
 
     /// <summary>
-    /// Initiates the delivery IVR leg. For the mock/in-app flow, this records an inbound
-    /// call from the rider. In production, this would be triggered by an inbound webhook
-    /// when the rider dials the toll-free number.
+    /// Buyer taps "Rider is Here". Arms the leg so the rider can dial the handoff number.
     /// </summary>
-    public virtual async Task<Result<DeliveryIvrInitResult>> InitiateDeliveryCallAsync(TriggerDeliveryCallCommand command)
+    /// <remarks>
+    /// Places **no** call. Under DEC-6 the delivery leg is inbound (rider → system) precisely so
+    /// that the ANI can be bound to <see cref="Domain.DeliveryRecord.RiderOrBusPhone"/> as proof the
+    /// rider's own SIM is present at handoff. An outbound call proves only that the number is
+    /// reachable — and, worse, it announces the buyer's half to whoever answers the rider's phone.
+    ///
+    /// The returned <see cref="DeliveryIvrInitResult"/> carries an empty <c>CallSid</c>: no call has
+    /// happened yet, and fabricating one here is what previously let an unbound arrival look bound.
+    /// </remarks>
+    public virtual async Task<Result<DeliveryIvrInitResult>> ArmInboundDeliveryCallAsync(ArmInboundDeliveryCallCommand command)
     {
-        var (allowed, reason) = await _rateLimiter.CanPlaceCallAsync();
-        if (!allowed)
-            return Result.Failure<DeliveryIvrInitResult>(reason ?? "IVR calls are temporarily paused.");
-
-        var transaction = await _repository.GetByIdAsync(command.TransactionId);
-        if (transaction is null)
-            return Result.Failure<DeliveryIvrInitResult>("Transaction not found.");
-
-        if (transaction.BuyerId != command.BuyerId)
-            return Result.Failure<DeliveryIvrInitResult>("Only the buyer can initiate delivery verification.");
-
-        var record = await _repository.GetDeliveryByTransactionAsync(command.TransactionId);
-        if (record is null)
-            return Result.Failure<DeliveryIvrInitResult>("No delivery record found.");
-
-        if (record.Status != DeliveryStatus.InTransit)
-            return Result.Failure<DeliveryIvrInitResult>(
-                $"Cannot initiate delivery call: delivery is in {record.Status} status.");
-
-        if (string.IsNullOrEmpty(record.BuyerPin))
-            return Result.Failure<DeliveryIvrInitResult>("Buyer PIN not generated. Please contact support.");
-
-        try
-        {
-            // For mock flow: create a simulated inbound call
-            var callSid = MockIvrGateway.CreateInboundCall(record.RiderOrBusPhone, "+2348000000000");
-            MockIvrGateway.SetExpectedPin(callSid, record.BuyerPin);
-
-            record.RecordDeliveryCallInitiated(callSid);
-            await _repository.UpdateDeliveryRecordAsync(record);
-
-            var callLog = new IvrCallLog(
-                record.Id, IvrCallLeg.Delivery, IvrCallDirection.Inbound,
-                record.RiderOrBusPhone, "+2348000000000",
-                IvrCallResult.NoAnswer, callSid,
-                disclosurePlayed: true);
-
-            await _repository.AddIvrCallLogAsync(callLog);
-
-            // Log telephony cost (estimated, 0 duration until webhook arrives)
-            await LogTelephonyCostAsync(
-                record.Id, callSid, IvrCallLeg.Delivery, callDurationMs: 0);
-
-            await _rateLimiter.RecordCallAsync();
-
-            _logger.LogInformation(
-                "Delivery IVR call initiated for transaction {TxnId}: CallSid={CallSid}",
-                command.TransactionId, callSid);
-
-            return Result.Success(new DeliveryIvrInitResult(callSid, record.RiderOrBusPhone));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to initiate delivery IVR call for transaction {TxnId}", command.TransactionId);
-            return Result.Failure<DeliveryIvrInitResult>("Failed to initiate delivery verification. Please try again.");
-        }
-    }
-
-    /// <summary>
-    /// Buyer acknowledges the rider has arrived ("Rider arrived").
-    /// Places an OUTBOUND call to the rider announcing the buyer's last-6 delivery code;
-    /// the rider reads that code to the buyer in person, and the buyer then enters it in
-    /// the app (confirm-delivery) to confirm the handoff. Moves the delivery to
-    /// <see cref="DeliveryStatus.RiderArrived"/>.
-    /// </summary>
-    public virtual async Task<Result<DeliveryIvrInitResult>> RiderIsHereAsync(RiderIsHereCommand command)
-    {
-        var (allowed, reason) = await _rateLimiter.CanPlaceCallAsync();
-        if (!allowed)
-            return Result.Failure<DeliveryIvrInitResult>(reason ?? "IVR calls are temporarily paused.");
-
         var transaction = await _repository.GetByIdAsync(command.TransactionId);
         if (transaction is null)
             return Result.Failure<DeliveryIvrInitResult>("Transaction not found.");
@@ -461,159 +397,185 @@ public class DeliveryService
         if (record is null)
             return Result.Failure<DeliveryIvrInitResult>("No delivery record found. Submit dispatch first.");
 
-        if (record.Status != DeliveryStatus.InTransit)
-            return Result.Failure<DeliveryIvrInitResult>(
-                $"Cannot acknowledge rider arrival: delivery is in {record.Status} status. The rider must be in transit.");
-
-        if (string.IsNullOrEmpty(record.BuyerPin))
-            return Result.Failure<DeliveryIvrInitResult>("Buyer delivery code not generated. Please contact support.");
-
         try
         {
-            // Outbound call to the rider that announces the buyer's delivery code.
-            var callbackUrl = _ivrWebhookUrl;
-            var callResult = await _ivrGateway.PlaceOutboundCallAsync(
-                record.RiderOrBusPhone,
-                fromDisplayNumber: "+2348000000000",
-                dtmfTimeoutSeconds: DtmfTimeoutSeconds,
-                callbackUrl: callbackUrl,
-                announcedPin: record.BuyerPin);
-
-            // Store expected PIN for the mock gateway so mock DTMF entry for the delivery
-            // leg still verifies against the announced code in development.
-            if (_ivrGateway is MockIvrGateway mockGateway)
-            {
-                MockIvrGateway.SetExpectedPin(callResult.CallSid, record.BuyerPin);
-            }
-
-            record.RecordRiderArrival(callResult.CallSid);
+            record.ArmInboundDeliveryCall();
             await _repository.UpdateDeliveryRecordAsync(record);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Result.Failure<DeliveryIvrInitResult>(ex.Message);
+        }
 
-            var callLog = new IvrCallLog(
-                record.Id, IvrCallLeg.Delivery, IvrCallDirection.Outbound,
-                "+2348000000000", record.RiderOrBusPhone,
-                IvrCallResult.NoAnswer, callResult.CallSid,
-                disclosurePlayed: true);
-            await _repository.AddIvrCallLogAsync(callLog);
+        _logger.LogInformation(
+            "Delivery leg armed for transaction {TxnId}; awaiting an inbound call from the rider",
+            command.TransactionId);
 
-            await LogTelephonyCostAsync(
-                record.Id, callResult.CallSid, IvrCallLeg.Delivery, callDurationMs: 0);
-
-            await _rateLimiter.RecordCallAsync();
-
-            _logger.LogInformation(
-                "Rider-arrival call placed to rider {Phone} for transaction {TxnId}: CallSid={CallSid} (buyer code announced)",
-                record.RiderOrBusPhone, command.TransactionId, callResult.CallSid);
-
-            // Notify buyer the rider has been called with their code
-            try
-            {
-                await _notificationService.SendAsync(new SendNotificationCommand(
-                    transaction.BuyerId, "delivery.rider_arrived", "in-app", transaction.BuyerId.ToString(),
-                    "Rider is Here — Confirm Delivery",
-                    $"The rider for transaction {transaction.Reference} has arrived. We called them with your " +
-                    $"delivery code. When the rider reads it to you, enter it in the app to confirm delivery."));
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Failed to send rider-arrival notification to buyer {BuyerId}", transaction.BuyerId);
-            }
-
-            return Result.Success(new DeliveryIvrInitResult(callResult.CallSid, record.RiderOrBusPhone));
+        // Tells the buyer the handoff is armed, and that the next step is the rider's to take.
+        // Deliberately does not contain the code: the buyer already has it, and the rider is the
+        // one who needs the call to hear it announced.
+        try
+        {
+            await _notificationService.SendAsync(new SendNotificationCommand(
+                transaction.BuyerId, "delivery.rider_call_armed", "in-app", transaction.BuyerId.ToString(),
+                "Rider Handoff — Give Them the Number",
+                $"For transaction {transaction.Reference}: give the rider the handoff number shown in " +
+                "the app and ask them to call it from their own phone. The call confirms it is them, " +
+                "and it reads out your delivery code. When you have the code, enter it in the app."));
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to place rider-arrival call for transaction {TxnId}", command.TransactionId);
-            return Result.Failure<DeliveryIvrInitResult>("Failed to call the rider. Please try again.");
+            _logger.LogWarning(ex, "Failed to send delivery-armed notification to buyer {BuyerId}", transaction.BuyerId);
         }
+
+        return Result.Success(new DeliveryIvrInitResult(
+            CallSid: string.Empty,
+            RiderPhone: record.RiderOrBusPhone));
     }
 
     /// <summary>
-    /// Re-places the outbound rider-arrival call announcing the buyer's delivery code when the
-    /// rider missed the first call or the buyer didn't hear the code ("Re-send rider code").
-    /// The delivery stays in <see cref="DeliveryStatus.RiderArrived"/> — this is a soft re-call of
-    /// the SAME buyer code, NOT a reissue (which generates a new code for locked deliveries).
+    /// Resolves a rider-initiated inbound call against the armed deliveries by ANI, and — on a
+    /// match — records the handoff and announces the buyer's code.
     /// </summary>
-    public virtual async Task<Result<DeliveryIvrInitResult>> ReAnnounceRiderCodeAsync(ReAnnounceRiderCodeCommand command)
+    /// <remarks>
+    /// This is the whole of the §5.3 caller-ID binding, so the failure behaviour matters as much as
+    /// the success path. A number that matches nothing, a number with no armed delivery, and a
+    /// callback with no number at all all return the identical generic rejection: a caller must not
+    /// be able to tell them apart, or the rejection itself becomes an oracle for whether a delivery
+    /// exists and whose number it is bound to. The three are separated in the logs, not in the
+    /// response.
+    /// <para>
+    /// Numbers are compared digit-for-digit after stripping formatting. The national/international
+    /// split is deliberately not reconciled — see <c>NormalizeCallerNumber</c> in
+    /// <c>PayGuard.Web.Infrastructure.IvrWebhookParser</c> for why guessing a country code here
+    /// would be how the binding starts accepting the wrong SIM.
+    /// </para>
+    /// </remarks>
+    public virtual async Task<InboundRiderCallResult> HandleInboundRiderCallAsync(HandleInboundRiderCallCommand command)
     {
-        var (allowed, reason) = await _rateLimiter.CanPlaceCallAsync();
-        if (!allowed)
-            return Result.Failure<DeliveryIvrInitResult>(reason ?? "IVR calls are temporarily paused.");
+        if (string.IsNullOrWhiteSpace(command.CallSid))
+            return InboundRiderCallResult.Rejected();
 
-        var transaction = await _repository.GetByIdAsync(command.TransactionId);
-        if (transaction is null)
-            return Result.Failure<DeliveryIvrInitResult>("Transaction not found.");
+        var incoming = NormalizePhone(command.CallerNumber);
+        if (incoming is null)
+        {
+            _logger.LogWarning(
+                "Inbound handoff call {CallSid} carried no caller number; rejected. A callback without " +
+                "an ANI cannot satisfy the rider binding and must not be treated as a match.",
+                command.CallSid);
+            return InboundRiderCallResult.Rejected();
+        }
 
-        if (transaction.BuyerId != command.BuyerId)
-            return Result.Failure<DeliveryIvrInitResult>("Only the buyer can re-request the rider call.");
+        var armed = await _repository.GetDeliveriesAwaitingInboundCallAsync();
 
-        var record = await _repository.GetDeliveryByTransactionAsync(command.TransactionId);
-        if (record is null)
-            return Result.Failure<DeliveryIvrInitResult>("No delivery record found. Submit dispatch first.");
+        DeliveryRecord? matched = null;
+        foreach (var candidate in armed)
+        {
+            var expected = NormalizePhone(candidate.RiderOrBusPhone);
+            if (expected is not null && string.Equals(expected, incoming, StringComparison.Ordinal))
+            {
+                matched = candidate;
+                break;
+            }
+        }
 
-        if (record.Status != DeliveryStatus.RiderArrived)
-            return Result.Failure<DeliveryIvrInitResult>(
-                $"Cannot re-announce the delivery code: delivery is in {record.Status} status. The rider must have arrived first.");
+        // No armed delivery matched. Before rejecting, consider deliveries that have already
+        // completed: a rider who did not catch the code on the first call can dial again and hear
+        // it repeated. This is what the removed buyer-triggered re-announce used to do, except the
+        // rider now initiates it themselves and the same ANI check still applies — so only the
+        // declared rider's own SIM can trigger it.
+        if (matched is null)
+        {
+            var arrived = await _repository.GetRiderArrivedDeliveriesAsync();
+            foreach (var candidate in arrived)
+            {
+                var expected = NormalizePhone(candidate.RiderOrBusPhone);
+                if (expected is not null && string.Equals(expected, incoming, StringComparison.Ordinal))
+                {
+                    _logger.LogInformation(
+                        "Rider redialled the handoff number for delivery {DeliveryId} (call {CallSid}); " +
+                        "re-announcing the buyer's code without changing state",
+                        candidate.Id, command.CallSid);
 
-        if (string.IsNullOrEmpty(record.BuyerPin))
-            return Result.Failure<DeliveryIvrInitResult>("Buyer delivery code not generated. Please contact support.");
+                    await _repository.AddIvrCallLogAsync(new IvrCallLog(
+                        candidate.Id, IvrCallLeg.Delivery, IvrCallDirection.Inbound,
+                        candidate.RiderOrBusPhone, candidate.RiderOrBusPhone,
+                        IvrCallResult.NoAnswer, command.CallSid,
+                        disclosurePlayed: true));
+
+                    return InboundRiderCallResult.BoundTo(
+                        candidate.Id, command.CallSid, candidate.BuyerPin ?? string.Empty);
+                }
+            }
+        }
+
+        if (matched is null)
+        {
+            // Logged at Warning, not Information: this is the signal §4.1 calls an anomaly, and it
+            // is the one worth alerting on — someone called the handoff number with a number we do
+            // not have on an armed delivery.
+            _logger.LogWarning(
+                "ANI mismatch on inbound handoff call {CallSid}: the calling number matches no armed " +
+                "delivery. {ArmedCount} delivery/deliveries were awaiting a call. Rejected without " +
+                "revealing whether a delivery exists.",
+                command.CallSid, armed.Count);
+            return InboundRiderCallResult.Rejected();
+        }
 
         try
         {
-            // Re-place the outbound call announcing the buyer's delivery code to the rider.
-            var callbackUrl = _ivrWebhookUrl;
-            var callResult = await _ivrGateway.PlaceOutboundCallAsync(
-                record.RiderOrBusPhone,
-                fromDisplayNumber: "+2348000000000",
-                dtmfTimeoutSeconds: DtmfTimeoutSeconds,
-                callbackUrl: callbackUrl,
-                announcedPin: record.BuyerPin);
-
-            if (_ivrGateway is MockIvrGateway mockGateway)
-            {
-                MockIvrGateway.SetExpectedPin(callResult.CallSid, record.BuyerPin);
-            }
-
-            record.RecordRiderCodeReAnnouncement(callResult.CallSid);
-            await _repository.UpdateDeliveryRecordAsync(record);
-
-            var callLog = new IvrCallLog(
-                record.Id, IvrCallLeg.Delivery, IvrCallDirection.Outbound,
-                "+2348000000000", record.RiderOrBusPhone,
-                IvrCallResult.NoAnswer, callResult.CallSid,
-                disclosurePlayed: true);
-            await _repository.AddIvrCallLogAsync(callLog);
-
-            await LogTelephonyCostAsync(
-                record.Id, callResult.CallSid, IvrCallLeg.Delivery, callDurationMs: 0);
-
-            await _rateLimiter.RecordCallAsync();
-
-            _logger.LogInformation(
-                "Rider code re-announced to rider {Phone} for transaction {TxnId}: CallSid={CallSid}",
-                record.RiderOrBusPhone, command.TransactionId, callResult.CallSid);
-
-            try
-            {
-                await _notificationService.SendAsync(new SendNotificationCommand(
-                    transaction.BuyerId, "delivery.rider_code_reannounced", "in-app", transaction.BuyerId.ToString(),
-                    "Delivery Code Re-Sent to Rider",
-                    $"We called the rider again for transaction {transaction.Reference}. When the rider reads " +
-                    $"the delivery code to you, enter it in the app to confirm delivery."));
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Failed to send re-announce notification to buyer {BuyerId}", transaction.BuyerId);
-            }
-
-            return Result.Success(new DeliveryIvrInitResult(callResult.CallSid, record.RiderOrBusPhone));
+            matched.RecordRiderArrival(command.CallSid);
         }
-        catch (Exception ex)
+        catch (InvalidOperationException ex)
         {
-            _logger.LogError(ex, "Failed to re-announce rider code for transaction {TxnId}", command.TransactionId);
-            return Result.Failure<DeliveryIvrInitResult>("Failed to re-call the rider. Please try again.");
+            // Lost a race: another inbound call for the same delivery already completed the arrival.
+            // Reject rather than double-announce — the buyer must not receive the code twice for one
+            // handoff, and the second caller's number matched a delivery that is no longer armed.
+            _logger.LogWarning(
+                "Inbound handoff call {CallSid} matched delivery {DeliveryId} but could not be recorded: {Reason}",
+                command.CallSid, matched.Id, ex.Message);
+            return InboundRiderCallResult.Rejected();
         }
+
+        await _repository.UpdateDeliveryRecordAsync(matched);
+
+        // An append-only evidence row. Inbound is the fact being asserted, and it is what makes the
+        // later dispute answerable ("the handoff was confirmed by a call from the declared number")
+        // rather than merely asserted.
+        await _repository.AddIvrCallLogAsync(new IvrCallLog(
+            matched.Id, IvrCallLeg.Delivery, IvrCallDirection.Inbound,
+            matched.RiderOrBusPhone, matched.RiderOrBusPhone,
+            IvrCallResult.NoAnswer, command.CallSid,
+            disclosurePlayed: true));
+
+        _logger.LogInformation(
+            "Inbound handoff call {CallSid} bound to delivery {DeliveryId} for transaction {TxnId} " +
+            "(ANI matched rider_phone_number); buyer's code announced.",
+            command.CallSid, matched.Id, matched.TransactionId);
+
+        return InboundRiderCallResult.BoundTo(matched.Id, command.CallSid, matched.BuyerPin ?? string.Empty);
     }
+
+    /// <summary>
+    /// Strips formatting from a phone number for the ANI comparison, returning null when there are
+    /// no digits to compare.
+    /// </summary>
+    /// <remarks>
+    /// Deliberately does not reconcile a national number with its international form. A caller
+    /// reporting "0801…" and a seller having typed "+234801…" are compared unequal, which rejects a
+    /// legitimate rider. That is the correct failure direction — the buyer re-arms and the seller
+    /// corrects the stored number — and the wrong one would be silently binding a call to a
+    /// different SIM by guessing a country code.
+    /// </remarks>
+    private static string? NormalizePhone(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
+
+        var digits = new string(raw.Where(char.IsDigit).ToArray());
+        return digits.Length == 0 ? null : digits;
+    }
+
 
     /// <summary>
     /// Processes DTMF digits entered during an IVR call and updates the delivery record.
@@ -824,7 +786,7 @@ public class DeliveryService
             _logger.LogWarning(ex, "Failed to send in-transit notification to buyer");
         }
 
-        return Result.Success(await MapDetailAsync(record));
+        return Result.Success(await MapDetailAsync(record, PinScope.Seller));
     }
 
     /// <summary>
@@ -1065,7 +1027,7 @@ public class DeliveryService
             _logger.LogWarning(ex, "Failed to send delivery confirmation notification to seller");
         }
 
-        return Result.Success(await MapDetailAsync(record));
+        return Result.Success(await MapDetailAsync(record, PinScope.Buyer));
     }
 
     // ── IVR Webhook Handler ──────────────────────────────────────────
@@ -1227,7 +1189,7 @@ public class DeliveryService
                 "Still-waiting ping recorded for transaction {TxnId} (ping #{Count})",
                 command.TransactionId, record.GetStillWaitingPings().Count);
 
-            return Result.Success(await MapDetailAsync(record));
+            return Result.Success(await MapDetailAsync(record, PinScope.Buyer));
         }
         catch (InvalidOperationException ex)
         {
@@ -1329,10 +1291,81 @@ public class DeliveryService
 
     // ── Query Methods ───────────────────────────────────────────────
 
-    public virtual async Task<DeliveryRecordDetailResult?> GetDeliveryByTransactionAsync(Guid transactionId)
+    /// <summary>
+    /// Returns the delivery record for <paramref name="transactionId"/>, with the split code
+    /// narrowed to the half <paramref name="callerId"/> is entitled to.
+    /// </summary>
+    /// <remarks>
+    /// This is the only read path a customer-facing client should use. The party is resolved
+    /// from the transaction rather than trusted from the caller, so a client cannot ask for the
+    /// other party's half by claiming a role.
+    ///
+    /// Returns null — which the controller surfaces as 204, the same as "no delivery record" —
+    /// when the caller is neither seller nor buyer. That conflates two different situations on
+    /// purpose: both are "nothing to show you", and distinguishing them would tell an
+    /// unauthenticated-by-party caller that a delivery record exists for a transaction they
+    /// cannot otherwise see. It is also a tightening: the previous signature took no caller at
+    /// all, so any authenticated user could read any transaction's delivery record, including
+    /// both code halves.
+    /// </remarks>
+    public virtual async Task<DeliveryRecordDetailResult?> GetDeliveryForCallerAsync(
+        Guid transactionId,
+        Guid callerId)
     {
         var record = await _repository.GetDeliveryByTransactionAsync(transactionId);
-        return record is not null ? await MapDetailAsync(record) : null;
+        if (record is null)
+            return null;
+
+        var pinScope = await ResolvePinScopeAsync(transactionId, callerId);
+
+        // No party, no projection. Fail closed: the record itself is withheld too, not just
+        // the code, because the rider's name, phone and handoff photo are the rest of it.
+        if (pinScope == PinScope.Neither)
+            return null;
+
+        return await MapDetailAsync(record, pinScope);
+    }
+
+    /// <summary>
+    /// Returns the delivery record with <b>both</b> halves of the split code.
+    /// </summary>
+    /// <remarks>
+    /// Deliberately named so that reaching for it is a conscious act and greps cleanly. There
+    /// are two legitimate callers and both are already gated:
+    ///
+    /// 1. the admin/dispute reviewer, resolving a delivery complaint — they need both halves to
+    ///    investigate, and without them they would be guessing from the status badge;
+    /// 2. the mock IVR scaffolding, which must enter each party's half to simulate a call.
+    ///
+    /// A third caller is a bug, not a new use case. In particular this must not become the
+    /// implementation behind the customer endpoint — that is the regression
+    /// <see cref="GetDeliveryForCallerAsync"/> exists to make impossible.
+    /// </remarks>
+    public virtual async Task<DeliveryRecordDetailResult?> GetDeliveryWithBothPinsAsync(Guid transactionId)
+    {
+        var record = await _repository.GetDeliveryByTransactionAsync(transactionId);
+        return record is not null ? await MapDetailAsync(record, PinScope.Both) : null;
+    }
+
+    /// <summary>
+    /// Resolves which half of the split code <paramref name="callerId"/> may see.
+    /// Returns <see cref="PinScope.Neither"/> for anyone who is not a party to the transaction.
+    /// </summary>
+    private async Task<PinScope> ResolvePinScopeAsync(Guid transactionId, Guid callerId)
+    {
+        if (callerId == Guid.Empty)
+            return PinScope.Neither;
+
+        var transaction = await _repository.GetByIdAsync(transactionId);
+        if (transaction is null)
+            return PinScope.Neither;
+
+        if (transaction.SellerId == callerId)
+            return PinScope.Seller;
+        if (transaction.BuyerId == callerId)
+            return PinScope.Buyer;
+
+        return PinScope.Neither;
     }
 
     public virtual async Task<ReturnRecordResult?> GetReturnByTransactionAsync(Guid transactionId)
@@ -1347,11 +1380,22 @@ public class DeliveryService
         return riders.Select(MapRider).ToList();
     }
 
+    /// <summary>
+    /// Batch projection of delivery records. Currently uncalled.
+    /// </summary>
+    /// <remarks>
+    /// Scoped to <see cref="PinScope.Neither"/> because it takes no caller identity, and a
+    /// per-transaction party cannot be resolved for a batch without threading one through. That
+    /// is the fail-closed answer, and it is the reason this method cannot be quietly revived for
+    /// a customer-facing list: doing so correctly means taking a caller id, not widening this.
+    ///
+    /// Uncalled as of 2026-09-27 (zero references in src/ or tests/). Deleting it is DD-T26.
+    /// </remarks>
     public virtual async Task<IReadOnlyList<DeliveryRecordDetailResult>> GetDeliveriesBatchAsync(IReadOnlyList<Guid> transactionIds)
     {
         if (transactionIds.Count == 0) return [];
         var records = await _repository.GetDeliveriesByTransactionIdsAsync(transactionIds);
-        return records.Select(r => MapDetail(r)).ToList();
+        return records.Select(r => MapDetail(r, PinScope.Neither)).ToList();
     }
 
     public virtual async Task<IReadOnlyList<ReturnRecordResult>> GetReturnsBatchAsync(IReadOnlyList<Guid> transactionIds)
@@ -1381,18 +1425,31 @@ public class DeliveryService
     /// recent dispatch-leg IVR call.
     /// </summary>
     /// <remarks>
+    /// <paramref name="pinScope"/> has no default value on purpose. A default would let a new
+    /// call site compile without ever considering the question, and the safe-looking answer —
+    /// scope it to the party you already checked — is exactly the reasoning that has to be
+    /// forced every time. Required means the compiler asks.
+    /// </remarks>
+    private async Task<DeliveryRecordDetailResult> MapDetailAsync(DeliveryRecord r, PinScope pinScope)
+    {
+        var latestDispatchCall = await _repository.GetLatestIvrCallLogAsync(r.Id, IvrCallLeg.Dispatch);
+        return MapDetail(r, pinScope, latestDispatchCall);
+    }
+
+    /// <summary>
+    /// Projects a delivery record, narrowing the split code to what <paramref name="pinScope"/>
+    /// permits.
+    /// </summary>
+    /// <remarks>
     /// The call outcome is read from <see cref="IvrCallLog"/> rather than stored on the record.
     /// IvrCallLog is already the append-only audit table for exactly this fact, so a second copy
     /// on delivery_record would be a second source of truth that could disagree with the
     /// evidence a dispute would actually be argued from. See the note on the DTO.
     /// </remarks>
-    private async Task<DeliveryRecordDetailResult> MapDetailAsync(DeliveryRecord r)
-    {
-        var latestDispatchCall = await _repository.GetLatestIvrCallLogAsync(r.Id, IvrCallLeg.Dispatch);
-        return MapDetail(r, latestDispatchCall);
-    }
-
-    private static DeliveryRecordDetailResult MapDetail(DeliveryRecord r, IvrCallLog? latestDispatchCall = null) => new(
+    private static DeliveryRecordDetailResult MapDetail(
+        DeliveryRecord r,
+        PinScope pinScope,
+        IvrCallLog? latestDispatchCall = null) => new(
         r.Id, r.TransactionId, r.Status.ToString(), r.DispatchType.ToString(),
         r.RiderOrBusName, r.RiderOrBusPhone, r.PickupStationName, r.PickupStationAddress,
         r.FormalCourierName, r.FormalCourierTrackingCode,
@@ -1401,7 +1458,8 @@ public class DeliveryService
         r.GetStillWaitingPings().Count, r.LastStillWaitingPing(),
         r.PinAttemptCount, r.FlaggedForReview, r.FlaggedReviewReason,
         r.CreatedAt,
-        r.SellerPin, r.BuyerPin,
+        (pinScope is PinScope.Seller or PinScope.Both) ? r.SellerPin : null,
+        (pinScope is PinScope.Buyer or PinScope.Both) ? r.BuyerPin : null,
         r.DispatchAttemptCount, r.DeliveryAttemptCount,
         r.DispatchCallSid, r.DeliveryCallSid,
         r.DispatchCallRecordingUrl, r.DeliveryCallRecordingUrl,

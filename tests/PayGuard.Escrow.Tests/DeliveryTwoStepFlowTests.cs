@@ -189,7 +189,8 @@ public class DeliveryTwoStepFlowTests
     public async Task VerifyDeliveryCodeAsync_WhenRiderArrived_StopsAtDeliveryConfirmed()
     {
         var (txnId, buyerId, _, txn, record) = InTransitFixture();
-        record.RecordRiderArrival("call-arrival-1"); // → RiderArrived
+        record.ArmInboundDeliveryCall();            // -> DeliveryCallInProgress (rider-is-here tap)
+        record.RecordRiderArrival("call-arrival-1"); // -> RiderArrived (ANI-bound inbound call) // → RiderArrived
         _repository.Setup(r => r.GetByIdAsync(txnId)).ReturnsAsync(txn);
         _repository.Setup(r => r.GetDeliveryByTransactionAsync(txnId)).ReturnsAsync(record);
         _repository.Setup(r => r.UpdateDeliveryRecordAsync(record)).Returns(Task.CompletedTask);
@@ -208,7 +209,8 @@ public class DeliveryTwoStepFlowTests
     public async Task VerifyDeliveryCodeAsync_WhenWrongCode_ReturnsMismatch()
     {
         var (txnId, buyerId, _, txn, record) = InTransitFixture();
-        record.RecordRiderArrival("call-arrival-1");
+        record.ArmInboundDeliveryCall();            // -> DeliveryCallInProgress (rider-is-here tap)
+        record.RecordRiderArrival("call-arrival-1"); // -> RiderArrived (ANI-bound inbound call)
         _repository.Setup(r => r.GetByIdAsync(txnId)).ReturnsAsync(txn);
         _repository.Setup(r => r.GetDeliveryByTransactionAsync(txnId)).ReturnsAsync(record);
         _repository.Setup(r => r.UpdateDeliveryRecordAsync(record)).Returns(Task.CompletedTask);
@@ -239,7 +241,8 @@ public class DeliveryTwoStepFlowTests
     public async Task ConfirmDeliveryByPinAsync_AfterCodeVerified_CompletesDelivery()
     {
         var (txnId, buyerId, sellerId, txn, record) = InTransitFixture();
-        record.RecordRiderArrival("call-arrival-1");
+        record.ArmInboundDeliveryCall();            // -> DeliveryCallInProgress (rider-is-here tap)
+        record.RecordRiderArrival("call-arrival-1"); // -> RiderArrived (ANI-bound inbound call)
         record.TryConfirmDelivery("789012"); // two-step step 1 → DeliveryConfirmed
         Assert.Equal(DeliveryStatus.DeliveryConfirmed, record.Status);
 
@@ -262,7 +265,8 @@ public class DeliveryTwoStepFlowTests
     public async Task ConfirmDeliveryByPinAsync_WhenCodeNotYetVerified_ReturnsFailure()
     {
         var (txnId, buyerId, _, txn, record) = InTransitFixture();
-        record.RecordRiderArrival("call-arrival-1"); // RiderArrived — code NOT verified yet
+        record.ArmInboundDeliveryCall();            // -> DeliveryCallInProgress (rider-is-here tap)
+        record.RecordRiderArrival("call-arrival-1"); // -> RiderArrived (ANI-bound inbound call) // RiderArrived — code NOT verified yet
         _repository.Setup(r => r.GetByIdAsync(txnId)).ReturnsAsync(txn);
         _repository.Setup(r => r.GetDeliveryByTransactionAsync(txnId)).ReturnsAsync(record);
 

@@ -80,59 +80,29 @@ public class DeliveryController : BaseController
     // ── Delivery IVR Flow ──────────────────────────────────────────
 
     /// <summary>
-    /// Buyer acknowledges the rider has arrived ("Rider arrived"). The delivery service
-    /// places an outbound call to the rider announcing the buyer's 6-digit delivery code,
-    /// which the rider then reads to the buyer in person so they can confirm the handoff in-app.
-    /// POST /api/v1/delivery/{transactionId}/rider-is-here
+    /// Buyer acknowledges the rider has arrived ("Rider is Here"). Arms the delivery leg so the
+    /// rider can dial the handoff number. Places **no** call.
     /// </summary>
+    /// <remarks>
+    /// The delivery leg is inbound (rider to system, DEC-6) so the caller ID can be bound to the
+    /// declared rider number as proof of possession at handoff. An outbound call proved only
+    /// reachability, and announced the buyer's half to whoever answered the rider's phone.
+    /// <para>
+    /// This does not itself complete the handoff: the buyer's code entry stays locked until an
+    /// ANI-matched inbound call arrives (see <c>HandleInboundRiderCallAsync</c>). Otherwise a buyer
+    /// could confirm their own delivery with no rider present, and the possession proof would be
+    /// decorative.
+    /// </para>
+    /// <para>POST /api/v1/delivery/{transactionId}/rider-is-here</para>
+    /// </remarks>
     [HttpPost("{transactionId:guid}/rider-is-here")]
     [ProducesResponseType(typeof(DeliveryIvrInitResult), 200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
     public async Task<IActionResult> RiderIsHere(Guid transactionId)
     {
         var userId = GetUserId();
-        var command = new RiderIsHereCommand(transactionId, userId);
-        var result = await _deliveryService.RiderIsHereAsync(command);
-        if (result.IsFailure)
-            return BadRequest(new ErrorResponse(result.Error!, 400));
-
-        return Ok(result.Value);
-    }
-
-    /// <summary>
-    /// Buyer asks the system to re-call the rider and re-announce the delivery code
-    /// (the rider missed the first call / the buyer didn't hear the code). The delivery
-    /// stays in RiderArrived — this is a soft re-call, NOT a reissue.
-    /// POST /api/v1/delivery/{transactionId}/re-announce-rider-code
-    /// </summary>
-    [HttpPost("{transactionId:guid}/re-announce-rider-code")]
-    [ProducesResponseType(typeof(DeliveryIvrInitResult), 200)]
-    [ProducesResponseType(typeof(ErrorResponse), 400)]
-    public async Task<IActionResult> ReAnnounceRiderCode(Guid transactionId)
-    {
-        var userId = GetUserId();
-        var command = new ReAnnounceRiderCodeCommand(transactionId, userId);
-        var result = await _deliveryService.ReAnnounceRiderCodeAsync(command);
-        if (result.IsFailure)
-            return BadRequest(new ErrorResponse(result.Error!, 400));
-
-        return Ok(result.Value);
-    }
-
-    /// <summary>
-    /// Buyer initiates the delivery IVR verification (simulates rider calling in).
-    /// In production, this would be triggered by an inbound webhook from the telco provider.
-    /// Kept for backward compatibility — the primary buyer flow is now "Rider is Here"
-    /// (POST /rider-is-here) which calls the rider outbound with the announced delivery code.
-    /// </summary>
-    [HttpPost("{transactionId:guid}/initiate-delivery-call")]
-    [ProducesResponseType(typeof(DeliveryIvrInitResult), 200)]
-    [ProducesResponseType(typeof(ErrorResponse), 400)]
-    public async Task<IActionResult> InitiateDeliveryCall(Guid transactionId)
-    {
-        var userId = GetUserId();
-        var command = new TriggerDeliveryCallCommand(transactionId, userId);
-        var result = await _deliveryService.InitiateDeliveryCallAsync(command);
+        var command = new ArmInboundDeliveryCallCommand(transactionId, userId);
+        var result = await _deliveryService.ArmInboundDeliveryCallAsync(command);
         if (result.IsFailure)
             return BadRequest(new ErrorResponse(result.Error!, 400));
 
@@ -329,14 +299,21 @@ public class DeliveryController : BaseController
     // ── Query Endpoints ────────────────────────────────────────────
 
     /// <summary>
-    /// Returns the delivery record for a transaction (if any).
+    /// Returns the delivery record for a transaction (if any), scoped to the calling party:
+    /// a seller receives only the seller half of the split code, a buyer only the buyer half.
     /// </summary>
+    /// <remarks>
+    /// The party is resolved server-side from the transaction, not read from anything the client
+    /// sends, so a client cannot obtain the other party's half by claiming a role. A caller who
+    /// is neither party gets 204 — the same response as "no delivery record" — which is
+    /// intentional and documented on the service method.
+    /// </remarks>
     [HttpGet("{transactionId:guid}/delivery")]
     [ProducesResponseType(typeof(DeliveryRecordDetailResult), 200)]
     [ProducesResponseType(204)]
     public async Task<IActionResult> GetDelivery(Guid transactionId)
     {
-        var result = await _deliveryService.GetDeliveryByTransactionAsync(transactionId);
+        var result = await _deliveryService.GetDeliveryForCallerAsync(transactionId, GetUserId());
         if (result is null)
             return NoContent();
 

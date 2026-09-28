@@ -301,6 +301,29 @@ public class DeliveryRecord : BaseEntity
     }
 
     /// <summary>
+    /// Arms the delivery leg so the rider can dial the handoff number. Does **not** place a call.
+    /// </summary>
+    /// <remarks>
+    /// Under DEC-6 the delivery leg is inbound (rider → system) so the ANI can be bound to
+    /// <see cref="RiderOrBusPhone"/> as proof the rider's own SIM is present at handoff. The buyer's
+    /// tap therefore cannot place that call — only arm the record and surface the number.
+    /// <para>
+    /// Deliberately records <c>null</c> for the call SID. This is not a call that has happened yet,
+    /// and writing a synthetic SID here would make <c>GetDeliveryByCallSidAsync</c> resolve a call
+    /// that never existed — which is precisely how the previous mock flow fabricated inbound calls
+    /// and made an unbound arrival indistinguishable from a bound one.
+    /// </para>
+    /// </remarks>
+    public void ArmInboundDeliveryCall()
+    {
+        if (Status != DeliveryStatus.InTransit)
+            throw new InvalidOperationException($"Cannot arm the delivery call: delivery is in {Status} status.");
+
+        Status = DeliveryStatus.DeliveryCallInProgress;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
     /// Attempts to verify the delivery leg using the entered DTMF (buyer PIN).
     /// Returns true if the PIN matches. On 3rd failure, locks the delivery.
     /// </summary>
@@ -332,15 +355,30 @@ public class DeliveryRecord : BaseEntity
     // ── Rider Arrival ("Rider is Here") flow ────────────────────────
 
     /// <summary>
-    /// Buyer acknowledges the rider has arrived with the item. Records that an outbound
-    /// IVR call was placed to the rider announcing the buyer's delivery code (which the
-    /// rider then reads to the buyer in person). Moves the delivery to <see cref="DeliveryStatus.RiderArrived"/>,
+    /// Records that the rider's inbound handoff call arrived and its caller ID matched
+    /// <see cref="RiderOrBusPhone"/>. Moves the delivery to <see cref="DeliveryStatus.RiderArrived"/>,
     /// which unlocks the buyer's in-app delivery-code confirmation.
     /// </summary>
+    /// <remarks>
+    /// Called only for a call the rider placed. The call SID is the only handle that ties this
+    /// record to a specific call — a blank one would leave an arrival that no call log, recording
+    /// or dispute can be traced back to, which is worse than refusing it.
+    /// </remarks>
     public void RecordRiderArrival(string callSid)
     {
-        if (Status != DeliveryStatus.InTransit)
-            throw new InvalidOperationException($"Cannot acknowledge rider arrival: delivery is in {Status} status.");
+        // The guard moved. It used to require InTransit, because the buyer's tap was itself the
+        // arrival signal; under DEC-6 the tap only *arms* the leg (InTransit -> DeliveryCallInProgress)
+        // and the ANI-bound inbound call is what proves the rider is actually there. Requiring
+        // DeliveryCallInProgress is therefore what makes the possession proof load-bearing: without
+        // it, a tap with no call behind it could still unlock the buyer's code entry.
+        if (Status != DeliveryStatus.DeliveryCallInProgress)
+            throw new InvalidOperationException(
+                $"Cannot record rider arrival: delivery is in {Status} status. The rider must dial the " +
+                "handoff number while the delivery is armed.");
+
+        if (string.IsNullOrWhiteSpace(callSid))
+            throw new InvalidOperationException(
+                "Cannot record rider arrival: the inbound call must carry a call identifier.");
 
         DeliveryCallSid = callSid;
         Status = DeliveryStatus.RiderArrived;
@@ -348,11 +386,14 @@ public class DeliveryRecord : BaseEntity
     }
 
     /// <summary>
-    /// Records a re-announcement of the buyer's delivery code: the buyer asked us to call the
-    /// rider again (first call missed / code not heard). Replaces the previous call SID and
-    /// keeps the delivery in <see cref="DeliveryStatus.RiderArrived"/> — the state never changes,
-    /// only the provider call reference used to track the re-announce call leg.
+    /// Records that the buyer's delivery code was re-announced, by re-running the inbound call.
     /// </summary>
+    /// <remarks>
+    /// Survives the removal of the *outbound* re-announce call. A rider who called once and hung up
+    /// before hearing the code has to be able to try again, and under DEC-6 "again" means the
+    /// rider dials in a second time — not that the system rings them. So this now backs a re-arm
+    /// driven by another inbound call, and <paramref name="callSid"/> is the new one.
+    /// </remarks>
     public void RecordRiderCodeReAnnouncement(string callSid)
     {
         if (Status != DeliveryStatus.RiderArrived)
@@ -362,6 +403,8 @@ public class DeliveryRecord : BaseEntity
         UpdatedAt = DateTime.UtcNow;
     }
 
+
+
     /// <summary>
     /// True when the buyer's in-app delivery-code confirmation is currently allowed.
     /// Only RiderArrived: under the announce-on-call model the buyer cannot know their
@@ -370,6 +413,23 @@ public class DeliveryRecord : BaseEntity
     /// (The legacy app-typed PIN path is still accepted by <see cref="TryConfirmDelivery"/>,
     /// which also accepts the legacy <see cref="DeliveryPin"/>.)
     /// </summary>
+    /// <summary>
+    /// True when the buyer's in-app delivery-code confirmation is currently allowed.
+    /// Only <see cref="DeliveryStatus.RiderArrived"/>.
+    /// </summary>
+    /// <remarks>
+    /// That state is reached only by an **ANI-bound inbound call**
+    /// (<see cref="RecordRiderArrival"/>, which now requires
+    /// <see cref="DeliveryStatus.DeliveryCallInProgress"/>), never by the buyer's own tap. That
+    /// asymmetry is the point: a buyer who taps "Rider is Here" arms the leg and sees a number, but
+    /// cannot confirm delivery until a call has arrived from the rider's declared number. If this
+    /// included <c>DeliveryCallInProgress</c>, the possession proof would be decorative and a buyer
+    /// could confirm their own delivery with no rider present.
+    /// <para>
+    /// (The legacy app-typed PIN path is still accepted by <see cref="TryConfirmDelivery"/>, which
+    /// also accepts the legacy <see cref="DeliveryPin"/>.)
+    /// </para>
+    /// </remarks>
     public bool CanConfirmDeliveryNow =>
         Status is DeliveryStatus.RiderArrived;
 

@@ -5263,7 +5263,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Returns BOTH halves of the split code. This is one of exactly two deliberate exceptions to the party-scoped projection on /api/v1/Delivery/{transactionId}/delivery: a dispute reviewer needs both halves to investigate a delivery, and without them they would be inferring what happened from the status badge. Gated by the TransactionsView permission. The other entitled caller is the mock IVR scaffolding, which must enter each half to simulate a call."
       }
     },
     "/api/v1/Admin/transactions/{id}/disputes/{disputeId}/resolve-buyer": {
@@ -8302,9 +8303,10 @@
             }
           },
           "204": {
-            "description": "No Content"
+            "description": "No delivery record, or the caller is neither seller nor buyer. Deliberately indistinguishable so a non-party cannot probe for a delivery record's existence."
           }
-        }
+        },
+        "description": "Returns the delivery record for a transaction, with the split code narrowed to the half the calling party is entitled to. The party is resolved server-side from the transaction, not from anything the client sends, so a client cannot obtain the other party's half by claiming a role. Returns 204 when there is no delivery record AND when the caller is neither seller nor buyer - the two are deliberately indistinguishable so a non-party cannot probe for the existence of a delivery."
       }
     },
     "/api/v1/Delivery/{transactionId}/dispute-return": {
@@ -8340,126 +8342,6 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ReturnRecordResult"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              },
-              "text/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/Delivery/{transactionId}/initiate-delivery-call": {
-      "post": {
-        "tags": [
-          "Delivery"
-        ],
-        "parameters": [
-          {
-            "name": "transactionId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeliveryIvrInitResult"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeliveryIvrInitResult"
-                }
-              },
-              "text/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeliveryIvrInitResult"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              },
-              "text/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/Delivery/{transactionId}/re-announce-rider-code": {
-      "post": {
-        "tags": [
-          "Delivery"
-        ],
-        "parameters": [
-          {
-            "name": "transactionId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeliveryIvrInitResult"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeliveryIvrInitResult"
-                }
-              },
-              "text/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeliveryIvrInitResult"
                 }
               }
             }
@@ -8592,6 +8474,8 @@
     },
     "/api/v1/Delivery/{transactionId}/rider-is-here": {
       "post": {
+        "summary": "Arms the inbound delivery handoff. Places no call.",
+        "description": "Buyer acknowledges the rider has arrived. Moves the delivery from InTransit to DeliveryCallInProgress and returns the rider/bus number so the buyer can read it out. The delivery leg is inbound (DEC-6): the rider dials the handoff number from their own phone, and that call is bound by caller ID against the declared rider number before the buyer's delivery code is announced. This endpoint does NOT complete the handoff and does not unlock code entry on its own.",
         "tags": [
           "Delivery"
         ],
@@ -15343,11 +15227,13 @@
           },
           "sellerPin": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "The seller half of the 12-digit IVR split code. Populated ONLY for the seller (and for an admin/dispute reviewer on the admin endpoint). A buyer or any other caller receives null. Clients must still gate on role: a null here is a server-side decision, not a UI affordance."
           },
           "buyerPin": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "The buyer half of the 12-digit IVR split code. Populated ONLY for the buyer (and for an admin/dispute reviewer on the admin endpoint). A seller or any other caller receives null."
           },
           "dispatchAttemptCount": {
             "type": "integer",

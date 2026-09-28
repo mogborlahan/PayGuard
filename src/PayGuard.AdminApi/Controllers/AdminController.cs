@@ -872,6 +872,12 @@ public class AdminController : AdminBaseController
     /// station, courier tracking, still-waiting pings, IVR call references, flagged-for-review
     /// state) so ops can resolve dispatch complaints without guessing from the status badge.
     /// GET /api/v1/admin/transactions/{id}/delivery
+    ///
+    /// This is one of the two deliberate exceptions to party-scoped projection: a dispute
+    /// reviewer needs both halves of the split code to investigate a delivery, and without them
+    /// they would be inferring what happened from the status badge. Gated by
+    /// <see cref="Permissions.TransactionsView"/>; the customer endpoint
+    /// (<c>GET /api/v1/delivery/{id}/delivery</c>) is the one that is party-scoped.
     /// </summary>
     [HttpGet("transactions/{id:guid}/delivery")]
     [Authorize(Policy = Permissions.TransactionsView)]
@@ -880,7 +886,7 @@ public class AdminController : AdminBaseController
     public async Task<IActionResult> GetTransactionDelivery(Guid id)
     {
         var deliveryService = HttpContext.RequestServices.GetRequiredService<DeliveryService>();
-        var result = await deliveryService.GetDeliveryByTransactionAsync(id);
+        var result = await deliveryService.GetDeliveryWithBothPinsAsync(id);
         if (result is null)
             return NotFound(new ErrorResponse("No delivery record found for this transaction", 404));
 

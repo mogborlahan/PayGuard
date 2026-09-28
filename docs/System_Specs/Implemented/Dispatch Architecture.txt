@@ -83,6 +83,27 @@ ivr_rate_limit_counter          -- system-wide, not per-transaction
 
 Reuse `rider_reputation` from the prior design unchanged — it keys off `rider_phone_number`, and this flow feeds it the same way (increment on completed delivery, increment `disputed_deliveries_count` on dispute).
 
+> **Implementation status (DD-T27, 2026-09-27) — "shown only to seller" is now enforced, not requested.**
+> The comments above were correct as an intent and wrong as a mechanism. The server sent
+> **both** `seller_pin` and `buyer_pin` to every caller, and each client chose which one to
+> display, so the split — which §4/§5.3 treats as a security control rather than a display
+> convention — held only for as long as every client stayed honest. A tampered or buggy
+> client could render the other party's code.
+>
+> The projection is now party-scoped server-side, via a `PinScope` whose zero value is
+> `Neither` so that forgetting to declare a scope cannot mean "send both":
+>
+> - `GET /api/v1/Delivery/{transactionId}/delivery` — resolves the caller against
+>   `transaction.seller_id` / `transaction.buyer_id` and returns only that party's half. A
+>   caller who is neither gets 204, deliberately indistinguishable from "no delivery record"
+>   so a non-party cannot probe for one.
+> - `GET /api/v1/Admin/transactions/{id}/delivery` — returns **both** halves. This and the
+>   mock IVR scaffolding are the only two entitled callers, both already gated; the service
+>   method is `GetDeliveryWithBothPinsAsync`, named so that reaching for it greps.
+>
+> Both halves remain stored intact — only the projection narrowed. `full_code_hash` remains
+> server-side and unprojected (DD-T04).
+
 ---
 
 ## 3. Core Flow — Dispatch Leg
@@ -130,21 +151,55 @@ Target call duration ≤10s is the design goal, but timeout enforcement should a
 **Step 4.2 — IVR script (inbound, from rider)**
 ```
 [System identifies caller by ANI/caller ID against rider_phone_number
- on the matching IN_TRANSIT delivery_record]
+ on the matching delivery_record awaiting an inbound call]
 [If ANI doesn't match any expected rider number: generic rejection message,
  log as anomaly, do not reveal why]
-[Recorded disclosure, ~2s]: "This call is recorded. Enter the buyer's
-  6-digit delivery code."
-[DTMF capture window, max 8s]
+[Recorded disclosure, ~2s]
+[Announce the buyer's 6-digit delivery code, twice]
 ```
-- Compare against `buyer_pin`.
-- **Match** → `delivery_confirmed_at` = now, status → `DELIVERY_CONFIRMED`. This triggers the existing inspection-window start in your escrow orchestrator, exactly as the app-based PIN did in the original design.
+- The ANI match moves the record to `RIDER_ARRIVED`. That is the gate for the buyer's in-app
+  code entry — see DEC-6 below.
 - **Mismatch** → increment `delivery_attempt_count`, same 3-strike lockout → `DELIVERY_LOCKED`, manual review flag, both parties notified.
-- **No answer scenario doesn't apply here** (rider is the caller) — but **dropped call mid-DTMF** should prompt an immediate "call back within 5 minutes to retry, your entry was not recorded" system SMS to the rider number, rather than silently failing.
+- **No answer scenario doesn't apply here** (rider is the caller) — but **dropped call mid-playback** should prompt an immediate "call back within 5 minutes to retry, your entry was not recorded" system SMS to the rider number, rather than silently failing.
+
+> **Decision DEC-6 (2026-09-27) — verification stays in the app on BOTH legs; the call carries the code, the app verifies it.**
+>
+> This **amends the DTMF-capture block that previously stood here.** That block specified an 8-second
+> keypad window on the rider's leg with the comparison made on the call. It is withdrawn. The
+> comparison happens in the app, entered by the **buyer** — exactly as the **seller** enters their
+> own half in the app on the dispatch leg. The two legs are symmetric, and always were in the
+> shipped dialplan: `asterisk-config/extensions.conf` is announce-only and its header states
+> "Verification always happens in-app — never on the phone keypad." The app entry is the
+> verification; the phone call is the **announcement and the possession proof**.
+>
+> What the call direction buys, stated precisely, because this is the whole of §5.3's binding:
+>
+> | | Dispatch leg | Delivery leg |
+> |---|---|---|
+> | Direction | system → rider (outbound) | rider → system (inbound) |
+> | Proves | the declared number is reachable, and the code reached the rider at pickup | the call came *from* the rider's SIM at the moment of handoff |
+> | Announced | the seller's 6-digit half | the buyer's 6-digit half |
+> | Entered in app by | the **seller** | the **buyer** |
+>
+> **The inbound direction is what prevents a third party hearing the buyer's half.** An outbound
+> call proves a number is reachable — it says nothing about *who* answered. Announcing the buyer's
+> half outbound therefore discloses it to anyone who picked up the rider's phone. An inbound call,
+> ANI-bound to `rider_phone_number`, discloses it only to the declared SIM. That is the entire
+> security argument for the direction change, and it is independent of the app entry.
+>
+> **Consequence for the record, which is why `RIDER_ARRIVED` is retained rather than deleted:** the
+> buyer's in-app code entry must be gated on a *proven* rider call, not on the buyer's own tap. So
+> `IN_TRANSIT → DELIVERY_CALL_IN_PROGRESS` is the buyer's "Rider is Here" tap, which only **arms**
+> the leg and displays the number to give the rider; the ANI-matched inbound call is what moves it
+> to `RIDER_ARRIVED`, which is what unlocks the buyer's code entry. If the tap alone unlocked it, a
+> buyer could confirm their own delivery without a rider ever arriving, and the possession proof
+> would be decorative.
 
 **Note the asymmetry deliberately:** dispatch is a system-initiated outbound call (verifying the rider is reachable at the declared number and physically received the seller's PIN); delivery is a rider-initiated inbound call (verifying the call is genuinely coming from that same SIM at the moment of handoff). Don't collapse these into the same call direction — the direction itself is part of the binding proof.
 
-> **Decision DEC-2 (2026-09-26) — this section is the target, the code is the deviation.** The implementation currently places an *outbound* "Rider is Here" call on the delivery leg, and the spec-correct `POST /{id}/initiate-delivery-call` endpoint had no callers. That left the ANI/caller-ID binding in §5.3 not actually in force: an outbound call proves the rider's number is reachable, not that the call came from that SIM at handoff. DEC-2 resolves in favour of this spec — the inbound leg gets wired, and the outbound delivery call and its client entry point are removed rather than left alongside it. Do not read the current code as evidence that outbound is acceptable; it is the bug this decision fixes.
+> **Decision DEC-2 (2026-09-26; implemented 2026-09-27, DD-T28) — this section is now the code.** The implementation used to place an *outbound* "Rider is Here" call on the delivery leg, and the spec-correct `POST /{id}/initiate-delivery-call` endpoint had no callers. That left the ANI/caller-ID binding in §5.3 not actually in force: an outbound call proves the rider's number is reachable, not that the call came from that SIM at handoff. DEC-2 resolved in favour of this spec, and the inbound leg is now what runs: the buyer's tap only *arms* the record (`IN_TRANSIT → DELIVERY_CALL_IN_PROGRESS`), and an ANI-matched inbound call is the only thing that can complete the handoff and unlock the buyer's code entry. The outbound delivery call, `initiate-delivery-call` and `re-announce-rider-code` were removed rather than left alongside it.
+>
+> **DEC-6 supersedes the keypad half of this section.** There is no DTMF entry on the delivery leg: the buyer types their own half in the app. A rider who redials is re-announced without any state change, and the ANI check still gates it.
 
 ---
 

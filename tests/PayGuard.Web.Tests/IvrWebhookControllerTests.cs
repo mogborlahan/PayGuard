@@ -222,18 +222,107 @@ public class IvrWebhookControllerTests
     public async Task UnknownCallSid_IsAcknowledgedNotRetried()
     {
         // Providers retry non-2xx; a callback for a call we do not know would be retried forever.
+        // An unknown SID is the branch that also attempts the inbound ANI binding, so this stub
+        // stands in for a call that matched no armed delivery.
         _delivery
             .Setup(d => d.ProcessIvrWebhookAsync(
                 It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<int?>(),
                 It.IsAny<IvrCallResult?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result.Failure(
                 $"{DeliveryService.UnknownCallSidError}: CA-ghost"));
+        _delivery
+            .Setup(d => d.HandleInboundRiderCallAsync(It.IsAny<HandleInboundRiderCallCommand>()))
+            .ReturnsAsync(InboundRiderCallResult.Rejected());
         const string body = "CallSid=CA-ghost&CallStatus=completed";
 
         var response = await CreateController(body, genericSignature: Sign(body)).HandleIvrWebhook();
 
         var ok = Assert.IsType<OkObjectResult>(response);
         Assert.Contains("ignored", ok.Value!.ToString());
+    }
+
+    [Fact]
+    public async Task UnknownCallSid_WithAMatchingAni_BindsTheDeliveryAndAcknowledges()
+    {
+        // The inbound leg's happy path: a SID we do not know is a call the rider placed, and its
+        // caller ID matched an armed delivery. The completion update is retried after the bind
+        // because the bind is what creates the call-log row it writes to.
+        _delivery
+            .Setup(d => d.ProcessIvrWebhookAsync(
+                It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<int?>(),
+                It.IsAny<IvrCallResult?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Failure(
+                $"{DeliveryService.UnknownCallSidError}: CA-inbound"));
+        _delivery
+            .Setup(d => d.HandleInboundRiderCallAsync(It.IsAny<HandleInboundRiderCallCommand>()))
+            .ReturnsAsync(InboundRiderCallResult.BoundTo(Guid.NewGuid(), "CA-inbound", "789012"));
+        const string body = "CallSid=CA-inbound&CallStatus=completed&From=08012345678";
+
+        var controller = CreateController(body, genericSignature: Sign(body));
+        var response = await controller.HandleIvrWebhook();
+
+        var ok = Assert.IsType<OkObjectResult>(response);
+        Assert.Contains("bound", ok.Value!.ToString());
+        _delivery.Verify(d => d.HandleInboundRiderCallAsync(
+            It.Is<HandleInboundRiderCallCommand>(c =>
+                c.CallSid == "CA-inbound" && c.CallerNumber == "08012345678")), Times.Once);
+
+        // The dialplan reads the buyer's half from this header, so a bound call must carry it.
+        Assert.Equal(
+            "789012",
+            controller.Response.Headers[IvrWebhookController.AnnouncedCodeHeader].ToString());
+    }
+
+    [Fact]
+    public async Task InboundHandoffCall_ThatIsNotBound_SendsNoAnnouncedCodeHeader()
+    {
+        // The header is the only channel the code can reach the dialplan on. If it leaked on the
+        // rejected path, anyone who dialled the handoff number would be told a buyer's code and the
+        // possession proof would be worth nothing.
+        _delivery
+            .Setup(d => d.ProcessIvrWebhookAsync(
+                It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<int?>(),
+                It.IsAny<IvrCallResult?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Failure(
+                $"{DeliveryService.UnknownCallSidError}: CA-stranger"));
+        _delivery
+            .Setup(d => d.HandleInboundRiderCallAsync(It.IsAny<HandleInboundRiderCallCommand>()))
+            .ReturnsAsync(InboundRiderCallResult.Rejected());
+        const string body = "CallSid=CA-stranger&CallStatus=completed&From=08099999999";
+
+        var controller = CreateController(body, genericSignature: Sign(body));
+        var response = await controller.HandleIvrWebhook();
+
+        var ok = Assert.IsType<OkObjectResult>(response);
+        Assert.Contains("ignored", ok.Value!.ToString());
+        Assert.False(
+            controller.Response.Headers.ContainsKey(IvrWebhookController.AnnouncedCodeHeader),
+            "a rejected caller must not receive a delivery code");
+    }
+
+    [Fact]
+    public async Task InboundHandoffCall_WithoutACallerNumber_IsNeverAttemptedAsBound()
+    {
+        // A callback that carries no ANI cannot satisfy the possession proof. Treating "absent" as
+        // "matches whatever is armed" would let anyone with the handoff number bind to any armed
+        // delivery, so the service must be asked with a null number and the result ignored here.
+        _delivery
+            .Setup(d => d.ProcessIvrWebhookAsync(
+                It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<int?>(),
+                It.IsAny<IvrCallResult?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Failure(
+                $"{DeliveryService.UnknownCallSidError}: CA-anon"));
+        _delivery
+            .Setup(d => d.HandleInboundRiderCallAsync(It.IsAny<HandleInboundRiderCallCommand>()))
+            .ReturnsAsync(InboundRiderCallResult.Rejected());
+        const string body = "CallSid=CA-anon&CallStatus=completed&From=anonymous";
+
+        var response = await CreateController(body, genericSignature: Sign(body)).HandleIvrWebhook();
+
+        var ok = Assert.IsType<OkObjectResult>(response);
+        Assert.Contains("ignored", ok.Value!.ToString());
+        _delivery.Verify(d => d.HandleInboundRiderCallAsync(
+            It.Is<HandleInboundRiderCallCommand>(c => c.CallerNumber == null)), Times.Once);
     }
 
     [Fact]

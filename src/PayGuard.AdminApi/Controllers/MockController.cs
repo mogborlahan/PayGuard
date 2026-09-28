@@ -340,7 +340,10 @@ public class MockController : AdminBaseController
     {
         var steps = new List<object>();
 
-        var delivery = await _deliveryService.GetDeliveryByTransactionAsync(txnId);
+        // Both halves, deliberately: this method drives the *IVR itself* — it reads each party's
+        // half in order to enter it as that party would, so it needs both and no party-scoping
+        // would be correct. Reachable only under the mock capability gate.
+        var delivery = await _deliveryService.GetDeliveryWithBothPinsAsync(txnId);
         if (delivery is null)
             return ("No delivery record found — run mock dispatch first.", steps);
 
@@ -365,7 +368,7 @@ public class MockController : AdminBaseController
                 return ($"Dispatch confirmation failed: {confirmDispatch.Error}", steps);
 
             steps.Add(new { step = 2, action = "Dispatch code verified + Dispatch confirmed — item in transit" });
-            delivery = await _deliveryService.GetDeliveryByTransactionAsync(txnId);
+            delivery = await _deliveryService.GetDeliveryWithBothPinsAsync(txnId);
         }
         // Mid-two-step resume: the code was already verified (DispatchConfirmed) but the
         // seller's "Dispatch" tap never happened — complete it here so the admin flow can
@@ -377,21 +380,36 @@ public class MockController : AdminBaseController
                 return ($"Dispatch confirmation failed: {confirmDispatch.Error}", steps);
 
             steps.Add(new { step = 1, action = "Dispatch resumed — item in transit" });
-            delivery = await _deliveryService.GetDeliveryByTransactionAsync(txnId);
+            delivery = await _deliveryService.GetDeliveryWithBothPinsAsync(txnId);
         }
 
         if (delivery!.Status != "InTransit")
             return ($"Cannot run rider-confirm: delivery is in {delivery.Status} status.", steps);
 
-        // ── Step 3: rider-is-here (outbound call announcing buyer code) ──
-        var riderHere = await _deliveryService.RiderIsHereAsync(new RiderIsHereCommand(txnId, buyerId));
+        // ── Step 3: rider-is-here (arms the leg; no call placed) ─────
+        var riderHere = await _deliveryService.ArmInboundDeliveryCallAsync(new ArmInboundDeliveryCallCommand(txnId, buyerId));
         if (riderHere.IsFailure)
             return ($"Rider-arrival step failed: {riderHere.Error}", steps);
 
-        steps.Add(new { step = 3, action = "Rider arrived — buyer code announced via outbound call", callSid = riderHere.Value!.CallSid });
+        if (string.IsNullOrEmpty(riderHere.Value!.RiderPhone))
+            return ("No rider number on the delivery, so no inbound handoff call can be matched.", steps);
 
-        // ── Step 4: verify the buyer's announced code (two-step) ──────
-        var afterArrival = await _deliveryService.GetDeliveryByTransactionAsync(txnId);
+        steps.Add(new { step = 3, action = "Rider arrived — leg armed, awaiting the rider's inbound call" });
+
+        // ── Step 4: the rider dials the handoff number ─────────────────
+        // Drives the real inbound binding rather than asserting the state change, so the mock
+        // exercises the same ANI comparison production relies on. The number returned by the arming
+        // call is the rider's own, fed back in as the ANI — the only caller the binding accepts.
+        var inboundCallSid = $"MOCK-DELIVERY-{Guid.NewGuid():N}";
+        var inbound = await _deliveryService.HandleInboundRiderCallAsync(new HandleInboundRiderCallCommand(
+            CallSid: inboundCallSid, CallerNumber: riderHere.Value.RiderPhone));
+        if (!inbound.Accepted)
+            return ($"Inbound handoff call was not bound: {inbound.Message}", steps);
+
+        steps.Add(new { step = 4, action = "Inbound call bound by ANI — buyer code announced", callSid = inboundCallSid });
+
+        // ── Step 5: verify the buyer's announced code (two-step) ──────
+        var afterArrival = await _deliveryService.GetDeliveryWithBothPinsAsync(txnId);
         if (string.IsNullOrEmpty(afterArrival!.BuyerPin))
             return ("Buyer delivery code missing after rider arrival.", steps);
 
@@ -400,14 +418,14 @@ public class MockController : AdminBaseController
         if (verify.IsFailure || !(verify.Value?.IsMatch ?? false))
             return ($"Delivery code verification failed: {verify.Value?.Message ?? verify.Error}", steps);
 
-        // ── Step 5: buyer taps "Package Received" to complete the handoff ──
+        // ── Step 6: buyer taps "Package Received" to complete the handoff ──
         var confirm = await _deliveryService.ConfirmDeliveryByPinAsync(new ConfirmDeliveryByPinCommand(
             TransactionId: txnId, BuyerId: buyerId, Pin: afterArrival.BuyerPin));
         if (confirm.IsFailure)
             return ($"Delivery confirmation failed: {confirm.Error}", steps);
 
-        steps.Add(new { step = 4, action = "Buyer delivery code verified" });
-        steps.Add(new { step = 5, action = "Package Received — delivery completed" });
+        steps.Add(new { step = 5, action = "Buyer delivery code verified" });
+        steps.Add(new { step = 6, action = "Package Received — delivery completed" });
         return (null, steps);
     }
 

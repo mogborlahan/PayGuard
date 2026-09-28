@@ -49,6 +49,12 @@ public class IvrWebhookController : ControllerBase
 
     private const string TwilioAuthTokenConfigKey = "Twilio:AuthToken";
 
+    /// <summary>
+    /// Response header carrying the buyer's 6-digit half to the inbound dialplan, and present only
+    /// when a caller's number matched an armed delivery. Its presence is the bound signal.
+    /// </summary>
+    public const string AnnouncedCodeHeader = "X-Payguard-Announced-Code";
+
     private readonly DeliveryService _deliveryService;
     private readonly IWebhookSignatureVerifier _signatureVerifier;
     private readonly IConfiguration _configuration;
@@ -75,6 +81,11 @@ public class IvrWebhookController : ControllerBase
     /// not recognise — providers retry non-2xx responses, and an unknown SID would be retried until
     /// it aged out.
     /// </summary>
+    /// <remarks>
+    /// A call SID that is already known is a call we placed, and is only ever completed here. A SID
+    /// we do not recognise is a call the rider dialled in, and is the single point at which the ANI
+    /// is bound to the declared rider number (DEC-6) — see the unknown-SID branch below.
+    /// </remarks>
     [AllowAnonymous]
     [HttpPost("ivr-webhook")]
     [ProducesResponseType(200)]
@@ -137,8 +148,60 @@ public class IvrWebhookController : ControllerBase
         {
             if (result.Error?.StartsWith(DeliveryService.UnknownCallSidError, StringComparison.Ordinal) == true)
             {
+                // A SID we do not recognise is a call we did not place — i.e. the rider dialling the
+                // handoff number. It is the one moment the ANI binding is decided.
+                //
+                // The unknown-SID test is what makes this safe rather than a coincidence: an
+                // outbound dispatch or handoff call records its SID at place time, so it can never
+                // reach this branch. Testing "does the payload carry a caller number" instead
+                // would be wrong on the dispatch leg, where `From` is the same rider's number —
+                // a dispatch callback would bind the delivery and read the buyer's code aloud to
+                // the seller.
+                var inbound = await _deliveryService.HandleInboundRiderCallAsync(
+                    new HandleInboundRiderCallCommand(payload.CallSid, payload.CallerNumber));
+
+                if (inbound.Accepted)
+                {
+                    // The inbound bind created the call-log row, so the completion update that
+                    // failed above now has something to write the duration and outcome to.
+                    var afterBind = await _deliveryService.ProcessIvrWebhookAsync(
+                        payload.CallSid,
+                        payload.RecordingUrl,
+                        payload.DurationMs,
+                        payload.Result,
+                        payload.DisclosurePlayed);
+
+                    if (afterBind.IsFailure)
+                    {
+                        _logger.LogError(
+                            "Inbound handoff call {CallSid} bound to delivery {DeliveryId} but its " +
+                            "completion update failed: {Error}",
+                            payload.CallSid, inbound.DeliveryRecordId, afterBind.Error);
+                    }
+
+                    // The dialplan reads the buyer's half from this header and announces it. It
+                    // travels in a header rather than the body because Asterisk cannot parse JSON,
+                    // and because the header's presence is then the single bound signal: a rejected
+                    // caller gets no header, so no code, and an empty dialplan variable. Reaching
+                    // this point means the ANI already matched the declared rider number, so the
+                    // code is that caller's to hear.
+                    if (!string.IsNullOrEmpty(inbound.AnnouncedCode))
+                        Response.Headers[AnnouncedCodeHeader] = inbound.AnnouncedCode;
+
+                    return Ok(new
+                    {
+                        status = "bound",
+                        callSid = payload.CallSid,
+                        deliveryRecordId = inbound.DeliveryRecordId
+                    });
+                }
+
+                // Not bound, and deliberately indistinguishable from any other unknown call: the
+                // response must not reveal whether a delivery exists or whose number it is bound
+                // to. Acknowledged rather than rejected so providers stop retrying.
                 _logger.LogWarning(
-                    "IVR webhook for unknown call SID {CallSid} — acknowledged without processing",
+                    "IVR webhook for unknown call SID {CallSid} was not bound to an armed delivery; " +
+                    "acknowledged without processing",
                     payload.CallSid);
                 return Ok(new { status = "ignored", callSid = payload.CallSid, reason = "unknown_call_sid" });
             }

@@ -571,7 +571,15 @@ public class MockFlowController : BaseController
     public async Task<IActionResult> ConfirmMockReturn(Guid id)
     {
         var userId = GetUserId();
-        var delivery = await _deliveryService.GetDeliveryByTransactionAsync(id);
+
+        // Both halves, deliberately. This endpoint stands in for the buyer confirming the
+        // return over the IVR call, so it has to read the half the *buyer* would have entered
+        // (retPin below) while acting as the seller who will submit it. There is no party for
+        // whom the scoped projection is correct here, which is exactly why the unscoped method
+        // is named rather than folded into the customer path.
+        //
+        // Reachable only under the mock capability gate; see MockOnlyAttribute.
+        var delivery = await _deliveryService.GetDeliveryWithBothPinsAsync(id);
         if (delivery is null)
             return BadRequest(new ErrorResponse("No delivery record found", 400));
 

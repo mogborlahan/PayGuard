@@ -15,11 +15,13 @@ using PayGuard.Shared.Enums;
 namespace PayGuard.Escrow.Tests;
 
 /// <summary>
-/// Service-level tests for the "Rider is Here" (rider-arrival) orchestration:
-/// rate-limit gating, the outbound call to the rider announcing the buyer's
-/// delivery code, the RiderArrived transition, the buyer notification, and the
-/// soft "re-announce" re-call (same code, no state change).
-/// Domain-level DeliveryRecord behavior is covered by DeliveryRecordRiderArrivalTests.
+/// Service-level tests for the inbound delivery-handoff leg (DEC-6): arming the leg from the
+/// buyer's "Rider is Here" tap, and binding a rider-initiated inbound call by caller ID.
+///
+/// The shape of these tests is the point of the change. The buyer's tap used to place a call and
+/// complete the handoff in one step, so "the tap succeeded" and "a rider is present" were the same
+/// event. They are now separate, and the tests assert both halves: the tap arms and nothing else,
+/// and only an ANI-matched call can complete it.
 /// </summary>
 public class DeliveryServiceRiderArrivalTests
 {
@@ -62,6 +64,12 @@ public class DeliveryServiceRiderArrivalTests
             Mock.Of<IObjectStorageService>(),
             Mock.Of<IHttpClientFactory>(),
             Mock.Of<ILogger<IvrRecordingService>>());
+
+        // No delivery has completed a handoff unless a test says so. Without this default an
+        // unstubbed loose mock returns a null list, and every rejection path NREs instead of
+        // testing the rejection.
+        _repository.Setup(r => r.GetRiderArrivedDeliveriesAsync())
+            .ReturnsAsync(new List<DeliveryRecord>());
 
         // Fixed test codes are NOT enabled here (flag off) — these tests exercise the
         // real behavior; only the explicit Delivery:UseFixedTestCodes=true + mock gateway
@@ -109,42 +117,50 @@ public class DeliveryServiceRiderArrivalTests
         return (txn.Id, buyerId, sellerId, txn, record);
     }
 
+    // ── Arming the leg ──────────────────────────────────────────────────────────
+
     [Fact]
-    public async Task RiderIsHereAsync_WhenInTransit_PlacesCallAndMovesToRiderArrived()
+    public async Task ArmInboundDeliveryCall_WhenInTransit_ArmsTheLegAndPlacesNoCall()
     {
         var (txnId, buyerId, _, txn, record) = InTransitFixture();
         _repository.Setup(r => r.GetByIdAsync(txnId)).ReturnsAsync(txn);
         _repository.Setup(r => r.GetDeliveryByTransactionAsync(txnId)).ReturnsAsync(record);
 
-        var result = await _deliveryService.RiderIsHereAsync(new RiderIsHereCommand(txnId, buyerId));
+        var result = await _deliveryService.ArmInboundDeliveryCallAsync(new ArmInboundDeliveryCallCommand(txnId, buyerId));
 
         Assert.True(result.IsSuccess, result.Error);
-        Assert.Equal(DeliveryStatus.RiderArrived, record.Status);
-        Assert.NotNull(record.DeliveryCallSid);
-        Assert.Equal(result.Value!.CallSid, record.DeliveryCallSid);
 
-        // Outbound call placed to the rider announcing the buyer's code
+        // Armed, not arrived. The buyer's tap is not evidence that a rider is present, so it must
+        // not leave the record in a state where the code can be entered.
+        Assert.Equal(DeliveryStatus.DeliveryCallInProgress, record.Status);
+        Assert.NotEqual(DeliveryStatus.RiderArrived, record.Status);
+
+        // No call was placed, so there is no call SID to record. A fabricated one here is exactly
+        // what would let an unbound arrival look bound to the call log.
+        Assert.Null(record.DeliveryCallSid);
+        Assert.Equal(string.Empty, result.Value!.CallSid);
+
+        // The rider's number is returned so the buyer can read it out to them.
         Assert.Equal("08012345678", result.Value.RiderPhone);
 
-        // Telephony cost logged + rate-limit counter recorded (RecordCallAsync is invoked
-        // against the real limiter with the mocked repository — no mock verification needed)
-        _repository.Verify(r => r.AddTelephonyCostLogAsync(It.IsAny<TelephonyCostLog>()), Times.Once);
-        _repository.Verify(r => r.UpdateRateLimitCounterAsync(It.IsAny<IvrRateLimitCounter>()), Times.AtLeastOnce);
+        // Nothing dialled ⇒ nothing to bill and no rate-limit consumption. The buyer's tap must not
+        // be able to spend a call allowance that belongs to real telephony.
+        _repository.Verify(r => r.AddTelephonyCostLogAsync(It.IsAny<TelephonyCostLog>()), Times.Never);
+        _repository.Verify(r => r.UpdateRateLimitCounterAsync(It.IsAny<IvrRateLimitCounter>()), Times.Never);
 
-        // Buyer notified that the rider has been called with their code
         _notificationService.Verify(n => n.SendAsync(
-            It.Is<SendNotificationCommand>(c => c.UserId == buyerId && c.Type == "delivery.rider_arrived")),
+            It.Is<SendNotificationCommand>(c => c.UserId == buyerId && c.Type == "delivery.rider_call_armed")),
             Times.Once);
     }
 
     [Fact]
-    public async Task RiderIsHereAsync_WhenNotTheBuyer_ReturnsFailure()
+    public async Task ArmInboundDeliveryCall_WhenNotTheBuyer_ReturnsFailure()
     {
         var (txnId, _, _, txn, record) = InTransitFixture();
         _repository.Setup(r => r.GetByIdAsync(txnId)).ReturnsAsync(txn);
         _repository.Setup(r => r.GetDeliveryByTransactionAsync(txnId)).ReturnsAsync(record);
 
-        var result = await _deliveryService.RiderIsHereAsync(new RiderIsHereCommand(txnId, Guid.NewGuid()));
+        var result = await _deliveryService.ArmInboundDeliveryCallAsync(new ArmInboundDeliveryCallCommand(txnId, Guid.NewGuid()));
 
         Assert.True(result.IsFailure);
         Assert.Contains("Only the buyer", result.Error);
@@ -152,7 +168,7 @@ public class DeliveryServiceRiderArrivalTests
     }
 
     [Fact]
-    public async Task RiderIsHereAsync_WhenNotInTransit_ReturnsFailure()
+    public async Task ArmInboundDeliveryCall_WhenNotInTransit_ReturnsFailure()
     {
         var (txnId, buyerId, _, txn, _) = InTransitFixture();
         // Fresh record still in AwaitingDispatch — not in transit
@@ -160,67 +176,271 @@ public class DeliveryServiceRiderArrivalTests
         _repository.Setup(r => r.GetByIdAsync(txnId)).ReturnsAsync(txn);
         _repository.Setup(r => r.GetDeliveryByTransactionAsync(txnId)).ReturnsAsync(record);
 
-        var result = await _deliveryService.RiderIsHereAsync(new RiderIsHereCommand(txnId, buyerId));
+        var result = await _deliveryService.ArmInboundDeliveryCallAsync(new ArmInboundDeliveryCallCommand(txnId, buyerId));
 
         Assert.True(result.IsFailure);
-        Assert.Contains("in transit", result.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("AwaitingDispatch", result.Error);
+        Assert.Equal(DeliveryStatus.AwaitingDispatch, record.Status);
     }
 
     [Fact]
-    public async Task RiderIsHereAsync_WhenRateLimited_ReturnsFailureWithoutCall()
+    public async Task ArmInboundDeliveryCall_WhenAlreadyRiderArrived_ReturnsFailureAndDoesNotReArm()
     {
         var (txnId, buyerId, _, txn, record) = InTransitFixture();
+        record.ArmInboundDeliveryCall();
+        record.RecordRiderArrival("call-arrival-1"); // → RiderArrived
         _repository.Setup(r => r.GetByIdAsync(txnId)).ReturnsAsync(txn);
         _repository.Setup(r => r.GetDeliveryByTransactionAsync(txnId)).ReturnsAsync(record);
 
-        // Per-minute counter with >= 5 mismatches trips the rate limiter
-        // (IsMismatchRateExcessive: PerMinute → MismatchCount >= 5).
-        var throttle = new IvrRateLimitCounter(DateTime.UtcNow, IvrRateLimitWindow.PerMinute);
-        for (var i = 0; i < 5; i++) throttle.IncrementMismatch();
-        _repository.Setup(r => r.GetRateLimitCounterAsync(
-                It.IsAny<DateTime>(), IvrRateLimitWindow.PerMinute))
-            .ReturnsAsync(throttle);
-
-        var result = await _deliveryService.RiderIsHereAsync(new RiderIsHereCommand(txnId, buyerId));
+        var result = await _deliveryService.ArmInboundDeliveryCallAsync(new ArmInboundDeliveryCallCommand(txnId, buyerId));
 
         Assert.True(result.IsFailure);
-        Assert.Contains("capacity", result.Error);
-        Assert.Equal(DeliveryStatus.InTransit, record.Status); // untouched — no call placed
-    }
-
-    [Fact]
-    public async Task ReAnnounceRiderCodeAsync_WhenRiderArrived_RePlacesCallAndStaysRiderArrived()
-    {
-        var (txnId, buyerId, _, txn, record) = InTransitFixture();
-        record.RecordRiderArrival("call-arrival-1"); // → RiderArrived (already called once)
-        _repository.Setup(r => r.GetByIdAsync(txnId)).ReturnsAsync(txn);
-        _repository.Setup(r => r.GetDeliveryByTransactionAsync(txnId)).ReturnsAsync(record);
-
-        var result = await _deliveryService.ReAnnounceRiderCodeAsync(new ReAnnounceRiderCodeCommand(txnId, buyerId));
-
-        Assert.True(result.IsSuccess, result.Error);
-        // State does NOT change on re-announce — same code, soft re-call
+        // Must not rewind a completed handoff back to armed — that would re-open the buyer's code
+        // entry on a delivery that has already been confirmed.
         Assert.Equal(DeliveryStatus.RiderArrived, record.Status);
-        Assert.NotNull(record.DeliveryCallSid);
-        Assert.Equal(result.Value!.CallSid, record.DeliveryCallSid);
-        Assert.NotEqual("call-arrival-1", record.DeliveryCallSid); // new call SID
+        Assert.Equal("call-arrival-1", record.DeliveryCallSid);
+    }
 
-        _notificationService.Verify(n => n.SendAsync(
-            It.Is<SendNotificationCommand>(c => c.Type == "delivery.rider_code_reannounced")),
-            Times.Once);
+    // ── Binding the inbound call ───────────────────────────────────────────────
+
+    [Fact]
+    public async Task HandleInboundRiderCallAsync_WhenAniMatchesTheRiderNumber_RecordsArrival()
+    {
+        var (txnId, _, _, _, record) = InTransitFixture();
+        record.ArmInboundDeliveryCall();
+        _repository.Setup(r => r.GetDeliveriesAwaitingInboundCallAsync())
+            .ReturnsAsync(new List<DeliveryRecord> { record });
+
+        var result = await _deliveryService.HandleInboundRiderCallAsync(
+            new HandleInboundRiderCallCommand("call-inbound-1", "08012345678"));
+
+        Assert.True(result.Accepted);
+        Assert.Equal(record.Id, result.DeliveryRecordId);
+        Assert.Equal("call-inbound-1", result.CallSid);
+
+        Assert.Equal(DeliveryStatus.RiderArrived, record.Status);
+        Assert.Equal("call-inbound-1", record.DeliveryCallSid);
+        _repository.Verify(r => r.UpdateDeliveryRecordAsync(record), Times.Once);
+
+        // Append-only evidence: the inbound call is the fact being asserted, and it is what makes a
+        // later dispute answerable rather than merely claimed.
+        _repository.Verify(r => r.AddIvrCallLogAsync(It.Is<IvrCallLog>(l =>
+            l.DeliveryRecordId == record.Id &&
+            l.Leg == IvrCallLeg.Delivery &&
+            l.Direction == IvrCallDirection.Inbound)), Times.Once);
     }
 
     [Fact]
-    public async Task ReAnnounceRiderCodeAsync_WhenNotYetArrived_ReturnsFailure()
+    public async Task HandleInboundRiderCallAsync_WhenAniIsFormattedDifferently_StillBinds()
     {
-        var (txnId, buyerId, _, txn, record) = InTransitFixture(); // still InTransit — never acknowledged
+        var (_, _, _, _, record) = InTransitFixture();
+        record.ArmInboundDeliveryCall();
+        _repository.Setup(r => r.GetDeliveriesAwaitingInboundCallAsync())
+            .ReturnsAsync(new List<DeliveryRecord> { record });
+
+        // Provider pretty-prints, or prefixes the country code. A string comparison would reject a
+        // legitimate rider on formatting alone, and that mismatch reads as tampering.
+        var result = await _deliveryService.HandleInboundRiderCallAsync(
+            new HandleInboundRiderCallCommand("call-inbound-1", "0801 234-5678"));
+
+        Assert.True(result.Accepted);
+        Assert.Equal(DeliveryStatus.RiderArrived, record.Status);
+    }
+
+    [Fact]
+    public async Task HandleInboundRiderCallAsync_WhenAniDoesNotMatch_RejectsAndLeavesDeliveryArmed()
+    {
+        var (_, _, _, _, record) = InTransitFixture();
+        record.ArmInboundDeliveryCall();
+        _repository.Setup(r => r.GetDeliveriesAwaitingInboundCallAsync())
+            .ReturnsAsync(new List<DeliveryRecord> { record });
+
+        var result = await _deliveryService.HandleInboundRiderCallAsync(
+            new HandleInboundRiderCallCommand("call-inbound-1", "08099999999"));
+
+        Assert.False(result.Accepted);
+        // The buyer's code entry stays locked, and the leg stays armed so the real rider can retry.
+        Assert.Equal(DeliveryStatus.DeliveryCallInProgress, record.Status);
+        Assert.Null(record.DeliveryCallSid);
+        _repository.Verify(r => r.UpdateDeliveryRecordAsync(It.IsAny<DeliveryRecord>()), Times.Never);
+        _repository.Verify(r => r.AddIvrCallLogAsync(It.IsAny<IvrCallLog>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task HandleInboundRiderCallAsync_WhenCallerNumberIsAbsent_Rejects()
+    {
+        var (_, _, _, _, record) = InTransitFixture();
+        record.ArmInboundDeliveryCall();
+        _repository.Setup(r => r.GetDeliveriesAwaitingInboundCallAsync())
+            .ReturnsAsync(new List<DeliveryRecord> { record });
+
+        // "No number supplied" must never be read as "matches whatever is armed", or a provider that
+        // withholds the ANI would silently disable the whole possession proof.
+        foreach (var absent in new string?[] { null, "", "   " })
+        {
+            var result = await _deliveryService.HandleInboundRiderCallAsync(
+                new HandleInboundRiderCallCommand("call-inbound-1", absent));
+
+            Assert.False(result.Accepted);
+            Assert.Equal(DeliveryStatus.DeliveryCallInProgress, record.Status);
+        }
+    }
+
+    [Fact]
+    public async Task HandleInboundRiderCallAsync_WhenNationalAndInternationalFormsDiffer_Rejects()
+    {
+        var (_, _, _, _, record) = InTransitFixture();
+        record.ArmInboundDeliveryCall();
+        _repository.Setup(r => r.GetDeliveriesAwaitingInboundCallAsync())
+            .ReturnsAsync(new List<DeliveryRecord> { record });
+
+        // The seller typed the national form; the carrier reported the international one. These are
+        // NOT reconciled. Guessing the country code is a routing decision with fraud consequences,
+        // and it is how a binding starts accepting the wrong SIM. The failure direction is
+        // deliberate: reject, have the buyer re-arm, have the seller correct the stored number.
+        var result = await _deliveryService.HandleInboundRiderCallAsync(
+            new HandleInboundRiderCallCommand("call-inbound-1", "+2348012345678"));
+
+        Assert.False(result.Accepted);
+        Assert.Equal(DeliveryStatus.DeliveryCallInProgress, record.Status);
+    }
+
+    [Fact]
+    public async Task HandleInboundRiderCallAsync_WhenRiderRedialsAfterArrival_ReAnnouncesWithoutChangingState()
+    {
+        var (_, _, _, _, record) = InTransitFixture();
+        record.ArmInboundDeliveryCall();
+        _repository.Setup(r => r.GetDeliveriesAwaitingInboundCallAsync())
+            .ReturnsAsync(new List<DeliveryRecord>());
+        record.RecordRiderArrival("call-inbound-1");
+
+        // The rider did not catch the code the first time. Nothing was placed for them to listen
+        // to, so dialling again is the only way to hear it — and this is what the removed
+        // buyer-triggered re-announce used to provide.
+        _repository.Setup(r => r.GetRiderArrivedDeliveriesAsync())
+            .ReturnsAsync(new List<DeliveryRecord> { record });
+
+        var result = await _deliveryService.HandleInboundRiderCallAsync(
+            new HandleInboundRiderCallCommand("call-inbound-2", "08012345678"));
+
+        Assert.True(result.Accepted);
+        Assert.Equal(record.Id, result.DeliveryRecordId);
+        // The code is re-announced, so the buyer hears it — but the state machine must not run
+        // again, and the original call SID must survive as the one that proved arrival.
+        Assert.Equal(DeliveryStatus.RiderArrived, record.Status);
+        Assert.Equal("call-inbound-1", record.DeliveryCallSid);
+        _repository.Verify(r => r.UpdateDeliveryRecordAsync(It.IsAny<DeliveryRecord>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task HandleInboundRiderCallAsync_WhenTheRiderIsNeitherArmedNorArrived_Rejects()
+    {
+        var (_, _, _, _, record) = InTransitFixture();
+        record.ArmInboundDeliveryCall();
+        _repository.Setup(r => r.GetDeliveriesAwaitingInboundCallAsync())
+            .ReturnsAsync(new List<DeliveryRecord> { record });
+        _repository.Setup(r => r.GetRiderArrivedDeliveriesAsync())
+            .ReturnsAsync(new List<DeliveryRecord>());
+
+        // A stranger's number: it matches nothing in either set, so it is rejected outright. This
+        // is the case the possession proof actually defends against.
+        var result = await _deliveryService.HandleInboundRiderCallAsync(
+            new HandleInboundRiderCallCommand("call-inbound-1", "08099999999"));
+
+        Assert.False(result.Accepted);
+        Assert.Equal(DeliveryStatus.DeliveryCallInProgress, record.Status);
+    }
+
+    [Fact]
+    public async Task HandleInboundRiderCallAsync_WhenCallSidIsMissing_Rejects()
+    {
+        var (_, _, _, _, record) = InTransitFixture();
+        record.ArmInboundDeliveryCall();
+        _repository.Setup(r => r.GetDeliveriesAwaitingInboundCallAsync())
+            .ReturnsAsync(new List<DeliveryRecord> { record });
+
+        var result = await _deliveryService.HandleInboundRiderCallAsync(
+            new HandleInboundRiderCallCommand("  ", "08012345678"));
+
+        Assert.False(result.Accepted);
+        Assert.Equal(DeliveryStatus.DeliveryCallInProgress, record.Status);
+    }
+
+    [Fact]
+    public async Task HandleInboundRiderCallAsync_RejectionMessageIsIdenticalForEveryRejection()
+    {
+        var (_, _, _, _, record) = InTransitFixture();
+        record.ArmInboundDeliveryCall();
+        _repository.Setup(r => r.GetDeliveriesAwaitingInboundCallAsync())
+            .ReturnsAsync(new List<DeliveryRecord> { record });
+
+        // Wrong number, no number, and no armed delivery must be indistinguishable to the caller.
+        // If they differed, the rejection itself becomes an oracle for whether a delivery exists and
+        // whose number it is bound to.
+        var wrongNumber = await _deliveryService.HandleInboundRiderCallAsync(
+            new HandleInboundRiderCallCommand("call-1", "08099999999"));
+        var noNumber = await _deliveryService.HandleInboundRiderCallAsync(
+            new HandleInboundRiderCallCommand("call-2", null));
+        _repository.Setup(r => r.GetDeliveriesAwaitingInboundCallAsync())
+            .ReturnsAsync(new List<DeliveryRecord>());
+        var nothingArmed = await _deliveryService.HandleInboundRiderCallAsync(
+            new HandleInboundRiderCallCommand("call-3", "08012345678"));
+
+        Assert.Equal(wrongNumber.Message, noNumber.Message);
+        Assert.Equal(wrongNumber.Message, nothingArmed.Message);
+        Assert.Equal(InboundRiderCallResult.GenericRejectionMessage, wrongNumber.Message);
+
+        // And the rejection leaks nothing else: no record id, no call SID.
+        Assert.Equal(Guid.Empty, wrongNumber.DeliveryRecordId);
+        Assert.Null(wrongNumber.CallSid);
+    }
+
+    // ── The two halves together ────────────────────────────────────────────────
+
+    [Fact]
+    public async Task ArmThenInboundCall_CompletesTheHandoff()
+    {
+        var (txnId, buyerId, _, txn, record) = InTransitFixture();
         _repository.Setup(r => r.GetByIdAsync(txnId)).ReturnsAsync(txn);
         _repository.Setup(r => r.GetDeliveryByTransactionAsync(txnId)).ReturnsAsync(record);
+        _repository.Setup(r => r.GetDeliveriesAwaitingInboundCallAsync())
+            .ReturnsAsync(new List<DeliveryRecord> { record });
 
-        var result = await _deliveryService.ReAnnounceRiderCodeAsync(new ReAnnounceRiderCodeCommand(txnId, buyerId));
+        var armed = await _deliveryService.ArmInboundDeliveryCallAsync(new ArmInboundDeliveryCallCommand(txnId, buyerId));
+        Assert.True(armed.IsSuccess, armed.Error);
 
-        Assert.True(result.IsFailure);
-        Assert.Contains("must have arrived", result.Error);
-        Assert.Equal(DeliveryStatus.InTransit, record.Status);
+        // The buyer's own tap did not complete anything.
+        Assert.NotEqual(DeliveryStatus.RiderArrived, record.Status);
+
+        var bound = await _deliveryService.HandleInboundRiderCallAsync(
+            new HandleInboundRiderCallCommand("call-inbound-1", armed.Value!.RiderPhone));
+
+        Assert.True(bound.Accepted);
+        Assert.Equal(DeliveryStatus.RiderArrived, record.Status);
+    }
+
+    [Fact]
+    public async Task MissedInboundCall_LeavesTheLegArmedSoTheRiderCanRedial()
+    {
+        var (txnId, buyerId, _, txn, record) = InTransitFixture();
+        _repository.Setup(r => r.GetByIdAsync(txnId)).ReturnsAsync(txn);
+        _repository.Setup(r => r.GetDeliveryByTransactionAsync(txnId)).ReturnsAsync(record);
+        _repository.Setup(r => r.GetDeliveriesAwaitingInboundCallAsync())
+            .ReturnsAsync(new List<DeliveryRecord> { record });
+
+        await _deliveryService.ArmInboundDeliveryCallAsync(new ArmInboundDeliveryCallCommand(txnId, buyerId));
+
+        // A call from the wrong number arrives and is rejected. The delivery must remain armed so
+        // the real rider can dial again — an abandoned or misdialed call is routine, and a single
+        // bad attempt must not strand the handoff permanently.
+        await _deliveryService.HandleInboundRiderCallAsync(
+            new HandleInboundRiderCallCommand("call-wrong", "08099999999"));
+        Assert.Equal(DeliveryStatus.DeliveryCallInProgress, record.Status);
+
+        var retry = await _deliveryService.HandleInboundRiderCallAsync(
+            new HandleInboundRiderCallCommand("call-right", "08012345678"));
+
+        Assert.True(retry.Accepted);
+        Assert.Equal(DeliveryStatus.RiderArrived, record.Status);
     }
 }

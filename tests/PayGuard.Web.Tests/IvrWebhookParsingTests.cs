@@ -115,6 +115,77 @@ public class IvrWebhookParsingTests
         Assert.Null(IvrWebhookParser.Parse(body, null));
     }
 
+    // ── Caller number (the ANI the delivery leg binds on) ────────────────────
+
+    [Theory]
+    // Twilio / Africa's Talking / Asterisk ARI bridge / carrier-neutral ANI
+    [InlineData("From")]
+    [InlineData("CallerNumber")]
+    [InlineData("CallerID")]
+    [InlineData("ANI")]
+    public void Parse_ReadsTheCallerNumberFromEachProviderFieldName(string key)
+    {
+        // The ANI is the whole possession proof on the inbound delivery leg, so a provider naming it
+        // differently must not silently produce a null (which would read as "no match" and lock
+        // every real rider out).
+        var payload = IvrWebhookParser.Parse($"{key}=08012345678&CallSid=CA1", null);
+
+        Assert.NotNull(payload);
+        Assert.Equal("08012345678", payload!.CallerNumber);
+    }
+
+    [Theory]
+    [InlineData("+2348012345678", "2348012345678")]
+    [InlineData("0801 234 5678", "08012345678")]
+    [InlineData("0801-234-5678", "08012345678")]
+    [InlineData("(0801) 2345678", "08012345678")]
+    public void Parse_NormalizesTheCallerNumberToDigitsOnly(string supplied, string expected)
+    {
+        // The same number arrives in several shapes. Compared as strings, a legitimate rider would
+        // be rejected on formatting alone and the mismatch would read as tampering.
+        var payload = IvrWebhookParser.Parse(
+            $"CallSid=CA1&From={Uri.EscapeDataString(supplied)}", null);
+
+        Assert.NotNull(payload);
+        Assert.Equal(expected, payload!.CallerNumber);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData("blocked")]
+    [InlineData("anonymous")]
+    public void Parse_CallerNumberWithNothingUsable_IsNullRatherThanEmpty(string supplied)
+    {
+        // Null, never empty string: "no number" must be distinguishable from "a number we failed to
+        // match", and neither may be treated as a match.
+        var payload = IvrWebhookParser.Parse(
+            $"CallSid=CA1&From={Uri.EscapeDataString(supplied)}", null);
+
+        Assert.NotNull(payload);
+        Assert.Null(payload!.CallerNumber);
+    }
+
+    [Fact]
+    public void Parse_JsonBodyCarriesTheCallerNumber()
+    {
+        var payload = IvrWebhookParser.Parse(
+            """{"CallSid":"CA1","callerNumber":"08012345678","callStatus":"ringing"}""",
+            "application/json");
+
+        Assert.NotNull(payload);
+        Assert.Equal("08012345678", payload!.CallerNumber);
+    }
+
+    [Fact]
+    public void Parse_WithoutACallerNumberField_IsNull()
+    {
+        var payload = IvrWebhookParser.Parse("CallSid=CA1&CallStatus=completed&CallDuration=12", null);
+
+        Assert.NotNull(payload);
+        Assert.Null(payload!.CallerNumber);
+    }
+
     // ── Twilio signature scheme ─────────────────────────────────────────────
 
     private const string TwilioToken = "twilio_auth_token_for_tests";

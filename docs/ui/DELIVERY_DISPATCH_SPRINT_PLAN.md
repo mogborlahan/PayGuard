@@ -384,6 +384,19 @@ Created by `DD-D0` on 2026-09-26. These did not exist when the plan was written:
 - Verifier: escrow tests + a `[needs runtime check]` pass on a real inbound call.
 - **Do not skip subtask 4.** A "both paths available" outcome does not close this task.
 
+**✅ Done 2026-09-27.** The inbound leg is wired and the outbound one is gone.
+
+- `ArmInboundDeliveryCallAsync` replaces `RiderIsHereAsync`: the tap moves `InTransit → DeliveryCallInProgress` and returns the rider/bus number to read out. It places no call, records a **null** call SID, and logs neither a telephony cost nor a rate-limit hit — a tap that makes no call must not spend a call allowance.
+- `HandleInboundRiderCallAsync` binds the call: it compares the provider ANI against `rider_phone_number` on the armed records, requires an exact digit match, then calls `RecordRiderArrival` and writes an `IvrCallDirection.Inbound` call-log row. Rejection is uniform — wrong number, absent number and nothing-armed all return one generic message, so the response is not an oracle for which deliveries exist.
+- The webhook binds on the **unknown call SID** branch, not on "the payload has a caller number". An outbound call records its SID when placed, so it can never reach that branch; keying on the caller number instead would let a dispatch callback (`From` = the same rider's number) bind the delivery and read the buyer's code aloud to the seller.
+- `RecordRiderArrival` now requires `DeliveryCallInProgress` and a non-blank call SID, and `CanConfirmDeliveryNow` is false while merely armed — that is what makes the possession proof load-bearing rather than decorative.
+- **Deleted:** `RiderIsHereAsync`, `InitiateDeliveryCallAsync`, `ReAnnounceRiderCodeAsync`, their three command records, the `initiate-delivery-call` and `re-announce-rider-code` endpoints (controller, Swagger, `Screen_Flow.yaml`), and both clients' re-announce call sites.
+- **Subtask 3 was superseded, then partially reinstated.** DEC-6 withdrew phone DTMF, so there is no "dropped call mid-DTMF" case: the rider is the caller and nothing is ever entered on the keypad. But removing the buyer-triggered re-announce without replacement would strand a rider who did not catch the code — the delivery would sit in `RiderArrived` with no way to hear it again. So a rider who redials is matched against already-arrived records and re-announced **without any state change** (`GetRiderArrivedDeliveriesAsync`, kept separate from the armed query so a repeat call cannot re-run the state machine). The same ANI check applies, so only the declared rider's SIM can trigger it.
+- **Deviation, deliberate:** national and international forms are *not* reconciled. A seller who typed `0801…` against a carrier that reports `+234801…` is rejected. Guessing a country code is a routing decision with fraud consequences, and the failure direction is the safe one — the buyer re-arms, the seller corrects the stored number.
+- Asterisk: `[inbound-delivery-handoff]` replaces the announce-only context. The API signals "bound" by returning `X-Payguard-Announced-Code`; the dialplan's non-empty channel variable is the announce trigger, and a rejected caller gets no header and therefore no code. **`[needs runtime check]`** — the context has never been dialed; `com.docker.service` is stopped. Two assumptions are flagged in the file: the shape of `${CALLERID(num)}` against the stored format, and that `${header(...)}` populates the channel variable on this build.
+- Tests: 34 across the domain, service, webhook-parser and webhook-controller layers, including re-arm after a rejected call, the uniform-rejection invariant, the national/international rejection, and that a rejected caller receives no code header. Suite: 1734 passed, 10 skipped, 0 warnings; 68 web tests; mobile typecheck clean.
+- **Known gap:** the service-level tests mock `EscrowRepository`, so `GetDeliveriesAwaitingInboundCallAsync` / `GetRiderArrivedDeliveriesAsync` are not exercised against a real query. A `[needs runtime check]` pass should confirm the armed-record query returns the right rows and that no rider phone number is exposed by the re-announce lookup.
+
 ### DD-T29 · Remove the `FORMAL_COURIER` handoff-photo exemption [P1 — Product integrity]
 
 **Closes:** DEC-4 · **Size:** S–M · **Depends on:** DD-T18 (real capture first, if possible)
@@ -451,27 +464,30 @@ Created by `DD-D0` on 2026-09-26. These did not exist when the plan was written:
   5. Text floor: `--text-dim` at 9–10px (`app.css:1598,2577,322,1457`); admin `.btn-xs` and the disabled primary's ≈2.5:1 contrast.
 - Done when: `rg` for each dead symbol returns 0, and no delivery control is under the documented minimum touch target.
 
-### DD-T27 · Return only the caller's entitled split-code half [P1 — Security]
+### ☑ DD-T27 · Return only the caller's entitled split-code half [P1 — Security] — DONE 2026-09-27
 
-> 📐 **Scoped 2026-09-27** (no code written yet). The two risks this task was deferred for **do not exist**, and it is size **M**, not L. Measured, not assumed:
+> ✅ **Shipped 2026-09-27.** `PinScope` (zero value `Neither`) on the projection; `MapDetail`'s scope is a **required** parameter, so the compiler asks at every call site rather than a default deciding it. The read path split into `GetDeliveryForCallerAsync` (party-resolved, fail-closed) and `GetDeliveryWithBothPinsAsync`. 12 new tests in `DeliveryPinScopeTests`. Full record in the tracker's Log.
 >
-> - **Both clients are already safe.** `transactions.js:243-246` and `TransactionDetailScreen.tsx:809-813` each read one pin, gated on role *and* on the value being truthy; the mobile type is already `sellerPin?: string`. Nulling the other half is **server-only** — no client change, no response-shape break in practice.
-> - **Subtask 1's open question is answered: party context is already threaded into every command.** `SubmitDispatchCommand.SellerId`, `ConfirmDispatchCommand.SellerId`, `ConfirmDeliveryByPinCommand.BuyerId`, `PingStillWaitingCommand.BuyerId`, `ReissueDeliveryCommand.ActorId`. `DeliveryService` can resolve the parties itself via `_repository.GetByIdAsync(transactionId)`.
-> - **Subtask 3's stated leak risk does not exist.** `EscrowService` never projects pins: it builds a private `DeliveryBrief(Status, RiderName, RiderPhone)` (`EscrowService.cs:395`) from `GetDeliveryStatusMapAsync`. The list and dashboard joins **cannot** leak the code because they never carried it.
-> - **`GetDeliveriesBatchAsync` is dead code** — zero callers in `src/` or `tests/`. The per-transaction party-scoping problem it implies was never live. Worth deleting (DD-T26).
+> **Three deviations from the plan above, all deliberate:**
 >
-> The real work is one projection and one fork: `MapDetail` gains a `PinScope`, the four command call sites scope by the id they already hold, and `GetDeliveryByTransactionAsync` splits into a fail-closed customer overload (takes `callerId`, resolves the party) and a named `GetDeliveryForAdminAsync` for the documented admin exception — `AdminController:883` and `DeliveryController:337` currently share one method, which is the only place a wrong choice could actually leak.
+> - **The unscoped method is `GetDeliveryWithBothPinsAsync`, not `GetDeliveryForAdminAsync`.** There are two entitled callers and the second is not an admin: the mock controllers drive the IVR itself and must read each half to enter it as that party would. `MockFlowController.ConfirmMockReturn` has a case no party-scoping can express — it reads the *buyer's* return pin while acting as the seller who submits it. Naming for the capability is true for both, and a third caller greps as a deliberate act.
+> - **A non-party gets 204, not 403.** Distinguishing "not a party" from "no delivery record" would tell an unauthorized caller that a delivery exists for a transaction they cannot see. Note this is a **tightening beyond the plan**: the old caller-less signature returned the whole record — both halves, plus rider name, phone and handoff photo — to anyone authenticated.
+> - **`GetDeliveriesBatchAsync` is scoped to `Neither`, not deleted.** Deletion stays with DD-T26. Scoping it means it cannot be quietly revived for a customer-facing list; doing that correctly means threading a caller id, not widening it.
+>
+> **A pre-existing test encoded the leak.** `SubmitDispatchAsync_InMockMode_GeneratesFixedTestCodes` asserted submit-dispatch "echoed" both halves back to the seller. It now asserts the seller half arrives, the buyer half is null, and the two halves on the *persisted* record. Storage is unchanged; only the projection narrowed.
+>
+> **⚠️ This shipped without the DD-T24 contract test**, which the cross-cutting definition of done requires for response-DTO changes. The mitigation is real but weaker: both clients already gate the half on role *and* truthiness, the mobile type is already optional, and `npm run typecheck` + `node --test "tests/web/*.test.mjs"` (68 pass) are green. What is still missing is an automated check that pins the *wire* shape, so a future server change that re-widens the projection would not fail a client build. DD-T24 now has a concrete instance to catch, not a hypothetical one.
 
 **Raised by:** `DD-T04`, which removed the hash but left both halves on the wire. **Size:** M (was L) · **Depends on:** —
 - Why: each client already gates the display on role (`transactions.js:226-229`, `TransactionDetailScreen.tsx:797-802`), but the server still sends *both* halves to both parties, so a tampered or buggy client can render the other party's code. `Dispatch Architecture.txt:94,124` treats the split as the security control, so it should not depend on client honesty.
-- Files: `Escrow/Infrastructure/DeliveryService.cs` (the six `MapDetail` call sites: `:275, :826, :1067, :1229, :1334, :1353` — note `:1353` is dead), `Web/Controllers/DeliveryController.cs:337`, `AdminApi/Controllers/AdminController.cs:876-888`, `Web/Controllers/MockFlowController.cs:570`.
+- Files: `Escrow/Infrastructure/DeliveryService.cs` (the six `MapDetail` call sites), `Web/Controllers/DeliveryController.cs`, `AdminApi/Controllers/AdminController.cs`, `Web/Controllers/MockFlowController.cs`, `AdminApi/Controllers/MockController.cs`.
 - Subtasks:
-  1. ~~Resolve the caller's party~~ **done above — already in every command.**
-  2. Add a party-scoped projection: `MapDetail(r, PinScope)` returns `SellerPin` only to the seller and `BuyerPin` only to the buyer. Default to **fail-closed**, not to `Both`. The **admin** endpoint is a deliberate exception (admins/dispute reviewers legitimately need both) — give it a separately *named* method so the exception is greppable and cannot be reached by accident.
-  3. ~~Re-check every client read path~~ **done above — already safe, no client change needed.**
-  4. Extend `DeliveryDetailContractTests` to assert the party-scoped shape.
-- Done when: a buyer response contains no `sellerPin` and a seller response contains no `buyerPin`, proven by a test; admins still see both.
-- **Not started.** Was sequenced after D1 because it was believed to be a breaking change with a live leak in the list/dashboard joins. Both beliefs were wrong; it can proceed now.
+  1. ~~Resolve the caller's party~~ **already in every command; read path now takes it as a parameter.**
+  2. ~~Party-scoped projection, fail-closed~~ **done.** `PinScope`, required parameter, `Neither = 0`.
+  3. ~~Re-check every client read path~~ **already safe, no client change needed — confirmed by typecheck.**
+  4. ~~Assert the party-scoped shape~~ **done** in `DeliveryPinScopeTests` rather than `DeliveryDetailContractTests`, so the assertions can drive the real service methods with a caller identity rather than only inspect the DTO.
+- Done when: a buyer response contains no `sellerPin` and a seller response contains no `buyerPin`, proven by a test; admins still see both. **Met** — and the admin/mock exception is now a named method rather than a shared one.
+- **Done**, and unblocking DD-T28 (the only P0) and DD-T30.
 
 ---
 

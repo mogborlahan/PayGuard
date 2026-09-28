@@ -122,9 +122,16 @@ public class DeliveryServiceFixedTestCodesTests
         Assert.NotNull(saved);
         Assert.Equal("111111", saved!.DeliveryPin);
 
-        // IVR split codes fixed at 111111 / 111111 in mock mode — and echoed to the caller
+        // IVR split codes fixed at 111111 / 111111 in mock mode.
+        //
+        // DD-T27 changed what the *seller* is echoed back. This used to assert that
+        // submit-dispatch returned both halves ("echoed to the caller"), which is precisely the
+        // leak that task closed: the seller is entitled to their own half and no other, and
+        // until now the projection sent both and relied on the client to display one. The
+        // persisted halves are unchanged and are asserted below — the split code is still
+        // stored intact, it is just no longer handed to the wrong party.
         Assert.Equal("111111", result.Value!.SellerPin);
-        Assert.Equal("111111", result.Value!.BuyerPin);
+        Assert.Null(result.Value!.BuyerPin);
         Assert.Equal("111111", saved.SellerPin);
         Assert.Equal("111111", saved.BuyerPin);
 
@@ -135,10 +142,9 @@ public class DeliveryServiceFixedTestCodesTests
         // 6+6 split regression — both fixed halves are exactly 6 digits and the
         // stored hash covers the full 12-digit code (111111 + 111111)
         Assert.Equal(6, result.Value!.SellerPin!.Length);
-        Assert.Equal(6, result.Value!.BuyerPin!.Length);
         Assert.Equal(6, saved!.SellerPin!.Length);
         Assert.Equal(6, saved.BuyerPin!.Length);
-        Assert.Equal(12, (result.Value.SellerPin + result.Value.BuyerPin).Length);
+        Assert.Equal(12, (saved.SellerPin + saved.BuyerPin).Length);
         Assert.Equal(64, saved.FullCodeHash!.Length);
     }
 

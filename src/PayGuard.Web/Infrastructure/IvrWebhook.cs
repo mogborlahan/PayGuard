@@ -20,13 +20,20 @@ namespace PayGuard.Web.Infrastructure;
 /// rather than overwritten with a guess.
 /// </param>
 /// <param name="DisclosurePlayed">Whether the provider reports the disclosure as played.</param>
+/// <param name="CallerNumber">
+/// The originating caller's number, normalised to digits only. This is the ANI that
+/// <c>Dispatch Architecture.txt</c> §5.3 binds to <c>rider_phone_number</c> on the delivery leg,
+/// so it is deliberately null rather than guessed: a callback with no caller number cannot
+/// satisfy the binding, and treating "absent" as "matches" would silently disable it.
+/// </param>
 public sealed record IvrWebhookPayload(
     string CallSid,
     string? RecordingUrl,
     int? DurationMs,
     string? Digits,
     IvrCallResult? Result,
-    bool DisclosurePlayed);
+    bool DisclosurePlayed,
+    string? CallerNumber);
 
 /// <summary>
 /// Parses a telephony webhook body into <see cref="IvrWebhookPayload"/>. Pure and provider-shaped
@@ -55,6 +62,18 @@ public static class IvrWebhookParser
 
     private static readonly string[] DisclosureKeys =
         ["DisclosurePlayed", "disclosurePlayed"];
+
+    /// <summary>
+    /// Provider field names carrying the originating caller's number.
+    /// </summary>
+    /// <remarks>
+    /// Twilio posts <c>From</c> on every callback (for an inbound call that is the rider, which is
+    /// the only case where it matters); Africa's Talking uses <c>callerNumber</c>; an Asterisk ARI
+    /// bridge that proxies the channel would post <c>CallerID</c> or the SIP <c>Caller</c> header.
+    /// </remarks>
+    private static readonly string[] CallerNumberKeys =
+        ["From", "from", "CallerNumber", "callerNumber", "CallerID", "callerId", "Caller",
+         "caller", "CallerAddress", "caller_address", "ani", "ANI"];
 
     /// <summary>
     /// Parses the raw callback body. Form-encoded bodies are the provider norm; JSON is accepted
@@ -90,7 +109,11 @@ public static class IvrWebhookParser
             // When digits are present the DTMF verifier decides Match/Mismatch — passing a result
             // here would race it and could overwrite a match with "Dropped".
             Result: string.IsNullOrWhiteSpace(digits) ? MapResult(status, durationMs) : null,
-            DisclosurePlayed: disclosurePlayed);
+            DisclosurePlayed: disclosurePlayed,
+            // The caller's own number, not the number we dialled. Meaningless on the dispatch
+            // (outbound) leg and load-bearing on the delivery (inbound) leg — see
+            // HandleInboundRiderCallAsync, which resolves it against rider_phone_number.
+            CallerNumber: NormalizeCallerNumber(FirstNonEmpty(fields, CallerNumberKeys)));
     }
 
     /// <summary>
@@ -194,6 +217,34 @@ public static class IvrWebhookParser
         }
 
         return fields;
+    }
+
+    /// <summary>
+    /// Reduces a provider caller number to its digits so the ANI comparison is a pure digit match.
+    /// </summary>
+    /// <remarks>
+    /// This is load-bearing for the §5.3 binding, and the reason is that the same number arrives in
+    /// at least three shapes: <c>+2348012345678</c> from Twilio, <c>08012345678</c> as a seller
+    /// typed it into the dispatch form, and <c>0801 234 5678</c> if a provider pretty-prints it.
+    /// Comparing those as strings would reject legitimate riders on formatting alone, so a
+    /// mismatch would be misread as tampering.
+    /// <para>
+    /// What it deliberately does <b>not</b> do is reconcile the national/international split: a
+    /// <c>0801…</c> caller number and a <c>+234801…</c> stored number have different digit counts
+    /// and are not made equal here. Conflating country codes is a routing decision with fraud
+    /// consequences, and guessing it would be how a binding silently starts accepting the wrong
+    /// SIM. The stored value and the dialled value must be in the same format; the seller-entered
+    /// number is normalised at <c>SubmitDispatch</c> for exactly this reason.
+    /// </para>
+    /// Returns null when there is nothing to compare, so an absent number is never a match.
+    /// </remarks>
+    internal static string? NormalizeCallerNumber(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
+
+        var digits = new string(raw.Where(char.IsDigit).ToArray());
+        return digits.Length == 0 ? null : digits;
     }
 
     private static string? FirstNonEmpty(IReadOnlyDictionary<string, string> fields, string[] keys)

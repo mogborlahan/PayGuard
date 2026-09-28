@@ -363,6 +363,40 @@ public class EscrowRepository
     }
 
     /// <summary>
+    /// Returns deliveries that are armed and waiting for the rider to dial in, oldest first.
+    /// </summary>
+    /// <remarks>
+    /// Takes no phone argument on purpose. `RiderOrBusPhone` is stored in whatever format the
+    /// seller typed ("0801…" and "+234801…" are both legal), while the provider reports the ANI in
+    /// its own format, so there is no single stored value to query against. The candidate set is
+    /// small by construction — only deliveries a buyer has explicitly armed — so the service
+    /// normalises both sides and compares digits. The alternative, normalising at write time, would
+    /// change what sellers see in the admin record and is a data migration, not a lookup.
+    /// </remarks>
+    public virtual async Task<IReadOnlyList<DeliveryRecord>> GetDeliveriesAwaitingInboundCallAsync() =>
+        await _context.DeliveryRecords
+            .Where(d => d.Status == DeliveryStatus.DeliveryCallInProgress)
+            .OrderBy(d => d.DispatchedAt)
+            .ToListAsync();
+
+    /// <summary>
+    /// Returns records already in <see cref="DeliveryStatus.RiderArrived"/>, so a rider who did not
+    /// catch the code on the first inbound call can dial again and hear it repeated.
+    /// </summary>
+    /// <remarks>
+    /// Separate from <see cref="GetDeliveriesAwaitingInboundCallAsync"/> on purpose. The two answer
+    /// different questions and must not be merged: "is a delivery waiting for a call?" decides
+    /// whether a call *completes* a handoff, while "did a delivery already complete?" only permits a
+    /// re-announcement. Folding them together would let a repeat call mutate an already-arrived
+    /// record again, which is the state machine's whole guard.
+    /// </remarks>
+    public virtual async Task<IReadOnlyList<DeliveryRecord>> GetRiderArrivedDeliveriesAsync() =>
+        await _context.DeliveryRecords
+            .Where(d => d.Status == DeliveryStatus.RiderArrived)
+            .OrderByDescending(d => d.UpdatedAt)
+            .ToListAsync();
+
+    /// <summary>
     /// Returns a delivery record by its dispatch or delivery call SID (efficient lookup).
     /// </summary>
     public virtual async Task<DeliveryRecord?> GetDeliveryByCallSidAsync(string callSid) =>

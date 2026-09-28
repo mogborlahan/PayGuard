@@ -346,29 +346,25 @@ public record TriggerDispatchCallCommand(
     Guid SellerId);
 
 /// <summary>
-/// Buyer triggers an inbound IVR call for delivery confirmation by the rider.
+/// Buyer taps "Rider is Here" and we arm the leg so the rider can dial the handoff number.
+/// Carries no call SID: no call is placed by the buyer's tap (DEC-6 — the delivery leg is inbound).
 /// </summary>
-public record TriggerDeliveryCallCommand(
+public record ArmInboundDeliveryCallCommand(
     Guid TransactionId,
     Guid BuyerId);
 
 /// <summary>
-/// Buyer acknowledges the rider has arrived ("Rider arrived") — the delivery service places
-/// an outbound call to the rider announcing the buyer's 6-digit delivery code, which the rider then
-/// reads to the buyer in person.
+/// A rider-initiated inbound call arrived on the handoff number, identified by its call SID and
+/// the caller's own number (ANI).
 /// </summary>
-public record RiderIsHereCommand(
-    Guid TransactionId,
-    Guid BuyerId);
-
-/// <summary>
-/// Buyer asks the system to re-place the outbound rider-arrival call ("re-announce the code")
-/// when the rider missed the first call / the buyer didn't hear the code. Keeps the delivery
-/// in RiderArrived (no state change) — it only re-announces the SAME buyer code.
-/// </summary>
-public record ReAnnounceRiderCodeCommand(
-    Guid TransactionId,
-    Guid BuyerId);
+/// <param name="CallSid">Provider call identifier, used to correlate the DTMF and status callbacks.</param>
+/// <param name="CallerNumber">
+/// The ANI as the provider reported it, not yet normalised — the service normalises both sides.
+/// Null when the provider reported no caller number, which can never satisfy the binding.
+/// </param>
+public record HandleInboundRiderCallCommand(
+    string CallSid,
+    string? CallerNumber);
 
 /// <summary>
 /// Verifies DTMF digits entered during an IVR call (for both dispatch and delivery legs).
@@ -424,6 +420,43 @@ public record DeliveryIvrInitResult(
     string RiderPhone);
 
 /// <summary>
+/// Outcome of resolving an inbound rider call against the armed deliveries.
+/// </summary>
+/// <remarks>
+/// <see cref="Accepted"/> is the only value that reveals anything. A rejected call carries the same
+/// <see cref="GenericRejectionMessage"/> whether the number matched nothing, matched a delivery that
+/// was not armed, or was absent entirely — a caller must not be able to learn which by asking, so
+/// those cases are indistinguishable in the response and separated only in the logs.
+/// </remarks>
+public record InboundRiderCallResult(
+    bool Accepted,
+    Guid DeliveryRecordId,
+    string? CallSid,
+    string? AnnouncedCode,
+    string Message)
+{
+    /// <summary>
+    /// Spoken to any caller we will not bind. Says nothing about why, and nothing about whether a
+    /// delivery exists.
+    /// </summary>
+    public const string GenericRejectionMessage =
+        "This number is not recognised for a delivery handoff. Please contact the buyer.";
+
+    public static InboundRiderCallResult Rejected() =>
+        new(false, Guid.Empty, null, null, GenericRejectionMessage);
+
+    /// <param name="deliveryRecordId">The delivery this call is now bound to.</param>
+    /// <param name="callSid">Correlates the dialplan's later status callbacks with this call.</param>
+    /// <param name="buyerCode">
+    /// The buyer's 6-digit half, for the caller to read back. Populated **only** on the bound path,
+    /// so an unbound caller is never told a code. The caller reaching this path has already been
+    /// proven to be the declared rider by their caller ID, and the code is theirs to hear.
+    /// </param>
+    public static InboundRiderCallResult BoundTo(Guid deliveryRecordId, string callSid, string buyerCode) =>
+        new(true, deliveryRecordId, callSid, buyerCode, "Bound to a delivery awaiting handoff.");
+}
+
+/// <summary>
 /// Result of a DTMF verification attempt.
 /// </summary>
 public record DtmfVerificationResult(
@@ -448,9 +481,52 @@ public record ReissueDeliveryResult(
 // code) is deliberately NOT projected here. It is evidence-grade material under
 // `docs/System_Specs/Implemented/Dispatch Architecture.txt` §2 and §8 — it stays
 // server-side for the audit/dispute path and is never serialized to a client.
-// The two halves (SellerPin/BuyerPin) are returned because each client shows only
-// the half belonging to the active leg; callers must keep that role gating, and
-// the field is subject to removal once the API is scoped per party.
+//
+// The two halves were previously sent to every caller and each client chose which
+// one to display. That put the security control — the split — in the client's
+// hands, and `Dispatch Architecture.txt` §4/§5.3 treats the split as a server-side
+// control, not a display convention. `PinScope` makes the projection party-scoped
+// instead, so a tampered or buggy client cannot render the other party's half
+// even by asking.
+//
+// `SellerPin` and `BuyerPin` stay on the DTO rather than becoming two shapes
+// because both halves are genuinely non-null in the admin/dispute view, and
+// because the mobile client's type is already optional on both. Nulling a half
+// needs no client change; introducing a second response type would.
+
+/// <summary>
+/// Which halves of the split code a projection may carry.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <see cref="Neither"/> is the zero value on purpose. A projection that forgets to
+/// declare a scope gets nothing rather than everything, so "I forgot" cannot become
+/// "I leaked the code". The enum's ordering is the security posture: adding a new
+/// member with a non-zero-ish value would weaken that, so do not.
+/// </para>
+/// <para>
+/// <see cref="Both"/> exists for two callers, and only two: the admin/dispute
+/// reviewer, who legitimately needs both halves to investigate a delivery, and the
+/// mock IVR scaffolding, which has to enter each party's half to simulate a call.
+/// Both are already behind authorization or a mock-only gate. Any third caller
+/// should be treated as a bug, not a new use case.
+/// </para>
+/// </remarks>
+public enum PinScope
+{
+    /// <summary>Project neither half. The fail-closed default.</summary>
+    Neither = 0,
+
+    /// <summary>Project only the seller's half.</summary>
+    Seller = 1,
+
+    /// <summary>Project only the buyer's half.</summary>
+    Buyer = 2,
+
+    /// <summary>Project both halves. Admin/dispute review and mock IVR scaffolding only.</summary>
+    Both = 3,
+}
+
 public record DeliveryRecordDetailResult(
     Guid Id,
     Guid TransactionId,

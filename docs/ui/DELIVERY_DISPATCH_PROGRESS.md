@@ -18,14 +18,28 @@
 
 | | |
 |---|---|
-| **Sprint** | **D1 — Blockers** (D0-F is specced and waiting on DD-T01) |
-| **Current task** | ☑ **DD-T08** — delivery audit/outcome fields on the server contract (just completed) |
-| **Next up** | **DD-T27** (P1 — the split-code half, which gates DD-T28/T30) → **DD-T28** (P0, L — inbound delivery leg). DD-T27 is next because DD-T28 is P0 and is waiting on it. |
+| **Sprint** | **D0-F — Decision follow-through** |
+| **Current task** | ☑ **DD-T28** — the inbound delivery leg (just completed) |
+| **Next up** | **DD-T29** (P1 — handoff photo for every dispatch type) / **DD-T30** (P1 — mint the split code when the form opens; unblocked by DD-T27) |
 | **Blocked on a human** | **Nothing** |
-| **P0 open** | 1 of 5 — DD-T28, waiting on DD-T27 (P1) |
-| **Overall** | 5 / 31 tasks done · **5 / 5 decisions signed off** |
+| **P0 open** | **0 of 5** — all P0 tasks done |
+| **Overall** | **10 / 31** tasks done (DD-T01…DD-T08, DD-T27, DD-T28) · **5 / 5** decisions signed off and implemented |
 
 **Critical path:** DD-D0 → DD-T01 → DD-T08 → DD-T11 → DD-T15. Everything else can run in parallel with a second pair of hands.
+
+### Pick up here
+
+Three lists, in the order they unblock work. Nothing below is a decision — no human is blocking any of it.
+
+**1. Finish the two D0-F decision tasks.** Both are P1, both specced in `DELIVERY_DISPATCH_SPRINT_PLAN.md`, both ready to start.
+- **DD-T29** — remove the `FORMAL_COURIER` handoff-photo exemption in all three clients + the copy. Deliberately makes courier dispatch *harder* until DD-T18 lands; that cost is accepted, not a blocker.
+- **DD-T30** — mint the split code when the dispatch form opens, not on submit. **Read its subtask 2 first:** without abandoned-form expiry, every abandoned form leaks a live code.
+
+**2. Runtime checks that only a live stack can close — ✅ now unblocked.** All 12 services are healthy as of 2026-09-28 (`payguard-web` :5001 and `payguard-admin-api` :5002 both answering). Four items are collected in `docs/RUNTIME_CHECKS.md`; **start with RC-1** (the inbound handoff end to end), because it is the only one whose failure is silent — a carrier ANI mismatch would reject every real rider with nothing in the UI to explain why.
+
+**3. The 19 remaining `DD-T09`…`DD-T26` rows.** Untouched, in the tables above. T09–T12, T15, T18 and T31 are the P0/P1 spine; T13, T14, T19–T26 are mostly P2/P3.
+
+**Uncommitted work in the tree right now:** DD-T27 and DD-T28 are both complete and verified but **not committed**. They touch overlapping files (`DTOs.cs`, `DeliveryService.cs`, `MockController.cs`, and DD-T27's `DeliveryPinScopeTests.cs` is still untracked), so they want landing as two commits, DD-T27 first. `docs/design system/New/` is unrelated and untracked — do not add it.
 
 ---
 
@@ -90,7 +104,7 @@
 | DD-T24 | Delivery/dispatch test coverage | P2 | P2-03 | D1–D4 | ☐ | Security invariant first |
 | DD-T25 | CI gates for the three clients | P2 | P2-03, P2-04, P2-05 | DD-T24 | ☐ | |
 | DD-T26 | Housekeeping (dead code, touch targets, `Mobile.RN`, text floor) | P2 | P2-01, P2-06, P2-07, P2-08 | D1–D4 | ☐ | |
-| DD-T27 | Return only the caller's entitled split-code half | P1 | DD-06 (remainder) | — | ☐ | Raised by DD-T04; breaking response shape, sequenced after D1. Also a hard prerequisite for DD-T30 |
+| DD-T27 | Return only the caller's entitled split-code half | P1 | DD-06 (remainder) | — | ☑ | 2026-09-27. `PinScope` projection (zero value `Neither`); `GetDeliveryForCallerAsync` + `GetDeliveryWithBothPinsAsync`; 12 new tests. |
 
 ## Sprint D0-F — Decision follow-through
 
@@ -98,7 +112,7 @@ Raised by `DD-D0` on 2026-09-26. Three of the five decisions turned out to need 
 
 | # | Task | Sev | Closes | Depends on | Status | Evidence |
 |---|---|---|---|---|---|---|
-| DD-T28 | Wire the inbound delivery leg; delete the outbound one | **P0** | DEC-2 | DD-T01, DD-T27 | ☐ | Security control specified in §4/§5.3 but never built — ANI binding is not in force today |
+| DD-T28 | Wire the inbound delivery leg; delete the outbound one | **P0** | DEC-2 | DD-T01, DD-T27 | ☑ | Buyer's tap only arms the leg; an ANI-matched inbound call is the sole thing that completes it. Outbound delivery call, `initiate-delivery-call` and `re-announce-rider-code` deleted. Asterisk context is `[needs runtime check]` |
 | DD-T29 | Remove the `FORMAL_COURIER` handoff-photo exemption | P1 | DEC-4 | DD-T18 | ☐ | Makes courier dispatch harder to complete until real capture lands — accepted deliberately |
 | DD-T30 | Mint the split code when the dispatch form opens | P1 | DEC-5 | DD-T27 | ☐ | Includes abandoned-form expiry, or every abandoned form leaks a live code |
 
@@ -142,6 +156,49 @@ Also recorded, not issues: the dispatch call is re-placed on every modal open wh
 ---
 
 ## Log
+
+### ☑ DD-T28 — Wire the inbound delivery leg; delete the outbound one — 2026-09-27
+
+**Why (DEC-2, audit DD-06):** the delivery leg placed an *outbound* call to the rider. That proves the number is reachable, not that the rider is present holding the item, and it announced the buyer's half to whoever answered the rider's phone. The §4.1/§5.3 ANI binding was specified and never built, and the spec-correct `initiate-delivery-call` endpoint had zero callers anywhere in the repo.
+
+**Changed:**
+- `DeliveryService.cs` — `ArmInboundDeliveryCallAsync` replaces `RiderIsHereAsync`; `HandleInboundRiderCallAsync` binds an inbound call by ANI. `InitiateDeliveryCallAsync` and `ReAnnounceRiderCodeAsync` deleted.
+- `DeliveryRecord.cs` — `RecordRiderArrival` now requires `DeliveryCallInProgress` **and** a non-blank call SID; new `ArmInboundDeliveryCall()`; `CanConfirmDeliveryNow` is false while merely armed.
+- `EscrowRepository.cs` — `GetDeliveriesAwaitingInboundCallAsync` (armed) and `GetRiderArrivedDeliveriesAsync` (re-announce only), deliberately kept as two queries.
+- `IvrWebhookController.cs` — binds on the **unknown call SID** branch, and returns `X-Payguard-Announced-Code` only when bound.
+- `IvrWebhook.cs` — `IvrWebhookPayload.CallerNumber` plus provider aliases and `NormalizeCallerNumber`.
+- `DeliveryController.cs`, `MockController.cs`, `DTOs.cs` — arming endpoint, six-step mock flow driving the real binding, two new command records, three dead ones removed.
+- `asterisk-config/extensions.conf` — new `[inbound-delivery-handoff]` context; header-driven announce.
+- Clients (web + mobile), Swagger, `Screen_Flow.yaml`, and the two `Suggested Followups`/audit rows.
+
+**Evidence (verifier output, 2026-09-27):**
+```
+> dotnet build PayGuard.slnx -v q --nologo
+0 Warning(s)
+0 Error(s)
+
+> dotnet test PayGuard.slnx --no-build
+Escrow 256 · Web 526 · AdminApi 285 (10 skipped) · Identity 259 · Dispute 121
+Payments 165 · SignalR 11 · Shared 84 · EscrowEngine 27
+1734 passed, 10 skipped, 0 failed
+
+> node --test "tests/web/*.test.mjs"
+# pass 68
+# fail 0
+
+> npm run typecheck   (src/PayGuard.Mobile)
+> tsc --noEmit
+(clean)
+```
+
+**Open / carried forward:**
+- **`[needs runtime check]`** — the Asterisk context has never been dialed; `com.docker.service` is stopped. Two assumptions are named in `extensions.conf`: the shape of `${CALLERID(num)}` against the stored format, and that `${header(...)}` populates the channel variable on this build.
+- The armed/arrived repository queries are mocked in the service tests, so they are not exercised against a real query. A runtime pass should confirm the rows returned and that the re-announce lookup exposes no rider phone number.
+
+**Judgement calls worth a second opinion:**
+- **National vs international is not reconciled.** A seller-entered `0801…` against a carrier-reported `+234801…` is rejected. Guessing the country code is a routing decision with fraud consequences, and rejecting is the recoverable direction. If real-world rejections turn out to be common, the fix is normalising at *dispatch submit* (where the country is known), not at match time.
+- **The re-announce was kept, but re-homed.** Removing the buyer-triggered re-announce outright would have stranded a rider who did not catch the code. The rider now triggers it themselves by redialling, and the same ANI check still gates it. This is a capability the sprint plan's subtask 3 did not ask for.
+- **The webhook binds on unknown-SID, not on "has a caller number".** The other discriminator looks equivalent and is not: on a dispatch callback `From` is the same rider's number, so keying on it would let a dispatch callback complete a delivery and read the buyer's code aloud to the seller.
 
 ### ☑ DD-T02 — Delete the "Expected code" hint (web + mobile) — 2026-09-26
 
@@ -559,4 +616,83 @@ web      node --test "tests/web/*.test.mjs"                    → 68 pass, 0 fa
 **Not verified:** no runtime pass. `com.docker.service` is `Stopped` and `Start-Service com.docker.service` fails with `Cannot open com.docker.service service on computer '.'`, so the migration has not been executed against a live PostgreSQL and the new columns have not been read back through a real HTTP response. The migration is generated by the standard EF tooling against `EscrowDbContext` and the columns are `defaultValue: false` / nullable, so it is additive and cannot lose existing data — but "generated correctly" is not "ran correctly". Docker-dependent runtime validation is still outstanding for the whole sprint.
 
 
+### ☑ DD-T27 — Return only the caller's entitled split-code half — 2026-09-27
 
+**The split was never a security control.** The 12-digit IVR code is split into a seller half and a
+buyer half, and §4/§5.3 treats that split as the control. In practice the server sent **both** halves
+to every caller and each client picked which one to display, so the control held only for as long as
+every client stayed honest. A tampered or buggy client could render the other party's code, and
+nothing on the server would have objected.
+
+**The projection is now party-scoped, and the scope type is fail-closed by construction.** `PinScope`
+has `Neither = 0`. A projection that forgets to declare a scope gets nothing rather than everything,
+so "I forgot" cannot become "I leaked the code". `MapDetail` takes the scope as a **required**
+parameter with no default — a default would let a new call site compile without ever considering the
+question, and the compiler asking every time is the whole point. All six call sites were set
+explicitly: two seller commands, two buyer commands, the customer read, and the batch projection.
+
+**The scoping was a formality on the command paths and the real fix on the read path.** Each of the
+four command methods already verified its party before reaching the mapper ("Only the seller can
+confirm dispatch", and so on), so passing a scope there asserts what was already true. The read path
+was different: `GetDeliveryByTransactionAsync(Guid transactionId)` took **no caller at all**, so any
+authenticated user could read any transaction's delivery record — both code halves, plus the rider's
+name, phone and handoff photo. That is now:
+
+- `GetDeliveryForCallerAsync(transactionId, callerId)` — resolves the party against the transaction
+  and returns only that half. A caller who is neither party gets **null**, and the controller maps
+  that to 204, the same as "no delivery record".
+- `GetDeliveryWithBothPinsAsync(transactionId)` — both halves, deliberately named.
+
+**Why 204 for a non-party rather than 403.** Distinguishing "you are not a party" from "there is no
+delivery" would tell an otherwise-unauthorized caller that a delivery record exists for a transaction
+they cannot see. Both are "nothing to show you". The cost is a confusing 204 for a user who somehow
+lands on another user's transaction; the benefit is that transaction-to-delivery existence is not
+probeable. **The 204 is also a tightening worth noting: the previous signature returned the record
+itself, not just the codes, to anyone.**
+
+**Deviation from the plan: the method is named `GetDeliveryWithBothPinsAsync`, not
+`GetDeliveryForAdminAsync`.** The plan proposed an admin name, but there are two entitled callers and
+the second is not an admin. The two mock controllers drive the IVR *itself* — they read each party's
+half in order to enter it as that party would — and `MockFlowController.ConfirmMockReturn` has a
+genuinely impossible case: it must read the *buyer's* return pin while acting as the seller who
+submits it. No party-scoped projection is correct there. Naming it for the capability rather than the
+caller means the name is true for both, and any third caller greps as a deliberate act.
+
+**`GetDeliveriesBatchAsync` is scoped to `Neither` rather than deleted.** It is dead code (zero
+callers), and the plan assigns its removal to DD-T26, so it stays — but it takes no caller identity,
+and the only fail-closed answer for that is neither half. That is deliberate: it means the method
+cannot be quietly revived for a customer-facing list. Doing so correctly means threading a caller id,
+not widening this.
+
+**One pre-existing test had encoded the leak, and that is the clearest evidence the leak was real.**
+`SubmitDispatchAsync_InMockMode_GeneratesFixedTestCodes` asserted that submit-dispatch "echoed"
+**both** halves back to the seller. It now asserts the seller half arrives and the buyer half is null,
+with the two halves asserted on the *persisted* record instead. Storage is unchanged; only the
+projection narrowed. A test that had to be corrected is a test that was wrong.
+
+**Tests — 12 new, in `DeliveryPinScopeTests`.** They drive the real service methods rather than
+asserting on the enum, because the interesting failure is not "is the enum right" but "did the right
+call site pick it". Beyond the seller/buyer/non-party cases, three are structural and exist to catch
+specific regressions: `PinScopeDefaultsToNeither` (the zero value is the security posture, not an
+accident of numbering); `TheOldUnscopedReadMethodNoLongerExists` (if the caller-less signature ever
+comes back, the leak returns quietly — this fails instead); and `TheBothPinsPathTakesNoCallerIdentity`
+(the moment the unscoped method can accept a caller id, someone will pass one and believe the result
+is party-filtered when it is not).
+
+```
+server   dotnet build PayGuard.slnx --no-incremental            → 0 Warning(s), 0 Error(s)
+server   dotnet test PayGuard.slnx                             → 1680 pass, 0 fail, 10 skipped
+web      node --test "tests/web/*.test.mjs"                    → 68 pass, 0 fail
+mobile   npm run typecheck                                     → clean
+```
+
+**No client change was needed, as scoped.** Both clients already read one pin and gate on role and on
+the value being truthy, and the mobile type is already `sellerPin?: string`, so a nulled half is
+already handled. `npm run typecheck` confirms it.
+
+**Not verified:** no runtime pass — `com.docker.service` is `Stopped` and cannot be started, so no live
+HTTP response was captured to confirm a buyer's payload really lacks `sellerPin` on the wire. The
+assertions sit at the service boundary, one layer below serialization. Docker-dependent validation
+remains outstanding for the whole sprint, as it does for DD-T08.
+
+**Unblocks:** DD-T28 (the only P0) and DD-T30. **Closes:** the audit's DD-06 finding in full.

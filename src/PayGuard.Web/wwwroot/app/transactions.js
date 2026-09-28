@@ -1014,16 +1014,10 @@ async function riderIsHere(id) {
     toast('Acknowledging rider arrival...', 'info');
     const res = await apiPost('/delivery/'+id+'/rider-is-here');
     if (res) {
-        toast('Rider arrival confirmed! We are calling the rider with your 6-digit delivery code — enter it once the rider reads it to you.', 'success');
-        showTransactionDetail(id);
-    }
-}
-
-async function reAnnounceRiderCode(id) {
-    toast('Re-calling the rider with your delivery code...', 'info');
-    const res = await apiPost('/delivery/'+id+'/re-announce-rider-code');
-    if (res) {
-        toast('We called the rider again with your delivery code.', 'success');
+        // The tap only arms the leg — it places no call. The rider has to dial the handoff number
+        // from their own phone, and that inbound call is what announces the code. Saying "we are
+        // calling the rider" here would be the old outbound flow and would be a lie.
+        toast('Give the rider the handoff number shown below and ask them to call it. Their call confirms it is them, and it reads out your delivery code.', 'success');
         showTransactionDetail(id);
     }
 }
@@ -1233,13 +1227,12 @@ async function verifyAndConfirmDelivery(id) {
 }
 
 async function resendRiderCode(id) {
-    toast('Re-calling the rider with your delivery code...', 'info');
-    try {
-        await apiPost('/delivery/'+id+'/re-announce-rider-code');
-        toast('Rider called again with the delivery code.', 'success');
-    } catch (e) {
-        toast('Re-call failed: ' + (e.message || 'Unknown error'), 'warning');
-    }
+    // Under the inbound handoff (DEC-6) there is nothing for the platform to re-send: no call was
+    // ever placed to the rider. The buyer's copy of the code is always available here, and the
+    // rider's copy comes from the call they make. So the useful action is to show the buyer where
+    // the handoff number is, not to pretend a call went out.
+    showTransactionDetail(id);
+    toast('Your delivery code is shown above. If the rider has not called the handoff number yet, ask them to dial it.', 'info');
 }
 
 async function pingStillWaiting(id) {

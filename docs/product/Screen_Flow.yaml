@@ -275,7 +275,7 @@ screens:
       - Dispatch (seller, FUNDED) → open dispatch modal
       - Confirm Delivery (buyer, DISPATCHED) → open delivery PIN modal
       - Call Rider IVR (buyer, DISPATCHED) → POST /api/v1/delivery/{id}/trigger-dispatch-call
-      - Initiate Delivery IVR (seller, DISPATCHED) → POST /api/v1/delivery/{id}/initiate-delivery-call
+      - Arm Handoff (buyer, IN_TRANSIT) → POST /api/v1/delivery/{id}/rider-is-here (places no call; the rider dials the handoff number in)
       - Still Waiting (buyer, DISPATCHED) → POST /api/v1/delivery/{id}/still-waiting
       - Release Funds (buyer, DELIVERED) → confirm → POST /api/v1/escrow/{id}/release
       - Cancel (buyer, PENDING_FUNDING) → prompt reason → POST /api/v1/escrow/{id}/cancel
@@ -943,7 +943,7 @@ api_endpoints:
     - { method: POST, path: /delivery/{id}/submit-dispatch, screen: TRANSACTIONS }
     - { method: POST, path: /delivery/{id}/confirm-delivery, screen: TRANSACTIONS }
     - { method: POST, path: /delivery/{id}/trigger-dispatch-call, screen: TRANSACTIONS }
-    - { method: POST, path: /delivery/{id}/initiate-delivery-call, screen: TRANSACTIONS }
+    - { method: POST, path: /delivery/{id}/rider-is-here, screen: TRANSACTIONS }
     - { method: POST, path: /delivery/{id}/still-waiting, screen: TRANSACTIONS }
     - { method: POST, path: /delivery/{id}/submit-return, screen: TRANSACTIONS }
     - { method: POST, path: /delivery/{id}/confirm-return, screen: TRANSACTIONS }

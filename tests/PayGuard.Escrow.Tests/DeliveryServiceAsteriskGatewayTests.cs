@@ -133,9 +133,21 @@ public class DeliveryServiceAsteriskGatewayTests
         Assert.Equal(IvrCallLeg.Dispatch, costLog.Leg);
     }
 
-    /// <summary>Rider-arrival leg must announce the BUYER's last-6 half (222222).</summary>
+    /// <summary>
+    /// The buyer's "Rider is Here" tap must place no call at all, and the inbound leg must record
+    /// itself as inbound on the delivery log.
+    /// </summary>
+    /// <remarks>
+    /// This used to assert that the rider-arrival leg spooled a <c>.call</c> file announcing the
+    /// BUYER's last-6 half (222222). That outbound call is what DEC-6 removed: it proved only that
+    /// the number was reachable, and it read the buyer's half aloud to whoever answered the rider's
+    /// phone. The buyer half is now announced by the inbound dialplan context
+    /// (<c>[inbound-delivery-handoff]</c>), which is not driven from this service and so cannot be
+    /// asserted here — the assertion is instead that nothing is dialled and the evidence row says
+    /// "inbound", which is what a later dispute reads back.
+    /// </remarks>
     [Fact]
-    public async Task RiderIsHereAsync_QueuesCallFileAnnouncing_BuyerHalf()
+    public async Task ArmInboundDeliveryCall_SpoolsNoCallFile_AndTheInboundLegIsLoggedAsInbound()
     {
         var (txnId, buyerId, _, txn) = FundedFixture();
         var record = new DeliveryRecord(txnId, 50_000m);
@@ -159,6 +171,8 @@ public class DeliveryServiceAsteriskGatewayTests
 
         _repository.Setup(r => r.GetByIdAsync(txnId)).ReturnsAsync(txn);
         _repository.Setup(r => r.GetDeliveryByTransactionAsync(txnId)).ReturnsAsync(record);
+        _repository.Setup(r => r.GetDeliveriesAwaitingInboundCallAsync())
+            .ReturnsAsync(new List<DeliveryRecord> { record });
         _repository.Setup(r => r.UpdateDeliveryRecordAsync(record)).Returns(Task.CompletedTask);
         _repository.Setup(r => r.AddIvrCallLogAsync(It.IsAny<IvrCallLog>())).Returns(Task.CompletedTask);
         _repository.Setup(r => r.AddTelephonyCostLogAsync(It.IsAny<TelephonyCostLog>()))
@@ -166,16 +180,24 @@ public class DeliveryServiceAsteriskGatewayTests
             .Returns(Task.CompletedTask);
         _repository.Setup(r => r.UpdateRateLimitCounterAsync(It.IsAny<IvrRateLimitCounter>())).Returns(Task.CompletedTask);
 
-        var call = await _deliveryService.RiderIsHereAsync(new RiderIsHereCommand(txnId, buyerId));
-        Assert.True(call.IsSuccess, call.Error);
+        var arm = await _deliveryService.ArmInboundDeliveryCallAsync(new ArmInboundDeliveryCallCommand(txnId, buyerId));
+        Assert.True(arm.IsSuccess, arm.Error);
 
-        // The .call file announces the BUYER half (last 6), never the seller half
-        var callFile = File.ReadAllText(Directory.GetFiles(_spoolDir, "*.call").Single());
-        Assert.Contains("Set: ANNOUNCED_CODE=222222", callFile);
-        Assert.DoesNotContain("111111", callFile);
+        // Nothing dialled: no spool file, and no telephony spend for a tap that makes no call.
+        Assert.Empty(Directory.GetFiles(_spoolDir, "*.call"));
+        Assert.Empty(_costLogs);
 
-        var costLog = Assert.Single(_costLogs);
-        Assert.Equal("asterisk", costLog.Provider);
-        Assert.Equal(IvrCallLeg.Delivery, costLog.Leg);
+        var bound = await _deliveryService.HandleInboundRiderCallAsync(
+            new HandleInboundRiderCallCommand("INBOUND_SID", "08012345678"));
+        Assert.True(bound.Accepted);
+
+        // The inbound call is the evidence row, attributed to the delivery leg and marked inbound.
+        _repository.Verify(r => r.AddIvrCallLogAsync(It.Is<IvrCallLog>(l =>
+            l.Leg == IvrCallLeg.Delivery &&
+            l.Direction == IvrCallDirection.Inbound &&
+            l.ProviderCallSid == "INBOUND_SID")), Times.Once);
+
+        // A call we did not place also costs us nothing: the rider paid.
+        Assert.Empty(_costLogs);
     }
 }
