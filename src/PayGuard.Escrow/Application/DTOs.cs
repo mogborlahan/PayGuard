@@ -259,6 +259,11 @@ public record PingStillWaitingCommand(
     Guid TransactionId,
     Guid BuyerId);
 
+public record LogWarningDisplayedCommand(
+    Guid TransactionId,
+    Guid UserId,
+    string WarningType); // "dispatch" or "delivery"
+
 public record InitiateReturnCommand(
     Guid TransactionId,
     Guid DisputeId,
@@ -472,6 +477,31 @@ public record ReissueDeliveryResult(
     bool Success,
     string? SellerPin,
     string? BuyerPin,
+    string Message);
+
+// ── Dispatch Form Split (DEC-5) ────────────────────────────────────
+
+/// <summary>
+/// Opens (or re-opens) the seller's dispatch form, minting the 12-digit split up front so the
+/// seller can write their own half onto a slip and into the handoff photo (DEC-5).
+/// </summary>
+public record OpenDispatchFormCommand(
+    Guid TransactionId,
+    Guid SellerId);
+
+/// <summary>
+/// The seller's own half of the split, plus whether this open replaced a stale one.
+/// </summary>
+/// <remarks>
+/// SECURITY: <see cref="SellerPin"/> is the only code material in this record, and it is the
+/// only half the seller is entitled to. The buyer's half is not here and must not be added —
+/// the seller is asked to photograph their own six digits, so handing them the other half
+/// would collapse the split and let one party complete both legs.
+/// </remarks>
+public record DispatchFormCodeResult(
+    string SellerPin,
+    bool Reissued,
+    DateTime ExpiresAt,
     string Message);
 
 // ── Extended Delivery Record Result with IVR fields ─────────────────

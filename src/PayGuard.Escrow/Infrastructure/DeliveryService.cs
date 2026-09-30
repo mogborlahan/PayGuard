@@ -34,6 +34,7 @@ public class DeliveryService
     private readonly IvrRecordingService _recordingService;
     private readonly string _ivrWebhookUrl;
     private readonly bool _useFixedTestCodes;
+    private readonly TimeSpan _dispatchCodeTtl;
     private readonly ILogger<DeliveryService> _logger;
 
     private static readonly decimal HighValueThreshold = 500_000m;
@@ -42,6 +43,9 @@ public class DeliveryService
     private static readonly TimeSpan FormalCourierGracePeriod = TimeSpan.FromHours(72);
     private static readonly TimeSpan StillWaitingExtension = TimeSpan.FromHours(24);
     private static readonly int DtmfTimeoutSeconds = 8;
+
+    /// <summary>Default lifetime of a minted-but-unsubmitted dispatch split.</summary>
+    public const int DefaultDispatchCodeTtlMinutes = 60;
 
     public DeliveryService(
         EscrowRepository repository,
@@ -65,6 +69,14 @@ public class DeliveryService
         _useFixedTestCodes = string.Equals(
             configuration["Delivery:UseFixedTestCodes"], "true", StringComparison.OrdinalIgnoreCase);
 
+        // How long a minted-but-unsubmitted dispatch split stays usable. Minting moved ahead of
+        // form completion (DEC-5), so a split can sit on a record with the form never finished.
+        // The default is deliberately generous: the cost of a short window is a seller who
+        // legitimately reopens the form burning one of only two reissues, which is a far worse
+        // failure than a stale code remaining valid a little longer.
+        _dispatchCodeTtl = TimeSpan.FromMinutes(
+            ReadPositiveInt(configuration, "Delivery:DispatchCodeTtlMinutes", DefaultDispatchCodeTtlMinutes));
+
         // Twilio and Africa's Talking both require an ABSOLUTE callBackUrl — a relative path is
         // rejected (Twilio) or silently unusable, so a real provider deployment must set
         // Ivr:PublicBaseUrl. It stays relative when unset so the mock/lab gateways, which never
@@ -74,6 +86,17 @@ public class DeliveryService
             ? IvrWebhookPath
             : $"{publicBaseUrl}{IvrWebhookPath}";
         _logger = logger;
+    }
+
+    /// <summary>
+    /// Reads a positive integer setting, falling back to <paramref name="fallback"/> when it is
+    /// absent or unusable. A zero or negative TTL would expire every split the instant it was
+    /// minted, so a bad value is treated as "not configured" rather than obeyed.
+    /// </summary>
+    private static int ReadPositiveInt(IConfiguration configuration, string key, int fallback)
+    {
+        var raw = configuration[key];
+        return int.TryParse(raw, out var parsed) && parsed > 0 ? parsed : fallback;
     }
 
     /// <summary>
@@ -176,10 +199,120 @@ public class DeliveryService
     // ── Dispatch Flow (IVR) ─────────────────────────────────────────
 
     /// <summary>
+    /// Opens the seller's dispatch form, minting the 12-digit split up front (DEC-5).
+    /// </summary>
+    /// <remarks>
+    /// Minting used to happen inside <see cref="SubmitDispatchAsync"/>, which made the spec's
+    /// slip instruction unsatisfiable: the photo is taken <i>during</i> form completion, so a
+    /// code that only came into existence on submit could not appear in it. The seller can now
+    /// see their own six digits while filling the form in, write them on a slip and put that in
+    /// the photo, and the submitted dispatch reuses this same split.
+    ///
+    /// The buyer half is minted and stored here but never returned. Only the seller's own half
+    /// leaves this method, because only their half is what they are asked to write down.
+    ///
+    /// Reopening the form is idempotent while the split is still fresh: the same code comes
+    /// back, so a seller who closes the form and returns does not invalidate the photo they
+    /// already took. Past <c>Delivery:DispatchCodeTtlMinutes</c> the split is replaced, charging
+    /// the §7 reissue cap — without that, every abandoned form would leave a live code behind.
+    /// </remarks>
+    public virtual async Task<Result<DispatchFormCodeResult>> OpenDispatchFormAsync(OpenDispatchFormCommand command)
+    {
+        var transaction = await _repository.GetByIdAsync(command.TransactionId);
+        if (transaction is null)
+            return Result.Failure<DispatchFormCodeResult>("Transaction not found.");
+
+        if (transaction.SellerId != command.SellerId)
+            return Result.Failure<DispatchFormCodeResult>("Only the seller can open the dispatch form for this transaction.");
+
+        if (transaction.Status != TransactionStatus.Funded)
+            return Result.Failure<DispatchFormCodeResult>(
+                $"Cannot open dispatch form: transaction is in {transaction.Status} status. Funds must be confirmed.");
+
+        var existing = await _repository.GetDeliveryByTransactionAsync(command.TransactionId);
+        if (existing is not null && existing.Status != DeliveryStatus.AwaitingDispatch)
+            return Result.Failure<DispatchFormCodeResult>("Dispatch has already been submitted for this transaction.");
+
+        var reissued = false;
+
+        if (existing is not null)
+        {
+            if (existing.IsDispatchFormExpired(_dispatchCodeTtl))
+            {
+                if (!existing.TryReissueExpiredDispatchSplit())
+                    return Result.Failure<DispatchFormCodeResult>(
+                        "Maximum reissues (2) exceeded for this transaction. Contact support to complete your dispatch.");
+
+                _logger.LogWarning(
+                    "Expired dispatch split replaced for transaction {TxnId} (reissue {Count}/2)",
+                    command.TransactionId, existing.ReissueCount);
+                reissued = true;
+            }
+            else if (existing.HasIvrSplit)
+            {
+                // Still fresh — hand back the same code so a photo already taken against it
+                // stays valid.
+                return Result.Success(new DispatchFormCodeResult(
+                    existing.SellerPin!,
+                    Reissued: false,
+                    ExpiresAt: (existing.IvrCodeIssuedAt ?? DateTime.UtcNow) + _dispatchCodeTtl,
+                    Message: "Existing dispatch code returned. Use these same 6 digits in the handoff photo."));
+            }
+        }
+
+        var record = existing ?? new DeliveryRecord(command.TransactionId, transaction.Amount);
+        var split = GenerateIvrSplit();
+        record.SetIvrCodes(split.FullCodeHash, split.SellerPin, split.BuyerPin);
+
+        if (existing is null)
+            await _repository.AddDeliveryRecordAsync(record);
+        else
+            await _repository.UpdateDeliveryRecordAsync(record);
+
+        // Both parties are told a code is ready so neither is scrambling at handoff time, per
+        // Dispatch Architecture §3.1. The digits themselves are not put in the notification —
+        // notification bodies are previewed on lock screens, and the halves are meant to be
+        // read out of the app by their owner.
+        await NotifyPartiesOfPreIssuedCodeAsync(transaction, reissued);
+
+        return Result.Success(new DispatchFormCodeResult(
+            split.SellerPin,
+            reissued,
+            DateTime.UtcNow + _dispatchCodeTtl,
+            reissued
+                ? "Your previous dispatch code expired. Use these new 6 digits in the handoff photo."
+                : "Write these 6 digits on a slip and include the slip in the handoff photo."));
+    }
+
+    /// <summary>
+    /// Tells both parties their half of the split is ready. Best-effort: a notification failure
+    /// must not stop the seller from opening their form.
+    /// </summary>
+    private async Task NotifyPartiesOfPreIssuedCodeAsync(Transaction transaction, bool reissued)
+    {
+        var type = reissued ? "delivery.code_reissued" : "delivery.code_ready";
+        var title = reissued ? "Your delivery code changed" : "Your delivery code is ready";
+        var body = reissued
+            ? "Your delivery code for this transaction has changed. Open the app to see your new 6 digits."
+            : "Your half of the delivery code is available in the app. Keep it to yourself until delivery.";
+
+        try
+        {
+            await _notificationService.SendAsync(new SendNotificationCommand(
+                transaction.BuyerId, type, "in-app", transaction.Id.ToString(), title, body));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to notify buyer of pre-issued delivery code for {TxnId}", transaction.Id);
+        }
+    }
+
+    /// <summary>
     /// Seller submits dispatch details for a funded escrow transaction.
-    /// Generates a 12-digit IVR code split into seller (first 6) / buyer (last 6) halves,
-    /// validates photo requirements, upserts rider reputation, and notifies the buyer.
-    /// Returns a result containing the record, seller PIN, and buyer PIN.
+    /// Reuses the split minted by <see cref="OpenDispatchFormAsync"/> when the form was opened,
+    /// and mints one on the spot if it was not. Validates the handoff photo requirement, upserts
+    /// rider reputation, and notifies the buyer. Returns the record projected with the seller's
+    /// own half of the split.
     /// </summary>
     public virtual async Task<Result<DeliveryRecordDetailResult>> SubmitDispatchAsync(SubmitDispatchCommand command)
     {
@@ -208,6 +341,12 @@ public class DeliveryService
         if (dispatchType == DispatchType.FormalCourier && string.IsNullOrWhiteSpace(command.FormalCourierTrackingCode))
             return Result.Failure<DeliveryRecordDetailResult>("Tracking code is required for formal courier dispatch.");
 
+        // Every dispatch type needs a handoff photo. Enforced here as well as in the domain so
+        // an omitted photo is a validation failure the caller can act on, not an exception from
+        // deep inside the aggregate.
+        if (string.IsNullOrWhiteSpace(command.HandoffPhotoUrl))
+            return Result.Failure<DeliveryRecordDetailResult>("Handoff photo is required for every dispatch type.");
+
         try
         {
             var record = existing ?? new DeliveryRecord(command.TransactionId, transaction.Amount);
@@ -227,9 +366,26 @@ public class DeliveryService
                 command.InformalAcknowledged,
                 command.WarningDisplayed);
 
-            // Generate IVR split codes (fixed 111111/111111 in mock mode for full tests)
-            var split = GenerateIvrSplit();
-            record.SetIvrCodes(split.FullCodeHash, split.SellerPin, split.BuyerPin);
+            // Reuse the split minted when the form was opened (DEC-5). This is the whole point
+            // of minting early: the seller photographed a slip carrying these digits, so
+            // generating a new code here would invalidate the evidence in their own photo. If the
+            // form was never opened — an older client, or the mock flow — mint on the spot so the
+            // dispatch leg still has a code to verify against.
+            if (!record.HasIvrSplit)
+            {
+                // Fixed 111111/111111 in mock mode for full tests.
+                var split = GenerateIvrSplit();
+                record.SetIvrCodes(split.FullCodeHash, split.SellerPin, split.BuyerPin);
+                _logger.LogInformation(
+                    "Dispatch submitted without a pre-opened form; minted split on submit for {TxnId}",
+                    command.TransactionId);
+            }
+            else
+            {
+                // Refresh the issue timestamp: the split is no longer an abandoned form's, it is
+                // now attached to a completed dispatch.
+                record.SetIvrCodes(record.FullCodeHash!, record.SellerPin!, record.BuyerPin!);
+            }
 
             if (existing is null)
                 await _repository.AddDeliveryRecordAsync(record);
@@ -1190,6 +1346,42 @@ public class DeliveryService
                 command.TransactionId, record.GetStillWaitingPings().Count);
 
             return Result.Success(await MapDetailAsync(record, PinScope.Buyer));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Result.Failure<DeliveryRecordDetailResult>(ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Logs that the anti-phishing warning was displayed to the user on the PIN verification screen.
+    /// Fire-and-forget audit evidence per Dispatch Architecture §5.4.
+    /// </summary>
+    public virtual async Task<Result<DeliveryRecordDetailResult>> LogWarningDisplayedAsync(LogWarningDisplayedCommand command)
+    {
+        var transaction = await _repository.GetByIdAsync(command.TransactionId);
+        if (transaction is null)
+            return Result.Failure<DeliveryRecordDetailResult>("Transaction not found.");
+
+        // Both buyer and seller can log warning display for their respective screens
+        if (transaction.BuyerId != command.UserId && transaction.SellerId != command.UserId)
+            return Result.Failure<DeliveryRecordDetailResult>("Only the buyer or seller can log warning display.");
+
+        var record = await _repository.GetDeliveryByTransactionAsync(command.TransactionId);
+        if (record is null)
+            return Result.Failure<DeliveryRecordDetailResult>("No delivery record found for this transaction.");
+
+        try
+        {
+            record.LogWarningDisplayed();
+            await _repository.UpdateDeliveryRecordAsync(record);
+
+            _logger.LogInformation(
+                "Anti-phishing warning displayed for transaction {TxnId} ({WarningType} screen, user {UserId})",
+                command.TransactionId, command.WarningType, command.UserId);
+
+            var scope = transaction.BuyerId == command.UserId ? PinScope.Buyer : PinScope.Seller;
+            return Result.Success(await MapDetailAsync(record, scope));
         }
         catch (InvalidOperationException ex)
         {

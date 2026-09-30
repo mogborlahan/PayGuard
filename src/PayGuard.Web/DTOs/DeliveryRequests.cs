@@ -55,6 +55,13 @@ public record SubmitReturnDispatchRequest(
 public record ConfirmReturnPinRequest(string Pin);
 
 /// <summary>
+/// Request DTO for logging that the anti-phishing warning was displayed on a PIN verification screen.
+/// <c>WarningType</c> indicates which screen: "dispatch" (seller dispatch code screen) or "delivery" (buyer delivery code screen).
+/// </summary>
+public record LogWarningDisplayedRequest(
+    string WarningType);
+
+/// <summary>
 /// Request DTO for the mock DTMF entry endpoint.
 /// Used during development/testing to simulate a rider entering digits on their phone.
 /// </summary>

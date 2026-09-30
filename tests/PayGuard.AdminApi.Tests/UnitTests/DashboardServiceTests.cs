@@ -142,10 +142,10 @@ public class DashboardServiceTests : IDisposable
         // AwaitingDispatch — NOT counted
         var awaiting = new DeliveryRecord(_txnId1, 10000m);
 
-        // DispatchSubmitted — counted (use FormalCourier to skip photo requirement)
+        // DispatchSubmitted — counted
         var active = new DeliveryRecord(_txnId2, 20000m);
         active.SubmitDispatch(DispatchType.FormalCourier, "Active Rider", "08011111111",
-            null, null, "FastCourier", "TRK001", "111111", null, null);
+            null, null, "FastCourier", "TRK001", "111111", "http://photo.url", DateTime.UtcNow);
 
         // DeliveryConfirmed — NOT counted
         var confirmed = new DeliveryRecord(_txnId3, 30000m);
@@ -327,16 +327,16 @@ public class DashboardServiceTests : IDisposable
         // Record 3: DeliveryOverdue — counts as overdue
         var record3 = new DeliveryRecord(_txnId3, 70000m);
         record3.SubmitDispatch(DispatchType.FormalCourier, "Courier Pro", "08034567890",
-            null, null, "FastShip", "TRK999", "333333", null, null);
+            null, null, "FastShip", "TRK999", "333333", "http://photo3.url", DateTime.UtcNow);
         typeof(DeliveryRecord).GetProperty("Status")?.SetValue(record3, DeliveryStatus.DeliveryOverdue);
 
         // Record 4: AwaitingDispatch — not counted
         var record4 = new DeliveryRecord(_txnId4, 80000m);
 
-        // Record 5: DeliveryConfirmed — not counted (use FormalCourier to skip photo requirement)
+        // Record 5: DeliveryConfirmed — not counted
         var record5 = new DeliveryRecord(_txnId5, 90000m);
         record5.SubmitDispatch(DispatchType.FormalCourier, "Last Rider", "08045678901",
-            null, null, "FastCourier", "TRK005", "555555", null, null);
+            null, null, "FastCourier", "TRK005", "555555", "http://photo5.url", DateTime.UtcNow);
         typeof(DeliveryRecord).GetProperty("Status")?.SetValue(record5, DeliveryStatus.DeliveryConfirmed);
 
         _escrowDb.DeliveryRecords.AddRange(record1, record2, record3, record4, record5);
@@ -376,13 +376,13 @@ public class DashboardServiceTests : IDisposable
 
     /// <summary>
     /// Creates a DeliveryRecord in DispatchSubmitted status with the given phone.
-    /// Uses FormalCourier dispatch to avoid requiring a photo URL.
+    /// Every dispatch type now needs a handoff photo, so the courier record carries one too.
     /// </summary>
     private DeliveryRecord CreateDispatchedDelivery(Guid txnId, string phone)
     {
         var record = new DeliveryRecord(txnId, 10000m);
         record.SubmitDispatch(DispatchType.FormalCourier, "Test Rider", phone,
-            null, null, "TestCourier", "TRK001", "000000", null, null);
+            null, null, "TestCourier", "TRK001", "000000", "http://photo.url", DateTime.UtcNow);
         return record;
     }
 

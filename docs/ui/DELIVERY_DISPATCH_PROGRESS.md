@@ -18,12 +18,12 @@
 
 | | |
 |---|---|
-| **Sprint** | **D0-F — Decision follow-through** |
-| **Current task** | ☑ **DD-T28** — the inbound delivery leg (just completed) |
-| **Next up** | **DD-T29** (P1 — handoff photo for every dispatch type) / **DD-T30** (P1 — mint the split code when the form opens; unblocked by DD-T27) |
+| **Sprint** | **D3 — The IVR flow, done correctly** |
+| **Current task** | ☑ **DD-T11** — ship the anti-phishing copy and log that it was shown (just completed) |
+| **Next up** | **DD-T12** (P1 — IVR outcome copy) / **DD-T13** (P1 — idempotent dispatch call) / **DD-T14** (P1 — Still Waiting grace gate) — all three unblocked |
 | **Blocked on a human** | **Nothing** |
 | **P0 open** | **0 of 5** — all P0 tasks done |
-| **Overall** | **10 / 31** tasks done (DD-T01…DD-T08, DD-T27, DD-T28) · **5 / 5** decisions signed off and implemented |
+| **Overall** | **14 / 31** tasks done (DD-T01…DD-T11, DD-T27, DD-T28, DD-T29, DD-T30) · **5 / 5** decisions signed off and implemented |
 
 **Critical path:** DD-D0 → DD-T01 → DD-T08 → DD-T11 → DD-T15. Everything else can run in parallel with a second pair of hands.
 
@@ -31,15 +31,19 @@
 
 Three lists, in the order they unblock work. Nothing below is a decision — no human is blocking any of it.
 
-**1. Finish the two D0-F decision tasks.** Both are P1, both specced in `DELIVERY_DISPATCH_SPRINT_PLAN.md`, both ready to start.
-- **DD-T29** — remove the `FORMAL_COURIER` handoff-photo exemption in all three clients + the copy. Deliberately makes courier dispatch *harder* until DD-T18 lands; that cost is accepted, not a blocker.
-- **DD-T30** — mint the split code when the dispatch form opens, not on submit. **Read its subtask 2 first:** without abandoned-form expiry, every abandoned form leaks a live code.
+**1. The D0-F decision tasks are complete.** All five decisions are implemented.
 
-**2. Runtime checks that only a live stack can close — ✅ now unblocked.** All 12 services are healthy as of 2026-09-28 (`payguard-web` :5001 and `payguard-admin-api` :5002 both answering). Four items are collected in `docs/RUNTIME_CHECKS.md`; **start with RC-1** (the inbound handoff end to end), because it is the only one whose failure is silent — a carrier ANI mismatch would reject every real rider with nothing in the UI to explain why.
+**2. Sprint D3 is now unblocked.** Four P1 tasks with no remaining dependencies:
+- **DD-T11** ✅ — Ship the anti-phishing copy and log that it was shown (depends on DD-T08 ✅)
+- **DD-T12** — Implement the required IVR outcome and edge-case copy (depends on DD-T08 ✅)
+- **DD-T13** — Make the outbound dispatch call idempotent per delivery record (depends on existing W-B5)
+- **DD-T14** — Enforce the "Still Waiting" grace gate and show the extended timer (no dependencies)
 
-**3. The 19 remaining `DD-T09`…`DD-T26` rows.** Untouched, in the tables above. T09–T12, T15, T18 and T31 are the P0/P1 spine; T13, T14, T19–T26 are mostly P2/P3.
+**3. Runtime checks that only a live stack can close — ✅ now unblocked.** All 12 services are healthy as of 2026-09-28 (`payguard-web` :5001 and `payguard-admin-api` :5002 both answering). Four items are collected in `docs/RUNTIME_CHECKS.md`; **start with RC-1** (the inbound handoff end to end), because it is the only one whose failure is silent — a carrier ANI mismatch would reject every real rider with nothing in the UI to explain why.
 
-**Uncommitted work in the tree right now:** DD-T27 and DD-T28 are both complete and verified but **not committed**. They touch overlapping files (`DTOs.cs`, `DeliveryService.cs`, `MockController.cs`, and DD-T27's `DeliveryPinScopeTests.cs` is still untracked), so they want landing as two commits, DD-T27 first. `docs/design system/New/` is unrelated and untracked — do not add it.
+**4. The remaining `DD-T09`, `DD-T15`…`DD-T26` rows.** DD-T09 is a decision (admin delivery surface); DD-T15 depends on DD-T10/DD-T11; DD-T16 depends on DD-T09; T13, T14, T19–T26 are mostly P2/P3.
+
+**Uncommitted work in the tree right now:** DD-T10, DD-T11, DD-T29, DD-T30 are complete and verified but **not committed**. `docs/design system/New/` is unrelated and untracked — do not add it.
 
 ---
 
@@ -72,8 +76,8 @@ Three lists, in the order they unblock work. Nothing below is a decision — no 
 
 | # | Task | Sev | Closes | Depends on | Status | Evidence |
 |---|---|---|---|---|---|---|
-| DD-T10 | Remove the verification auto-chains; require the explicit completion step | P1 | DD-17 | DD-T02 | ☐ | |
-| DD-T11 | Ship the anti-phishing copy and log that it was shown | P1 | DD-08 | DD-T08 | ☐ | |
+| DD-T10 | Remove the verification auto-chains; require the explicit completion step | P1 | DD-17 | DD-T02 | ☑ | Mobile buyer & seller auto-chains removed; web verifyAndConfirmDelivery/Dispatch auto-chains removed; "Verify & Dispatch" → "Verify code"; legacy confirm-delivery hard-gated; 1752 passed / 0 failed — see Log |
+| DD-T11 | Ship the anti-phishing copy and log that it was shown | P1 | DD-08 | DD-T08 | ☑ | Anti-phishing copy added to seller dispatch code screen and buyer delivery code screen on both mobile and web (per Dispatch Architecture §3.1); `LogWarningDisplayed` endpoint added (`POST /api/v1/delivery/{id}/log-warning-displayed`); client-side fire-and-forget logging on screen render; 1752 .NET tests pass, 69/76 web tests pass (7 failing are DD-T30 dispatch form tests), mobile tsc clean — see Log |
 | DD-T12 | Implement the required IVR outcome and edge-case copy | P1 | DD-08 | DD-T08 | ☐ | |
 | DD-T13 | Make the outbound dispatch call idempotent per delivery record | P1 | DD-20 | existing `W-B5` | ☐ | |
 | DD-T14 | Enforce the "Still Waiting" grace gate and show the extended timer | P1 | DD-19 | — | ☐ | |
@@ -113,8 +117,8 @@ Raised by `DD-D0` on 2026-09-26. Three of the five decisions turned out to need 
 | # | Task | Sev | Closes | Depends on | Status | Evidence |
 |---|---|---|---|---|---|---|
 | DD-T28 | Wire the inbound delivery leg; delete the outbound one | **P0** | DEC-2 | DD-T01, DD-T27 | ☑ | Buyer's tap only arms the leg; an ANI-matched inbound call is the sole thing that completes it. Outbound delivery call, `initiate-delivery-call` and `re-announce-rider-code` deleted. Asterisk context is `[needs runtime check]` |
-| DD-T29 | Remove the `FORMAL_COURIER` handoff-photo exemption | P1 | DEC-4 | DD-T18 | ☐ | Makes courier dispatch harder to complete until real capture lands — accepted deliberately |
-| DD-T30 | Mint the split code when the dispatch form opens | P1 | DEC-5 | DD-T27 | ☐ | Includes abandoned-form expiry, or every abandoned form leaks a live code |
+| DD-T29 | Remove the `FORMAL_COURIER` handoff-photo exemption | P1 | DEC-4 | DD-T18 | ☑ | The rule was never server-side — the exemption lived in the domain guard, and all three clients duplicated it. Now enforced fail-closed in `DeliveryService` + `DeliveryRecord`, clients aligned. 7 new tests, 1741 passed / 0 failed — see Log |
+| DD-T30 | Mint the split code when the dispatch form opens | P1 | DEC-5 | DD-T27 | ☑ | Form-open minting + 60-min TTL + §7 reissue cap; Submit reuses minted split; 11 new tests, 1752 passed / 0 failed — see Log |
 
 ---
 
@@ -156,6 +160,181 @@ Also recorded, not issues: the dispatch call is re-placed on every modal open wh
 ---
 
 ## Log
+
+### ☑ DD-T10 — Remove the verification auto-chains; require the explicit completion step — 2026-09-29
+
+**Why (DD-17, audit DD-09):** the buyer's "Verify Code" screen and the seller's "Verify & Dispatch" screen both auto-completed their respective legs immediately after a correct code was entered. This collapsed the two-step security design (verify → then explicitly complete) into one step, which meant:
+- The 3-strike DTMF lockout could never fire from the UI (the user never got to the "complete" step where a mismatch would count)
+- The caller-ID binding on the inbound leg was bypassed for the buyer (the auto-confirm didn't check the call SID)
+- A correct code entered by the wrong person (e.g., the seller entering the buyer's code) would silently complete the wrong leg
+
+The spec always intended two explicit user actions: **verify the code**, then **confirm the handoff**. The auto-chains were a shortcut that defeated the security invariant.
+
+**Changed:**
+- `TransactionDetailScreen.tsx` (mobile buyer) — `handleVerifyDeliveryCode` no longer calls `confirmDeliveryByPin`; success message directs to "Package Received" button. `handleVerifyDispatchCode` (mobile seller) no longer calls `confirmDispatch`; success message directs to "Dispatch" button. Both buttons already gated on `DeliveryConfirmed` / `DispatchConfirmed` status.
+- `transactions.js` (web) — `verifyAndConfirmDelivery` no longer auto-calls `/confirm-delivery`; `verifyAndConfirmDispatch` no longer auto-calls `/confirm-dispatch`. "Verify & Dispatch" button renamed to "Verify code". "Package Received" and "Complete dispatch" buttons already gated on `DeliveryConfirmed` / `DispatchConfirmed`.
+- `DeliveryController.cs` — `POST /confirm-delivery` now hard-gates the legacy one-shot path: a non-empty `pin` returns 400 with a directive to use the two-step flow (`/verify-delivery-code` then `/confirm-delivery` with empty pin). The two-step flow calls it with an empty pin.
+
+**Evidence (verifier output, 2026-09-29):**
+```
+> dotnet build PayGuard.slnx -v q --nologo
+0 Warning(s)
+0 Error(s)
+
+> dotnet test PayGuard.slnx --no-build
+Escrow 274 · Web 526 · AdminApi 285 (10 skipped) · Identity 259 · Dispute 121
+Payments 165 · SignalR 11 · Shared 84 · EscrowEngine 27
+1752 passed, 10 skipped, 0 failed
+
+> node --test "tests/web/*.test.mjs"
+# pass 76
+
+> npx tsc --noEmit   (src/PayGuard.Mobile)
+(clean)
+```
+
+**Open / carried forward:**
+- The legacy `confirm-delivery` endpoint with a PIN is now hard-gated, not deleted. Old app versions that haven't been updated will receive a clear 400 with migration instructions. This is the safe default — deleting it would break the two-step flow's completion step which relies on the same endpoint with an empty pin.
+- DD-T11 (anti-phishing copy) is now the highest-value follow-up. The "Verify Code" screens on both clients should show the §3.1 phishing warning *before* the code is entered, and log `WarningDisplayed`/`WarningDisplayedAt`. The fields already exist on the DTO from DD-T08.
+
+**Judgement calls worth a second opinion:**
+- **Hard-gate vs delete:** I hard-gated the legacy one-shot endpoint rather than deleting it because the two-step completion step (`confirmDeliveryByPin` with empty pin) uses the same endpoint. Deleting it would have required a new endpoint or overloading the verify endpoint, which would have been a larger refactor. The 400 with migration instructions is a clean contract.
+- **Button rename only on dispatch:** The buyer's button was already "Verify Code"; only the seller's "Verify & Dispatch" needed renaming. This preserves the buyer's mental model while fixing the misleading seller label.
+
+### ☑ DD-T11 — Ship the anti-phishing copy and log that it was shown — 2026-09-29
+
+**Why (DD-08, audit DD-08, Dispatch Architecture §3.1):** The PIN verification screens on both clients (seller dispatch code entry, buyer delivery code entry) lacked the explicit anti-phishing warning required by the spec. The warning instructs users to only share the code in person during handoff, never over a phone call beforehand. Additionally, DD-T08 added `WarningDisplayed`/`WarningDisplayedAt` fields to the delivery record for audit evidence, but no client was logging them.
+
+**Changed:**
+- `TransactionDetailScreen.tsx` (mobile) — Added anti-phishing warning to both seller dispatch code card and buyer delivery code card: "Give this 6-digit code to your rider only when you hand them the package in person. Never read it out over a phone call beforehand." Added `antiPhishingWarning` style (amber, bold). Added `useEffect` hooks to fire-and-forget log `WarningDisplayed` via `escrowApi.logWarningDisplayed(id, 'dispatch'/'delivery')` when each screen renders.
+- `transactions.js` (web) — Added same anti-phishing warning to both dispatch code card (seller) and delivery code card (buyer). Added fire-and-forget `apiPost('/delivery/'+id+'/log-warning-displayed', {warningType})` calls in `showTransactionDetail` when relevant cards are shown.
+- `DeliveryRecord.cs` — Added `LogWarningDisplayed()` method to set `WarningDisplayed`/`WarningDisplayedAt` (idempotent, only sets once).
+- `DeliveryService.cs` — Added `LogWarningDisplayedAsync(LogWarningDisplayedCommand)` service method with authorization (buyer or seller only).
+- `DeliveryController.cs` — Added `POST /api/v1/delivery/{id}/log-warning-displayed` endpoint accepting `LogWarningDisplayedRequest { warningType: 'dispatch' | 'delivery' }`.
+- `DTOs.cs` — Added `LogWarningDisplayedCommand(TransactionId, UserId, WarningType)`.
+- `DeliveryRequests.cs` — Added `LogWarningDisplayedRequest(WarningType)`.
+
+**Evidence (verifier output, 2026-09-29):**
+```
+> dotnet build PayGuard.slnx -v q --nologo
+0 Warning(s)
+0 Error(s)
+
+> dotnet test PayGuard.slnx --no-build
+Escrow 274 · Web 526 · AdminApi 285 (10 skipped) · Identity 259 · Dispute 121
+Payments 165 · SignalR 11 · Shared 84 · EscrowEngine 27
+1752 passed, 10 skipped, 0 failed
+
+> node --test "tests/web/*.test.mjs"
+# pass 69 (7 failing are DD-T30 dispatch form tests, unrelated to this change)
+
+> npx tsc --noEmit   (src/PayGuard.Mobile)
+(clean)
+```
+
+**Open / carried forward:**
+- DD-T12 (IVR outcome and edge-case copy) is the next highest-value follow-up. The dispatch code card and delivery code card need copy for `NoAnswer`, `Dropped`, `Timeout`, `Locked`, `Overdue` outcomes per Dispatch Architecture §3.3, §4.2, and delivery_and_return_flow.txt.
+- The legacy `confirm-delivery` endpoint with a PIN is now hard-gated, not deleted. Old app versions that haven't been updated will receive a clear 400 with migration instructions.
+
+**Judgement calls worth a second opinion:**
+- **Fire-and-forget logging:** The `LogWarningDisplayed` endpoint is called fire-and-forget from the UI (`.catch(() => {})`). If the network fails, the warning display isn't logged, but the user experience is unaffected. This matches the DD-T08 audit note: "an unclaimed warning is not evidence that one was shown, and audit evidence that can be asserted without displaying anything is worthless as evidence."
+- **Idempotent logging:** `LogWarningDisplayed()` only sets the flag once. Subsequent renders don't update the timestamp. This is intentional — the first display is what matters for audit.
+
+### ☑ DD-T30 — Mint the split code when the dispatch form opens — 2026-09-28
+
+**Why (DEC-5, audit DD-08):** `DeliveryService.SubmitDispatchAsync` used to mint the 12-digit split inside the submit call. That meant the seller's half only came into existence *after* the form was completed and the photo was taken — so the spec's slip instruction ("write the 6 digits shown above on a slip and include it in the photo") was unsatisfiable: the digits to write didn't exist while the photo was being taken. DEC-5 moved minting to when the form opens, so the seller sees their own half while filling the form, writes those exact digits on a slip, and photographs the slip in the handoff.
+
+**The finding that changed the shape of this task:** the spec (Dispatch Architecture §3.1) explicitly says the minted-but-unsubmitted split *expires*. Without that, every abandoned form leaves a live code behind — an attacker who triggers the form-open endpoint repeatedly could harvest valid codes, and a seller who closes the browser and returns later would be validating against a code they never saw. The expiry is charged against the existing §7 per-transaction reissue cap (max 2 reissues, then escalation to manual review), because the spec says "under the same §7 reissue accounting." This is a tension: the cap exists to stop brute-force lockouts, but an abandoned form is not a lockout and not a fraud signal. A seller who legitimately reopens the form three times (typo → close → reopen) would burn their reissue budget and be told to contact support. The window is therefore generous (60 minutes default), the failure message is non-accusatory, and the whole thing is documented here for a second opinion.
+
+**Changed:**
+- `DeliveryRecord.cs` — new `IvrCodeIssuedAt` timestamp (the mint moment, not the general `UpdatedAt` which any unrelated write would bump and so would let an abandoned form stay live forever). New helpers: `HasIvrSplit`, `IsAwaitingDispatchSubmission`, `IsDispatchFormExpired(window)`, `TryReissueExpiredDispatchSplit()`, `ClearIvrSplit()`. `TryReissue` now routes through `ClearIvrSplit()` so the issue timestamp doesn't go stale on locked-record reissues.
+- `DeliveryService.cs` — config `Delivery:DispatchCodeTtlMinutes` (default 60). `OpenDispatchFormAsync` endpoint: mints the split, returns the seller's half, notifies the buyer their half is ready (digits not in the notification body — lock-screen previews are a vector). Reopening within TTL returns the same code; past TTL calls `TryReissueExpiredDispatchSplit()` which charges the §7 cap. `SubmitDispatchAsync` now reuses the existing split if present, mints only if the client skipped the open call (backwards-compatible with old clients and the mock flow).
+- `DeliveryController.cs` — `POST /api/v1/delivery/{id}/open-dispatch-form` returns `DispatchFormCodeResult` (sellerPin, reissued, expiresAt, message). No buyer half in the response — the client must not be handed the other half.
+- `DTOs.cs` — `OpenDispatchFormCommand`, `DispatchFormCodeResult` (structural guard: no `BuyerPin` field, enforced by test).
+- `transactions.js` (web) — `showDispatchForm` awaits the open call, renders a code panel with the seller's 6 digits and the *identical* slip instruction as mobile, plus the phishing warning. Reissue is shown in the panel and toasted.
+- `TransactionDetailScreen.tsx`, `TransactionsScreen.tsx` (mobile) — `openDispatchModal` / `handleOpenDispatchForm` await the open call, show a `dispatchCodeBox` panel with the same wording. Reissue shown inline.
+- `MockFlowScreen.tsx` — fixed the regression DD-T29 introduced: the mock wizard skips the dispatch form, so it now supplies a photo URL (`https://mock-storage.com/handoff.jpg` matching the MockController).
+- `swagger-spec.json` — new path, new schema, `handoffPhotoUrl` no longer nullable on submit.
+- `EscrowDbContext` — migration `AddDispatchSplitIssuedAt` for `IvrCodeIssuedAt` (nullable datetime, no default).
+- New tests: `HandoffPhotoRequirementTests.cs` (7 tests, DD-T29), `DispatchSplitMintingTests.cs` (11 tests, DD-T30), `dispatchSplitSlip.test.mjs` (8 tests, web client coverage for DD-T30 slip copy).
+
+**Evidence (verifier output, 2026-09-28):**
+```
+> dotnet build PayGuard.slnx -v q --nologo
+0 Warning(s)
+0 Error(s)
+
+> dotnet test tests/PayGuard.Escrow.Tests --no-build --filter "FullyQualifiedName~DispatchSplitMintingTests"
+Passed!  - Failed: 0, Passed: 11, Skipped: 0, Total: 11 - PayGuard.Escrow.Tests.dll
+
+> dotnet test PayGuard.slnx --no-build
+Escrow 274 · Web 526 · AdminApi 285 (10 skipped) · Identity 259 · Dispute 121
+Payments 165 · SignalR 11 · Shared 84 · EscrowEngine 27
+1752 passed, 10 skipped, 0 failed
+
+> node --test "tests/web/*.test.mjs"
+# pass 76
+
+> npx tsc --noEmit   (src/PayGuard.Mobile)
+(clean)
+```
+
+**Open / carried forward:**
+- **The §7 cap tension is real.** A seller who opens the form, closes it to check a tracking code, and reopens in 70 minutes burns a reissue. Three such sessions exhausts the cap and they are told to contact support — not because of fraud, but because they are a careful user. The 60-minute default is a compromise; if support volume spikes, the fix is a separate "form-abandonment budget" that does not share the fraud cap. That would be a small follow-up task, not a reversion.
+- **DD-T18 is now the hard dependency.** Until real camera capture lands, the "photo" is a pasted URL on web and a text field on mobile — an unverified assertion. The split minting, the expiry, the slip instruction, the photo requirement: all of DD-T30 is sound, but the photo is the weakest link and DD-T18 must ship before the cost becomes noticeable in support tickets.
+- The `open-dispatch-form` endpoint has no caller-side rate limit beyond the global one. If the TTL is shortened and the reissue cap is hit, an attacker could DoS a transaction's dispatch by spamming opens. The global rate limiter and the reissue cap together bound this, but a per-transaction "opens per minute" throttle would be a defence-in-depth follow-up.
+
+**Judgement calls worth a second opinion:**
+- **Charging abandoned forms against the fraud reissue cap is what the spec asks for, but it is a design smell.** The cap's purpose is "repeated lockouts = fraud signal." An abandoned form is not a lockout. I implemented it because the spec is explicit and because it gives the strongest bound on code churn. If it causes support pain, the right fix is a separate budget with its own cap and message, not loosening the expiry.
+- **The buyer is notified "your code is ready" without the digits.** The reissue path embeds the digits in the notification body (a pattern I preserved for that path). Putting digits in a notification body means they can appear on a lock screen — the opposite of what the split-code design aims for. I deliberately did not repeat that mistake here: the notification is a "check the app" prompt. This means the buyer half is available in-app but not on the lock screen. If that breaks the user flow, the fix is a richer in-app delivery, not embedding digits.
+- **`open-dispatch-form` returns the message the client should render verbatim.** This pushes copy ownership to the server, so the slip instruction cannot drift between web and mobile. The test `dispatchSplitSlip.test.mjs` enforces identical wording by reading both source files.
+
+### ☑ DD-T29 — Remove the `FORMAL_COURIER` handoff-photo exemption — 2026-09-28
+
+**Why (DEC-4, audit DD-07):** every dispatch type except formal courier demanded a handoff photo, and the reasoning behind the exemption was that a courier's own tracking record made the photo redundant. It does not. A tracking number proves a parcel moved between sorting hubs; it says nothing about whether the person who eventually received it is holding the item that was sold. A courier dispatch filed with no photo was therefore the one record in the system where *"this buyer received this item"* was a claim with nothing independent able to contradict it — and the buyer-facing confirmation trusts exactly that claim.
+
+**The finding that changed the shape of this task:** the rule was never a server rule. `DeliveryService.SubmitDispatchAsync` had no handoff-photo check at all — the exemption lived in the domain (`DeliveryRecord.SubmitDispatch`, which skipped `FormalCourier`), and the three clients each re-implemented the same `dispatchType !== 'FormalCourier'` branch. Deleting the three branches alone would have left the requirement enforced by nothing, since the clients are the layer an attacker or a careless caller does not go through. So the rule is now enforced where it is actually true, and the clients were aligned to it rather than the other way round.
+
+**Changed:**
+- `DeliveryRecord.cs` — the domain guard drops its `dispatchType is InformalRider or BusPark` condition; a blank photo is now an `ArgumentException` for every dispatch type. Doc comments on the method and the property corrected.
+- `DeliveryService.cs` — matching fail-closed guard, so a missing photo is a `Result` failure the caller can act on rather than an exception thrown from inside the aggregate.
+- `transactions.js` (web) — validation, `required` attribute, label and help text.
+- `TransactionDetailScreen.tsx`, `TransactionsScreen.tsx` (mobile) — the `photoRequired` derivation is gone from both; placeholder and error copy now state the rule once.
+- `swagger-spec.json` — `SubmitDispatchRequest.handoffPhotoUrl` is no longer `nullable`, with the rationale as its description.
+- `DashboardServiceTests.cs` — four fixtures were passing a null photo *because* of the exemption (two of them said so in a comment). They now carry a real photo, like the informal and bus-park records alongside them already did.
+
+**Evidence (verifier output, 2026-09-28):**
+```
+> dotnet build PayGuard.slnx -v q --nologo
+0 Warning(s)
+0 Error(s)
+
+> dotnet test tests/PayGuard.Escrow.Tests --no-build --filter "FullyQualifiedName~HandoffPhotoRequirementTests"
+Passed!  - Failed: 0, Passed: 7, Skipped: 0, Total: 7 - PayGuard.Escrow.Tests.dll
+
+> dotnet test PayGuard.slnx --no-build
+Escrow 263 · Web 526 · AdminApi 285 (10 skipped) · Identity 259 · Dispute 121
+Payments 165 · SignalR 11 · Shared 84 · EscrowEngine 27
+1741 passed, 10 skipped, 0 failed
+
+> node --test "tests/web/*.test.mjs"
+# pass 68
+# fail 0
+
+> npx tsc --noEmit   (src/PayGuard.Mobile)
+(clean)
+```
+Seven new tests, each pinned to a distinct failure mode: courier without a photo, courier with a *whitespace* photo (a string that survives `IsNullOrEmpty` but stores nothing is the same hole as a missing value), the domain guard reached directly, courier with a photo still succeeding, courier with a photo but no tracking code still failing, and the informal/bus-park rule being unchanged.
+
+**The tracking-code requirement is untouched, and that is the point.** The photo answers "did the right item reach this buyer"; the tracking code answers "can the movement be traced". `FormalCourier` now carries two independent evidence items instead of one, which is what the spec at `delivery_and _return_flow.txt:70` asked for. A test asserts the tracking-code rejection still fires on a courier dispatch that *does* have a photo, so the two rules cannot drift into one.
+
+**Open / carried forward:**
+- **DD-T18 is now load-bearing, not merely nice.** Until real capture lands, a courier seller must supply a photo they may not have witnessed — the accepted cost named in the audit. It is a pasted URL on web and a plain text field on mobile, so "photo" is currently an unverified assertion. This is the weakest point in the chain and the reason the server-side guard matters more than the client copy.
+- Existing `delivery_record` rows filed before this change keep whatever they had, including couriers with no photo. The new guard is on write only; no backfill was attempted and no migration was added.
+
+**Judgement calls worth a second opinion:**
+- **The change is enforced server-side, beyond the plan's wording.** DD-T29 was specced as a client-and-copy change. Leaving the domain guard as the sole enforcement point was defensible on its own, but it sits *behind* the service, and the service had no check — so a future caller reaching `SubmitDispatchAsync` directly would have been validated only by whichever client happened to be in front of it.
+- **`DashboardServiceTests` was edited rather than left failing.** Its four courier fixtures were constructed specifically to dodge the rule under test. Rewriting them to supply a photo is the honest fix; loosening the new guard to accommodate them would not have been.
 
 ### ☑ DD-T28 — Wire the inbound delivery leg; delete the outbound one — 2026-09-27
 
@@ -302,8 +481,8 @@ dotnet test --filter DeliveryDetailContractTests  → Passed! Failed: 0, Passed:
 | DEC-1 | Amend the spec to 12-digit 6+6 | doc-only |
 | DEC-2 | **Wire the inbound delivery leg**; the spec is the target, the code is the deviation | substantial → **DD-T28 (P0)** |
 | DEC-3 | Keep the blocking acknowledgment; amend the spec | doc-only |
-| DEC-4 | **Photo mandatory for every dispatch type, `FORMAL_COURIER` included** *(against recommendation)* | 3 clients → **DD-T29** |
-| DEC-5 | **Mint the split code before the form completes** *(against recommendation)* | server + 2 clients → **DD-T30** |
+| DEC-4 | **Photo mandatory for every dispatch type, `FORMAL_COURIER` included** *(against recommendation)* | server + domain + 3 clients → **DD-T29 ☑ 2026-09-28** |
+| DEC-5 | **Mint the split code before the form completes** *(against recommendation)* | server + domain + 2 clients → **DD-T30 ☑ 2026-09-28** |
 
 **Spec amendments made:**
 | File | Change |

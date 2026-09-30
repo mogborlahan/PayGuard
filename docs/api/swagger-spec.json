@@ -8594,6 +8594,69 @@
         }
       }
     },
+    "/api/v1/Delivery/{transactionId}/open-dispatch-form": {
+      "post": {
+        "tags": [
+          "Delivery"
+        ],
+        "summary": "Opens the seller's dispatch form and returns their half of the 12-digit split code (DEC-5).",
+        "description": "The split code is minted here rather than on submit so the seller can write their own 6 digits on a slip and include that slip in the handoff photo \u2014 a code that only came into existence at submit could not appear in a photo taken during form completion. Reopening within the TTL returns the same code, so a photo already taken stays valid; past the TTL a fresh code is issued and the reissue cap applies. The response carries the SELLER'S half only: the buyer half is minted and stored but never returned here, because the seller is asked to photograph their own six digits and handing them the other half would let one party complete both legs.",
+        "operationId": "Delivery_OpenDispatchForm",
+        "parameters": [
+          {
+            "name": "transactionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/DispatchFormCodeResult"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DispatchFormCodeResult"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DispatchFormCodeResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/Delivery/{transactionId}/submit-dispatch": {
       "post": {
         "tags": [
@@ -16856,6 +16919,29 @@
         },
         "additionalProperties": false
       },
+      "DispatchFormCodeResult": {
+        "type": "object",
+        "description": "The seller's own half of the 12-digit split code, returned when the dispatch form opens (DEC-5). There is deliberately no buyer half and no full-code hash on this type: the seller is asked to photograph their own six digits, and the buyer half is shown to the buyer alone.",
+        "properties": {
+          "sellerPin": {
+            "type": "string",
+            "description": "The seller's 6 digits. These are the digits the seller writes on a slip and includes in the handoff photo."
+          },
+          "reissued": {
+            "type": "boolean",
+            "description": "True when a stale, abandoned-form split was replaced. The seller must be told their code changed before photographing the new one."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When this split stops being reusable and a reopen will reissue."
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable instruction, including the slip wording to render verbatim in the client."
+          }
+        }
+      },
       "SubmitDispatchRequest": {
         "type": "object",
         "properties": {
@@ -16889,7 +16975,7 @@
           },
           "handoffPhotoUrl": {
             "type": "string",
-            "nullable": true
+            "description": "Handoff photo URL. Required for every dispatch type, FORMAL_COURIER included (DEC-4). A courier tracking code proves a parcel moved between hubs, not that this buyer received this item, so a courier dispatch filed without a photo is rejected."
           },
           "handoffPhotoTakenAt": {
             "type": "string",

@@ -61,6 +61,15 @@ public class DeliveryRecord : BaseEntity
     /// <summary>Last 6 digits of the 12-digit code — announced to the rider on arrival.</summary>
     public string? BuyerPin { get; private set; }
 
+    /// <summary>
+    /// When the current split was minted. Minting moved ahead of form completion (DEC-5) so the
+    /// seller can put their own half on a slip and into the handoff photo, which means a record
+    /// can hold a live code that was never submitted. This timestamp is what ages that code out
+    /// — it is deliberately not the record's general `UpdatedAt`, which any unrelated write would
+    /// bump and so would let an abandoned form stay live forever.
+    /// </summary>
+    public DateTime? IvrCodeIssuedAt { get; private set; }
+
     /// <summary>Number of failed DTMF attempts on the dispatch leg (reset on reissue).</summary>
     public int DispatchAttemptCount { get; private set; }
 
@@ -90,7 +99,7 @@ public class DeliveryRecord : BaseEntity
 
     // ── Photo & Timing ──────────────────────────────────────────────
 
-    /// <summary>URL of the handoff photo (mandatory for informal/bus-park, optional for courier).</summary>
+    /// <summary>URL of the handoff photo (mandatory for every dispatch type).</summary>
     public string? HandoffPhotoUrl { get; private set; }
 
     /// <summary>When the handoff photo was taken.</summary>
@@ -162,7 +171,7 @@ public class DeliveryRecord : BaseEntity
     /// <summary>
     /// Seller submits dispatch details. Generates a delivery PIN for legacy flow
     /// and IVR split codes for the new flow. Moves status to DispatchPinIssued.
-    /// Photo is mandatory for InformalRider and BusPark dispatch types.
+    /// Photo is mandatory for every dispatch type, including FormalCourier.
     /// </summary>
     public void SubmitDispatch(
         DispatchType dispatchType,
@@ -186,10 +195,13 @@ public class DeliveryRecord : BaseEntity
         if (string.IsNullOrWhiteSpace(riderOrBusPhone))
             throw new ArgumentException("Rider/bus phone is required.");
 
-        // Mandatory photo for informal/bus-park (fraud prevention)
-        if (dispatchType is DispatchType.InformalRider or DispatchType.BusPark
-            && string.IsNullOrWhiteSpace(handoffPhotoUrl))
-            throw new ArgumentException("Handoff photo is required for informal/bus-park dispatch.");
+        // Mandatory photo for every dispatch type (fraud prevention). This used to exempt
+        // FormalCourier on the assumption that a courier's tracking record made the photo
+        // redundant. It does not: the tracking number proves a parcel moved between hubs, not
+        // that the buyer received the right item, so a courier dispatch without a handoff
+        // photo was indistinguishable from a courier used to move someone else's parcel.
+        if (string.IsNullOrWhiteSpace(handoffPhotoUrl))
+            throw new ArgumentException("Handoff photo is required for every dispatch type.");
 
         DispatchType = dispatchType;
         RiderOrBusName = riderOrBusName.Trim();
@@ -225,7 +237,69 @@ public class DeliveryRecord : BaseEntity
         FullCodeHash = fullCodeHash;
         SellerPin = sellerPin;
         BuyerPin = buyerPin;
+        IvrCodeIssuedAt = DateTime.UtcNow;
         UpdatedAt = DateTime.UtcNow;
+    }
+
+    // ── Dispatch Form Split Lifecycle (DEC-5) ────────────────────────
+
+    /// <summary>True when a 12-digit split is currently live on this record.</summary>
+    public bool HasIvrSplit =>
+        !string.IsNullOrEmpty(FullCodeHash) && !string.IsNullOrEmpty(SellerPin) && !string.IsNullOrEmpty(BuyerPin);
+
+    /// <summary>
+    /// True when a split is live but the seller never completed the dispatch form — the record
+    /// is still <see cref="DeliveryStatus.AwaitingDispatch"/> and carries no dispatch details.
+    /// This is the state <see cref="IsDispatchFormExpired"/> measures.
+    /// </summary>
+    public bool IsAwaitingDispatchSubmission =>
+        Status == DeliveryStatus.AwaitingDispatch && HasIvrSplit;
+
+    /// <summary>
+    /// True when the seller's dispatch form was opened long enough ago that its split is stale
+    /// and should be replaced on the next open.
+    /// </summary>
+    public bool IsDispatchFormExpired(TimeSpan window)
+    {
+        if (!IsAwaitingDispatchSubmission || IvrCodeIssuedAt is null)
+            return false;
+
+        return DateTime.UtcNow - IvrCodeIssuedAt.Value > window;
+    }
+
+    /// <summary>
+    /// Discards a stale, never-submitted split so a fresh one can be minted, charging the
+    /// §7 per-transaction reissue cap.
+    /// </summary>
+    /// <remarks>
+    /// The cap is the fraud one — 2 reissues, then escalation to manual review. Charging an
+    /// abandoned form against it is what the spec asks for ("under the same §7 reissue
+    /// accounting"), and it does bound how many codes a transaction can ever mint. It also means
+    /// a seller who repeatedly opens and abandons the form burns a budget that exists to stop
+    /// code-guessing, which is why the window is generous and the resulting failure is reported
+    /// plainly rather than as an accusation. See the DD-T30 note in the delivery tracker.
+    /// </remarks>
+    /// <returns>True if a stale split was discarded; false if the cap is exhausted.</returns>
+    public bool TryReissueExpiredDispatchSplit()
+    {
+        if (ReissueCount >= MaxReissues)
+            return false;
+
+        ReissueCount++;
+        ClearIvrSplit();
+        UpdatedAt = DateTime.UtcNow;
+        return true;
+    }
+
+    /// <summary>
+    /// Drops the split and its issue timestamp, leaving status and dispatch details alone.
+    /// </summary>
+    public void ClearIvrSplit()
+    {
+        FullCodeHash = null;
+        SellerPin = null;
+        BuyerPin = null;
+        IvrCodeIssuedAt = null;
     }
 
     // ── Dispatch IVR Call Leg ────────────────────────────────────────
@@ -511,9 +585,7 @@ public class DeliveryRecord : BaseEntity
         DeliveryAttemptCount = 0;
         DispatchCallSid = null;
         DeliveryCallSid = null;
-        FullCodeHash = null;
-        SellerPin = null;
-        BuyerPin = null;
+        ClearIvrSplit();
         LockedReason = null;
         FlaggedForReview = false;
         FlaggedReviewReason = null;
@@ -531,7 +603,7 @@ public class DeliveryRecord : BaseEntity
 
     // ── Still Waiting, Overdue, Dispute ─────────────────────────────
 
-    /// <summary>
+/// <summary>
     /// Manually clears the flagged-for-review state (admin action).
     /// </summary>
     public void ClearFlag()
@@ -542,7 +614,21 @@ public class DeliveryRecord : BaseEntity
     }
 
     /// <summary>
-    /// Buyer pings \"still waiting\" — logs a timestamp and does not change status.
+    /// Logs that the anti-phishing warning was displayed to the user on the PIN verification screen.
+    /// This is fire-and-forget audit evidence per Dispatch Architecture §5.4.
+    /// </summary>
+    public void LogWarningDisplayed()
+    {
+        if (!WarningDisplayed)
+        {
+            WarningDisplayed = true;
+            WarningDisplayedAt = DateTime.UtcNow;
+            UpdatedAt = DateTime.UtcNow;
+        }
+    }
+
+    /// <summary>
+    /// Buyer pings "still waiting" — logs a timestamp and does not change status.
     /// Resets/extends the overdue timer.
     /// </summary>
     public void PingStillWaiting()

@@ -32,9 +32,34 @@ public class DeliveryController : BaseController
     // ── Dispatch Flow ──────────────────────────────────────────────
 
     /// <summary>
+    /// Opens the seller's dispatch form and returns their own half of the 12-digit split code.
+    /// </summary>
+    /// <remarks>
+    /// The code is minted here rather than on submit so the seller can write it on a slip and
+    /// include that slip in the handoff photo (DEC-5) — a code that only exists after the photo
+    /// was taken cannot appear in it. Reopening within the TTL returns the same code; reopening
+    /// after it replaces the stale one and charges the reissue cap.
+    ///
+    /// The response carries the seller's half only. The buyer's half is minted and stored but
+    /// never returned to the seller.
+    /// </remarks>
+    [HttpPost("{transactionId:guid}/open-dispatch-form")]
+    [ProducesResponseType(typeof(DispatchFormCodeResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> OpenDispatchForm(Guid transactionId)
+    {
+        var command = new OpenDispatchFormCommand(transactionId, GetUserId());
+        var result = await _deliveryService.OpenDispatchFormAsync(command);
+        if (result.IsFailure)
+            return BadRequest(new ErrorResponse(result.Error!, 400));
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>
     /// Seller submits dispatch details for a funded escrow transaction.
-    /// Generates both a legacy 6-digit PIN and IVR split codes.
-    /// Requires handoff photo for informal/bus-park dispatch.
+    /// Reuses the split minted when the form was opened, minting one only if it was not.
+    /// Requires a handoff photo for every dispatch type.
     /// </summary>
     [HttpPost("{transactionId:guid}/submit-dispatch")]
     [ProducesResponseType(typeof(DeliveryRecordDetailResult), 200)]
@@ -203,14 +228,33 @@ public class DeliveryController : BaseController
     /// <summary>
     /// Buyer confirms delivery by entering the legacy 6-digit PIN provided by the rider.
     /// Kept for backward compatibility with the app-typed PIN flow.
+    ///
+    /// HARD GATE (DD-T10): this endpoint is the legacy one-shot path that verifies the code
+    /// AND completes delivery in a single request. The modern two-step flow uses:
+    /// 1. POST /verify-delivery-code (verifies only, moves to DeliveryConfirmed)
+    /// 2. POST /confirm-delivery with empty pin (completes without a PIN)
+    ///
+    /// Any caller passing a non-empty pin is using the legacy one-shot path, which is
+    /// explicitly disallowed to enforce the security invariant that verification and
+    /// completion are separate, user-initiated steps. Returns 400 with a directive.
     /// </summary>
     [HttpPost("{transactionId:guid}/confirm-delivery")]
     [ProducesResponseType(typeof(DeliveryRecordDetailResult), 200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
-    public async Task<IActionResult> ConfirmDelivery(Guid transactionId, [FromBody] ConfirmDeliveryPinRequest request)
+    public async Task<IActionResult> ConfirmDelivery(Guid transactionId, [FromBody] ConfirmDeliveryPinRequest? request)
     {
+        // Hard-gate the legacy one-shot path: non-empty pin means the caller is trying to
+        // verify AND complete in one request. Reject and direct to the two-step flow.
+        if (request is null || !string.IsNullOrWhiteSpace(request.Pin))
+        {
+            return BadRequest(new ErrorResponse(
+                "The one-shot confirm-delivery with a PIN is deprecated. Use the two-step flow: " +
+                "POST /verify-delivery-code to verify, then POST /confirm-delivery with an empty pin to complete.",
+                400));
+        }
+
         var userId = GetUserId();
-        var command = new ConfirmDeliveryByPinCommand(transactionId, userId, request.Pin);
+        var command = new ConfirmDeliveryByPinCommand(transactionId, userId, string.Empty);
         var result = await _deliveryService.ConfirmDeliveryByPinAsync(command);
         if (result.IsFailure)
             return BadRequest(new ErrorResponse(result.Error!, 400));
@@ -231,6 +275,25 @@ public class DeliveryController : BaseController
         var userId = GetUserId();
         var command = new PingStillWaitingCommand(transactionId, userId);
         var result = await _deliveryService.PingStillWaitingAsync(command);
+        if (result.IsFailure)
+            return BadRequest(new ErrorResponse(result.Error!, 400));
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>
+    /// Logs that the anti-phishing warning was displayed to the user on the PIN verification screen.
+    /// Fire-and-forget audit evidence per Dispatch Architecture §5.4.
+    /// POST /api/v1/delivery/{transactionId}/log-warning-displayed
+    /// </summary>
+    [HttpPost("{transactionId:guid}/log-warning-displayed")]
+    [ProducesResponseType(typeof(DeliveryRecordDetailResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> LogWarningDisplayed(Guid transactionId, [FromBody] LogWarningDisplayedRequest request)
+    {
+        var userId = GetUserId();
+        var command = new LogWarningDisplayedCommand(transactionId, userId, request.WarningType);
+        var result = await _deliveryService.LogWarningDisplayedAsync(command);
         if (result.IsFailure)
             return BadRequest(new ErrorResponse(result.Error!, 400));
 

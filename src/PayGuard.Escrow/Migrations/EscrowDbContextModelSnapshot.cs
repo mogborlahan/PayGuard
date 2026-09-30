@@ -144,6 +144,9 @@ namespace PayGuard.Escrow.Migrations
                     b.Property<DateTime?>("InformalAcknowledgedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTime?>("IvrCodeIssuedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("LockedReason")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
