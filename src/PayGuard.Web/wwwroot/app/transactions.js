@@ -171,6 +171,76 @@ function buildPartyProfileHTML(name, phone, trustScore) {
 }
 
 //  Transaction Detail Modal 
+// ── Re-send cooldown ────────────────────────────────────────────────
+// Module scope, deliberately: the resend handlers that consume these are
+// top-level, so declaring them inside showTransactionDetail would make
+// every re-send click throw a ReferenceError before it could dial.
+// Helper: resend cooldown
+var RESEND_COOLDOWN_MS = 60000;
+var resendCooldownUntil = 0;
+
+var resendCooldownTicker = null;
+
+function setResendCooldown() {
+    resendCooldownUntil = Date.now() + RESEND_COOLDOWN_MS;
+    armResendCooldownTicker();
+}
+
+// A countdown label only counts down if something repaints it. Without a ticker the
+// label freezes on "Re-send in 60s" and, because the link is also made
+// pointer-events:none for the whole window, the seller is stranded on an inert link
+// for the rest of the session rather than for a minute.
+function armResendCooldownTicker() {
+    if (resendCooldownTicker !== null) return;
+    resendCooldownTicker = setInterval(function () {
+        updateResendLinks();
+        if (getResendCooldownRemaining() <= 0) {
+            clearInterval(resendCooldownTicker);
+            resendCooldownTicker = null;
+        }
+    }, 1000);
+}
+
+function getResendCooldownRemaining() {
+    var remaining = resendCooldownUntil - Date.now();
+    return remaining > 0 ? Math.ceil(remaining / 1000) : 0;
+}
+
+function updateResendLinks() {
+    var remaining = getResendCooldownRemaining();
+    var dispatchLink = document.getElementById('resendDispatchLink');
+    if (dispatchLink) {
+        var link = dispatchLink.querySelector('a');
+        if (link) {
+            if (remaining > 0) {
+                link.textContent = 'Re-send in ' + remaining + 's';
+                link.style.pointerEvents = 'none';
+                link.style.opacity = '0.5';
+            } else {
+                link.textContent = 'Re-send dispatch call to rider';
+                link.style.pointerEvents = '';
+                link.style.opacity = '';
+            }
+        }
+    }
+    var riderLink = document.getElementById('resendRiderLink');
+    if (riderLink) {
+        var rlink = riderLink.querySelector('a');
+        if (rlink) {
+            if (remaining > 0) {
+                rlink.textContent = 'Re-announce in ' + remaining + 's';
+                rlink.style.pointerEvents = 'none';
+                rlink.style.opacity = '0.5';
+            } else {
+                rlink.textContent = 'Re-send rider code';
+                rlink.style.pointerEvents = '';
+                rlink.style.opacity = '';
+            }
+        }
+    }
+}
+
+
 async function showTransactionDetail(id) {
     const t = await apiGet('/escrow/'+id);
     if (!t) return;
@@ -241,6 +311,23 @@ async function showTransactionDetail(id) {
     const canDisputeReturn = ret && (ret.status === 'ReturnDispatchSubmitted' || ret.status === 'ReturnReceiptConfirmed') && isSeller && !ret.sellerDisputedCondition;
     const canRelease = (t.canRelease !== undefined ? t.canRelease : t.status === 'Delivered') && isSeller;
 
+    // Helper: IVR outcome message
+    function getIvrOutcomeMessage(outcome) {
+        if (!outcome) return null;
+        switch (outcome) {
+            case 'NoAnswer':
+                return 'Rider unreachable — retry or contact support';
+            case 'Dropped':
+                return 'Call dropped — call back within 5 minutes to retry, your entry was not recorded';
+            case 'Timeout':
+                return 'Call timed out — retry or contact support';
+            case 'Mismatch':
+                return 'Code mismatch — the code entered did not match. A new code reissue is required — contact support';
+            default:
+                return null;
+        }
+    }
+
     // Build delivery info section — show for both roles once dispatch is submitted
     var deliveryHtml = '';
     var hasDelivery = delivery && delivery.status && delivery.status !== 'AwaitingDispatch';
@@ -250,6 +337,25 @@ async function showTransactionDetail(id) {
     if (canShowDelivery) {
         var lastPing = delivery.lastStillWaitingPing ? formatDateTime(delivery.lastStillWaitingPing) : 'None';
         var delLabel = friendlyStatus(delivery.status);
+        
+        // IVR outcome message
+        var ivrOutcomeHtml = '';
+        var ivrOutcome = delivery.latestDispatchCallOutcome;
+        if (ivrOutcome) {
+            var ivrMsg = getIvrOutcomeMessage(ivrOutcome);
+            if (ivrMsg) {
+                ivrOutcomeHtml = '<tr><td class="dt-label"></td><td class="dt-value" style="color:#f59e0b;padding:8px;background:rgba(245,158,11,0.1);border-radius:6px;border:1px solid rgba(245,158,11,0.3)"><strong>IVR Outcome:</strong> '+esc(ivrMsg)+'</td></tr>';
+            }
+        }
+        
+        // Lockout/overdue messages
+        var lockoutHtml = '';
+        if (delivery.status === 'DispatchLocked' || delivery.status === 'DeliveryLocked') {
+            lockoutHtml = '<tr><td class="dt-label"></td><td class="dt-value" style="color:#ef4444;padding:8px;background:rgba(239,68,68,0.1);border-radius:6px;border:1px solid rgba(239,68,68,0.2)"><strong>'+(delivery.status === 'DispatchLocked' ? 'Dispatch Locked' : 'Delivery Locked')+':</strong> A new code reissue is required — contact support</td></tr>';
+        } else if (delivery.status === 'DeliveryOverdue') {
+            lockoutHtml = '<tr><td class="dt-label"></td><td class="dt-value" style="color:#ef4444;padding:8px;background:rgba(239,68,68,0.1);border-radius:6px;border:1px solid rgba(239,68,68,0.2)"><strong>Delivery Overdue:</strong> This delivery is overdue. You can raise a dispute to resolve this.</td></tr>';
+        }
+        
         deliveryHtml = '<div class="modal-section"><div class="modal-section-title"> Delivery Details</div>'+
             '<table class="detail-table">'+
                 // Split-code readout: the seller's 6 digits are announced on the handoff
@@ -269,6 +375,8 @@ async function showTransactionDetail(id) {
                 '<tr><td class="dt-label">Dispatched</td><td class="dt-value">'+formatDateTime(delivery.dispatchedAt)+'</td></tr>'+
                 (delivery.confirmedAt ? '<tr><td class="dt-label">Confirmed</td><td class="dt-value">'+formatDateTime(delivery.confirmedAt)+'</td></tr>' : '')+
                 '<tr><td class="dt-label">Still Waiting Pings</td><td class="dt-value">'+delivery.stillWaitingPingCount+' (last: '+lastPing+')</td></tr>'+
+                ivrOutcomeHtml +
+                lockoutHtml +
             '</table></div>';
     }
 
@@ -387,7 +495,7 @@ async function showTransactionDetail(id) {
                 '<button class="btn btn-sm btn-outline" onclick="closeModal()">Close</button>'+
             '</div>') +
 
-            '<div style="text-align:center;margin-top:12px">'+
+            '<div style="text-align:center;margin-top:12px" id="resendDispatchLink">'+
                 '<a href="#" style="font-size:13px;color:var(--accent)" onclick="resendDispatchCall(\''+id+'\');return false">Re-send dispatch call to rider</a>'+
             '</div>' : '') +
         '</div>' : '')+
@@ -400,6 +508,15 @@ async function showTransactionDetail(id) {
                 'Enter the 6-digit code the rider read out to you in person.</div>'+
             '<div style="color:var(--text-dim);font-size:12px;margin-bottom:12px">'+
                 'PayGuard never shows the code here. Give the rider these digits in person, then enter what they read back.</div>'+
+            '<div style="color:#22c55e;font-weight:600;padding:12px;background:rgba(34,197,94,0.1);border-radius:6px;border:1px solid rgba(34,197,94,0.2);margin-bottom:12px;text-align:center">'+
+                'Do not let the rider leave until you\'ve given them this code.'+
+            '</div>'+
+            // IVR outcome message for delivery leg
+            (delivery.latestDispatchCallOutcome ?
+                (function() {
+                    var msg = getIvrOutcomeMessage(delivery.latestDispatchCallOutcome);
+                    return msg ? '<div style="color:#f59e0b;padding:8px;background:rgba(245,158,11,0.1);border-radius:6px;border:1px solid rgba(245,158,11,0.3);margin-bottom:12px"><strong>IVR Outcome:</strong> '+esc(msg)+'</div>' : '';
+                })() : '') +
             '<div class="form-group"><label style="font-size:13px">Delivery Code (6 digits)</label>'+
             '<input id="deliveryCodeInput" type="text" maxlength="6" pattern="[0-9]{6}" inputmode="numeric" '+
             'style="font-size:24px;letter-spacing:8px;text-align:center;font-family:monospace" placeholder="000000" autocomplete="off">'+
@@ -408,7 +525,7 @@ async function showTransactionDetail(id) {
                 '<button class="btn btn-sm btn-primary" id="verifyDeliveryCodeBtn" onclick="verifyAndConfirmDelivery(\''+id+'\')"> Verify Code</button>'+
                 '<button class="btn btn-sm btn-outline" onclick="closeModal()">Cancel</button>'+
             '</div>'+
-            '<div style="text-align:center;margin-top:12px">'+
+            '<div style="text-align:center;margin-top:12px" id="resendRiderLink">'+
                 '<a href="#" style="font-size:13px;color:#22c55e" onclick="resendRiderCode(\''+id+'\');return false">Re-send rider code</a>'+
             '</div>'+
         '</div>' : '')+
@@ -478,10 +595,12 @@ async function showTransactionDetail(id) {
                 // missing element is a no-op, so only ask for it when it was rendered.
                 (showDispatchCodeEntry ?
                     'var i=document.getElementById("dispatchCodeInput");if(i)i.focus();' : '')+
-                'startDispatchStatusWatch('+JSON.stringify(id)+');'
+                'startDispatchStatusWatch('+JSON.stringify(id)+');'+
+                'if (typeof updateResendLinks === "function") updateResendLinks();'
             ) +
         '},100)<\/script>'
-        : ''), id);
+        : '')+
+        '<script>if (typeof updateResendLinks === "function") updateResendLinks();<\/script>', id);
 }
 
 // Build chained timeline HTML
@@ -1184,6 +1303,13 @@ async function verifyAndConfirmDispatch(id) {
 }
 
 async function resendDispatchCall(id) {
+    var remaining = getResendCooldownRemaining();
+    if (remaining > 0) {
+        toast('Please wait ' + remaining + 's before re-sending the call.', 'warning');
+        return;
+    }
+    setResendCooldown();
+    updateResendLinks();
     const placing = $('dispatchCallPlacing');
     const ready = $('dispatchCallReady');
     if (placing) placing.style.display = 'flex';
@@ -1227,6 +1353,12 @@ async function verifyAndConfirmDelivery(id) {
 }
 
 async function resendRiderCode(id) {
+    var remaining = getResendCooldownRemaining();
+    if (remaining > 0) {
+        toast('Please wait ' + remaining + 's before re-announcing.', 'warning');
+        return;
+    }
+    setResendCooldown();
     // Under the inbound handoff (DEC-6) there is nothing for the platform to re-send: no call was
     // ever placed to the rider. The buyer's copy of the code is always available here, and the
     // rider's copy comes from the call they make. So the useful action is to show the buyer where
