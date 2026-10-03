@@ -566,7 +566,7 @@ async function showTransactionDetail(id) {
             '<div class="btn-group">'+
                 (canFund ? '<button class="btn btn-sm btn-primary" onclick="fundTransaction(\''+id+'\')"> Fund Escrow</button>' : '')+
                 (canDispatch ? '<button class="btn btn-sm btn-success" onclick="showDispatchForm(\''+id+'\')"> Place Handoff Call</button>' : '')+
-                (canReAnnounceCode ? '<button class="btn btn-sm btn-outline" onclick="reAnnounceRiderCode(\''+id+'\')"> Re-send rider code</button>' : '')+
+                (canReAnnounceCode ? '<button class="btn btn-sm btn-outline" onclick="resendRiderCode(\''+id+'\')"> Re-send rider code</button>' : '')+
                 (canRelease ? '<button class="btn btn-sm btn-info" onclick="releaseFunds(\''+id+'\')"> Release Funds</button>' : '')+
                 (canCancel ? '<button class="btn btn-sm btn-warning" onclick="cancelTransaction(\''+id+'\')"> Cancel</button>' : '')+
                 (canDispute ? '<button class="btn btn-sm btn-danger" onclick="showDisputeForm(\''+id+'\')"> Open Dispute</button>' : '')+
@@ -1534,7 +1534,7 @@ Object.assign(window, {
     toggleTlDetail, buildTimelineHtml, buildPartyProfileHTML,
     showDispatchForm, toggleDispatchFields, submitDispatch,
     showConfirmDeliveryPinForm, verifyDeliveryCode, confirmDeliveryByPin, confirmDispatch,
-    triggerDispatchCall, riderIsHere, reAnnounceRiderCode,
+    triggerDispatchCall, riderIsHere,
     verifyAndConfirmDispatch, resendDispatchCall,
     completeDispatchAfterIvr, startDispatchStatusWatch, stopDispatchStatusWatch, reissueDelivery,
     verifyAndConfirmDelivery, resendRiderCode,

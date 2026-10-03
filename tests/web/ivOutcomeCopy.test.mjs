@@ -200,15 +200,18 @@ function loadStrict({timers = [], posted = [], toasts = []} = {}) {
     closeModal: () => {},
     toast: (msg, kind) => toasts.push({toast: msg, kind}),
     document: {getElementById: () => null},
+    // app.js globals; only reached if the guard fails open, but supplying them keeps a
+    // failed guard from surfacing as an unhandled rejection in an unrelated test.
+    renderLoading: () => {},
+    renderSidebar: () => {},
     window: {},
-    // Pre-existing gap, deliberately left in place for this commit: `reAnnounceRiderCode`
-    // is referenced by the export list and by the buyer's "Re-send rider code" button but
-    // its definition was deleted in 79227b0 (DD-T27/DD-T28). Stubbed so the file loads;
-    // the defect and its fix land in a separate commit.
-    reAnnounceRiderCode: () => {},
   };
 
   const context = vm.createContext(ctx);
+  // In a browser `window` IS the global object, so Object.assign(window, {...}) overwrites
+  // the raw top-level function declarations with the guarded wrappers. Making `window` a
+  // separate plain object here would quietly skip that overwrite and hide the defect.
+  ctx.window = context;
   vm.runInContext(SOURCE, context, {filename: 'transactions.js'});
   return {context, timers, posted, toasts};
 }
@@ -365,7 +368,21 @@ test('the file evaluates in a browser scope with no unresolved references', () =
   // declares throws here instead of silently resolving to a stub.
   assert.doesNotThrow(() => loadStrict(),
     'a ReferenceError at evaluation time aborts the rest of the script, including the ' +
-    'Object.assign(window, ...) export');
+    'Object.assign(window, ...) export that installs the mock-action guard');
+});
+
+test('the mock-action guard installs, so money-moving helpers are unreachable with mock off', async () => {
+  // Object.assign(window, {...guardMockActions({...})}) is the single export point that
+  // wraps every helper moving real money in a capability check. Any undefined name in
+  // that object literal makes the whole statement throw, leaving the RAW helpers on the
+  // global object — reachable from the console with no check at all.
+  const {context, posted, toasts} = loadStrict();
+
+  await vm.runInContext('mockFundStep("txn-1")', context);
+  assert.deepEqual(posted, [],
+    'with state.mockEnabled false the guarded helper must not post to /mock/.../fund');
+  assert.ok(toasts.some(t => /unavailable/i.test(t.toast ?? '')),
+    'and it must say why rather than failing silently');
 });
 
 test('the cooldown helpers are reachable from the top-level re-send handlers', () => {
