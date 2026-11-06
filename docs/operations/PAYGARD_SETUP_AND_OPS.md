@@ -240,8 +240,8 @@ psql -h localhost -U payguard -d payguard -f scripts/seed-data.sql
 **Test Credentials:**
 ```json
 {
-  "buyer": { "email": "chiamaka.eze@test.com", "password": "Test@123!Abc" },
-  "seller": { "email": "emeka.okonkwo@test.com", "password": "Test@123!Abc" },
+  "buyer": { "email": "chiamaka.eze@test.com", "password": "PayGuard2024!" },
+  "seller": { "email": "emeka.okonkwo@test.com", "password": "PayGuard2024!" },
   "admin": { "email": "admin@payguard.com", "password": "Admin@123" }
 }
 ```
@@ -852,8 +852,8 @@ docker compose exec redis redis-cli PING
 
 ```json
 {
-  "buyer": { "email": "chiamaka.eze@test.com", "password": "Test@123!Abc" },
-  "seller": { "email": "emeka.okonkwo@test.com", "password": "Test@123!Abc" },
+  "buyer": { "email": "chiamaka.eze@test.com", "password": "PayGuard2024!" },
+  "seller": { "email": "emeka.okonkwo@test.com", "password": "PayGuard2024!" },
   "admin": { "email": "admin@payguard.com", "password": "Admin@123" }
 }
 ```

@@ -64,14 +64,25 @@ Admin:BootstrapPassword=PayGuard2024!
 
 | Account Type | Email | Password | Role |
 |---|---|---|---|
-| **Admin Mock** | `admin-mock@payguard.com` | `Test@123!Abc` | `SuperAdmin` |
-| **Buyer Mock** | `buyer-mock@payguard.com` | `Test@123!Abc` | (no role) |
-| **Seller Mock** | `seller-mock@payguard.com` | `Test@123!Abc` | (no role) |
+| **Admin Mock** | `admin-mock@payguard.com` | `PayGuard2024!` | `SuperAdmin` |
+| **Buyer Mock** | `buyer-mock@payguard.com` | `PayGuard2024!` | (no role) |
+| **Seller Mock** | `seller-mock@payguard.com` | `PayGuard2024!` | (no role) |
 
 **Location:** `src/PayGuard.AdminApi/Controllers/MockController.cs` line 813
 **Usage:** Integration tests and manual development testing.
 
-**Note:** These passwords do NOT meet the 12-char policy (provided for test convenience only). Replace with compliant passwords before committing to long-term test data.
+**Note:** These passwords meet the 12-char Identity policy with uppercase, lowercase, digit, and special character. Selected from `MockProfiles.cs` for end-to-end registration/KYC verification testing.\
+\
+**Profile-to-Credential Mapping (by last digit):**
+| Profile | Name | NIN (last digit) | BVN (last digit) | Email | Phone | Bank Account |
+|---|---|---|---|---|---|---|
+| 0 / 5 | Adebayo Okafor | 12345678910 | 22345678910 | adebayo.okafor@test.com | 08011111111 | 0123456780 |
+| 1 / 6 | Chiamaka Eze | 12345678921 | 22345678921 | chamaaka.eze@test.com | 08022222222 | 0234567891 |
+| 2 / 7 | Emeka Okonkwo | 12345678932 | 22345678932 | emeka.okonkwo@test.com | 08033333333 | 0345678922 |
+| 3 / 8 | Funmilayo Balogun | 12345678943 | 22345678943 | funmilayo.balogun@test.com | 08044444444 | 0456789033 |
+| 4 / 9 | Ibrahim Musa | 12345678954 | 22345678954 | ibrahim.musa@test.com | 08055555555 | 0567890144 |
+
+These profiles are selected from `MockProfiles.cs` by the last digit of the NIN/BVN/account number, ensuring consistent names across all identity data for end-to-end testing without name mismatches.
 
 ---
 
@@ -117,7 +128,7 @@ The admin seed flow runs during application startup (Program.cs, after scope cre
 ### 4.2 Reset All Test Mock Passwords
 
 1. Edit `src/PayGuard.AdminApi/Controllers/MockController.cs`
-2. Change `private const string MockPassword = "Test@123!Abc";` to a new 12-char compliant password
+2. Change `private const string MockPassword = "PayGuard2024!";` — the uniform 12-char compliant password for all mock/test accounts
 3. Rebuild and restart
 
 ### 4.3 Web/Mobile User Password Reset

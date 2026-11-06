@@ -1007,13 +1007,13 @@ profile 2, and so on. So a NIN ending in 1 resolves to Chiamaka Eze.
 
 | # | Name | NIN | BVN | Phone | Email | Password |
 |---|------|-----|-----|-------|-------|----------|
-| 1 | Adebayo Okafor | 12345678910 | 22345678910 | 08011111111 | adebayo.okafor@test.com | Test@123!Abc |
-| 2 | Chiamaka Eze | 12345678921 | 22345678921 | 08022222222 | chiamaka.eze@test.com | Test@123!Abc |
-| 3 | Emeka Okonkwo | 12345678932 | 22345678932 | 08033333333 | emeka.okonkwo@test.com | Test@123!Abc |
-| 4 | Funmilayo Balogun | 12345678943 | 22345678943 | 08044444444 | funmilayo.balogun@test.com | Test@123!Abc |
-| 5 | Ibrahim Musa | 12345678954 | 22345678954 | 08055555555 | ibrahim.musa@test.com | Test@123!Abc |
+| 1 | Adebayo Okafor | 12345678910 | 22345678910 | 08011111111 | adebayo.okafor@test.com | PayGuard2024! |
+| 2 | Chiamaka Eze | 12345678921 | 22345678921 | 08022222222 | chiamaka.eze@test.com | PayGuard2024! |
+| 3 | Emeka Okonkwo | 12345678932 | 22345678932 | 08033333333 | emeka.okonkwo@test.com | PayGuard2024! |
+| 4 | Funmilayo Balogun | 12345678943 | 22345678943 | 08044444444 | funmilayo.balogun@test.com | PayGuard2024! |
+| 5 | Ibrahim Musa | 12345678954 | 22345678954 | 08055555555 | ibrahim.musa@test.com | PayGuard2024! |
 
-The password is `Test@123!Abc` because the Identity policy requires at least 12 characters
+The password is `PayGuard2024!` because the Identity policy requires at least 12 characters
 (`IdentityOptions.Password.RequiredLength = 12`) — the older `Test@123` in this table could never
 be set, so these accounts could not be created with it. Accounts are also device-bound: log in with
 the deviceId that registered them.

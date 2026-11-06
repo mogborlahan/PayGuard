@@ -937,18 +937,17 @@ PayGuard enters mock mode when any of the following conditions are met:
 ### 15.3 Test Profiles
 
 The mock providers resolve a NIN/BVN/account/phone by its **last digit** against
-`src/PayGuard.Shared/MockData/MockProfiles.cs` (0/5 → profile 1, 1/6 → profile 2, …). Password for
-all of them is `Test@123!Abc` — 12 characters, because Identity rejects anything shorter.
+`src/PayGuard.Shared/MockData/MockProfiles.cs` (0/5 → profile 1, 1/6 → profile 2, …).Password for all of them is `PayGuard2024!` — 12 characters, compliant with Identity password policy (uppercase, lowercase, digit, special character).
 
 | Name | NIN | BVN | Phone | Email |
 |------|-----|-----|-------|-------|
 | Adebayo Okafor | 12345678910 | 22345678910 | 08011111111 | adebayo.okafor@test.com |
-| Chiamaka Eze | 12345678921 | 22345678921 | 08022222222 | chiamaka.eze@test.com |
+| Chiamaka Eze | 12345678921 | 22345678921 | 08022222222 | chamaka.eze@test.com |
 | Emeka Okonkwo | 12345678932 | 22345678932 | 08033333333 | emeka.okonkwo@test.com |
 | Funmilayo Balogun | 12345678943 | 22345678943 | 08044444444 | funmilayo.balogun@test.com |
 | Ibrahim Musa | 12345678954 | 22345678954 | 08055555555 | ibrahim.musa@test.com |
 
-All passwords: `Test@123`
+All passwords: `PayGuard2024!`
 
 ### 15.4 Test Bank Accounts
 

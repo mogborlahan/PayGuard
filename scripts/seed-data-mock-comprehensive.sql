@@ -7,7 +7,7 @@
 -- Usage:
 --   psql -U payguard -d payguard -f scripts/seed-data-mock-comprehensive.sql
 -- ============================================================================
--- PASSWORD for ALL test users: Test@123
+-- PASSWORD for ALL test users: PayGuard2024!
 -- ============================================================================
 
 -- ============================================================================
@@ -21,16 +21,16 @@
 --
 -- The profiles the mock providers actually resolve are in
 -- src/PayGuard.Shared/MockData/MockProfiles.cs, selected by the LAST DIGIT of the identifier
--- presented (0/5 → profile 1, 1/6 → profile 2, …). Password for all: Test@123!Abc (12 chars,
+-- presented (0/5 → profile 1, 1/6 → profile 2, …). Password for all: PayGuard2024! (12 chars,
 -- since Identity rejects anything shorter).
 --
 -- ┌─────┬──────────────────────────────────────┬──────────────┬──────────────┬───────────────┬──────────────┬──────────────────────────────┐
 -- │ #   │ Email                                │ Password     │ NIN          │ BVN           │ Phone        │ Name                          │
 -- ├─────┼──────────────────────────────────────┼──────────────┼──────────────┼───────────────┼──────────────┼──────────────────────────────┤
--- │ 1   │ adebayo.okafor@test.com              │ Test@123!Abc │ 12345678910  │ 22345678910   │ 08011111111  │ Adebayo Okafor                │
--- │ 2   │ chiamaka.eze@test.com                │ Test@123!Abc │ 12345678921  │ 22345678921   │ 08022222222  │ Chiamaka Eze                  │
--- │ 3   │ emeka.okonkwo@test.com               │ Test@123!Abc │ 12345678932  │ 22345678932   │ 08033333333  │ Emeka Okonkwo                 │
--- │ 4   │ funmilayo.balogun@test.com           │ Test@123!Abc │ 12345678943  │ 22345678943   │ 08044444444  │ Funmilayo Balogun             │
+-- │ 1   │ adebayo.okafor@test.com              │ PayGuard2024! │ 12345678910  │ 22345678910   │ 08011111111  │ Adebayo Okafor                │
+-- │ 2   │ chiamaka.eze@test.com                │ PayGuard2024! │ 12345678921  │ 22345678921   │ 08022222222  │ Chiamaka Eze                  │
+-- │ 3   │ emeka.okonkwo@test.com               │ PayGuard2024! │ 12345678932  │ 22345678932   │ 08033333333  │ Emeka Okonkwo                 │
+-- │ 4   │ funmilayo.balogun@test.com           │ PayGuard2024! │ 12345678943  │ 22345678943   │ 08044444444  │ Funmilayo Balogun             │
 -- │ 5   │ eve@test.com                         │ Test@123 │ 91234567895  │ 22123456785  │ 09012345675  │ Eve Nwachukwu (Demo Buyer)    │
 -- └─────┴──────────────────────────────────────┴──────────┴──────────────┴──────────────┴──────────────┴──────────────────────────────┘
 

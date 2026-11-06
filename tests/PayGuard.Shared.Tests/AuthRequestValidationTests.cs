@@ -65,8 +65,8 @@ public class AuthRequestValidationTests
         var length = Attribute<StringLengthAttribute>(typeof(SetupCredentialsRequest), "Password");
         var complexity = Attribute<RegularExpressionAttribute>(typeof(SetupCredentialsRequest), "Password");
 
-        Assert.True(length.IsValid("Test@123!Abc"));
-        Assert.True(complexity.IsValid("Test@123!Abc"));
+        Assert.True(length.IsValid("PayGuard2024!"));
+        Assert.True(complexity.IsValid("PayGuard2024!"));
     }
 
     [Fact]

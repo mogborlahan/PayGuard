@@ -610,7 +610,7 @@ public class MockController : AdminBaseController
         return Ok(new
         {
             message = "Complete mock test data for end-to-end escrow testing",
-            password = "Test@123",
+            password = "PayGuard2024!",
             users = new[]
             {
                 new { email = "alice@test.com", firstName = "Alice (Demo Buyer)", lastName = "Adebayo", role = "Buyer", nin = "91234567891", bvn = "22123456781", phone = "09012345671", bank = "GTBank (058)", account = "0123456789" },

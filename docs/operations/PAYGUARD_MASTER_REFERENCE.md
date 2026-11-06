@@ -1395,13 +1395,13 @@ one by the **last digit** of the identifier presented (0/5 → profile 1, 1/6 �
 
 | # | Name | NIN | BVN | Phone | Email | Password |
 |---|------|-----|-----|-------|-------|----------|
-| 1 | Adebayo Okafor | 12345678910 | 22345678910 | 08011111111 | adebayo.okafor@test.com | Test@123!Abc |
-| 2 | Chiamaka Eze | 12345678921 | 22345678921 | 08022222222 | chiamaka.eze@test.com | Test@123!Abc |
-| 3 | Emeka Okonkwo | 12345678932 | 22345678932 | 08033333333 | emeka.okonkwo@test.com | Test@123!Abc |
-| 4 | Funmilayo Balogun | 12345678943 | 22345678943 | 08044444444 | funmilayo.balogun@test.com | Test@123!Abc |
-| 5 | Ibrahim Musa | 12345678954 | 22345678954 | 08055555555 | ibrahim.musa@test.com | Test@123!Abc |
+| 1 | Adebayo Okafor | 12345678910 | 22345678910 | 08011111111 | adebayo.okafor@test.com | PayGuard2024! |
+| 2 | Chiamaka Eze | 12345678921 | 22345678921 | 08022222222 | chiamaka.eze@test.com | PayGuard2024! |
+| 3 | Emeka Okonkwo | 12345678932 | 22345678932 | 08033333333 | emeka.okonkwo@test.com | PayGuard2024! |
+| 4 | Funmilayo Balogun | 12345678943 | 22345678943 | 08044444444 | funmilayo.balogun@test.com | PayGuard2024! |
+| 5 | Ibrahim Musa | 12345678954 | 22345678954 | 08055555555 | ibrahim.musa@test.com | PayGuard2024! |
 
-The password is `Test@123!Abc` (12 characters) because Identity requires at least 12; the older
+The password is `PayGuard2024!` (12 characters) because Identity requires at least 12; the older
 `Test@123` could never be set. Accounts are device-bound — log in with the deviceId that registered
 them. Note that these profiles are created by the mock flow, not by any SQL seed.
 
