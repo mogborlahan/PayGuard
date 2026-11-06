@@ -1,2514 +1,391 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PayGuard: Pay First, Without Risk | Non-Custodial Escrow for Nigeria</title>
-  <meta name="description" content="PayGuard is a non-custodial escrow coordinator for peer-to-peer commerce in Nigeria. Partner-held funds, a 13-state F# escrow engine, NIN and BVN verified identity, and time-boxed dispute resolution. Pre-launch, in active development." />
-  <meta name="robots" content="index, follow" />
+  <title>PayGuard: Pay First, Without Risk</title>
+  <meta name="description" content="Non-custodial escrow coordination for Nigerian peer-to-peer commerce. A 13-state F# escrow engine and NIN/BVN verified identity. Pre-launch, in active development." />
   <link rel="canonical" href="https://payguard-escrow.netlify.app" />
-
   <!-- Open Graph -->
   <meta property="og:title" content="PayGuard: Pay First, Without Risk" />
-  <meta property="og:description" content="Non-custodial escrow coordination for peer-to-peer commerce in Nigeria. Partner-held funds, a 13-state F# escrow engine, and NIN/BVN verified identity. Pre-launch, in active development." />
+  <meta property="og:description" content="Non-custodial escrow coordination for Nigerian peer-to-peer commerce. A 13-state F# escrow engine and NIN/BVN verified identity. Pre-launch, in active development." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://payguard-escrow.netlify.app" />
   <meta property="og:site_name" content="PayGuard" />
   <meta property="og:locale" content="en_NG" />
   <meta property="og:image" content="https://payguard-escrow.netlify.app/assets/payguard-logo.png" />
-
   <!-- Twitter Card -->
   <meta name="twitter:card" content="summary" />
   <meta name="twitter:title" content="PayGuard: Pay First, Without Risk" />
   <meta name="twitter:description" content="Non-custodial escrow coordination for Nigerian peer-to-peer commerce. A 13-state F# escrow engine and NIN/BVN verified identity. Pre-launch, in active development." />
-
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="icon" type="image/svg+xml" href="assets/payguard-logo.svg" />
   <meta name="theme-color" content="#635BFF" />
   <style>
-    /* ============================================
-       RESET & BASE
-       ============================================ */
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0 }
     :root {
-      --navy: #0A254A;
-      --navy-light: #1A3A6A;
-      --indigo: #635BFF;
-      --indigo-light: #7C73FF;
-      --indigo-glow: rgba(99, 91, 255, 0.15);
-      --emerald: #10B981;
-      --emerald-glow: rgba(16, 185, 129, 0.2);
-      --amber: #F59E0B;
-      --red: #EF4444;
-      --purple: #7C3AED;
-      --slate-50: #F8FAFC;
-      --slate-100: #F1F5F9;
-      --slate-200: #E2E8F0;
-      --slate-300: #CBD5E1;
-      --slate-400: #94A3B8;
-      --slate-500: #64748B;
-      --slate-600: #475569;
-      --slate-700: #334155;
-      --slate-800: #1E293B;
-      --slate-900: #0F172A;
-      --white: #FFFFFF;
-      --off-white: #FAFBFC;
-
-      --font-display: 'Comfortaa', sans-serif;
-      --font-body: 'Comfortaa', sans-serif;
-
-      --radius-sm: 8px;
-      --radius-md: 14px;
-      --radius-lg: 20px;
-      --radius-xl: 28px;
-      --radius-full: 9999px;
-
-      --shadow-card: 0 1px 3px rgba(10, 37, 74, 0.06), 0 1px 2px rgba(10, 37, 74, 0.04);
-      --shadow-elevated: 0 4px 6px rgba(10, 37, 74, 0.05), 0 10px 15px rgba(10, 37, 74, 0.08);
-      --shadow-glow: 0 0 20px rgba(99, 91, 255, 0.15), 0 4px 12px rgba(99, 91, 255, 0.1);
-
-      --transition: cubic-bezier(0.32, 0.72, 0, 1);
-      --transition-slow: cubic-bezier(0.16, 1, 0.3, 1);
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      :root {
-        --transition: ease 0s;
-        --transition-slow: ease 0s;
-      }
-    }
-
-    html {
-      scroll-behavior: smooth;
-      -webkit-font-smoothing: antialiased;
-      -moz-osx-font-smoothing: grayscale;
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      html { scroll-behavior: auto; }
-    }
-
-    body {
-      font-family: var(--font-body);
-      background: var(--off-white);
-      color: var(--slate-800);
-      line-height: 1.6;
-      overflow-x: hidden;
-    }
-
-    /* ============================================
-       TYPOGRAPHY
-       ============================================ */
-    h1, h2, h3, h4, h5, h6 {
-      font-family: var(--font-display);
-      font-weight: 700;
-      line-height: 1.15;
-      letter-spacing: -0.02em;
-      color: var(--navy);
-    }
-
-    .display-lg {
-      font-size: clamp(2.5rem, 6vw, 4.5rem);
-      font-weight: 700;
-      line-height: 1.05;
-      letter-spacing: -0.03em;
-    }
-
-    .display-md {
-      font-size: clamp(2rem, 4.5vw, 3.25rem);
-      font-weight: 700;
-      letter-spacing: -0.025em;
-    }
-
-    .display-sm {
-      font-size: clamp(1.5rem, 3vw, 2rem);
-      font-weight: 600;
-      letter-spacing: -0.02em;
-    }
-
-    .eyebrow {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-family: var(--font-body);
-      font-size: 11px;
-      font-weight: 600;
-      letter-spacing: 0.2em;
-      text-transform: uppercase;
-      color: var(--indigo);
-      background: rgba(99, 91, 255, 0.08);
-      padding: 6px 14px;
-      border-radius: var(--radius-full);
-      margin-bottom: 16px;
-    }
-
-    .eyebrow .dot {
-      width: 5px;
-      height: 5px;
-      border-radius: 50%;
-      background: var(--indigo);
-    }
-
-    .text-gradient {
-      background: linear-gradient(135deg, var(--indigo) 0%, var(--purple) 100%);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      background-clip: text;
-    }
-
-    /* ============================================
-       CONTAINERS
-       ============================================ */
-    .container {
-      max-width: 1200px;
-      margin: 0 auto;
-      padding: 0 24px;
-    }
-
-    section {
-      padding: 96px 0;
-    }
-
-    @media (max-width: 768px) {
-      section { padding: 64px 0; }
-      .container { padding: 0 20px; }
-    }
-
-    /* ============================================
-       NAVIGATION
-       ============================================ */
-    nav {
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      z-index: 100;
-      padding: 16px 20px;
-      transition: background 0.4s var(--transition), box-shadow 0.4s var(--transition), padding 0.4s var(--transition);
-    }
-
-    nav.scrolled {
-      background: rgba(255, 255, 255, 0.85);
-      backdrop-filter: blur(20px) saturate(180%);
-      -webkit-backdrop-filter: blur(20px) saturate(180%);
-      box-shadow: 0 1px 3px rgba(10, 37, 74, 0.06);
-      padding: 12px 20px;
-    }
-
-    .nav-inner {
-      max-width: 1200px;
-      margin: 0 auto;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-
-    .nav-logo {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      text-decoration: none;
-    }
-
-    .nav-logo-icon {
-      width: 36px;
-      height: 36px;
-      display: block;
-      border-radius: 10px;
-    }
-
-    .nav-logo-text {
-      font-family: var(--font-display);
-      font-weight: 700;
-      font-size: 20px;
-      color: var(--navy);
-      letter-spacing: -0.02em;
-    }
-
-    .nav-links {
-      display: flex;
-      align-items: center;
-      gap: 32px;
-      list-style: none;
-    }
-
-    .nav-links a {
-      text-decoration: none;
-      color: var(--slate-600);
-      font-size: 14px;
-      font-weight: 500;
-      transition: color 0.3s ease;
-      position: relative;
-    }
-
-    .nav-links a::after {
-      content: '';
-      position: absolute;
-      bottom: -4px;
-      left: 0;
-      width: 0;
-      height: 2px;
-      background: var(--indigo);
-      border-radius: 2px;
-      transition: width 0.3s var(--transition);
-    }
-
-    .nav-links a:hover { color: var(--indigo); }
-    .nav-links a:hover::after { width: 100%; }
-
-    .nav-cta {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      font-family: var(--font-body);
-      font-weight: 600;
-      font-size: 14px;
-      color: var(--white);
-      background: linear-gradient(135deg, var(--indigo), var(--purple));
-      padding: 10px 24px;
-      border-radius: var(--radius-full);
-      text-decoration: none;
-      transition: all 0.4s var(--transition);
-      box-shadow: 0 2px 8px rgba(99, 91, 255, 0.25);
-    }
-
-    .nav-cta:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 6px 20px rgba(99, 91, 255, 0.35);
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      .nav-cta:hover { transform: none; }
-    }
-
-    .hamburger {
-      display: none;
-      flex-direction: column;
-      gap: 5px;
-      cursor: pointer;
-      background: none;
-      border: none;
-      padding: 4px;
-    }
-
-    .hamburger span {
-      display: block;
-      width: 24px;
-      height: 2px;
-      background: var(--navy);
-      border-radius: 2px;
-      transition: all 0.3s var(--transition);
-      transform-origin: center;
-    }
-
-    .hamburger.active span:nth-child(1) { transform: rotate(45deg) translate(5px, 5px); }
-    .hamburger.active span:nth-child(2) { opacity: 0; transform: scaleX(0); }
-    .hamburger.active span:nth-child(3) { transform: rotate(-45deg) translate(5px, -5px); }
-
-    @media (prefers-reduced-motion: reduce) {
-      .hamburger.active span:nth-child(1) { transform: none; }
-      .hamburger.active span:nth-child(3) { transform: none; }
-    }
-
-    .mobile-menu {
-      display: none;
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      background: rgba(255, 255, 255, 0.96);
-      backdrop-filter: blur(30px);
-      -webkit-backdrop-filter: blur(30px);
-      z-index: 99;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 24px;
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 0.4s var(--transition);
-    }
-
-    .mobile-menu.open {
-      opacity: 1;
-      pointer-events: all;
-    }
-
-    .mobile-menu a {
-      font-family: var(--font-display);
-      font-size: 24px;
-      font-weight: 600;
-      color: var(--navy);
-      text-decoration: none;
-      transition: color 0.3s ease;
-    }
-
-    .mobile-menu a:hover { color: var(--indigo); }
-
-    @media (max-width: 768px) {
-      .nav-links, .nav-cta { display: none; }
-      .hamburger { display: flex; }
-      .mobile-menu { display: flex; }
-    }
-
-    /* ============================================
-       HERO
-       ============================================ */
-    .hero {
-      min-height: 100dvh;
-      display: flex;
-      align-items: center;
-      padding-top: 96px;
-      position: relative;
-      overflow: hidden;
-      background: linear-gradient(180deg, var(--off-white) 0%, var(--slate-50) 100%);
-    }
-
-    .hero-bg {
-      position: absolute;
-      inset: 0;
-      pointer-events: none;
-      overflow: hidden;
-    }
-
-    .hero-gradient-orb {
-      position: absolute;
-      width: 600px;
-      height: 600px;
-      border-radius: 50%;
-      background: radial-gradient(circle at center, rgba(99, 91, 255, 0.12), transparent 70%);
-      top: -200px;
-      right: -100px;
-      filter: blur(80px);
-    }
-
-    .hero-gradient-orb-2 {
-      position: absolute;
-      width: 400px;
-      height: 400px;
-      border-radius: 50%;
-      background: radial-gradient(circle at center, rgba(16, 185, 129, 0.08), transparent 70%);
-      bottom: -100px;
-      left: -100px;
-      filter: blur(60px);
-    }
-
-    .hero-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 64px;
-      align-items: center;
-      position: relative;
-      z-index: 2;
-    }
-
-    .hero-content {
-      opacity: 0;
-      transform: translateY(30px);
-      animation: fadeUp 0.8s var(--transition-slow) 0.2s forwards;
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      .hero-content { opacity: 1; transform: none; animation: none; }
-    }
-
-    .hero-content h1 {
-      margin-bottom: 20px;
-    }
-
-    .hero-content p {
-      font-size: 1.125rem;
-      color: var(--slate-500);
-      max-width: 520px;
-      margin-bottom: 32px;
-      line-height: 1.7;
-    }
-
-    .hero-actions {
-      display: flex;
-      gap: 16px;
-      flex-wrap: wrap;
-    }
-
-    .btn-primary {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      font-family: var(--font-body);
-      font-weight: 600;
-      font-size: 15px;
-      color: var(--white);
-      background: linear-gradient(135deg, var(--indigo), var(--purple));
-      padding: 14px 32px;
-      border-radius: var(--radius-full);
-      text-decoration: none;
-      transition: all 0.4s var(--transition);
-      box-shadow: 0 4px 14px rgba(99, 91, 255, 0.3);
-      border: none;
-      cursor: pointer;
-      position: relative;
-      overflow: hidden;
-    }
-
-    .btn-primary:hover {
-      transform: translateY(-3px);
-      box-shadow: 0 8px 28px rgba(99, 91, 255, 0.4);
-    }
-
-    .btn-primary:active {
-      transform: translateY(-1px) scale(0.98);
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      .btn-primary:hover { transform: none; }
-      .btn-primary:active { transform: none; }
-    }
-
-    .btn-primary .icon-wrap {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 28px;
-      height: 28px;
-      border-radius: 50%;
-      background: rgba(255, 255, 255, 0.2);
-      font-size: 14px;
-      transition: transform 0.3s var(--transition);
-    }
-
-    .btn-primary:hover .icon-wrap {
-      transform: translateX(2px) scale(1.05);
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      .btn-primary:hover .icon-wrap { transform: none; }
-    }
-
-    .btn-secondary {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      font-family: var(--font-body);
-      font-weight: 600;
-      font-size: 15px;
-      color: var(--navy);
-      padding: 14px 28px;
-      border-radius: var(--radius-full);
-      text-decoration: none;
-      border: 1.5px solid var(--slate-200);
-      background: var(--white);
-      transition: all 0.3s ease;
-    }
-
-    .btn-secondary:hover {
-      border-color: var(--indigo);
-      color: var(--indigo);
-      box-shadow: 0 2px 8px rgba(99, 91, 255, 0.1);
-    }
-
-    .hero-visual {
-      opacity: 0;
-      transform: translateY(30px);
-      animation: fadeUp 0.8s var(--transition-slow) 0.4s forwards;
-      position: relative;
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      .hero-visual { opacity: 1; transform: none; animation: none; }
-    }
-
-    .hero-card-demo {
-      background: var(--white);
-      border-radius: var(--radius-lg);
-      padding: 32px;
-      box-shadow: var(--shadow-elevated);
-      border: 1px solid var(--slate-100);
-      position: relative;
-    }
-
-    .hero-card-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 24px;
-      padding-bottom: 20px;
-      border-bottom: 1px solid var(--slate-100);
-    }
-
-    .hero-card-header h3 {
-      font-size: 16px;
-      font-weight: 600;
-    }
-
-    .status-badge {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 12px;
-      font-weight: 600;
-      color: var(--emerald);
-      background: rgba(16, 185, 129, 0.1);
-      padding: 4px 12px;
-      border-radius: var(--radius-full);
-    }
-
-    .status-badge .dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--emerald);
-      animation: pulse 2s ease-in-out infinite;
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      .status-badge .dot { animation: none; }
-    }
-
-    .hero-timeline {
-      display: flex;
-      flex-direction: column;
-      gap: 20px;
-    }
-
-    .timeline-item {
-      display: flex;
-      gap: 16px;
-      align-items: flex-start;
-    }
-
-    .timeline-dot {
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      margin-top: 6px;
-      flex-shrink: 0;
-    }
-
-    .timeline-dot.active {
-      background: var(--indigo);
-      box-shadow: 0 0 0 4px rgba(99, 91, 255, 0.15);
-    }
-
-    .timeline-dot.completed {
-      background: var(--emerald);
-    }
-
-    .timeline-dot.pending {
-      background: var(--slate-200);
-    }
-
-    .timeline-content h4 {
-      font-size: 14px;
-      font-weight: 600;
-      color: var(--navy);
-      margin-bottom: 2px;
-    }
-
-    .timeline-content p {
-      font-size: 13px;
-      color: var(--slate-400);
-      margin: 0;
-    }
-
-    .hero-amount {
-      margin-top: 24px;
-      padding-top: 20px;
-      border-top: 1px solid var(--slate-100);
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-
-    .hero-amount-label {
-      font-size: 13px;
-      color: var(--slate-400);
-    }
-
-    .hero-amount-value {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 24px;
-      font-weight: 600;
-      color: var(--navy);
-    }
-
-    .hero-amount-value small {
-      font-size: 14px;
-      font-weight: 500;
-      color: var(--slate-400);
-    }
-
-    @media (max-width: 768px) {
-      .hero { padding-top: 80px; min-height: auto; }
-      .hero-grid { grid-template-columns: 1fr; gap: 40px; }
-      .hero-content p { max-width: 100%; }
-      .hero-actions { flex-direction: column; }
-      .btn-primary, .btn-secondary { justify-content: center; }
-    }
-
-    /* ============================================
-       TRUST BAR
-       ============================================ */
-    .trust-bar {
-      padding: 48px 0;
-      background: var(--white);
-      border-top: 1px solid var(--slate-100);
-      border-bottom: 1px solid var(--slate-100);
-    }
-
-    .trust-bar-inner {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 24px;
-    }
-
-    .trust-bar-label {
-      font-size: 12px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.12em;
-      color: var(--slate-400);
-      white-space: nowrap;
-    }
-
-    .trust-bar-logos {
-      display: flex;
-      align-items: center;
-      gap: 40px;
-      flex-wrap: wrap;
-    }
-
-    .trust-bar-logos span {
-      font-family: var(--font-display);
-      font-weight: 700;
-      font-size: 16px;
-      color: var(--slate-300);
-      letter-spacing: -0.01em;
-    }
-
-    @media (max-width: 768px) {
-      .trust-bar-inner { flex-direction: column; align-items: flex-start; }
-    }
-
-    /* ============================================
-       HOW IT WORKS
-       ============================================ */
-    .how-it-works {
-      background: var(--white);
-    }
-
-    .section-header {
-      text-align: center;
-      max-width: 640px;
-      margin: 0 auto 64px;
-    }
-
-    .section-header p {
-      font-size: 1.0625rem;
-      color: var(--slate-500);
-      margin-top: 16px;
-      line-height: 1.7;
-    }
-
-    .steps-grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 32px;
-    }
-
-    .step-card {
-      background: var(--off-white);
-      border-radius: var(--radius-lg);
-      padding: 40px 32px;
-      border: 1px solid var(--slate-100);
-      transition: all 0.4s var(--transition);
-      position: relative;
-      overflow: hidden;
-    }
-
-    .step-card::before {
-      content: '';
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 3px;
-      background: linear-gradient(90deg, var(--indigo), var(--purple));
-      transform: scaleX(0);
-      transform-origin: left;
-      transition: transform 0.4s var(--transition);
-    }
-
-    .step-card:hover {
-      border-color: rgba(99, 91, 255, 0.15);
-      box-shadow: var(--shadow-elevated);
-      transform: translateY(-4px);
-    }
-
-    .step-card:hover::before {
-      transform: scaleX(1);
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      .step-card:hover { transform: none; }
-    }
-
-    .step-number {
-      font-family: 'JetBrains Mono', monospace;
-      font-weight: 600;
-      font-size: 44px;
-      line-height: 1;
-      background: linear-gradient(135deg, var(--indigo), var(--purple));
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      background-clip: text;
-      margin-bottom: 16px;
-    }
-
-    .step-card h3 {
-      font-size: 20px;
-      margin-bottom: 12px;
-    }
-
-    .step-card p {
-      font-size: 14px;
-      color: var(--slate-500);
-      line-height: 1.7;
-    }
-
-    .step-icon {
-      width: 48px;
-      height: 48px;
-      border-radius: var(--radius-md);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 22px;
-      margin-bottom: 20px;
-    }
-
-    .step-icon.purple { background: rgba(99, 91, 255, 0.1); }
-    .step-icon.green { background: rgba(16, 185, 129, 0.1); }
-    .step-icon.amber { background: rgba(245, 158, 11, 0.1); }
-
-    @media (max-width: 768px) {
-      .steps-grid { grid-template-columns: 1fr; }
-    }
-
-    @media (min-width: 769px) and (max-width: 1024px) {
-      .steps-grid { grid-template-columns: repeat(3, 1fr); gap: 20px; }
-    }
-
-    /* ============================================
-       FEATURES
-       ============================================ */
-    .features {
-      background: var(--navy);
-      color: var(--white);
-      position: relative;
-      overflow: hidden;
-    }
-
-    .features::before {
-      content: '';
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      background: radial-gradient(ellipse at 20% 50%, rgba(99, 91, 255, 0.08), transparent 60%),
-                  radial-gradient(ellipse at 80% 50%, rgba(124, 58, 237, 0.06), transparent 60%);
-      pointer-events: none;
-    }
-
-    .features .section-header h2 {
-      color: var(--white);
-    }
-
-    .features .section-header p {
-      color: var(--slate-400);
-    }
-
-    .features .eyebrow {
-      background: rgba(99, 91, 255, 0.15);
-      color: var(--indigo-light);
-    }
-
-    .features-grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 24px;
-      position: relative;
-      z-index: 2;
-    }
-
-    .feature-card {
-      background: rgba(255, 255, 255, 0.03);
-      border: 1px solid rgba(255, 255, 255, 0.06);
-      border-radius: var(--radius-lg);
-      padding: 32px 28px;
-      transition: all 0.4s var(--transition);
-    }
-
-    .feature-card:hover {
-      background: rgba(255, 255, 255, 0.05);
-      border-color: rgba(99, 91, 255, 0.2);
-      transform: translateY(-2px);
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      .feature-card:hover { transform: none; }
-    }
-
-    .feature-icon {
-      width: 44px;
-      height: 44px;
-      border-radius: var(--radius-md);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 20px;
-      margin-bottom: 20px;
-    }
-
-    .feature-icon.indigo { background: rgba(99, 91, 255, 0.15); }
-    .feature-icon.emerald { background: rgba(16, 185, 129, 0.15); }
-    .feature-icon.amber { background: rgba(245, 158, 11, 0.15); }
-    .feature-icon.red { background: rgba(239, 68, 68, 0.15); }
-    .feature-icon.white { background: rgba(255, 255, 255, 0.08); }
-    .feature-icon.purple-bg { background: rgba(124, 58, 237, 0.15); }
-
-    .feature-card h3 {
-      font-size: 16px;
-      color: var(--white);
-      margin-bottom: 8px;
-    }
-
-    .feature-card p {
-      font-size: 13px;
-      color: var(--slate-400);
-      line-height: 1.6;
-      margin: 0;
-    }
-
-    @media (max-width: 768px) {
-      .features-grid { grid-template-columns: 1fr; }
-    }
-
-    @media (min-width: 769px) and (max-width: 1024px) {
-      .features-grid { grid-template-columns: repeat(2, 1fr); }
-    }
-
-    /* ============================================
-       STATS
-       ============================================ */
-    .stats {
-      background: var(--white);
-      text-align: center;
-    }
-
-    .stats-grid {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 32px;
-    }
-
-    .stat-item h3 {
-      font-size: 2.5rem;
-      background: linear-gradient(135deg, var(--indigo), var(--purple));
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      background-clip: text;
-      margin-bottom: 4px;
-    }
-
-    .stat-item p {
-      font-size: 14px;
-      color: var(--slate-500);
-    }
-
-    @media (max-width: 768px) {
-      .stats-grid { grid-template-columns: repeat(2, 1fr); gap: 24px; }
-    }
-
-    /* ============================================
-       SECURITY
-       ============================================ */
-    .security {
-      background: var(--off-white);
-    }
-
-    .security-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 48px;
-      align-items: center;
-    }
-
-    .security-content h2 {
-      margin-bottom: 16px;
-    }
-
-    .security-content p {
-      color: var(--slate-500);
-      margin-bottom: 32px;
-      line-height: 1.7;
-    }
-
-    .security-list {
-      display: flex;
-      flex-direction: column;
-      gap: 20px;
-    }
-
-    .security-item {
-      display: flex;
-      gap: 16px;
-      align-items: flex-start;
-    }
-
-    .security-item-check {
-      width: 24px;
-      height: 24px;
-      border-radius: 50%;
-      background: rgba(16, 185, 129, 0.1);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-      color: var(--emerald);
-      font-size: 13px;
-      margin-top: 2px;
-    }
-
-    .security-item h4 {
-      font-size: 15px;
-      margin-bottom: 4px;
-    }
-
-    .security-item p {
-      font-size: 13px;
-      color: var(--slate-500);
-      margin: 0;
-    }
-
-    .security-visual {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 16px;
-    }
-
-    .security-badge {
-      background: var(--white);
-      border-radius: var(--radius-md);
-      padding: 24px 20px;
-      border: 1px solid var(--slate-100);
-      text-align: center;
-      transition: all 0.3s ease;
-    }
-
-    .security-badge:hover {
-      border-color: rgba(99, 91, 255, 0.15);
-      box-shadow: var(--shadow-elevated);
-    }
-
-    .security-badge-icon {
-      font-size: 28px;
-      margin-bottom: 12px;
-    }
-
-    .security-badge h4 {
-      font-size: 14px;
-      margin-bottom: 4px;
-    }
-
-    .security-badge p {
-      font-size: 12px;
-      color: var(--slate-400);
-      margin: 0;
-    }
-
-    @media (max-width: 768px) {
-      .security-grid { grid-template-columns: 1fr; }
-      .security-visual { grid-template-columns: 1fr; }
-    }
-
-    /* ============================================
-       KYC SECTION
-       ============================================ */
-    .kyc-section {
-      background: var(--white);
-    }
-
-    .kyc-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 48px;
-      align-items: center;
-    }
-
-    .kyc-score-card {
-      background: linear-gradient(135deg, rgba(99, 91, 255, 0.05), rgba(124, 58, 237, 0.05));
-      border: 1px solid rgba(99, 91, 255, 0.1);
-      border-radius: var(--radius-xl);
-      padding: 36px;
-    }
-
-    .kyc-score-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 24px;
-    }
-
-    .kyc-score-header h3 {
-      font-size: 18px;
-    }
-
-    .kyc-total {
-      font-family: 'JetBrains Mono', monospace;
-      font-weight: 600;
-      font-size: 36px;
-      background: linear-gradient(135deg, var(--indigo), var(--purple));
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      background-clip: text;
-    }
-
-    .kyc-score-bars {
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
-
-    .kyc-bar-item {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-
-    .kyc-bar-label {
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--slate-600);
-      min-width: 90px;
-    }
-
-    .kyc-bar-track {
-      flex: 1;
-      height: 8px;
-      background: var(--slate-100);
-      border-radius: var(--radius-full);
-      overflow: hidden;
-    }
-
-    .kyc-bar-fill {
-      height: 100%;
-      border-radius: var(--radius-full);
-      transition: width 1s var(--transition-slow);
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      .kyc-bar-fill { transition: none; }
-    }
-
-    .kyc-bar-fill.indigo { background: linear-gradient(90deg, var(--indigo), var(--indigo-light)); }
-    .kyc-bar-fill.emerald { background: linear-gradient(90deg, var(--emerald), #34D399); }
-    .kyc-bar-fill.amber { background: linear-gradient(90deg, var(--amber), #FBBF24); }
-
-    .kyc-bar-value {
-      font-size: 13px;
-      font-weight: 700;
-      color: var(--navy);
-      min-width: 32px;
-      text-align: right;
-    }
-
-    .kyc-content h2 {
-      margin-bottom: 16px;
-    }
-
-    .kyc-content p {
-      color: var(--slate-500);
-      line-height: 1.7;
-      margin-bottom: 24px;
-    }
-
-    .kyc-steps {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-
-    .kyc-step {
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      padding: 14px 18px;
-      background: var(--off-white);
-      border-radius: var(--radius-md);
-      border: 1px solid var(--slate-100);
-      transition: all 0.3s ease;
-    }
-
-    .kyc-step:hover {
-      border-color: rgba(99, 91, 255, 0.15);
-    }
-
-    .kyc-step-icon {
-      width: 32px;
-      height: 32px;
-      border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 14px;
-      flex-shrink: 0;
-    }
-
-    .kyc-step-icon.purple { background: rgba(99, 91, 255, 0.1); }
-    .kyc-step-icon.green { background: rgba(16, 185, 129, 0.1); }
-    .kyc-step-icon.amber-icon { background: rgba(245, 158, 11, 0.1); }
-
-    .kyc-step-text h4 {
-      font-size: 14px;
-      margin-bottom: 1px;
-    }
-
-    .kyc-step-text p {
-      font-size: 12px;
-      color: var(--slate-400);
-      margin: 0;
-    }
-
-    @media (max-width: 768px) {
-      .kyc-grid { grid-template-columns: 1fr; }
-    }
-
-    /* ============================================
-       WAITLIST
-       ============================================ */
-    .waitlist {
-      background: linear-gradient(180deg, var(--navy) 0%, #06182F 100%);
-      position: relative;
-      overflow: hidden;
-    }
-
-    .waitlist::before {
-      content: '';
-      position: absolute;
-      top: -200px;
-      right: -200px;
-      width: 500px;
-      height: 500px;
-      border-radius: 50%;
-      background: radial-gradient(circle at center, rgba(99, 91, 255, 0.08), transparent 70%);
-      pointer-events: none;
-    }
-
-    .waitlist .section-header h2 {
-      color: var(--white);
-    }
-
-    .waitlist .section-header p {
-      color: var(--slate-400);
-    }
-
-    .waitlist-form-wrap {
-      max-width: 520px;
-      margin: 0 auto;
-      position: relative;
-      z-index: 2;
-    }
-
-    .waitlist-form {
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
-
-    .form-row {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 16px;
-    }
-
-    .form-group {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-
-    .form-group label {
-      font-size: 12px;
-      font-weight: 600;
-      color: var(--slate-300);
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-    }
-
-    .form-group input,
-    .form-group select {
-      font-family: var(--font-body);
-      font-size: 14px;
-      color: var(--white);
-      background: rgba(255, 255, 255, 0.06);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: var(--radius-md);
-      padding: 14px 16px;
-      outline: none;
-      transition: all 0.3s ease;
-    }
-
-    .form-group input::placeholder {
-      color: var(--slate-500);
-    }
-
-    .form-group input:focus,
-    .form-group select:focus {
-      border-color: var(--indigo);
-      box-shadow: 0 0 0 3px rgba(99, 91, 255, 0.15);
-      background: rgba(255, 255, 255, 0.08);
-    }
-
-    .form-group select option {
-      color: var(--navy);
-      background: var(--white);
-    }
-
-    .form-group .error-msg {
-      font-size: 12px;
-      color: var(--red);
-      display: none;
-    }
-
-    .form-group.invalid input,
-    .form-group.invalid select {
-      border-color: var(--red);
-    }
-
-    .form-group.invalid .error-msg {
-      display: block;
-    }
-
-    .btn-submit {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      font-family: var(--font-body);
-      font-weight: 600;
-      font-size: 15px;
-      color: var(--white);
-      background: linear-gradient(135deg, var(--indigo), var(--purple));
-      padding: 16px 32px;
-      border-radius: var(--radius-md);
-      border: none;
-      cursor: pointer;
-      transition: all 0.4s var(--transition);
-      box-shadow: 0 4px 14px rgba(99, 91, 255, 0.3);
-      width: 100%;
-      margin-top: 8px;
-      position: relative;
-      overflow: hidden;
-    }
-
-    .btn-submit:hover:not(:disabled) {
-      transform: translateY(-2px);
-      box-shadow: 0 8px 24px rgba(99, 91, 255, 0.4);
-    }
-
-    .btn-submit:active:not(:disabled) {
-      transform: translateY(0) scale(0.98);
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      .btn-submit:hover:not(:disabled) { transform: none; }
-      .btn-submit:active:not(:disabled) { transform: none; }
-    }
-
-    .btn-submit:disabled {
-      opacity: 0.6;
-      cursor: not-allowed;
-    }
-
-    .btn-submit .spinner {
-      display: none;
-      width: 18px;
-      height: 18px;
-      border: 2px solid rgba(255, 255, 255, 0.3);
-      border-top-color: white;
-      border-radius: 50%;
-      animation: spin 0.6s linear infinite;
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      .btn-submit .spinner { animation: none; opacity: 0.5; }
-    }
-
-    .btn-submit.loading .spinner {
-      display: inline-block;
-    }
-
-    .btn-submit.loading .btn-text {
-      display: none;
-    }
-
-    .btn-submit.loading .icon-wrap {
-      display: none;
-    }
-
-    .btn-submit .icon-wrap {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 24px;
-      height: 24px;
-      border-radius: 50%;
-      background: rgba(255, 255, 255, 0.2);
-      font-size: 12px;
-    }
-
-    .waitlist-success {
-      display: none;
-      text-align: center;
-      padding: 40px 20px;
-    }
-
-    .waitlist-success.show {
-      display: block;
-      animation: fadeUp 0.6s var(--transition-slow) forwards;
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      .waitlist-success.show { animation: none; }
-    }
-
-    .waitlist-success-icon {
-      width: 64px;
-      height: 64px;
-      border-radius: 50%;
-      background: rgba(16, 185, 129, 0.15);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 28px;
-      margin: 0 auto 20px;
-    }
-
-    .waitlist-success h3 {
-      color: var(--white);
-      margin-bottom: 12px;
-    }
-
-    .waitlist-success p {
-      color: var(--slate-400);
-      font-size: 14px;
-    }
-
-    .waitlist-count {
-      display: flex;
-      justify-content: center;
-      gap: 48px;
-      margin-top: 40px;
-      padding-top: 32px;
-      border-top: 1px solid rgba(255, 255, 255, 0.06);
-    }
-
-    .waitlist-count-item {
-      text-align: center;
-    }
-
-    .waitlist-count-item h4 {
-      font-family: 'JetBrains Mono', monospace;
-      font-weight: 600;
-      font-size: 26px;
-      color: var(--white);
-    }
-
-    .waitlist-count-item p {
-      font-size: 12px;
-      color: var(--slate-500);
-      margin: 0;
-    }
-
-    @media (max-width: 768px) {
-      .form-row { grid-template-columns: 1fr; }
-      .waitlist-count { flex-direction: column; gap: 24px; }
-    }
-
-    /* ============================================
-       FOOTER
-       ============================================ */
-    footer {
-      background: #06182F;
-      padding: 48px 0 24px;
-      border-top: 1px solid rgba(255, 255, 255, 0.04);
-    }
-
-    .footer-grid {
-      display: grid;
-      grid-template-columns: 2fr 1fr 1fr 1fr;
-      gap: 48px;
-      margin-bottom: 40px;
-    }
-
-    .footer-brand p {
-      font-size: 13px;
-      color: var(--slate-500);
-      margin-top: 12px;
-      max-width: 320px;
-      line-height: 1.7;
-    }
-
-    .footer-col h4 {
-      font-size: 12px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.1em;
-      color: var(--slate-400);
-      margin-bottom: 16px;
-    }
-
-    .footer-col a {
-      display: block;
-      font-size: 13px;
-      color: var(--slate-500);
-      text-decoration: none;
-      margin-bottom: 10px;
-      transition: color 0.3s ease;
-    }
-
-    .footer-col a:hover {
-      color: var(--indigo-light);
-    }
-
-    .footer-bottom {
-      padding-top: 24px;
-      border-top: 1px solid rgba(255, 255, 255, 0.04);
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 16px;
-    }
-
-    .footer-bottom p {
-      font-size: 12px;
-      color: var(--slate-600);
-    }
-
-    .footer-socials {
-      display: flex;
-      gap: 16px;
-    }
-
-    .footer-socials a {
-      width: 36px;
-      height: 36px;
-      border-radius: 50%;
-      background: rgba(255, 255, 255, 0.05);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: var(--slate-500);
-      text-decoration: none;
-      font-size: 14px;
-      transition: all 0.3s ease;
-    }
-
-    .footer-socials a:hover {
-      background: rgba(99, 91, 255, 0.15);
-      color: var(--indigo-light);
-    }
-
-    @media (max-width: 768px) {
-      .footer-grid { grid-template-columns: 1fr 1fr; gap: 32px; }
-    }
-
-    @media (max-width: 480px) {
-      .footer-grid { grid-template-columns: 1fr; }
-      .footer-bottom { flex-direction: column; text-align: center; }
-    }
-
-    /* ============================================
-       ANIMATIONS
-       ============================================ */
-    @keyframes fadeUp {
-      to { opacity: 1; transform: translateY(0); }
-    }
-
-    @keyframes pulse {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.5; }
-    }
-
-    @keyframes spin {
-      to { transform: rotate(360deg); }
-    }
-
-    /* ============================================
-       SCROLL REVEAL
-       ============================================ */
-    .reveal {
-      opacity: 0;
-      transform: translateY(40px);
-      transition: all 0.8s cubic-bezier(0.16, 1, 0.3, 1);
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      .reveal { opacity: 1; transform: none; transition: none; }
-    }
-
-    .reveal.visible {
-      opacity: 1;
-      transform: translateY(0);
-    }
-
-    .reveal-delay-1 { transition-delay: 0.1s; }
-    .reveal-delay-2 { transition-delay: 0.2s; }
-    .reveal-delay-3 { transition-delay: 0.3s; }
-    .reveal-delay-4 { transition-delay: 0.4s; }
-    .reveal-delay-5 { transition-delay: 0.5s; }
-
-    /* ============================================
-       TOAST
-       ============================================ */
-    .toast-container {
-      position: fixed;
-      bottom: 24px;
-      right: 24px;
-      z-index: 1000;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-
-    .toast {
-      padding: 16px 20px;
-      border-radius: var(--radius-md);
-      background: var(--white);
-      box-shadow: 0 8px 24px rgba(10, 37, 74, 0.12);
-      border: 1px solid var(--slate-100);
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      font-size: 14px;
-      font-weight: 500;
-      color: var(--navy);
-      transform: translateX(120%);
-      transition: transform 0.4s var(--transition);
-      max-width: 380px;
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      .toast { transform: none; }
-      .toast.show { transform: none; }
-    }
-
-    .toast.show {
-      transform: translateX(0);
-    }
-
-    .toast.success { border-left: 4px solid var(--emerald); }
-    .toast.error { border-left: 4px solid var(--red); }
-
-    .toast-icon {
-      flex-shrink: 0;
-      font-size: 18px;
-    }
+      --navy: #0A254A; --navy-light: #1A3A6A; --indigo: #635BFF; --indigo-light: #7C73FF;
+      --emerald: #10B981; --amber: #F59E0B; --red: #EF4444; --purple: #7C3AED;
+      --slate-50: #F8FAFC; --slate-100: #F1F5F9; --slate-200: #E2E8F0; --slate-300: #CBD5E1;
+      --slate-400: #94A3B8; --slate-500: #64748B; --slate-600: #475569; --slate-700: #334155;
+      --slate-800: #1E293B; --white: #FFFFFF; --off-white: #FAFBFC;
+      --font-display: 'Comfortaa', sans-serif; --font-body: 'Comfortaa', sans-serif;
+      --radius-sm: 8px; --radius-md: 14px; --radius-lg: 20px; --radius-xl: 28px; --radius-full: 9999px;
+      --shadow-card: 0 1px 3px rgba(10,37,74,0.06), 0 1px 2px rgba(10,37,74,0.04);
+      --shadow-elevated: 0 4px 6px rgba(10,37,74,0.05), 0 10px 15px rgba(10,37,74,0.08);
+      --shadow-glow: 0 0 20px rgba(99,91,255,0.15), 0 4px 12px rgba(99,91,255,0.1);
+    }
+    html { scroll-behavior: smooth; -webkit-font-smoothing: antialiased }
+    body { font-family: var(--font-body); background: var(--off-white); color: var(--slate-800); line-height: 1.6 }
+    h1,h2,h3,h4,h5,h6 { font-family: var(--font-display); font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; color: var(--navy) }
+    a { color: var(--indigo); text-decoration: none }
+    a:hover { text-decoration: underline }
+    .container { max-width: 1100px; margin: 0 auto; padding: 0 24px }
+    section { padding: 80px 0 }
+    .nav-fixed { position: fixed; top: 0; left: 0; right: 0; z-index: 100; padding: 16px 20px; background: rgba(255,255,255,0.92); backdrop-filter: blur(20px); border-bottom: 1px solid var(--slate-100) }
+    .nav-inner { max-width: 1100px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between }
+    .nav-logo { display: flex; align-items: center; gap: 10px; text-decoration: none }
+    .nav-logo-icon { width: 36px; height: 36px; display: block; border-radius: 10px }
+    .nav-logo-text { font-weight: 700; font-size: 20px; color: var(--navy) }
+    .nav-links { display: flex; gap: 28px; list-style: none }
+    .nav-links a { font-size: 14px; font-weight: 500; color: var(--slate-600) }
+    .nav-links a:hover { color: var(--indigo); text-decoration: none }
+    .hero { padding-top: 120px; padding-bottom: 60px; background: linear-gradient(180deg, var(--navy) 0%, #0D2E5C 100%); color: white; text-align: center }
+    .hero h1 { color: white; font-size: clamp(2rem, 5vw, 3.5rem); margin-bottom: 16px }
+    .hero p { color: var(--slate-300); font-size: 1.1rem; max-width: 640px; margin: 0 auto }
+    .eyebrow { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; color: var(--indigo-light); background: rgba(99,91,255,0.15); padding: 6px 14px; border-radius: var(--radius-full); margin-bottom: 16px }
+    .card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px }
+    .card { background: white; border-radius: var(--radius-lg); padding: 32px; border: 1px solid var(--slate-100); transition: all 0.3s ease }
+    .card:hover { border-color: rgba(99,91,255,0.15); box-shadow: var(--shadow-elevated) }
+    .card-icon { width: 48px; height: 48px; border-radius: var(--radius-md); display: flex; align-items: center; justify-content: center; font-size: 22px; margin-bottom: 20px }
+    .card-icon.indigo { background: rgba(99,91,255,0.1) }
+    .card-icon.emerald { background: rgba(16,185,129,0.1) }
+    .card-icon.amber { background: rgba(245,158,11,0.1) }
+    .card-icon.red { background: rgba(239,68,68,0.1) }
+    .card-icon.purple { background: rgba(124,58,237,0.1) }
+    .card h3 { font-size: 18px; margin-bottom: 8px }
+    .card p { font-size: 14px; color: var(--slate-500); line-height: 1.7 }
+    .stats-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; background: white; border-radius: var(--radius-lg); padding: 40px; border: 1px solid var(--slate-100); margin: 40px 0 }
+    .stat { text-align: center }
+    .stat h3 { font-size: 1.6rem; background: linear-gradient(135deg, var(--indigo), var(--purple)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text }
+    .stat p { font-size: 13px; color: var(--slate-500) }
+    .audit-table { width: 100%; border-collapse: collapse; background: white; border-radius: var(--radius-lg); overflow: hidden; border: 1px solid var(--slate-100) }
+    .audit-table th { background: var(--navy); color: white; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; padding: 14px 20px; text-align: left }
+    .audit-table td { padding: 14px 20px; font-size: 14px; border-bottom: 1px solid var(--slate-100) }
+    .audit-table tr:last-child td { border-bottom: none }
+    .audit-table tr:hover td { background: var(--slate-50) }
+    .badge { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: var(--radius-full) }
+    .badge.pass { background: rgba(16,185,129,0.1); color: #059669 }
+    .badge.warn { background: rgba(245,158,11,0.1); color: #D97706 }
+    .badge.fail { background: rgba(239,68,68,0.1); color: #DC2626 }
+    .compliance-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 20px }
+    .compliance-card { background: white; border-radius: var(--radius-md); padding: 24px; border: 1px solid var(--slate-100); text-align: center }
+    .compliance-card .icon { font-size: 32px; margin-bottom: 12px }
+    .compliance-card h4 { font-size: 15px; margin-bottom: 4px }
+    .compliance-card p { font-size: 12px; color: var(--slate-400) }
+    footer { background: #06182F; padding: 40px 0 20px; color: var(--slate-500); font-size: 13px }
+    .footer-inner { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px }
+    footer a { color: var(--slate-400) }
+    @media (max-width: 768px) { .stats-bar { grid-template-columns: repeat(2, 1fr) }; .nav-links { display: none }; section { padding: 60px 0 } }
   </style>
 </head>
 <body>
 
-  <!-- ============================================
-       NAVIGATION
-       ============================================ -->
-  <nav id="navbar" aria-label="Main navigation">
+  <nav>
     <div class="nav-inner">
-      <a href="#" class="nav-logo" aria-label="PayGuard Home">
-        <img class="nav-logo-icon" src="assets/payguard-logo.svg" alt="" width="36" height="36" aria-hidden="true">
+      <a href="/" class="nav-logo">
+        <img class="nav-logo-icon" src="assets/payguard-logo.svg" alt="" width="36" height="36">
         <span class="nav-logo-text">PayGuard</span>
       </a>
-
       <ul class="nav-links">
-        <li><a href="#how-it-works">How It Works</a></li>
-        <li><a href="#features">Platform</a></li>
-        <li><a href="#technology">Technology</a></li>
-        <li><a href="#security">Security</a></li>
-        <li><a href="#kyc">Identity</a></li>
-        <li><a href="https://mogbolahan.netlify.app">Portfolio</a></li>
+        <li><a href="/#how-it-works">How It Works</a></li>
+        <li><a href="/#features">Platform</a></li>
+        <li><a href="/#technology">Technology</a></li>
+        <li><a href="/security.html">Security</a></li>
+        <li><a href="/#kyc">Identity</a></li>
+        <li><a href="/#waitlist">Join Waitlist</a></li>
       </ul>
-
-      <a href="#waitlist" class="nav-cta">
-        Join Waitlist
-        <span aria-hidden="true" style="font-size:14px;">→</span>
-      </a>
-
-      <button class="hamburger" id="hamburger" aria-label="Toggle menu" aria-expanded="false">
-        <span></span>
-        <span></span>
-        <span></span>
-      </button>
     </div>
   </nav>
 
-  <!-- Mobile Menu -->
-  <div class="mobile-menu" id="mobileMenu" role="dialog" aria-modal="true" aria-label="Navigation menu">
-    <a href="#how-it-works" class="mobile-link">How It Works</a>
-    <a href="#features" class="mobile-link">Platform</a>
-    <a href="#technology" class="mobile-link">Technology</a>
-    <a href="#security" class="mobile-link">Security</a>
-    <a href="#kyc" class="mobile-link">Identity</a>
-    <a href="https://mogbolahan.netlify.app" class="mobile-link">Portfolio</a>
-    <a href="#waitlist" class="mobile-link" style="color:var(--indigo);">Join Waitlist</a>
-  </div>
-
-  <!-- ============================================
-       HERO
-       ============================================ -->
-  <section class="hero" id="hero" aria-labelledby="hero-title">
-    <div class="hero-bg" aria-hidden="true">
-      <div class="hero-gradient-orb"></div>
-      <div class="hero-gradient-orb-2"></div>
-    </div>
-
+  <!-- Hero -->
+  <section class="hero">
     <div class="container">
-      <div class="hero-grid">
-        <div class="hero-content">
-          <div class="eyebrow">
-            <span class="dot" aria-hidden="true"></span>
-            Non-Custodial Escrow for Nigerian Commerce
-          </div>
-          <h1 id="hero-title" class="display-lg">
-            Pay First,<br />
-            <span class="text-gradient">Without Risk</span>
-          </h1>
-          <p>
-            PayGuard coordinates escrow for peer-to-peer commerce in Nigeria without
-            ever holding the money itself. Funds sit in licensed partner rails, release
-            is gated by verified NIN and BVN identity, and every step runs through a
-            13-state F# escrow engine. Pre-launch and in active development.
-          </p>
-          <div class="hero-actions">
-            <a href="#waitlist" class="btn-primary">
-              Request Early Access
-              <span class="icon-wrap" aria-hidden="true">→</span>
-            </a>
-            <a href="#how-it-works" class="btn-secondary">
-              See How It Works
-            </a>
-          </div>
-        </div>
+      <div class="eyebrow"><span style="width:5px;height:5px;border-radius:50%;background:var(--indigo-light);display:inline-block;"></span> Security Architecture</div>
+      <h1>How Your Money and Data<br/>Are Protected</h1>
+      <p>PayGuard is pre-launch and in active development. This page describes the security controls that are implemented in the codebase today, and the few that are still on the roadmap.</p>
+    </div>
+  </section>
 
-        <div class="hero-visual" aria-label="Illustration of the implemented escrow state machine">
-          <div class="hero-card-demo" role="figure" aria-label="Escrow lifecycle states implemented in the F# escrow engine">
-            <div class="hero-card-header">
-              <h3>Escrow State Machine</h3>
-              <div class="status-badge">
-                <span class="dot" aria-hidden="true"></span>
-                F# Engine
-              </div>
-            </div>
-            <div class="hero-timeline">
-              <div class="timeline-item">
-                <div class="timeline-dot completed" aria-hidden="true"></div>
-                <div class="timeline-content">
-                  <h4>Created &#8594; AwaitingFunding</h4>
-                  <p>Seller opens an escrow or shares a payment link</p>
-                </div>
-              </div>
-              <div class="timeline-item">
-                <div class="timeline-dot completed" aria-hidden="true"></div>
-                <div class="timeline-content">
-                  <h4>Funded</h4>
-                  <p>Buyer pays through the partner, who holds the funds</p>
-                </div>
-              </div>
-              <div class="timeline-item">
-                <div class="timeline-dot active" aria-hidden="true"></div>
-                <div class="timeline-content">
-                  <h4>InProgress &#8594; Delivered</h4>
-                  <p>Two-step PIN dispatch, then buyer confirmation</p>
-                </div>
-              </div>
-              <div class="timeline-item">
-                <div class="timeline-dot pending" aria-hidden="true"></div>
-                <div class="timeline-content">
-                  <h4>Released</h4>
-                  <p>Payout instruction, or Refunded / Cancelled</p>
-                </div>
-              </div>
-            </div>
-            <div class="hero-amount">
-              <span class="hero-amount-label">Implemented in code</span>
-              <span class="hero-amount-value">13 states <small>&middot; 11 transitions</small></span>
-            </div>
-          </div>
+  <!-- Stats -->
+  <section style="padding-top:0;">
+    <div class="container">
+      <div class="stats-bar">
+        <div class="stat"><h3>AES-256-GCM</h3><p>PII Field Encryption</p></div>
+        <div class="stat"><h3>SHA-256</h3><p>Hash-Chained Audit Trail</p></div>
+        <div class="stat"><h3>60 min</h3><p>Access Token Lifetime</p></div>
+        <div class="stat"><h3>5 / 15 min</h3><p>Lockout After Failed Logins</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Security layers -->
+  <section style="background:white;">
+    <div class="container">
+      <h2 style="text-align:center;margin-bottom:12px;">Defence in Depth</h2>
+      <p style="text-align:center;color:var(--slate-500);max-width:640px;margin:0 auto 48px;">Thirteen control areas, from the transport edge down to business logic. Each one reflects a real implementation, not an aspiration.</p>
+
+      <div class="card-grid">
+        <div class="card">
+          <div class="card-icon indigo">&#x1f310;</div>
+          <h3>1. Network and Transport</h3>
+          <p>TLS is enforced on all external calls and on the platform edge. HSTS headers and mobile certificate pinning are tracked as planned hardening, not yet enabled.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon emerald">&#x1f511;</div>
+          <h3>2. Authentication</h3>
+          <p>JWTs with a 60-minute access lifetime and 7-day single-use refresh tokens. Refresh reuse revokes the token family. One active session per user, and 5 failed logins trigger a 15-minute lockout tracked in Redis.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon amber">&#x1f6e1;</div>
+          <h3>3. Authorization</h3>
+          <p>Role-based access control with step-up OTP for high-risk operations, tokenised single-buyer payment links, tiered maker-checker approval, break-glass access that auto-expires, and a platform lockdown mode.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon red">&#x1f6a7;</div>
+          <h3>4. Input Validation</h3>
+          <p>Global sanitisation of user input, parameterised queries through EF Core with no string concatenation, and explicit validation on all user-facing fields.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon purple">&#x1f510;</div>
+          <h3>5. Cryptography</h3>
+          <p>AES-256-GCM for PII fields, HMAC-SHA256 for webhook verification, and SHA-256 for token hashing and the audit hash chain. No custom cryptography.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon indigo">&#x1f4be;</div>
+          <h3>6. Data at Rest</h3>
+          <p>PostgreSQL 16 with EF Core across 8 schemas and 53 migrations. Passwords are hashed with the ASP.NET Core Identity password hasher, and NIN and bank details are encrypted with AES-256-GCM when the PII key is configured.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon emerald">&#x1f4e6;</div>
+          <h3>7. Data in Transit</h3>
+          <p>External provider calls use HTTPS, database connections use SSL, and Redis and RabbitMQ connections are configured with transport encryption.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon amber">&#x677;</div>
+          <h3>8. API Security</h3>
+          <p>Per-route sliding-window rate limiting on auth, webhooks, payment links, and other sensitive endpoints. Request size limits, a fail-closed CORS policy, and HMAC webhook verification.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon red">&#x1f3d7;</div>
+          <h3>9. Infrastructure</h3>
+          <p>Containerised services built from minimal base images, secrets supplied through configuration and environment rather than committed to code, and network isolation between services.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon purple">&#x1f4cb;</div>
+          <h3>10. Logging and Monitoring</h3>
+          <p>Structured logging with Serilog and correlation IDs, PII scrubbing, OpenTelemetry traces, and a hash-chained audit trail on every sensitive mutation.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon indigo">&#x1f3af;</div>
+          <h3>11. Business Logic</h3>
+          <p>An F# escrow engine where invalid transitions are unrepresentable, distributed locks that prevent double-spend, and an F# fraud score evaluated at create, fund, and release.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon emerald">&#x1f4f1;</div>
+          <h3>12. Mobile Security</h3>
+          <p>The React Native client stores tokens in platform-backed secure storage, applies session timeouts, and talks to the API over TLS only.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon amber">&#x2696;</div>
+          <h3>13. Governance</h3>
+          <p>Maker-checker approval for sensitive configuration, audited break-glass emergency access with automatic expiry, and a lockdown switch that halts new escrows and disbursements.</p>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- ============================================
-       TRUST BAR
-       ============================================ -->
-  <section class="trust-bar" aria-label="Integrations and infrastructure">
+  <!-- Controls status -->
+  <section>
     <div class="container">
-      <div class="trust-bar-inner">
-        <span class="trust-bar-label">Built on</span>
-        <div class="trust-bar-logos">
-          <span>Paystack</span>
-          <span>Prembly</span>
-          <span>Africa's Talking</span>
-          <span>.NET 10</span>
-          <span>F#</span>
-          <span>PostgreSQL</span>
-          <span>Redis</span>
-          <span>RabbitMQ</span>
-          <span>SignalR</span>
-          <span>immudb</span>
+      <h2 style="text-align:center;margin-bottom:12px;">Controls Implemented</h2>
+      <p style="text-align:center;color:var(--slate-500);max-width:640px;margin:0 auto 40px;">An honest status view as of this build. Implemented means it is present in the codebase and covered by tests; planned means it is not advertised as protection yet.</p>
+
+      <table class="audit-table">
+        <thead>
+          <tr><th>Control</th><th>Status</th><th>Notes</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>PII field encryption</td><td><span class="badge pass">Implemented</span></td><td>AES-256-GCM, applied when the PII key is configured</td></tr>
+          <tr><td>Audit hash chain</td><td><span class="badge pass">Implemented</span></td><td>SHA-256 chain, mirrored to immudb, verified on a schedule</td></tr>
+          <tr><td>Refresh token rotation</td><td><span class="badge pass">Implemented</span></td><td>Single-use tokens with reuse detection</td></tr>
+          <tr><td>Single active session</td><td><span class="badge pass">Implemented</span></td><td>New sign-in revokes prior sessions</td></tr>
+          <tr><td>Account lockout</td><td><span class="badge pass">Implemented</span></td><td>5 failed attempts, 15-minute window, tracked in Redis</td></tr>
+          <tr><td>Step-up authentication</td><td><span class="badge pass">Implemented</span></td><td>Fresh OTP for releases and virtual account changes</td></tr>
+          <tr><td>Maker-checker approvals</td><td><span class="badge pass">Implemented</span></td><td>Tiered approval for sensitive configuration</td></tr>
+          <tr><td>Rate limiting</td><td><span class="badge pass">Implemented</span></td><td>Per-route sliding window on sensitive endpoints</td></tr>
+          <tr><td>Webhook HMAC verification</td><td><span class="badge pass">Implemented</span></td><td>Signatures checked before processing</td></tr>
+          <tr><td>Fraud scoring</td><td><span class="badge pass">Implemented</span></td><td>F# engine scoring 0 to 100 at create, fund, and release</td></tr>
+          <tr><td>Multi-factor authentication</td><td><span class="badge warn">Planned</span></td><td>Not yet available for general user accounts</td></tr>
+          <tr><td>HSTS headers</td><td><span class="badge warn">Planned</span></td><td>Transport hardening for the public edge</td></tr>
+          <tr><td>Certificate pinning</td><td><span class="badge warn">Planned</span></td><td>Mobile transport hardening</td></tr>
+          <tr><td>Delivery PIN hashing</td><td><span class="badge warn">In progress</span></td><td>PIN halves are currently stored in plaintext</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- How your data is protected -->
+  <section style="background:white;">
+    <div class="container">
+      <h2 style="text-align:center;margin-bottom:12px;">How Your Data Is Protected</h2>
+      <p style="text-align:center;color:var(--slate-500);max-width:640px;margin:0 auto 48px;">From the moment you sign up to every transaction you make.</p>
+
+      <div class="card-grid" style="grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));">
+        <div class="card">
+          <h3>&#x1f512; Passwords</h3>
+          <p>Hashed with the ASP.NET Core Identity password hasher using PBKDF2. Never stored in plaintext and never logged.</p>
+        </div>
+        <div class="card">
+          <h3>&#x1f4c4; KYC Data</h3>
+          <p>NIN and BVN are verified through Prembly, validated as exactly 11 digits, and stored as AES-256-GCM encrypted fields. Bank account numbers are masked in API responses.</p>
+        </div>
+        <div class="card">
+          <h3>&#x1f4b3; Financial Data</h3>
+          <p>Transaction amounts move over TLS in transit. Card details never reach PayGuard: Paystack handles card processing, so there is no cardholder data in our systems.</p>
+        </div>
+        <div class="card">
+          <h3>&#x1f510; Authentication Tokens</h3>
+          <p>JWTs signed by the API, expiring in 60 minutes. Refresh tokens are single-use with rotation, and the mobile client stores them in platform-backed secure storage.</p>
+        </div>
+        <div class="card">
+          <h3>&#x1f4dd; Audit Logs</h3>
+          <p>Every sensitive mutation is appended to a SHA-256 hash chain mirrored to immudb. Admin configuration changes require a second SuperAdmin approval.</p>
+        </div>
+        <div class="card">
+          <h3>&#x1f6e1; API Communication</h3>
+          <p>API requests are authenticated with bearer tokens, provider webhooks are verified with HMAC-SHA256 signatures, and per-route rate limits absorb abuse.</p>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- ============================================
-       HOW IT WORKS
-       ============================================ -->
-  <section class="how-it-works" id="how-it-works" aria-labelledby="hiw-title">
+  <!-- Compliance and posture -->
+  <section>
     <div class="container">
-      <div class="section-header reveal">
-        <div class="eyebrow">
-          <span class="dot" aria-hidden="true"></span>
-          Escrow in Three Steps
-        </div>
-        <h2 id="hiw-title" class="display-md">How PayGuard Works</h2>
-        <p>PayGuard never holds your money. It coordinates a partner-held escrow and releases funds only when the buyer confirms satisfaction, or when the inspection window closes without a dispute.</p>
-      </div>
+      <h2 style="text-align:center;margin-bottom:12px;">Regulatory Posture</h2>
+      <p style="text-align:center;color:var(--slate-500);max-width:640px;margin:0 auto 48px;">PayGuard is not a licensed financial institution and does not hold customer funds. It is designed to work through regulated partners.</p>
 
-      <div class="steps-grid">
-        <div class="step-card reveal reveal-delay-1">
-          <div class="step-icon purple" aria-hidden="true">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#635BFF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
-              <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
-            </svg>
-          </div>
-          <div class="step-number" aria-hidden="true">01</div>
-          <h3>Seller Opens an Escrow</h3>
-          <p>The seller creates an escrow or shares a tokenised payment link. The amount, buyer and seller fees (1% each by default), and the delivery fee are snapshotted up front.</p>
+      <div class="compliance-grid">
+        <div class="compliance-card">
+          <div class="icon">&#x1f1f3;&#x1f1ec;</div>
+          <h4>NDPR-Aware</h4>
+          <p>Data handled on NDPR principles: only what is needed for verification and settlement is collected, and PII is encrypted at rest</p>
         </div>
-
-        <div class="step-card reveal reveal-delay-2">
-          <div class="step-icon green" aria-hidden="true">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#10B981" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
-            </svg>
-          </div>
-          <div class="step-number" aria-hidden="true">02</div>
-          <h3>Buyer Funds Through a Partner</h3>
-          <p>The buyer pays through Paystack checkout or a dedicated virtual account. The money sits in the partner's escrow ledger, and PayGuard records the hold and the release instruction.</p>
+        <div class="compliance-card">
+          <div class="icon">&#x1f3e6;</div>
+          <h4>Non-Custodial</h4>
+          <p>Customer funds sit in partner-held escrow ledgers. PayGuard issues instructions but never takes custody</p>
         </div>
-
-        <div class="step-card reveal reveal-delay-3">
-          <div class="step-icon amber" aria-hidden="true">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#F59E0B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="20 6 9 17 4 12"/>
-            </svg>
-          </div>
-          <div class="step-number" aria-hidden="true">03</div>
-          <h3>Delivery, Confirmation, Release</h3>
-          <p>Dispatch is tracked with a two-step PIN flow over voice and DTMF. Buyer confirmation, or the auto-release window, sends the payout instruction to the seller.</p>
+        <div class="compliance-card">
+          <div class="icon">&#x1f4b3;</div>
+          <h4>No Card Data</h4>
+          <p>Card processing is delegated to Paystack, so no cardholder data is stored or transmitted by PayGuard</p>
+        </div>
+        <div class="compliance-card">
+          <div class="icon">&#x1f4ca;</div>
+          <h4>AML/KYC Controls</h4>
+          <p>NIN and BVN verification, face match with liveness, and fraud scoring on every transaction stage</p>
+        </div>
+        <div class="compliance-card">
+          <div class="icon">&#x1f510;</div>
+          <h4>Tamper-Evident Audit</h4>
+          <p>SHA-256 hash-chained logs mirrored to immudb, with append-only enforced at the database grant level</p>
+        </div>
+        <div class="compliance-card">
+          <div class="icon">&#x2696;</div>
+          <h4>Not Yet Externally Audited</h4>
+          <p>PayGuard is pre-launch. An independent security review is planned before public launch</p>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- ============================================
-       FEATURES
-       ============================================ -->
-  <section class="features" id="features" aria-labelledby="features-title">
+  <!-- Security features -->
+  <section style="background:white;">
     <div class="container">
-      <div class="section-header reveal">
-        <div class="eyebrow">
-          <span class="dot" aria-hidden="true"></span>
-          Platform Capabilities
-        </div>
-        <h2 id="features-title" class="display-md">Everything Needed to<br />Make a Stranger Safe to Pay</h2>
-        <p>Each capability below is implemented in the codebase: an F# escrow engine, an F# fraud engine, partner-routed payments, multi-provider identity verification, and a two-axis trust score.</p>
-      </div>
+      <h2 style="text-align:center;margin-bottom:12px;">Built-In Protections</h2>
+      <p style="text-align:center;color:var(--slate-500);max-width:640px;margin:0 auto 48px;">Controls that work automatically once a transaction is live.</p>
 
-      <div class="features-grid">
-        <div class="feature-card reveal reveal-delay-1">
-          <div class="feature-icon indigo" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#635BFF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
-              <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
-            </svg>
-          </div>
-          <h3>Verified Identity</h3>
-          <p>NIN and BVN verification with face match and liveness through Prembly. NIN and BVN are validated as exactly 11 digits, and a face match must clear an 80% confidence threshold.</p>
+      <div class="card-grid" style="grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));">
+        <div class="card">
+          <div class="card-icon indigo">&#x1f3af;</div>
+          <h3>Fraud Detection</h3>
+          <p>An F# engine scores each transaction from 0 to 100 at create, fund, and release, mapping the score to an action band from allow through block.</p>
         </div>
-
-        <div class="feature-card reveal reveal-delay-2">
-          <div class="feature-icon emerald" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#10B981" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-            </svg>
-          </div>
-          <h3>Escrow State Machine</h3>
-          <p>A 13-state F# engine with 11 legal transitions. Invalid states are unrepresentable, and payout sub-states are modelled explicitly rather than hidden.</p>
+        <div class="card">
+          <div class="card-icon emerald">&#x26d4;</div>
+          <h3>Lockdown Mode</h3>
+          <p>An admin action that halts new escrows and disbursements during an incident. The action itself is recorded on the audit chain.</p>
         </div>
-
-        <div class="feature-card reveal reveal-delay-3">
-          <div class="feature-icon amber" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#F59E0B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/>
-              <path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/>
-              <path d="M7 21h10"/>
-              <path d="M12 3v18"/>
-              <path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/>
-            </svg>
-          </div>
-          <h3>Non-Custodial by Design</h3>
-          <p>Funds stay in escrow ledgers operated by licensed partners. PayGuard records the hold and sends release, refund, and split instructions through an idempotent outbox.</p>
+        <div class="card">
+          <div class="card-icon amber">&#x1f504;</div>
+          <h3>Break-Glass Access</h3>
+          <p>Time-limited emergency access that bypasses normal controls. Every activation is audited, notified to SuperAdmins, and auto-expires.</p>
         </div>
-
-        <div class="feature-card reveal reveal-delay-4">
-          <div class="feature-icon white" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
-            </svg>
-          </div>
-          <h3>Dispute Resolution</h3>
-          <p>Self-serve evidence, threaded chat, split rulings in basis points, and fault attribution. Evidence windows run 72 hours and disputes auto-escalate after 7 days.</p>
+        <div class="card">
+          <div class="card-icon red">&#x1f6a8;</div>
+          <h3>Account Lockout</h3>
+          <p>Five failed login attempts trigger a 15-minute lockout. Attempts are tracked per user in Redis with a sliding window.</p>
         </div>
-
-        <div class="feature-card reveal reveal-delay-5">
-          <div class="feature-icon purple-bg" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#7C3AED" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="10"/>
-              <polyline points="12 6 12 12 16 14"/>
-            </svg>
-          </div>
-          <h3>Real-Time Updates</h3>
-          <p>SignalR hubs stream transaction, notification, and dispute-chat events to the web and mobile clients with no polling and no refresh delay.</p>
+        <div class="card">
+          <div class="card-icon purple">&#x1f4e1;</div>
+          <h3>Webhook Verification</h3>
+          <p>Every provider callback is checked against an HMAC-SHA256 signature before it can change the state of an escrow.</p>
         </div>
-
-        <div class="feature-card reveal reveal-delay-6">
-          <div class="feature-icon red" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#EF4444" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-            </svg>
-          </div>
-          <h3>Fraud and Trust Screening</h3>
-          <p>An F# fraud engine scores every transaction at create, fund, and release, while a two-axis trust score tracks experience and standing over time.</p>
+        <div class="card">
+          <div class="card-icon indigo">&#x1f4ca;</div>
+          <h3>Rate Limiting</h3>
+          <p>Sliding-window limiters protect authentication, webhooks, payment links, and other sensitive routes from brute force and abuse.</p>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- ============================================
-       TECHNOLOGY
-       ============================================ -->
-  <section class="features" id="technology" aria-labelledby="technology-title">
-    <div class="container">
-      <div class="section-header reveal">
-        <div class="eyebrow">
-          <span class="dot" aria-hidden="true"></span>
-          Under the Hood
-        </div>
-        <h2 id="technology-title" class="display-md">The Stack Behind the Escrow</h2>
-        <p>PayGuard is a modular .NET monolith with two F# engines, a partner-adapter layer, and an append-only audit trail. These are the components running today.</p>
-      </div>
-
-      <div class="features-grid">
-        <div class="feature-card reveal reveal-delay-1">
-          <div class="feature-icon indigo" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#635BFF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
-              <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
-            </svg>
-          </div>
-          <h3>Modular Backend</h3>
-          <p>.NET 10 and ASP.NET Core, built as a modular monolith. 19 controllers and 133 endpoints serve the consumer app; 17 admin controllers and 135 endpoints power operations.</p>
-        </div>
-
-        <div class="feature-card reveal reveal-delay-2">
-          <div class="feature-icon emerald" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#10B981" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-            </svg>
-          </div>
-          <h3>Two F# Engines</h3>
-          <p>The escrow lifecycle and the fraud scoring model are written in F# 10. The fraud engine returns a 0 to 100 score mapped to an action band from Allow through Block.</p>
-        </div>
-
-        <div class="feature-card reveal reveal-delay-3">
-          <div class="feature-icon amber" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#F59E0B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/>
-              <path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/>
-              <path d="M7 21h10"/>
-              <path d="M12 3v18"/>
-              <path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/>
-            </svg>
-          </div>
-          <h3>Data and Messaging</h3>
-          <p>PostgreSQL 16 across 8 schemas and 53 EF Core migrations, with Redis for sessions and locks, RabbitMQ for messaging, and MinIO for object storage.</p>
-        </div>
-
-        <div class="feature-card reveal reveal-delay-4">
-          <div class="feature-icon white" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
-            </svg>
-          </div>
-          <h3>Payments and Identity Adapters</h3>
-          <p>A provider-adapter layer with Paystack as the default payment rail and Prembly for identity, plus configured adapters for VFD, SunTrust, Anchor, Providus, Mono, and Flutterwave.</p>
-        </div>
-
-        <div class="feature-card reveal reveal-delay-5">
-          <div class="feature-icon purple-bg" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#7C3AED" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="10"/>
-              <polyline points="12 6 12 12 16 14"/>
-            </svg>
-          </div>
-          <h3>Real-Time Clients</h3>
-          <p>A React 19 admin SPA, a React Native 0.86 and Expo 57 mobile app, and a companion web SPA, all driven by the same APIs and SignalR hubs.</p>
-        </div>
-
-        <div class="feature-card reveal reveal-delay-6">
-          <div class="feature-icon red" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#EF4444" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-            </svg>
-          </div>
-          <h3>Reliability and Governance</h3>
-          <p>An idempotent payment outbox, a ledger reconciliation sweep, a SHA-256 hash-chained audit trail mirrored to immudb, and dual-control admin approvals.</p>
-        </div>
+  <!-- Vulnerability Disclosure -->
+  <section>
+    <div class="container" style="max-width:700px;text-align:center;">
+      <h2 style="margin-bottom:12px;">Vulnerability Disclosure</h2>
+      <p style="color:var(--slate-500);margin-bottom:24px;">If you discover a vulnerability, please report it responsibly and give us a chance to fix it before disclosure.</p>
+      <div class="card" style="text-align:left;">
+        <h3>Report a Vulnerability</h3>
+        <p style="margin-bottom:16px;">Email <a href="mailto:gbolahan.folarin@outlook.com">gbolahan.folarin@outlook.com</a> with:</p>
+        <ul style="font-size:14px;color:var(--slate-600);padding-left:20px;line-height:2;">
+          <li>Description of the vulnerability</li>
+          <li>Steps to reproduce</li>
+          <li>Potential impact assessment</li>
+          <li>Suggested fix (if any)</li>
+        </ul>
+        <p style="margin-top:16px;font-size:13px;color:var(--slate-400);">This is an independent pre-launch project, so responses are best-effort and usually within a few days.</p>
       </div>
     </div>
   </section>
 
-  <!-- ============================================
-       STATS
-       ============================================ -->
-  <section class="stats" aria-label="Platform statistics">
-    <div class="container">
-      <div class="stats-grid">
-        <div class="stat-item reveal reveal-delay-1">
-          <h3>13</h3>
-          <p>Escrow States Modelled in F#</p>
-        </div>
-        <div class="stat-item reveal reveal-delay-2">
-          <h3>8</h3>
-          <p>PostgreSQL Schemas</p>
-        </div>
-        <div class="stat-item reveal reveal-delay-3">
-          <h3>53</h3>
-          <p>EF Core Migrations</p>
-        </div>
-        <div class="stat-item reveal reveal-delay-4">
-          <h3>268</h3>
-          <p>API Endpoints Across Two Services</p>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ============================================
-       SECURITY
-       ============================================ -->
-  <section class="security" id="security" aria-labelledby="security-title">
-    <div class="container">
-      <div class="security-grid">
-        <div class="security-content reveal">
-          <div class="eyebrow">
-            <span class="dot" aria-hidden="true"></span>
-            Security Architecture
-          </div>
-          <h2 id="security-title" class="display-md">Your Money,<br />Your Data, Protected</h2>
-          <p>Security is part of the architecture: partner-held funds, field-level encryption for PII, a tamper-evident audit chain, and tiered admin governance. PayGuard is pre-launch, so this reflects what is implemented in code today.</p>
-
-          <div class="security-list">
-            <div class="security-item">
-              <div class="security-item-check" aria-hidden="true">✓</div>
-              <div>
-                <h4>F# State Machine Enforcement</h4>
-                <p>Escrow transitions are validated by an F# engine, so invalid states are unrepresentable rather than merely checked at runtime.</p>
-              </div>
-            </div>
-            <div class="security-item">
-              <div class="security-item-check" aria-hidden="true">✓</div>
-              <div>
-                <h4>Single Active Session</h4>
-                <p>One active session per user with rotating, single-use refresh tokens. Reuse of a refresh token revokes the whole token family.</p>
-              </div>
-            </div>
-            <div class="security-item">
-              <div class="security-item-check" aria-hidden="true">✓</div>
-              <div>
-                <h4>Hash-Chained Audit Trail</h4>
-                <p>Admin and user actions are appended to a SHA-256 hash chain, verified on a schedule and mirrored to immudb. Append-only is enforced at the database grant level.</p>
-              </div>
-            </div>
-            <div class="security-item">
-              <div class="security-item-check" aria-hidden="true">✓</div>
-              <div>
-                <h4>Step-Up Authentication</h4>
-                <p>Sensitive operations such as releasing funds and managing virtual accounts require fresh OTP verification, even inside a logged-in session.</p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="security-visual reveal reveal-delay-2">
-          <div class="security-badge">
-            <div class="security-badge-icon" aria-hidden="true" role="img" aria-label="lock">&#x1f510;</div>
-            <h4>AES-256-GCM Field Encryption</h4>
-            <p>NIN and bank details encrypted when the PII key is configured</p>
-          </div>
-          <div class="security-badge">
-            <div class="security-badge-icon" aria-hidden="true" role="img" aria-label="shield">&#x1f6e1;</div>
-            <h4>Rate Limited</h4>
-            <p>Per-route policies on auth, webhooks, payment links, and more</p>
-          </div>
-          <div class="security-badge">
-            <div class="security-badge-icon" aria-hidden="true" role="img" aria-label="magnifying glass">&#x1f50d;</div>
-            <h4>Fraud Detection in the Escrow Flow</h4>
-            <p>F# risk engine evaluated at create, fund, and release</p>
-          </div>
-          <div class="security-badge">
-            <div class="security-badge-icon" aria-hidden="true" role="img" aria-label="checkmark">&#x2714;</div>
-            <h4>Maker-Checker Governance</h4>
-            <p>Sensitive config changes need a second SuperAdmin approval</p>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ============================================
-       KYC SECTION
-       ============================================ -->
-  <section class="kyc-section" id="kyc" aria-labelledby="kyc-title">
-    <div class="container">
-      <div class="kyc-grid">
-        <div class="kyc-content reveal">
-          <div class="eyebrow">
-            <span class="dot" aria-hidden="true"></span>
-            Identity and Trust
-          </div>
-          <h2 id="kyc-title" class="display-md">Know Who You're Trading With</h2>
-          <p>Before anyone can transact, PayGuard verifies NIN and BVN through Prembly, checks each is exactly 11 digits, and requires a face match with liveness. Trust is tracked on two separate axes: experience and standing.</p>
-
-          <div class="kyc-steps">
-            <div class="kyc-step">
-              <div class="kyc-step-icon purple" aria-hidden="true">&#x1f4c4;</div>
-              <div class="kyc-step-text">
-                <h4>NIN Verification</h4>
-                <p>National Identity Number checked against Prembly and validated as exactly 11 digits.</p>
-              </div>
-            </div>
-            <div class="kyc-step">
-              <div class="kyc-step-icon green" aria-hidden="true">&#x1f3e6;</div>
-              <div class="kyc-step-text">
-                <h4>BVN Verification and Bank Link</h4>
-                <p>Bank Verification Number verified, then a payout bank account (10-digit account number) is linked and an Escrow ID is minted.</p>
-              </div>
-            </div>
-            <div class="kyc-step">
-              <div class="kyc-step-icon amber-icon" aria-hidden="true">&#x1f4f8;</div>
-              <div class="kyc-step-text">
-                <h4>Face Match and Liveness</h4>
-                <p>A face match must clear an 80% confidence threshold, with liveness checks to block spoofed photos.</p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="kyc-score-card reveal reveal-delay-2">
-          <div class="kyc-score-header">
-            <h3>Verification Requirements</h3>
-            <span class="kyc-total">KYC</span>
-          </div>
-          <div class="kyc-score-bars">
-            <div class="kyc-bar-item">
-              <span class="kyc-bar-label">NIN</span>
-              <div class="kyc-bar-track">
-                <div class="kyc-bar-fill amber" style="width: 100%;"></div>
-              </div>
-              <span class="kyc-bar-value">11 digits</span>
-            </div>
-            <div class="kyc-bar-item">
-              <span class="kyc-bar-label">BVN</span>
-              <div class="kyc-bar-track">
-                <div class="kyc-bar-fill emerald" style="width: 100%;"></div>
-              </div>
-              <span class="kyc-bar-value">11 digits</span>
-            </div>
-            <div class="kyc-bar-item">
-              <span class="kyc-bar-label">Face</span>
-              <div class="kyc-bar-track">
-                <div class="kyc-bar-fill indigo" style="width: 80%;"></div>
-              </div>
-              <span class="kyc-bar-value">80%</span>
-            </div>
-            <div class="kyc-bar-item">
-              <span class="kyc-bar-label">Bank</span>
-              <div class="kyc-bar-track">
-                <div class="kyc-bar-fill indigo" style="width: 100%;"></div>
-              </div>
-              <span class="kyc-bar-value">10 digits</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ============================================
-       WAITLIST
-       ============================================ -->
-  <section class="waitlist" id="waitlist" aria-labelledby="waitlist-title">
-    <div class="container">
-      <div class="section-header reveal">
-        <div class="eyebrow" style="background: rgba(99, 91, 255, 0.15); color: var(--indigo-light);">
-          <span class="dot" style="background: var(--indigo-light);"></span>
-          Pre-Launch Waitlist
-        </div>
-        <h2 id="waitlist-title" class="display-md">Get Early Access to PayGuard</h2>
-        <p>PayGuard is still in development. Join the waitlist and you'll be contacted directly when early access opens, starting with a small group of buyers and sellers.</p>
-      </div>
-
-      <div class="waitlist-form-wrap reveal reveal-delay-2">
-        <form class="waitlist-form" id="waitlistForm" name="waitlist" method="POST" data-netlify="true" netlify-honeypot="bot-field" novalidate>
-          <input type="hidden" name="form-name" value="waitlist" />
-          <p style="display:none" aria-hidden="true">
-            <label>Do not fill this out: <input name="bot-field" /></label>
-          </p>
-          <div class="form-row">
-            <div class="form-group" id="firstNameGroup">
-              <label for="firstName">First Name</label>
-              <input type="text" id="firstName" name="firstName" placeholder="Your first name" required aria-describedby="firstNameError" />
-              <span class="error-msg" id="firstNameError" role="alert">Please enter your first name</span>
-            </div>
-            <div class="form-group" id="lastNameGroup">
-              <label for="lastName">Last Name</label>
-              <input type="text" id="lastName" name="lastName" placeholder="Your last name" required aria-describedby="lastNameError" />
-              <span class="error-msg" id="lastNameError" role="alert">Please enter your last name</span>
-            </div>
-          </div>
-          <div class="form-group" id="emailGroup">
-            <label for="email">Email Address</label>
-            <input type="email" id="email" name="email" placeholder="you@example.com" required aria-describedby="emailError" />
-            <span class="error-msg" id="emailError" role="alert">Please enter a valid email address</span>
-          </div>
-          <div class="form-row">
-            <div class="form-group" id="phoneGroup">
-              <label for="phone">Phone Number</label>
-              <input type="tel" id="phone" name="phone" placeholder="080 1234 5678" aria-describedby="phoneError" />
-              <span class="error-msg" id="phoneError" role="alert">Please enter a valid phone number</span>
-            </div>
-            <div class="form-group" id="roleGroup">
-              <label for="role">I Am a</label>
-              <select id="role" name="role" required aria-describedby="roleError">
-                <option value="">Select one</option>
-                <option value="buyer">Buyer</option>
-                <option value="seller">Seller</option>
-                <option value="both">Both Buyer &amp; Seller</option>
-                <option value="business">Business Owner</option>
-              </select>
-              <span class="error-msg" id="roleError" role="alert">Please select your role</span>
-            </div>
-          </div>
-          <button type="submit" class="btn-submit" id="submitBtn">
-            <span class="spinner" aria-hidden="true"></span>
-            <span class="btn-text">Join the Waitlist</span>
-            <span class="icon-wrap" aria-hidden="true">→</span>
-          </button>
-        </form>
-
-        <div class="waitlist-success" id="waitlistSuccess" role="status">
-          <div class="waitlist-success-icon" aria-hidden="true">✓</div>
-          <h3 class="display-sm">You're on the List!</h3>
-          <p>Thank you for joining the PayGuard waitlist. You'll be contacted directly when early access opens.</p>
-        </div>
-
-        <div class="waitlist-count reveal reveal-delay-3">
-          <div class="waitlist-count-item">
-            <h4>1% + 1%</h4>
-            <p>Buyer and Seller Fees</p>
-          </div>
-          <div class="waitlist-count-item">
-            <h4>14 days</h4>
-            <p>Auto-Release Window</p>
-          </div>
-          <div class="waitlist-count-item">
-            <h4>72 hours</h4>
-            <p>Dispute Evidence Window</p>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ============================================
-       FOOTER
-       ============================================ -->
+  <!-- Footer -->
   <footer>
     <div class="container">
-      <div class="footer-grid">
-        <div class="footer-brand">
-          <a href="#" class="nav-logo" aria-label="PayGuard Home">
-            <img class="nav-logo-icon" style="width:32px;height:32px;" src="assets/payguard-logo.svg" alt="" width="32" height="32" aria-hidden="true">
-            <span class="nav-logo-text" style="color:var(--white);">PayGuard</span>
-          </a>
-          <p>Non-custodial escrow for Nigerian commerce. PayGuard coordinates partner-held funds and verified identity so strangers can transact with confidence. Pre-launch and in active development.</p>
-        </div>
-        <div class="footer-col">
-          <h4>Product</h4>
-          <a href="#how-it-works">How It Works</a>
-          <a href="#features">Platform</a>
-          <a href="#technology">Technology</a>
-          <a href="#security">Security</a>
-          <a href="#kyc">Identity</a>
-        </div>
-        <div class="footer-col">
-          <h4>Company</h4>
-          <a href="https://mogbolahan.netlify.app">Portfolio</a>
-          <a href="https://linkedin.com/in/mogbolahan" target="_blank" rel="noopener">LinkedIn</a>
-          <a href="mailto:gbolahan.folarin@outlook.com">Contact</a>
-        </div>
-        <div class="footer-col">
-          <h4>Connect</h4>
-          <a href="mailto:gbolahan.folarin@outlook.com">Request a walkthrough</a>
-          <a href="https://mogbolahan.netlify.app">More projects</a>
-        </div>
-      </div>
-      <div class="footer-bottom">
-        <p>&copy; 2026 PayGuard. All rights reserved. Built in Nigeria by Gbolahan Folarin.</p>
-        <div class="footer-socials">
-          <a href="https://linkedin.com/in/mogbolahan" aria-label="LinkedIn" target="_blank" rel="noopener">in</a>
-          <a href="https://mogbolahan.netlify.app" aria-label="Portfolio">P</a>
-          <a href="mailto:gbolahan.folarin@outlook.com" aria-label="Email">@</a>
+      <div class="footer-inner">
+        <p>&copy; 2026 PayGuard. All rights reserved. Built by Gbolahan Folarin.</p>
+        <div style="display:flex;gap:20px;">
+          <a href="/">Home</a>
+          <a href="https://mogbolahan.pages.dev">Portfolio</a>
+          <a href="mailto:gbolahan.folarin@outlook.com">Report Vulnerability</a>
         </div>
       </div>
     </div>
   </footer>
 
-  <!-- Toast Container -->
-  <div class="toast-container" id="toastContainer" aria-live="polite" aria-atomic="true"></div>
-
-  <!-- ============================================
-       JAVASCRIPT
-       ============================================ -->
-  <script>
-    // ─── Navbar scroll effect (IntersectionObserver-based) ────
-    // Uses a sentinel at the top of the page instead of scroll listener
-    const navbar = document.getElementById('navbar');
-    const sentinel = document.createElement('div');
-    sentinel.style.position = 'absolute';
-    sentinel.style.top = '0';
-    sentinel.style.left = '0';
-    sentinel.style.width = '1px';
-    sentinel.style.height = '1px';
-    sentinel.style.pointerEvents = 'none';
-    document.body.prepend(sentinel);
-
-    const navObserver = new IntersectionObserver(
-      ([entry]) => {
-        navbar.classList.toggle('scrolled', !entry.isIntersecting);
-      },
-      { rootMargin: '-40px 0px 0px 0px' }
-    );
-    navObserver.observe(sentinel);
-
-    // ─── Mobile menu ─────────────────────────────────────────
-    const hamburger = document.getElementById('hamburger');
-    const mobileMenu = document.getElementById('mobileMenu');
-    const mobileLinks = document.querySelectorAll('.mobile-link');
-
-    hamburger.addEventListener('click', () => {
-      const isOpen = hamburger.classList.toggle('active');
-      mobileMenu.classList.toggle('open');
-      hamburger.setAttribute('aria-expanded', isOpen);
-      document.body.style.overflow = isOpen ? 'hidden' : '';
-    });
-
-    mobileLinks.forEach(link => {
-      link.addEventListener('click', () => {
-        hamburger.classList.remove('active');
-        mobileMenu.classList.remove('open');
-        hamburger.setAttribute('aria-expanded', 'false');
-        document.body.style.overflow = '';
-      });
-    });
-
-    // ─── Scroll reveal (Intersection Observer) ───────────────
-    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const revealElements = document.querySelectorAll('.reveal');
-
-    if (prefersReducedMotion) {
-      revealElements.forEach(el => el.classList.add('visible'));
-    } else {
-      const revealObserver = new IntersectionObserver((entries) => {
-        entries.forEach(entry => {
-          if (entry.isIntersecting) {
-            entry.target.classList.add('visible');
-            revealObserver.unobserve(entry.target);
-          }
-        });
-      }, {
-        threshold: 0.1,
-        rootMargin: '0px 0px -50px 0px'
-      });
-      revealElements.forEach(el => revealObserver.observe(el));
-    }
-
-    // ─── Toast system ────────────────────────────────────────
-    function showToast(message, type) {
-      const container = document.getElementById('toastContainer');
-      const toast = document.createElement('div');
-      toast.className = 'toast ' + type;
-      toast.setAttribute('role', 'alert');
-      const icon = type === 'success' ? '\u2713' : '\u2715';
-      // Build the message with textContent — never innerHTML — so attacker-controlled
-      // strings (error messages, user fields) can never execute as markup (XSS).
-      const iconEl = document.createElement('span');
-      iconEl.className = 'toast-icon';
-      iconEl.setAttribute('aria-hidden', 'true');
-      iconEl.textContent = icon;
-      const textEl = document.createElement('span');
-      textEl.textContent = message;
-      toast.appendChild(iconEl);
-      toast.appendChild(textEl);
-      container.appendChild(toast);
-
-      requestAnimationFrame(function () {
-        toast.classList.add('show');
-      });
-
-      setTimeout(function () {
-        toast.classList.remove('show');
-        setTimeout(function () { toast.remove(); }, 400);
-      }, 4000);
-    }
-
-    // ─── Waitlist form ───────────────────────────────────────
-    const waitlistForm = document.getElementById('waitlistForm');
-    const submitBtn = document.getElementById('submitBtn');
-    const successDiv = document.getElementById('waitlistSuccess');
-
-    function setInvalid(groupId, isInvalid) {
-      var group = document.getElementById(groupId);
-      var input = group.querySelector('input, select');
-      group.classList.toggle('invalid', isInvalid);
-      if (input) {
-        input.setAttribute('aria-invalid', isInvalid ? 'true' : 'false');
-      }
-    }
-
-    function validateField(groupId) {
-      var group = document.getElementById(groupId);
-      var input = group.querySelector('input, select');
-      if (!input) return true;
-
-      if (input.tagName === 'SELECT') {
-        var valid = input.value !== '';
-        setInvalid(groupId, !valid);
-        return valid;
-      }
-
-      if (input.type === 'email') {
-        var valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.value);
-        setInvalid(groupId, !valid);
-        return valid;
-      }
-
-      if (input.type === 'tel') {
-        if (input.value === '') return true;
-        var valid = /^[\d\s\-+()]{8,15}$/.test(input.value);
-        setInvalid(groupId, !valid);
-        return valid;
-      }
-
-      var valid = input.value.trim() !== '';
-      setInvalid(groupId, !valid);
-      return valid;
-    }
-
-    // Real-time validation on blur
-    ['firstNameGroup', 'lastNameGroup', 'emailGroup', 'roleGroup'].forEach(function (id) {
-      var group = document.getElementById(id);
-      var input = group.querySelector('input, select');
-      if (input) {
-        input.addEventListener('blur', function () { validateField(id); });
-        input.addEventListener('input', function () {
-          setInvalid(id, false);
-        });
-      }
-    });
-
-    document.getElementById('phone').addEventListener('input', function () {
-      setInvalid('phoneGroup', false);
-    });
-
-    waitlistForm.addEventListener('submit', async function (e) {
-      e.preventDefault();
-
-      const validations = [
-        validateField('firstNameGroup'),
-        validateField('lastNameGroup'),
-        validateField('emailGroup'),
-        validateField('roleGroup'),
-      ];
-
-      const phoneInput = document.getElementById('phone');
-      if (phoneInput.value && !validateField('phoneGroup')) {
-        validations.push(false);
-      }
-
-      if (validations.includes(false)) {
-        showToast('Please fill in all required fields correctly.', 'error');
-        return;
-      }
-
-      submitBtn.classList.add('loading');
-      submitBtn.disabled = true;
-
-      // Submit to Netlify Forms (declared via data-netlify on the form element).
-      const payload = new URLSearchParams(new FormData(waitlistForm)).toString();
-
-      try {
-        const res = await fetch('/', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: payload,
-        });
-
-        if (!res.ok) {
-          throw new Error('Failed to submit');
-        }
-
-        waitlistForm.style.display = 'none';
-        successDiv.classList.add('show');
-        showToast('You\'re on the waitlist! Check your email for confirmation.', 'success');
-      } catch (err) {
-        showToast('Something went wrong. Please try again.', 'error');
-      } finally {
-        submitBtn.classList.remove('loading');
-        submitBtn.disabled = false;
-      }
-    });
-  </script>
 </body>
 </html>

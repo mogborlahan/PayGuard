@@ -221,6 +221,7 @@ public class AuthController : BaseController
 
     [AllowAnonymous]
     [HttpPost("send-voice-otp")]
+    [EnableRateLimiting("Auth")]
     [ProducesResponseType(200)]
     public async Task<IActionResult> SendVoiceOtp([FromBody] SendVoiceOtpRequest request)
     {

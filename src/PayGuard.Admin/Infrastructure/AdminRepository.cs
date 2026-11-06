@@ -406,24 +406,15 @@ public class AdminRepository
             .AnyAsync(b => b.Status == BreakGlassStatus.Active
                 && b.ExpiresAt > DateTime.UtcNow
                 && (b.Aspect == aspect || b.Aspect == BreakGlassAspect.All));
-    }
-
-    public async Task ExpireStaleBreakGlassSessionsAsync()
+    }public async Task ExpireStaleBreakGlassSessionsAsync()
     {
-        var stale = await _context.BreakGlassAccesses
-            .Where(b => b.Status == BreakGlassStatus.Active && b.ExpiresAt <= DateTime.UtcNow)
-            .ToListAsync();
-
-        foreach (var session in stale)
-        {
-            session.Expire();
-        }
-
-        if (stale.Count > 0)
-        {
-            await _context.SaveChangesAsync();
-            _logger.LogInformation("Expired {Count} stale break-glass session(s)", stale.Count);
-        }
+        // Batch update: expire all stale sessions in a single database operation.
+        // Critical for large session counts (P2 #7) - avoids loading every session into memory.
+        var now = DateTime.UtcNow;
+        await _context.Database.ExecuteSqlRawAsync(
+            "UPDATE BreakGlassAccess SET Status = 1, ExpiredAt = {0} WHERE Status = 0 AND ExpiresAt <= {1}",
+            now, now);
+        _logger.LogInformation("Expired stale break-glass session(s) via batch update");
     }
 
     // ── Error Events ──────────────────────────────────────────────────

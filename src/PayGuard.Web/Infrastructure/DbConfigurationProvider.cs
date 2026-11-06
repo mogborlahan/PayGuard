@@ -1,5 +1,6 @@
 using Npgsql;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace PayGuard.Web.Infrastructure;
 
@@ -20,6 +21,7 @@ public class DbConfigurationProvider : ConfigurationProvider, IDisposable
 {
     private readonly string _connectionString;
     private readonly IDictionary<string, string> _keyMappings;
+    private readonly ILogger<DbConfigurationProvider> _logger;
     private bool _disposed;
 
     /// <summary>
@@ -27,8 +29,17 @@ public class DbConfigurationProvider : ConfigurationProvider, IDisposable
     /// Supports both User API (RATE_LIMIT_USER_*) and Admin API (RATE_LIMIT_ADMIN_*) keys.
     /// </summary>
     public DbConfigurationProvider(string connectionString)
+        : this(connectionString, LoggerFactory.Create(logging => logging.AddConsole()).CreateLogger<DbConfigurationProvider>())
+    {
+    }
+
+    /// <summary>
+    /// Initializes the provider with the database connection string and logger.
+    /// </summary>
+    public DbConfigurationProvider(string connectionString, ILogger<DbConfigurationProvider> logger)
     {
         _connectionString = connectionString;
+        _logger = logger;
         _keyMappings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             // User API rate limits
@@ -91,10 +102,12 @@ public class DbConfigurationProvider : ConfigurationProvider, IDisposable
 
             Data = data;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             // Database unavailable — rate limiter will use defaults from Program.cs.
+            // Log the failure so operators know the system is running with defaults.
             // This is expected during first startup before migrations have run.
+            _logger.LogWarning(ex, "DbConfigurationProvider.Load — database unavailable, using rate limiter defaults");
             Data = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         }
     }

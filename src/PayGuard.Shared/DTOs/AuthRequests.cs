@@ -71,4 +71,4 @@ public record VerifyStepUpRequest(
 public record ChangePasswordRequest(
     [Required] string CurrentPassword,
     // Matches IdentityOptions.Password.RequiredLength = 12 — see SetupCredentialsRequest.
-    [Required, StringLength(128, MinimumLength = 12, ErrorMessage = "Password must be at least 12 characters")] string NewPassword);
+    [Required, StringLength(128, MinimumLength = 12, ErrorMessage = "Password must be at least 12 characters"), RegularExpression(@"^(?=.{12}$)(?=.{0,999}*[A-Z])(?=.{0,999}*[a-z])(?=.{0,999}*[0-9])(?=.{0,999}*[^A-Za-z0-9]).*$", ErrorMessage = "Password must be at least 12 characters with uppercase, lowercase, digit, and special character")] string NewPassword);
