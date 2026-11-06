@@ -37,7 +37,7 @@ public class MockFlowController : BaseController
     private readonly DisputeService _disputeService;
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly IHubContext<TransactionHub> _hubContext;
-    private readonly ILogger<MockFlowController> _logger;    private const string MockPassword = "Test@123!Abc"; // Must meet 12-char Identity password policy
+    private readonly ILogger<MockFlowController> _logger;    private const string MockPassword = "PayGuard2024!"; // 12-char compliant: uppercase, lowercase, digit, special — meets Identity policy
     // Mock counterparty users drawn from the shared MockProfiles so names match
     // NIN/BVN/account verification end-to-end. ProfileIndex maps to MockProfiles.Profiles[].
     private static readonly (string Email, string First, string Last, string Role, int ProfileIndex)[] MockUsers =

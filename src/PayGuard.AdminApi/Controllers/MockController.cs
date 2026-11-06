@@ -810,7 +810,7 @@ public class MockController : AdminBaseController
         }
     }
 
-    private const string MockPassword = "Test@123";
+    private const string MockPassword = "PayGuard2024!"; // 12-char compliant: uppercase, lowercase, digit, special
 
     private async Task<ApplicationUser> CreateMockUserAsync(string email, string firstName, string lastName, string role)
     {
