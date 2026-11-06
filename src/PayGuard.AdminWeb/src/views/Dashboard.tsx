@@ -93,7 +93,7 @@ export default function Dashboard({ onOpenDisputes, onOpenAudit, onOpenErrors }:
       <div className="stats-grid">
         {stat('Total Users', metrics.totalUsers, `${metrics.activeUsers} active`, 'blue', () => window.location.hash = '#/appusers')}
         {stat('Active Users', metrics.activeUsers, 'Active in last 30 days', 'green')}
-        {stat('Transactions', metrics.totalTransactions, `${metrics.completedTransactions} completed`, 'purple')}
+        {stat('Transactions', metrics.totalTransactions, `${metrics.completedTransactions} completed`, 'purple', () => window.location.hash = '#transactions')}
         {stat('Active Disputes', metrics.activeDisputes, 'Open & under review', 'red', onOpenDisputes)}
         {stat('Unresolved Errors', errorTrends?.unresolvedCount ?? '—', errorTrends ? `of ${errorTrends.totalErrors ?? 0} events · last 30d` : 'No trend data', 'red', onOpenErrors)}
         {stat('Pending KYC', metrics.pendingKycReviews, 'Awaiting review', 'yellow')}

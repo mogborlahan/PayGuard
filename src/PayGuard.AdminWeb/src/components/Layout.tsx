@@ -113,7 +113,7 @@ export default function Layout({
           <img className="logo-icon" src="favicon.svg" width={32} height={32} alt="" />
           <div>
             <div className="brand-word" style={{ fontWeight: 400, fontSize: 14 }}>payguard</div>
-            <div style={{ fontSize: 10, opacity: 0.7 }}>Admin · React</div>
+            <div style={{ fontSize: 10, opacity: 0.7 }}></div>
           </div>
         </div>
         <nav className="sidebar-nav">
@@ -123,9 +123,9 @@ export default function Layout({
         </nav>
         <div className="sidebar-footer">
           <div style={{ fontSize: 12 }}>
-            <div style={{ fontWeight: 600 }}>{user.name || user.adminId?.slice(0, 8) || 'Admin'}</div>
+            <div style={{ fontWeight: 600 }}>{user.name || 'Admin'}</div>
             <div className="text-muted" style={{ fontSize: 11 }}>
-              {isSenior ? 'SuperAdmin · senior tier' : (user.roles || []).join(', ') || 'Admin'}
+              {user.name || (user.roles || []).join(', ') || 'Admin'}
             </div>
           </div>
           <button className="btn btn-sm btn-outline" onClick={onLogout}>Sign out</button>
