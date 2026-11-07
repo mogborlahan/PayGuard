@@ -146,7 +146,10 @@ public class AdapterController : AdminBaseController
         }
         catch (Exception ex)
         {
-            return BadRequest(new ErrorResponse(ex.Message, 400));
+            return BadRequest(new ErrorResponse(
+    "What happened: Payment provider operation failed\nWhy it happened: Could not complete the payment provider operation\nAction: Check the provider status and try again",
+    400
+));
         }
     }
 
@@ -168,7 +171,10 @@ public class AdapterController : AdminBaseController
         }
         catch (Exception ex)
         {
-            return BadRequest(new ErrorResponse(ex.Message, 400));
+            return BadRequest(new ErrorResponse(
+    "What happened: Payment provider operation failed\nWhy it happened: Could not complete the payment provider operation\nAction: Check the provider status and try again",
+    400
+));
         }
     }
 
@@ -193,7 +199,10 @@ public class AdapterController : AdminBaseController
         }
         catch (Exception ex)
         {
-            return BadRequest(new ErrorResponse(ex.Message, 400));
+            return BadRequest(new ErrorResponse(
+    "What happened: Payment provider operation failed\nWhy it happened: Could not complete the payment provider operation\nAction: Check the provider status and try again",
+    400
+));
         }
     }
 
@@ -215,7 +224,10 @@ public class AdapterController : AdminBaseController
         }
         catch (Exception ex)
         {
-            return BadRequest(new ErrorResponse(ex.Message, 400));
+            return BadRequest(new ErrorResponse(
+    "What happened: Payment provider operation failed\nWhy it happened: Could not complete the payment provider operation\nAction: Check the provider status and try again",
+    400
+));
         }
     }
 
@@ -240,7 +252,10 @@ public class AdapterController : AdminBaseController
         }
         catch (Exception ex)
         {
-            return BadRequest(new ErrorResponse(ex.Message, 400));
+            return BadRequest(new ErrorResponse(
+    "What happened: Payment provider operation failed\nWhy it happened: Could not complete the payment provider operation\nAction: Check the provider status and try again",
+    400
+));
         }
     }
 
@@ -265,7 +280,10 @@ public class AdapterController : AdminBaseController
         }
         catch (Exception ex)
         {
-            return BadRequest(new ErrorResponse(ex.Message, 400));
+            return BadRequest(new ErrorResponse(
+    "What happened: Payment provider operation failed\nWhy it happened: Could not complete the payment provider operation\nAction: Check the provider status and try again",
+    400
+));
         }
     }
 
@@ -293,7 +311,10 @@ public class AdapterController : AdminBaseController
         }
         catch (Exception ex)
         {
-            return BadRequest(new ErrorResponse(ex.Message, 400));
+            return BadRequest(new ErrorResponse(
+    "What happened: Payment provider operation failed\nWhy it happened: Could not complete the payment provider operation\nAction: Check the provider status and try again",
+    400
+));
         }
     }
 
@@ -318,7 +339,10 @@ public class AdapterController : AdminBaseController
         }
         catch (Exception ex)
         {
-            return BadRequest(new ErrorResponse(ex.Message, 400));
+            return BadRequest(new ErrorResponse(
+    "What happened: Payment provider operation failed\nWhy it happened: Could not complete the payment provider operation\nAction: Check the provider status and try again",
+    400
+));
         }
     }
 
@@ -345,7 +369,10 @@ public class AdapterController : AdminBaseController
         }
         catch (Exception ex)
         {
-            return BadRequest(new ErrorResponse(ex.Message, 400));
+            return BadRequest(new ErrorResponse(
+    "What happened: Payment provider operation failed\nWhy it happened: Could not complete the payment provider operation\nAction: Check the provider status and try again",
+    400
+));
         }
     }
 
@@ -370,7 +397,10 @@ public class AdapterController : AdminBaseController
         }
         catch (Exception ex)
         {
-            return BadRequest(new ErrorResponse(ex.Message, 400));
+            return BadRequest(new ErrorResponse(
+    "What happened: Payment provider operation failed\nWhy it happened: Could not complete the payment provider operation\nAction: Check the provider status and try again",
+    400
+));
         }
     }
 
@@ -398,7 +428,10 @@ public class AdapterController : AdminBaseController
         }
         catch (Exception ex)
         {
-            return BadRequest(new ErrorResponse(ex.Message, 400));
+            return BadRequest(new ErrorResponse(
+    "What happened: Payment provider operation failed\nWhy it happened: Could not complete the payment provider operation\nAction: Check the provider status and try again",
+    400
+));
         }
     }
 
@@ -423,7 +456,10 @@ public class AdapterController : AdminBaseController
         }
         catch (Exception ex)
         {
-            return BadRequest(new ErrorResponse(ex.Message, 400));
+            return BadRequest(new ErrorResponse(
+    "What happened: Payment provider operation failed\nWhy it happened: Could not complete the payment provider operation\nAction: Check the provider status and try again",
+    400
+));
         }
     }
 
