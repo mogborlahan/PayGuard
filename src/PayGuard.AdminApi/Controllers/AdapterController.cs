@@ -144,7 +144,7 @@ public class AdapterController : AdminBaseController
                 $"{(request.Enabled ? "Enabled" : "Disabled")} payment provider");
             return Ok(new { message = $"Payment provider '{providerName}' {(request.Enabled ? "enabled" : "disabled")}" });
         }
-        catch (Exception ex)
+        catch
         {
             return BadRequest(new ErrorResponse(
     "What happened: Payment provider operation failed\nWhy it happened: Could not complete the payment provider operation\nAction: Check the provider status and try again",
@@ -169,7 +169,7 @@ public class AdapterController : AdminBaseController
                 $"Set active payment provider to {request.ProviderName}");
             return Ok(new { message = $"Active payment provider set to '{request.ProviderName}'" });
         }
-        catch (Exception ex)
+        catch
         {
             return BadRequest(new ErrorResponse(
     "What happened: Payment provider operation failed\nWhy it happened: Could not complete the payment provider operation\nAction: Check the provider status and try again",
@@ -197,7 +197,7 @@ public class AdapterController : AdminBaseController
                 $"Set payment routing mode to {mode}");
             return Ok(new { message = $"Payment routing mode set to '{mode}'" });
         }
-        catch (Exception ex)
+        catch
         {
             return BadRequest(new ErrorResponse(
     "What happened: Payment provider operation failed\nWhy it happened: Could not complete the payment provider operation\nAction: Check the provider status and try again",
@@ -222,7 +222,7 @@ public class AdapterController : AdminBaseController
                 $"Set priority to {request.Priority}");
             return Ok(new { message = $"Provider '{providerName}' priority set to {request.Priority}" });
         }
-        catch (Exception ex)
+        catch
         {
             return BadRequest(new ErrorResponse(
     "What happened: Payment provider operation failed\nWhy it happened: Could not complete the payment provider operation\nAction: Check the provider status and try again",
@@ -250,7 +250,7 @@ public class AdapterController : AdminBaseController
                 $"{(request.Enabled ? "Enabled" : "Disabled")} identity provider");
             return Ok(new { message = $"Identity provider '{providerName}' {(request.Enabled ? "enabled" : "disabled")}" });
         }
-        catch (Exception ex)
+        catch
         {
             return BadRequest(new ErrorResponse(
     "What happened: Payment provider operation failed\nWhy it happened: Could not complete the payment provider operation\nAction: Check the provider status and try again",
@@ -278,7 +278,7 @@ public class AdapterController : AdminBaseController
                 $"Set active identity provider to {request.ProviderName}");
             return Ok(new { message = $"Active identity provider set to '{request.ProviderName}'" });
         }
-        catch (Exception ex)
+        catch
         {
             return BadRequest(new ErrorResponse(
     "What happened: Payment provider operation failed\nWhy it happened: Could not complete the payment provider operation\nAction: Check the provider status and try again",
@@ -309,7 +309,7 @@ public class AdapterController : AdminBaseController
                 $"Set identity routing mode to {mode}");
             return Ok(new { message = $"Identity routing mode set to '{mode}'" });
         }
-        catch (Exception ex)
+        catch
         {
             return BadRequest(new ErrorResponse(
     "What happened: Payment provider operation failed\nWhy it happened: Could not complete the payment provider operation\nAction: Check the provider status and try again",
@@ -337,7 +337,7 @@ public class AdapterController : AdminBaseController
                 $"Set priority to {request.Priority}");
             return Ok(new { message = $"Identity provider '{providerName}' priority set to {request.Priority}" });
         }
-        catch (Exception ex)
+        catch
         {
             return BadRequest(new ErrorResponse(
     "What happened: Payment provider operation failed\nWhy it happened: Could not complete the payment provider operation\nAction: Check the provider status and try again",
@@ -367,7 +367,7 @@ public class AdapterController : AdminBaseController
                 $"{(request.Enabled ? "Enabled" : "Disabled")} IVR provider");
             return Ok(new { message = $"IVR provider '{providerName}' {(request.Enabled ? "enabled" : "disabled")}" });
         }
-        catch (Exception ex)
+        catch
         {
             return BadRequest(new ErrorResponse(
     "What happened: Payment provider operation failed\nWhy it happened: Could not complete the payment provider operation\nAction: Check the provider status and try again",
@@ -395,7 +395,7 @@ public class AdapterController : AdminBaseController
                 $"Set active IVR provider to {request.ProviderName}");
             return Ok(new { message = $"Active IVR provider set to '{request.ProviderName}'" });
         }
-        catch (Exception ex)
+        catch
         {
             return BadRequest(new ErrorResponse(
     "What happened: Payment provider operation failed\nWhy it happened: Could not complete the payment provider operation\nAction: Check the provider status and try again",
@@ -426,7 +426,7 @@ public class AdapterController : AdminBaseController
                 $"Set IVR routing mode to {mode}");
             return Ok(new { message = $"IVR routing mode set to '{mode}'" });
         }
-        catch (Exception ex)
+        catch
         {
             return BadRequest(new ErrorResponse(
     "What happened: Payment provider operation failed\nWhy it happened: Could not complete the payment provider operation\nAction: Check the provider status and try again",
@@ -454,7 +454,7 @@ public class AdapterController : AdminBaseController
                 $"Set priority to {request.Priority}");
             return Ok(new { message = $"IVR provider '{providerName}' priority set to {request.Priority}" });
         }
-        catch (Exception ex)
+        catch
         {
             return BadRequest(new ErrorResponse(
     "What happened: Payment provider operation failed\nWhy it happened: Could not complete the payment provider operation\nAction: Check the provider status and try again",
