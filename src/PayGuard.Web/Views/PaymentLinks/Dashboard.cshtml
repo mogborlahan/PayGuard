@@ -33,8 +33,8 @@
             --text: #f0f4fc;
             --text-muted: #8899b4;
             --text-dim: #7a8ba8;
-            --accent: #818cf8;
-            --accent-hover: #6d7df4;
+            --accent: #d4af37;
+            --accent-hover: #c29e2a;
             --accent-light: rgba(129, 140, 248, 0.10);
             --accent-glow: rgba(129, 140, 248, 0.18);
             --success: #22c55e;
@@ -115,14 +115,17 @@
             margin-bottom: 28px;
         }
         .analytics-card {
-            background: var(--bg-surface);
-            border: 1px solid var(--border);
+            /* Iridescent accent #d4af37 from design system */
+            background: var(--accent-light);
+            /* No borders - clean minimal look */
+            /* Box-shadow from design system */
+            box-shadow: inset 0 1px 0 #d4af37, inset 0 -2px 0 rgba(0,0,0,0.03), 0 1px 2px rgba(0,0,0,0.06), 0 8px 24px -6px #d4af37
             border-radius: var(--radius-lg);
             padding: 18px 16px;
             text-align: center;
-            transition: border-color 0.15s ease, background 0.15s ease;
+            transition: background 0.15s ease;
         }
-        .analytics-card:hover { border-color: var(--border-light); background: var(--bg-elevated); }
+        .analytics-card:hover { background: var(--bg-elevated); }
         .analytics-card .value {
             font-size: 24px;
             font-weight: 700;
