@@ -1,12 +1,12 @@
 # Dispute Resolution System — Spec vs Implementation Audit
 
-Date: 2026-09-04 (rev 5 — round 4 shipped **R6–R8 SignalR client adoption on all three surfaces, G11 senior-tier escalate semantics + UI gating, G12 evidence UX parity, and the G8b role script artifact**. Remaining work: the §13 React rewrite (chunked in `GAPS_TODO.md`) and the G8b ops swap)
+Date: 2026-09-04 (rev 6 — round 4 shipped **R6–R8 SignalR client adoption on all three surfaces, G11 senior-tier escalate semantics + UI gating, G12 evidence UX parity, and the G8b role script artifact**; §13 React admin rewrite is now complete in `src/PayGuard.AdminWeb` and the legacy vanilla admin SPA was removed 2026-11-07. Remaining work: the G8b ops swap)
 Spec: `docs/Dispute/Dispute_Resolution_System_New.md`
 
 This audit re-checks every spec section against the current codebase AND the three
 client surfaces the system ships to: the **Web app** (vanilla JS SPA in
 `PayGuard.Web/wwwroot/app`), the **Mobile app** (React Native in `PayGuard.Mobile`),
-and the **Admin SPA** (`PayGuard.AdminApi/wwwroot/admin`). "Implemented" now means
+and the **Admin console** (React/TS in `PayGuard.AdminWeb`). "Implemented" now means
 the feature exists end-to-end (backend + usable UI), not just an API endpoint.
 
 ---
@@ -100,7 +100,7 @@ the feature exists end-to-end (backend + usable UI), not just an API endpoint.
 | Bond capture (frivolous slash 30/70) | ✅ Done | `BondSettlementService.cs` |
 | Bond release (legitimate dispute) | ✅ Done | `BondSettlementService.cs` |
 | Bond settlement after appeal window | ✅ Done | Automatic: `AppealWindowExpiryService` settles once the window lapses; `RulingsController` settles when an escalated ruling lands `Finalized`; `BondSettlementService` looks up the recorded bond-hold op by dispute id — no hand-keyed provider ids |
-| Bond settlement UI | ✅ Done | Admin SPA workspace "Settle bond" modal (`openSettleBondModal`) — auto-lookup release/capture with manual override; manual endpoint retained as escape hatch |
+| Bond settlement UI | ✅ Done | React admin `DisputeWorkspace.tsx` settle-bond modal — auto-lookup release/capture with manual override; manual endpoint retained as escape hatch |
 
 ## §10 — Reconciliation
 
@@ -143,7 +143,7 @@ the feature exists end-to-end (backend + usable UI), not just an API endpoint.
 | Spec Item | Status | Location |
 |---|---|---|
 | React/TS `src/features/disputes/` | ❌ Not used | Spec's React app was not built; the actual admin UI is a **vanilla JS SPA** |
-| Dispute queue + filters | ✅ Adapted | `admin.js loadDisputes()` |
+| Dispute queue + filters | ✅ Adapted | `PayGuard.AdminWeb/src/views/Disputes.tsx` |
 | Mediation workspace (txn context, parties, evidence, conversation, deadlines, risk flags) | ✅ Adapted | `renderDisputeWorkspace()` |
 | Ruling form (full/split/fault/severity/rationale min-20/rubric) | ✅ Adapted | `openRuleDisputeModal()` |
 | Dual-control confirm/reject | ✅ Adapted | `confirmRuling()` / `rejectRuling()` |
@@ -231,10 +231,10 @@ Backend endpoints are all present; the matrix flags **UI** coverage in the admin
 | ✅ Fully implemented (backend + usable UI) | ~87 |
 | ✅ Adapted (functionally equivalent) | ~12 |
 | ⚠️ Partial | 0 |
-| ❌ Missing | 1 (spec §13 React app — superseded by the functionally-ahead vanilla SPA) |
+| ❌ Missing | 0 (spec §13 React app shipped as `PayGuard.AdminWeb`; legacy vanilla SPA removed 2026-11-07) |
 | 🧾 Deploy-only (G8b role swap) | 1 |
 
 ## Remaining Items
 
-1. **§13 React/TS admin rewrite** — the spec calls for a React app under `src/features/disputes/`; the actual admin UI is a vanilla JS SPA that is *functionally ahead* (risk flags, rubric, dual-control, live chat, verify). Rewriting is pure stack migration with no functional gap — chunked A1–A12 (10-min) in `GAPS_TODO.md`
+1. **§13 React/TS admin rewrite — ✅ complete.** Shipped as `src/PayGuard.AdminWeb` (Vite + React 19 + TS, built to `PayGuard.AdminApi/wwwroot/admin-react`). The legacy vanilla SPA was functionally ahead at the start; that gap was closed by the A1–A12 port in `GAPS_TODO.md`, and `wwwroot/admin` was removed 2026-11-07.
 2. **G8b ops swap** — run `scripts/escrow-app-role.sql`, rotate the password, point `ConnectionStrings__Default` at `escrow_app_role`, rolling-restart (§3/§15)

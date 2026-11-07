@@ -111,15 +111,8 @@ if [ -n "$BUNDLE" ]; then
     FAIL=$((FAIL+1))
   fi
 else
-  # ReactUi=false deployments serve the vanilla SPA instead — different markers
-  if curl -s -o "$TMPDIR/vanilla.js" "$ADMIN_API_URL/admin/admin.js" && \
-     grep -q "auditToastAction" "$TMPDIR/vanilla.js"; then
-    green "  ✅ vanilla SPA served with audit deep-link wiring (Admin:ReactUi=false)"
-    PASS=$((PASS+1))
-  else
-    red "  ❌ no React bundle reference and no vanilla SPA deep-link wiring found"
-    FAIL=$((FAIL+1))
-  fi
+  red "  ❌ no React bundle referenced from /admin"
+  FAIL=$((FAIL+1))
 fi
 
 # ── 3. Unauthenticated guards ───────────────────────────────────────────

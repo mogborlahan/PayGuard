@@ -1158,36 +1158,31 @@ app.UseMiddleware<SecurityHeadersMiddleware>();
 // see AdminHostRestrictionMiddleware for why path matching left privileged controllers open.
 app.UseMiddleware<AdminHostRestrictionMiddleware>();
 
-// A-series (React admin rewrite): /admin serves the React/TS shell from
-// wwwroot/admin-react instead of the vanilla SPA. Requests are rewritten to the
-// admin-react folder BEFORE default/static file resolution. Default ON since A12
-// parity is complete (every vanilla SPA section has a React view); set
-// Admin:ReactUi=false to fall back to the vanilla SPA. Requires a local build of
-// src/PayGuard.AdminWeb (npm run build emits into wwwroot/admin-react).
-var reactAdminUi = app.Configuration.GetValue<bool>("Admin:ReactUi", true);
-if (reactAdminUi)
+// Admin SPA (React/TS): /admin serves the shell from wwwroot/admin-react.
+// Requests are rewritten to the admin-react folder BEFORE default/static file
+// resolution. The bundle is built from src/PayGuard.AdminWeb — in Docker this
+// happens in Dockerfile.admin; locally run `npm run build`, which emits into
+// wwwroot/admin-react.
+app.Use(async (context, next) =>
 {
-    app.Use(async (context, next) =>
+    var path = context.Request.Path.Value ?? string.Empty;
+    if (path == "/admin" || path == "/admin/" || path == "/admin/index.html")
     {
-        var path = context.Request.Path.Value ?? string.Empty;
-        if (path == "/admin" || path == "/admin/" || path == "/admin/index.html")
-        {
-            context.Request.Path = "/admin-react/index.html";
-        }
-        else if (path.StartsWith("/admin/", StringComparison.Ordinal))
-        {
-            context.Request.Path = "/admin-react/" + path.Substring("/admin/".Length);
-        }
-        await next();
-    });
-}
+        context.Request.Path = "/admin-react/index.html";
+    }
+    else if (path.StartsWith("/admin/", StringComparison.Ordinal))
+    {
+        context.Request.Path = "/admin-react/" + path.Substring("/admin/".Length);
+    }
+    await next();
+});
 
 // Prevent browser caching of admin SPA pages (headers must be set before
 // UseStaticFiles since it short-circuits the pipeline)
 app.Use(async (context, next) =>
 {
     var p = context.Request.Path.Value ?? string.Empty;
-    if (p == "/admin/index.html" || p == "/admin-react/index.html" || p == "/" || p == "/admin" || p == "/admin/")
+    if (p == "/admin-react/index.html" || p == "/" || p == "/admin" || p == "/admin/")
     {
         context.Response.Headers["Cache-Control"] = "no-cache, no-store, must-revalidate";
         context.Response.Headers["Pragma"] = "no-cache";
@@ -1257,7 +1252,7 @@ app.MapFallback(async context =>
         return;
     }
 
-    var shellPath = reactAdminUi ? "admin-react/index.html" : "admin/index.html";
+    var shellPath = "admin-react/index.html";
     var shell = app.Environment.WebRootFileProvider.GetFileInfo(shellPath);
     if (!shell.Exists || shell.PhysicalPath is null)
     {

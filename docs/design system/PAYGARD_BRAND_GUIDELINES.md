@@ -424,9 +424,9 @@ src/
       app.js        — Web app core (icons, helpers, router)
     css/
       site.css      — Shared base styles (deprecated)
-  PayGuard.AdminApi/wwwroot/admin/
-    admin.css       — Admin design tokens + component styles
-    admin.js        — Admin app core logic
+  PayGuard.AdminWeb/src/
+    styles/admin.css — Admin design tokens + component styles
+    views/           — Admin console views (React/TS)
   PayGuard.Mobile/src/
     theme/
       index.ts      — Design tokens (Colors, Spacing, Radius, etc.)

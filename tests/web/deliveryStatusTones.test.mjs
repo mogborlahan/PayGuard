@@ -1,16 +1,16 @@
 /**
  * Parity guards for the canonical status→tone table (DD-T06).
  *
- * Before this existed, four surfaces each carried their own hand-maintained map of the same
- * thirty-odd states. They had already drifted: `DispatchConfirmed`, `DeliveryConfirmed`,
- * `Completed` and `Disputed` were missing from web and admin entirely, and a fifth
+ * Before this existed, several surfaces each carried their own hand-maintained map of the
+ * same thirty-odd states. They had already drifted: `DispatchConfirmed`, `DeliveryConfirmed`,
+ * `Completed` and `Disputed` were missing from web and admin entirely, and a
  * hand-maintained map in the React admin knew nothing about any delivery sub-state, so
  * every delivery badge on its detail panel rendered grey.
  *
  * A single source of truth is only worth having if it cannot silently go stale, so these
  * tests assert the things a compiler cannot:
  *
- *   - the four generated files match what the generator would produce right now
+ *   - the three generated files match what the generator would produce right now
  *     (hand-editing a generated file is invisible to `tsc` and to the browser);
  *   - every state the *server* can emit has a row (parsed from the C# enums, so adding an
  *     enum member fails here rather than rendering grey in production);
@@ -79,10 +79,10 @@ const SERVER_ENUMS = {
 
 // ── 1. the source table itself ────────────────────────────────────────────────
 
-test('every state has a tone and a token for all four consumers', () => {
+test('every state has a tone and a token for all three consumers', () => {
   for (const [name, row] of Object.entries(states)) {
     assert.ok(row.tone, `${name} has no tone`);
-    for (const app of ['web', 'adminApi', 'adminWeb', 'mobile']) {
+    for (const app of ['web', 'adminWeb', 'mobile']) {
       assert.ok(row[app] != null, `${name} has no ${app} token`);
     }
     // web may be a role-adaptive {buyer, seller} pair, but nothing else may be.
@@ -116,7 +116,7 @@ test('the four states that were missing everywhere are now all present', () => {
 // ── 1b. the tone → token rule (DD-T07) ────────────────────────────────────────
 
 const rule = table.toneTokens;
-const COLOUR_ONLY_APPS = ['web', 'adminApi', 'adminWeb'];
+const COLOUR_ONLY_APPS = ['web', 'adminWeb'];
 
 test('the tone vocabulary is complete and every tone has tokens for every consumer', () => {
   const tones = new Set(Object.values(states).map(r => r.tone));
@@ -168,7 +168,7 @@ test('every declared exception explains itself', () => {
   }
 });
 
-test('the states DD-T07 reconciled now agree across all four apps', () => {
+test('the states DD-T07 reconciled now agree across all three apps', () => {
   // Each of these had at least two apps disagreeing. The reconciliation is the deliverable;
   // this is the assertion that it stuck.
   const reconciled = {
@@ -185,14 +185,13 @@ test('the states DD-T07 reconciled now agree across all four apps', () => {
   for (const [name, expected] of Object.entries(reconciled)) {
     const row = states[name];
     assert.equal(row.tone, expected.tone, `${name}: tone changed`);
-    assert.equal(row.adminApi, rule[expected.tone].adminApi, `${name}: adminApi`);
     assert.equal(row.adminWeb, rule[expected.tone].adminWeb, `${name}: adminWeb`);
     assert.equal(row.mobile.bg, expected.mobile, `${name}: mobile background`);
   }
   // Green is now reserved for `done`: nothing in motion is green anywhere.
   for (const name of ['InTransit', 'Dispatched', 'DispatchConfirmed']) {
     assert.ok(
-      states[name].web !== 'green' && states[name].adminApi !== 'green',
+      states[name].web !== 'green' && states[name].adminWeb !== 'badge-green',
       `${name} is green again, which reads as finished`,
     );
   }
@@ -229,7 +228,7 @@ test('the C# enums were actually parsed, so the coverage test cannot pass vacuou
 });
 
 test('every state any consumer used to map by hand is still mapped', () => {
-  // The four hand-maintained maps this table replaced, transcribed. A state dropped here
+  // The hand-maintained maps this table replaced, transcribed. A state dropped here
   // would not fail any build — it would simply start rendering grey.
   const legacy = [
     // web app.js statusBadge
@@ -242,7 +241,7 @@ test('every state any consumer used to map by hand is still mapped', () => {
     'AwaitingDispatch', 'NotSubmitted',
     // mobile StatusBadge
     'DeliveryConfirmed', 'DispatchConfirmed', 'Completed', 'Disputed',
-    // adminApi adminStatusColor
+    // legacy vanilla admin adminStatusColor (removed with the SPA)
     'DispatchSubmitted',
   ];
   const missing = legacy.filter(name => !states[name]);
@@ -260,7 +259,7 @@ test('computeDisplayStatus headlines are in the table', () => {
 
 // ── 3. the generated files are not stale ─────────────────────────────────────
 
-test('all four generated tables are in sync with the source', () => {
+test('all generated tables are in sync with the source', () => {
   // `--check` is the same code path CI uses; a non-zero exit means someone hand-edited a
   // generated file (or added a state without regenerating).
   let output = '';
@@ -281,7 +280,6 @@ test('all four generated tables are in sync with the source', () => {
 test('every generated file exists and says it is generated', () => {
   const files = [
     ['src', 'PayGuard.Web', 'wwwroot', 'app', 'status-tones.js'],
-    ['src', 'PayGuard.AdminApi', 'wwwroot', 'admin', 'status-tones.js'],
     ['src', 'PayGuard.AdminWeb', 'src', 'lib', 'statusTones.ts'],
     ['src', 'PayGuard.Mobile', 'src', 'constants', 'statusTones.ts'],
   ];
@@ -300,12 +298,6 @@ const WEB_BADGE_CLASSES = new Set(
   )].map(m => m[1]),
 );
 
-const ADMIN_BADGE_CLASSES = new Set(
-  [...read('src', 'PayGuard.AdminApi', 'wwwroot', 'admin', 'admin.css').matchAll(
-    /^\.badge-([a-z]+)\s*[,{]/gm,
-  )].map(m => m[1]),
-);
-
 test('every web token is a badge class that exists in app.css', () => {
   const bad = [];
   for (const [name, row] of Object.entries(states)) {
@@ -315,14 +307,6 @@ test('every web token is a badge class that exists in app.css', () => {
     }
   }
   assert.deepEqual(bad, [], `web tokens with no CSS class: ${bad.join(', ')}`);
-});
-
-test('every adminApi token is a badge colour that exists in admin.css', () => {
-  const bad = [];
-  for (const [name, row] of Object.entries(states)) {
-    if (!ADMIN_BADGE_CLASSES.has(row.adminApi)) bad.push(`${name} → ${row.adminApi}`);
-  }
-  assert.deepEqual(bad, [], `adminApi tokens with no CSS class: ${bad.join(', ')}`);
 });
 
 const ICON_NAMES = new Set(
@@ -393,14 +377,6 @@ test('no consumer still carries its own status→colour map', () => {
   );
   assert.match(badge.slice(0, 600), /statusToneFor\(/);
 
-  const admin = read('src', 'PayGuard.AdminApi', 'wwwroot', 'admin', 'admin.js');
-  const adminFn = admin.slice(admin.indexOf('function adminStatusColor'));
-  assert.match(adminFn.slice(0, 300), /adminStatusTone\(/);
-  assert.ok(
-    !/PayoutFailed\s*\|\|/.test(adminFn.slice(0, 300)),
-    'adminStatusColor has an inline chain again',
-  );
-
   const mobile = read('src', 'PayGuard.Mobile', 'src', 'components', 'StatusBadge.tsx');
   assert.match(mobile, /from '\.\.\/constants\/statusTones'/);
   const getConfig = mobile.slice(mobile.indexOf('const getConfig'));
@@ -434,14 +410,4 @@ test('the generated web table honours the role, not just the state', () => {
   // And an unknown state must not blank a list page.
   assert.equal(statusToneFor('Status(99)', 'Buyer'), 'gray');
   assert.equal(statusToneFor(undefined, 'Buyer'), 'gray');
-});
-
-test('the generated admin table resolves and defaults rather than returning blue', () => {
-  // The old adminStatusColor returned blue for anything unrecognised, which meant a typo
-  // or a new state silently read as "in progress" instead of "unknown".
-  const {adminStatusTone} = loadGenerated(
-    'src', 'PayGuard.AdminApi', 'wwwroot', 'admin', 'status-tones.js',
-  );
-  assert.equal(adminStatusTone('PayoutFailed'), 'red');
-  assert.equal(adminStatusTone('Status(99)'), 'gray');
 });

@@ -63,7 +63,6 @@ emoji_pat = re.compile(
 # Files to process
 file_patterns = [
     'src/PayGuard.Web/wwwroot/app/*.js',
-    'src/PayGuard.AdminApi/wwwroot/admin/*.js',
     'src/PayGuard.Mobile/src/**/*.ts',
     'src/PayGuard.Mobile/src/**/*.tsx',
 ]

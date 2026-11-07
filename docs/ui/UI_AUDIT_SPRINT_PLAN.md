@@ -194,7 +194,7 @@ Work each numbered task as its own commit. Run the relevant verifier before comm
 - **A-C2. Mark loading overlays `aria-busy="true"`** [P3] — `DisputeWorkspace.tsx:148-154`.
 - **A-C3. Add list semantics to card lists** [P3] — Dashboard stat cards, Teams/Approvals (`role="list"`/`aria-label`).
 - **A-C4. Co-locate magic-number DTO enums** [P3] — `types.ts:34,38,39`, `Rules.tsx:8-13` → `format.ts`.
-- **A-C5. Document legacy `admin.js` deprecated** [P3] — README note; no further edits to `wwwroot/admin/admin.js`.
+- **A-C5. Document legacy `admin.js` deprecated** [P3] — ✅ Done 2026-11-07: the legacy `wwwroot/admin` SPA was deleted and the `Admin:ReactUi` fallback removed; the React console is the only admin UI.
 
 ---
 

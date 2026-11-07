@@ -85,7 +85,7 @@ PayGuard/
 │   ├── PayGuard.Notifications/  # Notifications module (in-app, email, SMS, push)
 │   ├── PayGuard.Admin/          # Admin module (audit, config, dashboard)
 │   ├── PayGuard.Web/            # User API host (port 5001)
-│   ├── PayGuard.AdminApi/       # Admin API host + SPA admin portal (port 5002)
+│   ├── PayGuard.AdminApi/       # Admin API host + React admin console (port 5002)
 │   └── PayGuard.Mobile/         # React Native mobile app (59 files, ~3,542 lines)
 ├── tests/                       # 9 backend test projects, 1,572 passing + 10 skipped in latest full run
 ├── docs/                        # Complete documentation
@@ -1048,7 +1048,7 @@ NotSubmitted → Pending → Verified → TrustScore recalculated
 
 ### Location
 
-Single-page HTML/JS app at `src/PayGuard.AdminApi/wwwroot/admin/`
+React/TS app in `src/PayGuard.AdminWeb/`, built to `src/PayGuard.AdminApi/wwwroot/admin-react/` and served by the AdminApi at `/admin`. The vanilla `wwwroot/admin/` SPA was removed in November 2026; the React console is the only admin UI.
 
 ### Role Hierarchy
 

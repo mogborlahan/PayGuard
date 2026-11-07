@@ -1,8 +1,8 @@
 # PayGuard Admin — Impeccable Technical Audit
 
-- **Target:** `src/PayGuard.AdminWeb` (React 19 + Vite + TypeScript admin console; builds to `src/PayGuard.AdminApi/wwwroot/admin-react`, served by default — `Admin:ReactUi` defaults `true` per `PayGuard.AdminApi/Program.cs:1146`)
-- **Date:** 2026-09-06
-- **Method:** Static source-level audit per the Impeccable `audit` playbook (web). No running browser; findings verified by reading source. Legacy vanilla admin (`wwwroot/admin/admin.js`, 4573 lines) noted as deprecated contrast.
+- **Target:** `src/PayGuard.AdminWeb` (React 19 + Vite + TypeScript admin console; builds to `src/PayGuard.AdminApi/wwwroot/admin-react`, the only admin UI served under `/admin` — the vanilla `wwwroot/admin` SPA and the `Admin:ReactUi` flag were removed 2026-11-07)
+- **Date:** 2026-09-06 (updated 2026-11-07)
+- **Method:** Static source-level audit per the Impeccable `audit` playbook (web). No running browser; findings verified by reading source. Legacy vanilla admin (`wwwroot/admin/admin.js`, 4573 lines) was used as deprecated contrast and has since been deleted; those findings are retained as history.
 - **Scope:** `src/App.tsx`, `src/main.tsx`, `src/components/*`, `src/views/*.tsx` (20 views), `src/lib/*`, `src/hooks/useDisputeChat.ts`, `src/styles/admin.css` (2482 lines), `src/index.css`.
 
 ## Audit Health Score
@@ -20,7 +20,7 @@
 
 ## Implementation Integrity Verdict — PASS (coherent system, scattered duplication)
 
-The React admin **expresses a coherent product-specific system**: a single centralized API client with 401-session-expiry handling (`src/lib/api.ts:15,42-48`), real-time SignalR chat with reconnect backoff (`src/hooks/useDisputeChat.ts:46-52`), a shared XSS-escaping helper (`src/lib/format.ts:104-111`), verified-session auth (`src/lib/auth.ts:26,47`), zero `TODO/FIXME/HACK/STUB` in any `.tsx`, and every view loading real backend data. The weaknesses are **fragmentation** (7 copies of the pagination block, 4 near-identical row helpers, scattered status-badge maps) and **two views bypassing the shared API client** — implementation drift within an otherwise unified system, not absence of a system. **The legacy vanilla `admin.js` should be treated as deprecated** in favor of this surface.
+The React admin **expresses a coherent product-specific system**: a single centralized API client with 401-session-expiry handling (`src/lib/api.ts:15,42-48`), real-time SignalR chat with reconnect backoff (`src/hooks/useDisputeChat.ts:46-52`), a shared XSS-escaping helper (`src/lib/format.ts:104-111`), verified-session auth (`src/lib/auth.ts:26,47`), zero `TODO/FIXME/HACK/STUB` in any `.tsx`, and every view loading real backend data. The weaknesses are **fragmentation** (7 copies of the pagination block, 4 near-identical row helpers, scattered status-badge maps) and **two views bypassing the shared API client** — implementation drift within an otherwise unified system, not absence of a system. The legacy vanilla `admin.js` was removed (2026-11-07) in favor of this surface.
 
 ## Executive Summary
 
@@ -110,11 +110,11 @@ The React admin **expresses a coherent product-specific system**: a single centr
 
 ### P2 — Medium
 
-**11. Legacy vanilla SPA is string-injection-heavy (deprecate)**
-- Location: `src/PayGuard.AdminApi/wwwroot/admin/admin.js` — 100+ `innerHTML` assignments (`:69`, `:134`, `:539`), `escapeHtml()` (`:372`) applied ~100×
+**11. Legacy vanilla SPA was string-injection-heavy — ✅ resolved 2026-11-07**
+- Location (historical): `src/PayGuard.AdminApi/wwwroot/admin/admin.js` — 100+ `innerHTML` assignments (`:69`, `:134`, `:539`), `escapeHtml()` (`:372`) applied ~100×
 - Category: Implementation Integrity / Security
-- Impact: The React rewrite eliminates this construction risk — keep the React surface as sole default and treat `admin.js` as deprecated.
-- Suggested command: `$impeccable harden` (applies to the React surface; the legacy file should not be extended)
+- Impact: The vanilla SPA was deleted; the React console is the sole admin UI. React escapes text by default via JSX (the only `dangerouslySetInnerHTML` use is static icon markup in `src/lib/icons.tsx`).
+- Suggested command: none — resolved by removal.
 
 **12. Login/ChangePassword labels not programmatically associated**
 - Location: `src/views/Login.tsx:35,44` (labels) and `:36-42,47-52` (inputs with no `id`/`aria-labelledby`)

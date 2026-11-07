@@ -4,7 +4,7 @@
 > **Source audit:** `docs/ui/DELIVERY_DISPATCH_UI_AUDIT.md` (every task below cites the finding IDs it closes)
 > **Planning status:** DRAFT. **Nothing here is scheduled until the five `DEC-*` decisions in the audit §4 are signed off** — four of them change what the "correct" implementation even is.
 > **Status of record:** `DELIVERY_DISPATCH_PROGRESS.md` — the tracker holds the live checkboxes and verifier output. This plan holds the design.
-> **Apps:** `src/PayGuard.Mobile` · `src/PayGuard.Web` · `src/PayGuard.AdminWeb` + `src/PayGuard.AdminApi/wwwroot/admin`
+> **Apps:** `src/PayGuard.Mobile` · `src/PayGuard.Web` · `src/PayGuard.AdminWeb`
 
 ## 0. How to use this plan
 
@@ -135,8 +135,8 @@
 ### ☑ DD-T06 · One shared delivery-status → tone table for all three apps [P1 — Design] — DONE 2026-09-27
 
 **Closes:** DD-10, DD-11 · **Size:** M · **Depends on:** —
-- Shipped as `config/delivery-status-tones.json` (47 states) → `scripts/generate-status-tone-tables.mjs` → four generated per-app tables, with `tests/web/deliveryStatusTones.test.mjs` proving they cannot drift. Full record and verifier output in the tracker's Log.
-- **Subtask 4 resolved as the "one file per app with a checksum test" option, not a shared build step** — the four consumers are three stacks with no common module system, and one is a separate git repository. The staleness test is stronger than a checksum: it regenerates and compares, and separately asserts coverage of the C# enums.
+- Shipped as `config/delivery-status-tones.json` (47 states) → `scripts/generate-status-tone-tables.mjs` → three generated per-app tables, with `tests/web/deliveryStatusTones.test.mjs` proving they cannot drift. Full record and verifier output in the tracker's Log.
+- **Subtask 4 resolved as the "one file per app with a checksum test" option, not a shared build step** — the three consumers are three stacks with no common module system, and one is a separate git repository. The staleness test is stronger than a checksum: it regenerates and compares, and separately asserts coverage of the C# enums.
 - **Subtasks 1 and 2 done; subtask 3 done (web is role-adaptive for `Funded`/`InProgress`).** Subtask 5 is *not* done: the table is now the input A-A8 should consume, but the React consolidation itself is still A-A8's task.
 - **Deliberately out of scope: resolving the divergences between the three design documents.** The table records them per row; DD-T07 is where the product decision belongs. The sharpest one is `Delivered` — mobile's amber/Clock is right, because the buyer must still confirm, and web/admin's green is the misreading.
 - Subtasks 1–3 as originally written assumed the design docs agreed with each other. **They do not**, and none of the three agreed with the code; that premise is what made the task look larger than it is.
@@ -144,7 +144,7 @@
 ### ☑ DD-T07 · Correct the web badge map and the list/detail divergence [P1 — Design] — DONE 2026-09-27
 
 **Closes:** DD-10 · **Size:** S · **Depends on:** DD-T06
-- All five subtasks done. Subtask 1 shipped as a **`toneTokens` rule** in `config/delivery-status-tones.json` — a tone is what a state means and it always resolves to the same colour on web/adminApi/adminWeb. 29 tokens converged; 2 declared exceptions; a test fails on any undeclared deviation. Mobile is deliberately exempt because it pairs colour with an icon. Full table of before/after and the reasoning is in the tracker's Log.
+- All five subtasks done. Subtask 1 shipped as a **`toneTokens` rule** in `config/delivery-status-tones.json` — a tone is what a state means and it always resolves to the same colour on web and AdminWeb. 29 tokens converged; 2 declared exceptions; a test fails on any undeclared deviation. Mobile is deliberately exempt because it pairs colour with an icon. Full table of before/after and the reasoning is in the tracker's Log.
 - **Subtask 2's count was wrong:** there is one `badge-teal` usage, not four, and it is now `badge-purple` (the escrow brand token). The durable part is a new `publishedAssets` test that checks every `badge-*` class used under `wwwroot` exists in `app.css`.
 - **Subtask 5 resolved by deleting**, not documenting: `displayTxnStatus` duplicated `ComputeDisplayStatus` and was unreachable because both list endpoints populate `displayStatus`. A second copy of a server rule is worse than no copy.
 - Two plan premises were wrong and are corrected above: the list/filter divergence was worse than "the list and detail disagree" (a Funded-with-delivery row matched **no** filter option), and subtask 3's `displayTxnStatus(t, delivery)` was never called from the list at all.
@@ -275,7 +275,7 @@
 ### DD-T16 · Admin Delivery view: list, IVR call log, reissue, stats [P1 — Missing surface]
 
 **Closes:** DD-07 (admin half), DD-28 · **Size:** L · **Depends on:** DD-T09 decision
-- Files: `AdminApi/Controllers/AdminController.cs:876-952,102-110,846-854`; `AdminWeb/src/views/` (new `Delivery.tsx`), `components/Layout.tsx:37-63` (nav), `types.ts`; optionally `wwwroot/admin/admin.js` if the vanilla SPA stays alive
+- Files: `AdminApi/Controllers/AdminController.cs:876-952,102-110,846-854`; `AdminWeb/src/views/` (new `Delivery.tsx`), `components/Layout.tsx:37-63` (nav), `types.ts`
 - Subtasks:
   1. Delivery records list with filters (status, lock, overdue, flagged-for-review) and pagination.
   2. Detail: the delivery record, attempt counts, call SIDs, reissue action, still-waiting action, and **call-recording links** — `Dispatch Architecture.txt:190` requires recordings to be reachable by admin/dispute roles and today nothing exposes them.
@@ -341,13 +341,11 @@
 ### DD-T21 · Admin: make destructive actions real and modal-only [P1 — Design/Security]
 
 **Closes:** DD-12, DD-13 · **Size:** M · **Depends on:** —
-- Files: `AdminApi/wwwroot/admin/admin.js:1158-1184,3604`; `AdminWeb/src/views/AppUsers.tsx:44-56,83-89`; `Sessions.tsx:49-62`; `Kyc.tsx:30-55,74-75`; `Lockdown.tsx:37-51,108-111`; `BreakGlass.tsx:19-20,108-124,137`; `UserDetailModal.tsx:58-76`
+- Files: `AdminWeb/src/views/AppUsers.tsx:44-56,83-89`; `Sessions.tsx:49-62`; `Kyc.tsx:30-55,74-75`; `Lockdown.tsx:37-51,108-111`; `BreakGlass.tsx:19-20,108-124,137`; `UserDetailModal.tsx:58-76`
 - Subtasks:
-  1. **Decide the vanilla SPA's fate first** (see A-C5: "document legacy `admin.js` deprecated"). `Program.cs:1167` already defaults to the React UI.
-     - If deprecating: **delete** the 9 dead `data-action` buttons rather than wire them.
-     - If keeping: wire all 9 to real handlers with typed-verb confirmation.
+  1. **Vanilla SPA removed (2026-11-07).** The 9 dead `data-action` buttons and `deleteUser()` went with `wwwroot/admin`; the React console is the only admin UI.
   2. React: move the one-click row actions into the detail modal — Disable/Enable (`AppUsers.tsx:83-89`), session revoke (`Sessions.tsx:49-62`), KYC approve/reject (`Kyc.tsx:74-75`).
-  3. React: move break-glass **activation** into a modal (the vanilla already does) and gate by permission.
+  3. React: move break-glass **activation** into a modal and gate by permission.
   4. Keep lockdown toggles inline only if the mandatory reason prompt is kept; otherwise move them (the design doc names lockdown toggles explicitly).
   5. Keep hide-not-disable for permission gating (§4.22c).
   6. Update `PAYGARD_DESIGN_SYSTEM_ADMIN.md` §5.4 so the "✅ React + vanilla" column matches reality.
@@ -488,8 +486,7 @@ Created by `DD-D0` on 2026-09-26. These did not exist when the plan was written:
   1. Remove dead code: `setShowPinForm` (`TransactionDetailScreen.tsx:106`), `escrowApi.confirmDelivery` (`escrow.ts:53-57`), `escrowApi.resolveEscrowId` (`:270-291`), `canConfirmDelivery` (`transactions.js:187`), the dead `displayTxnStatus` branch, unused CSS (`.verify-link-area`, `.kyc-score-card`).
   2. Touch targets: the re-send buttons are ~32px with no `hitSlop` (`TransactionDetailScreen.tsx:1527-1532`) → ≥48px per `MOBILE.md:14`.
   3. Delete `src/PayGuard.Mobile.RN` — an empty stub containing only `node_modules`, referenced by nothing in the repo.
-  4. Align the vanilla toast lifetime with the documented 3.2s (`admin.js:74` vs `ui.tsx:58`).
-  5. Text floor: `--text-dim` at 9–10px (`app.css:1598,2577,322,1457`); admin `.btn-xs` and the disabled primary's ≈2.5:1 contrast.
+  4. Text floor: `--text-dim` at 9–10px (`app.css:1598,2577,322,1457`); admin `.btn-xs` and the disabled primary's ≈2.5:1 contrast.
 - Done when: `rg` for each dead symbol returns 0, and no delivery control is under the documented minimum touch target.
 
 ### ☑ DD-T27 · Return only the caller's entitled split-code half [P1 — Security] — DONE 2026-09-27

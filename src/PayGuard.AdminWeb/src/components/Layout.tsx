@@ -103,7 +103,6 @@ export default function Layout({
   children: ReactNode;
 }) {
   const banner = envBanner();
-  const isSenior = (user.roles || []).includes('SuperAdmin');
 
   return (
     <div className="app-shell">

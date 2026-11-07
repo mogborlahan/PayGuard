@@ -2,7 +2,7 @@
 
 > **Date:** 2026-09-26
 > **Reviewer:** Kilo (static, read-only code review of `main` @ `caeea33`)
-> **Apps in scope:** `src/PayGuard.AdminWeb` (React admin) + `src/PayGuard.AdminApi/wwwroot/admin` (vanilla admin SPA), `src/PayGuard.Mobile` (React Native), `src/PayGuard.Web/wwwroot/app` (customer web SPA)
+> **Apps in scope:** `src/PayGuard.AdminWeb` (React admin), `src/PayGuard.Mobile` (React Native), `src/PayGuard.Web/wwwroot/app` (customer web SPA)
 > **Judged against:** `docs/design system/PAYGARD_DESIGN_SYSTEM_{ADMIN,MOBILE,WEB}.md` and `docs/System_Specs/Implemented/{Dispatch Architecture.txt, delivery_and _return_flow.txt}`
 > **Method:** static review only. Nothing was built, run, or modified. Runtime claims are marked **[needs runtime check]**.
 > **Planning:** `docs/ui/DELIVERY_DISPATCH_SPRINT_PLAN.md` (task/subtask breakdown, references the finding IDs below)
@@ -37,7 +37,7 @@ This audit covers the two gaps:
 
 Worth stating explicitly, because the remediation work touches these files:
 
-- **Token values.** `AdminWeb/src/styles/admin.css:126-197`, `AdminApi/wwwroot/admin/admin.css:144-215`, `Web/wwwroot/app/app.css:107-176`, `Mobile/src/theme/index.ts:5-68` — every documented value matches (bg `#080c18`, border `#1e2a45`, text `#f0f4fc`/`#8899b4`/`#7a8ba8`, and each app's own accent: admin gold `#F5A623`, mobile `#d4af37`, web indigo `#818cf8`).
+- **Token values.** `AdminWeb/src/styles/admin.css:126-197`, `Web/wwwroot/app/app.css:107-176`, `Mobile/src/theme/index.ts:5-68` — every documented value matches (bg `#080c18`, border `#1e2a45`, text `#f0f4fc`/`#8899b4`/`#7a8ba8`, and each app's own accent: admin gold `#F5A623`, mobile `#d4af37`, web indigo `#818cf8`).
 - **Role/status gating of the split code is correct.** A seller only ever sees `sellerPin`, and only at `DispatchPinIssued`; a buyer only sees `buyerPin`, and only at `RiderArrived` — `Mobile/.../TransactionDetailScreen.tsx:797-802`, `Web/.../transactions.js:226-229`. Never both, never concatenated.
 - **No client ever renders the full 12-digit code.** The app also does not *send* a delivery code (verification is server-side). Since `DD-T04` the full-code **hash** is no longer sent either — it is not in `DeliveryRecordDetailResult` at all.
 - **No `111111` mock PIN leaks into the mobile app** (the single `111111` hit is a test GUID).
@@ -196,19 +196,18 @@ No UI renders them, but the hash of the full code crosses the API boundary on ev
 
 Also: `.badge-teal` is used 4× (`dashboard.js:48,70,188`, `kyc.js:51`, `profile.js:74`) and **defined nowhere** — trust tiers render unstyled. The transactions list bypasses `displayTxnStatus` with a weaker inline expression (`transactions.js:75`) that ignores the delivery record, so list and detail can disagree; the "Dispatched" filter option filters on raw `t.status` and returns nothing.
 
-**DD-11 · Admin: delivery statuses are uncoloured in the React app, wrong in the vanilla app**
-`AdminWeb/src/views/Transactions.tsx:27-33` `STATUS_BADGE` contains **zero** delivery sub-states, so all nine documented states fall back to `badge-gray` (`:156`, `:180`) — `DispatchLocked` looks identical to `DispatchPinIssued`. The vanilla `adminStatusColor` (`admin.js:1320-1325`) has the full map but renders `Dispatched` green where the doc says blue. `AdminWeb/src/lib/configMeta.ts:8` hardcodes the tier colours that the vanilla tokenises at `admin.js:3022` — a port regression.
+**DD-11 · Admin: delivery statuses are uncoloured in the React app — ✅ resolved by DD-T06**
+Originally `AdminWeb/src/views/Transactions.tsx:27-33` `STATUS_BADGE` contained **zero** delivery sub-states, so all nine documented states fell back to `badge-gray` and `DispatchLocked` looked identical to `DispatchPinIssued`. The generated `src/PayGuard.AdminWeb/src/lib/statusTones.ts` now supplies the full map from the canonical table. The vanilla `adminStatusColor` map was deleted with `admin.js` on 2026-11-07.
 
-**DD-12 · The vanilla admin's user-detail modal is entirely non-functional, and the design doc says otherwise**
-`admin.js:1158-1184` renders **9** `data-action` buttons (enable, disable, update-trust, reset-password, force-rekyc, revoke, device, delete, export-profile). A repo-wide search for a listener (`dataset.action` / `getAttribute('data-action')`) in `wwwroot/admin/*.js` returns **0 matches**. `deleteUser()` is defined at `admin.js:3604` and has no call site. `PAYGARD_DESIGN_SYSTEM_ADMIN.md:406-408` marks DeleteUser / RevokeUserTokens / ClearDeviceBinding as "✅ React + vanilla" — **true only for React** (and for revoke/device via the *Teams* modal, `admin.js:3689-3690`).
-Note `Program.cs:1167` sets `Admin:ReactUi=true` by default, so the React app is the live admin.
+**DD-12 · The vanilla admin's user-detail modal was entirely non-functional — ✅ resolved by removal 2026-11-07**
+`admin.js:1158-1184` rendered **9** `data-action` buttons with **0** listeners, and `deleteUser()` had no call site. The whole SPA was deleted; the React `UserDetailModal` is the only implementation, and the "React + vanilla" notes in `PAYGARD_DESIGN_SYSTEM_ADMIN.md` now describe React only.
 
 **DD-13 · Design-doc §4.22 "modal-only destructive actions" is violated in both admin UIs**
-One-click row buttons: `AppUsers.tsx:83-89` (Disable, no confirmation), `admin.js:1059-1065` + `:1210` (Enable, no confirmation), session revoke as a row button in both (`Sessions.tsx:49-62`, `admin.js:1285`), KYC approve/reject rows (`Kyc.tsx:74-75`, `admin.js:1600-1601`), lockdown inline switches (`Lockdown.tsx:108-111`, `admin.js:3817`), break-glass revoke card-level (`BreakGlass.tsx:137`). React break-glass **activation** is inline (`BreakGlass.tsx:108-124`) while vanilla puts it in a modal (`admin.js:4390`). Typed-verb confirmation exists only in React (`UserDetailModal.tsx:58-76`).
+One-click row buttons: `AppUsers.tsx:83-89` (Disable, no confirmation), session revoke as a row button (`Sessions.tsx:49-62`), KYC approve/reject rows (`Kyc.tsx:74-75`), lockdown inline switches (`Lockdown.tsx:108-111`), break-glass revoke card-level (`BreakGlass.tsx:137`). Break-glass **activation** is inline (`BreakGlass.tsx:108-124`). Typed-verb confirmation exists only in `UserDetailModal.tsx:58-76`.
 
 **DD-14 · Components bypass their tokens**
 - **Web:** `disputes.js:123,124,125,213,214,215` inject **6× `#d4af37` gold** — which `PAYGARD_DESIGN_SYSTEM_WEB.md:690` reserves for admin — into the customer dispute chat. `transactions.js` carries 11 raw hex concentrated in the delivery-code cards. `.btn-danger` uses `#dc2626`/`#b91c1c` (`app.css:1119,1126`) while the doc specifies `--danger-btn #ef4444` (`:138`) — and `--danger-btn`/`--pink-btn` are defined-but-unused. `dispatchPulse` hardcodes indigo (`app.css:2128-2129`) so the pulse does not adapt to the seller-green theme. Dead `var(--bg-alt)` reference (`disputes.js:123,213`).
-- **Admin:** 17 raw hex across `views/*.tsx` + `lib/configMeta.ts:8`; `Lockdown.tsx:95` `#4ade80` has **no matching token at all**; `DisputeWorkspace.tsx:419` falls back to web-app indigo `#4f8ef7`. Vanilla `admin.js`: ~55 literals (mostly Chart.js, which is unavoidable).
+- **Admin:** 17 raw hex across `views/*.tsx` + `lib/configMeta.ts:8`; `Lockdown.tsx:95` `#4ade80` has **no matching token at all**; `DisputeWorkspace.tsx:419` falls back to web-app indigo `#4f8ef7`. (The vanilla `admin.js` literals counted here were removed with the SPA on 2026-11-07.)
 - **Mobile:** 60 hex + 35 `rgba()` = 95 literals outside `theme/`, including **four duplicated semantic palettes** — `ToastContext.tsx:81-84` (a second green/red), `TrustScoreScreen.tsx:30-34`, `ConnectivityBanner.tsx:54-56`, `score.ts:11` (`#14b8a6`, a teal in no token). A light/dark toggle would change the tokens and not these.
 
 **DD-15 · Web accessibility gaps the design system implies**
@@ -256,7 +255,7 @@ Spec §1.1: "Phone must pass basic format check." Code only does `.trim()` non-e
 Reissue is gated to `DispatchLocked` only (mobile `:1098`) though the server accepts `DeliveryLocked` too; there is no confirmation dialog before minting a new code (`:1099`) although `notice.confirm` exists and is used for Cancel; the mobile Return Details card hides entirely when `faultParty` is null (`:1219-1271`), hiding cost responsibility and the deadline while the `ReturnRequired` action button still renders (`:1105`); and the return form shows no `costResponsibility` before the buyer commits to dispatching (spec `delivery_and_return_flow.txt:109`).
 
 **DD-28 · Admin has no delivery/dispatch surface beyond a per-transaction detail row**
-The only admin delivery UI is a panel inside the transaction detail modal (`Transactions.tsx:118-194`, `admin.js:1392-1424`). Absent: a delivery records list, IVR call log, call-recording access, reissue action, rider reputation, and callers for three live endpoints — `POST transactions/{id}/still-waiting` (`AdminController.cs:940`), `GET dashboard/delivery-stats` (`:102`), `GET transactions/fraud-flagged` (`:846`).
+The only admin delivery UI is a panel inside the transaction detail modal (`Transactions.tsx:118-194`). Absent: a delivery records list, IVR call log, call-recording access, reissue action, rider reputation, and callers for three live endpoints — `POST transactions/{id}/still-waiting` (`AdminController.cs:940`), `GET dashboard/delivery-stats` (`:102`), `GET transactions/fraud-flagged` (`:846`).
 
 ---
 
@@ -268,7 +267,7 @@ The only admin delivery UI is a panel inside the transaction detail modal (`Tran
 - **P2-04 No lint or test tooling for the admin web app.** `package.json:7-24` has `typecheck` and `build` only; no linter, no test runner, no test file.
 - **P2-05 CI gaps.** Mobile: no `expo export`/EAS build validation, so a native/asset error only surfaces at release. Web: no JS lint/typecheck at all, and its one JS test is unwired. Admin: builds but is untested.
 - **P2-06 Mobile re-send buttons are ~32px** with no `hitSlop` and no client cooldown (`TransactionDetailScreen.tsx:1527-1532,857,905`), against a documented 48px minimum (`MOBILE.md:14,438`). Sellers can place unlimited calls.
-- **P2-07 Doc/consistency nits.** Vanilla admin toast lifetime 3000ms vs the documented ≈3.2s (`admin.js:74` vs `ui.tsx:58`). `src/PayGuard.Mobile.RN` is an empty stub containing only `node_modules` and is referenced by nothing in the repo — delete it. `npm run ios` is identical to `npm start` (`package.json:9`).
+- **P2-07 Doc/consistency nits.** `src/PayGuard.Mobile.RN` is an empty stub containing only `node_modules` and is referenced by nothing in the repo — delete it. `npm run ios` is identical to `npm start` (`package.json:9`).
 - **P2-08 Sub-minimum text sizes** carrying meaning: `--text-dim` at 9-10px (`app.css:1598,2577,322,1457`); admin `.btn-xs` 11px, disabled primary `#666` ≈2.5:1.
 
 ---
@@ -299,6 +298,6 @@ From `docs/ui/UI_AUDIT_SPRINT_PLAN.md` (2026-09-06). Overlap is mapped per task 
 | Admin build (typecheck + Vite) | `cd src/PayGuard.AdminWeb && npm run build` |
 | Backend contracts / DTOs | `dotnet test tests/PayGuard.Web.Tests/PayGuard.Web.Tests.csproj` |
 | Delivery flow behaviour (not in CI) | `node scripts/check-api-path-contract.mjs` covers path shape only; a delivery E2E harness does not exist — see sprint plan task **DD-T22** |
-| Dead-button claim (DD-12) | `rg 'data-action' src/PayGuard.AdminApi/wwwroot/admin/admin.js` → 9 hits; `rg 'dataset\.action' src/PayGuard.AdminApi/wwwroot/admin/*.js` → 0 hits |
+| Dead-button claim (DD-12) | N/A — `wwwroot/admin` was deleted 2026-11-07; `rg 'data-action' src/PayGuard.AdminApi/wwwroot` → 0 hits |
 
 Static review cannot prove runtime behaviour. Every claim marked **[needs runtime check]** in this document should be confirmed against a running environment before the corresponding fix is closed.

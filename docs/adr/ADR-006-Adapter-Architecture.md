@@ -175,7 +175,7 @@ builder.Services.AddSingleton<IAdapterSelector<IIvrGateway>>(sp =>
 
 ## Admin UI
 
-The adapter management page is at `/admin#adapters` in the admin SPA (`AdminApi/wwwroot/admin/admin.js`).
+The adapter management page is the **Adapters** view in the React admin console (`src/PayGuard.AdminWeb/src/views/Adapters.tsx`), served under `/admin`.
 
 **Features:**
 - View all providers grouped by type (Payment, Identity, IVR)
@@ -241,6 +241,6 @@ The pattern is designed to extend to any provider category. Candidates:
 
 - `docs/System Specs/Trust Score System - Hardened Architecture.txt` — Identity adapter usage
 - `docs/System Specs/Dispatch Architecture.txt` — IVR adapter usage in dispatch delivery
-- `src/PayGuard.AdminApi/wwwroot/admin/admin.js` — Adapter management UI
+- `src/PayGuard.AdminWeb/src/views/Adapters.tsx` — Adapter management UI
 - `src/PayGuard.Shared/Abstractions/IAdapterSelector.cs` — Interface definition
 - `src/PayGuard.Shared/Abstractions/ConfigDrivenAdapterSelector.cs` — Implementation

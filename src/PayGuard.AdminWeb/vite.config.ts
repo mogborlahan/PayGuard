@@ -3,10 +3,10 @@ import react from '@vitejs/plugin-react';
 
 // PayGuard Admin — React/TS rewrite (A-series).
 //
-// The app is built with base '/admin/' so it can be served by the AdminApi
-// behind the same URL the vanilla SPA uses (see AdminApi Program.cs and the
-// Admin:ReactUi flag). `vite build` emits straight into the AdminApi wwwroot
-// (admin-react/) so the existing publish/copy pipeline picks it up.
+// The app is built with base '/admin/' so it is served by the AdminApi under
+// /admin (see AdminApi Program.cs). `vite build` emits straight into the
+// AdminApi wwwroot (admin-react/) so the existing publish/copy pipeline picks
+// it up.
 //
 // Dev mode proxies the AdminApi (REST + /hubs/admin) and the Web host
 // (/hubs/dispute-chat live chat) so the SPA can be developed standalone.

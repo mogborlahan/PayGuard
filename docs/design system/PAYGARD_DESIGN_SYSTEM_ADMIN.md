@@ -1,7 +1,7 @@
 # PayGuard Admin Portal — Design System
 
 > **Version:** 1.1
-> **Source:** `src/PayGuard.AdminApi/wwwroot/admin/admin.css`, `admin.js`
+> **Source:** `src/PayGuard.AdminWeb/src/styles/admin.css` + the React views under `src/PayGuard.AdminWeb/src/views/`
 > **Last synced:** July 29, 2026
 > **Regenerate from this file if CSS is lost or corrupted.**
 
@@ -111,7 +111,7 @@ Same layout as web app (sidebar 240px + main content), with these differences:
 ### 4.2 Sidebar Differences from Web
 
 - `.sidebar` uses `overflow: hidden` instead of `overflow-y: auto`
-- Logo: `pg` mark + lowercase "payguard" wordmark in Gibed (React admin); vanilla SPA uses "pg · payguard admin" text
+- Logo: `pg` mark + lowercase "payguard" wordmark in Gibed (React admin)
 - Additional `.sidebar-refresh-row` for manual data refresh
 - `.sidebar-nav` preserves scroll position across re-renders via `requestAnimationFrame`
 - Nav items organized in labeled sections: MAIN, USERS, SETTINGS
@@ -422,7 +422,7 @@ are no known wiring gaps left.
 
 When adding a new destructive action: log the entity's stable ID as `EntityId`
 so the deep-link key is predictable, then pass that same key to
-`onOpenAudit(...)` (React) or `auditToastAction(...)` (vanilla SPA). If the
+`onOpenAudit(...)` (React). If the
 audit write is missing or the EntityId shape is wrong, the deep-link silently
 searches to an empty result — treat that as a bug in the action, not in the
 audit view.
@@ -571,26 +571,21 @@ so no Redis access needed):
 
 ---
 
-## 10. JavaScript API Functions (from admin.js)
+## 10. API Helpers (React admin, `src/lib/`)
 
-| Function | Purpose |
-|----------|---------|
-| `apiGet(path)` | GET request to admin API |
-| `apiPost(path, body)` | POST request to admin API |
-| `apiPut(path, body)` | PUT request to admin API |
-| `apiDel(path)` | DELETE request to admin API |
-| `authPost(path, body)` | POST to auth endpoint |
-| `escapeHtml(str)` | HTML entity escaping |
-| `renderPagination()` | Renders Previous/Next pagination |
-| `sidebarIcon(svgContent)` | Wraps SVG in icon span |
-| `prevPage()` / `nextPage()` | Pagination navigation |
-| `doSearch()` | Trigger search from input |
-| `handleLogout()` | Clears token and renders login |
-| `loadTrendChart(days, btn)` | Renders Chart.js trend line |
-| `toggleAdapter(type, name, enable)` | Toggle adapter provider |
-| `setActiveAdapterProvider(type)` | Set active adapter provider |
-| `setAdapterRoutingMode(type)` | Set adapter routing mode |
-| `editAdapterPriority(type, name)` | Edit adapter priority |
+| Helper | Purpose |
+|--------|---------|
+| `api.get<T>(path)` | GET request to the admin API (`/api/v1/admin`) |
+| `api.post<T>(path, body)` | POST request to the admin API |
+| `api.put<T>(path, body)` | PUT request to the admin API |
+| `api.del<T>(path)` | DELETE request to the admin API |
+| `apiFetch<T>(path, init)` | Shared fetch wrapper; dispatches `pg:auth-expired` on 401 |
+| `auth.ts` | Token storage (`pg_admin_token`), login/logout, change-password |
+| `format.ts` | Shared formatting helpers |
+| `icons.tsx` | Shared icon components |
+| `statusTones.ts` | Generated delivery/transaction badge map |
+| `roles.ts` | Role/senior-tier helpers |
+| `views/*.tsx` | One component per admin section; Chart.js is used in `Dashboard.tsx` |
 
 ---
 
@@ -612,7 +607,7 @@ so no Redis access needed):
 14. Rebuild animations (section 7)
 15. Rebuild responsive breakpoints (section 8)
 16. Rebuild utility classes (section 9)
-17. Rebuild JavaScript API helpers and admin functions (section 10)
+17. Rebuild API helpers and admin views (section 10)
 
 ---
 
@@ -631,7 +626,7 @@ so no Redis access needed):
 | Config management   | None                     | Full config CRUD UI       |
 | Toggle switches     | None                     | Custom toggle component   |
 | Environment banner  | None                     | Full-width env indicator  |
-| Logo style          | Icon + text              | Text only "PayGuard Admin"|
+| Logo style          | Icon + text              | `pg` mark + "payguard" wordmark |
 | Role switching      | Buyer/Seller toggle      | None                      |
 | Sidebar sections    | 5 sections               | 3 sections (MAIN, USERS, SETTINGS) |
 | Navigation views    | 7 views                  | 17 admin views            |

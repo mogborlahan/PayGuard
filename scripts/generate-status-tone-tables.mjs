@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
- * Generates the four per-app status→tone tables from config/delivery-status-tones.json.
+ * Generates the per-app status→tone tables from config/delivery-status-tones.json.
  *
- * Why a generator rather than a shared import: the four consumers are three different
- * stacks (vanilla ES-module-ish scripts served as static files, a Vite/TS app, and a
- * React Native app) with no common module system, no common build step, and one of them
- * living in a separate git repository. A single runtime import is not available to all of
- * them, so the table is generated instead and a test proves the generated copies are in
- * sync with the source.
+ * Why a generator rather than a shared import: the consumers are different stacks
+ * (vanilla ES-module-ish scripts served as static files, a Vite/TS app, and a React
+ * Native app) with no common module system, no common build step, and one of them living
+ * in a separate git repository. A single runtime import is not available to all of them,
+ * so the table is generated instead and a test proves the generated copies are in sync
+ * with the source.
  *
  *   node scripts/generate-status-tone-tables.mjs           # write the files
  *   node scripts/generate-status-tone-tables.mjs --check   # fail if any file is stale
@@ -75,31 +75,6 @@ if (typeof module !== 'undefined' && module.exports) {
 }
 `;
 
-// ── adminApi (PayGuard.AdminApi, plain JS object) ─────────────────────────────
-
-const adminApiEntries = stateNames
-  .map(name => `    '${name}': '${states[name].adminApi}',`)
-  .join('\n');
-
-const adminApiTable = `${BANNER('config/delivery-status-tones.json', 'PayGuard.AdminApi — badge colour per status.')}
-const ADMIN_STATUS_TONES = {
-${adminApiEntries}
-};
-
-/**
- * Named adminStatusTone, not adminStatusColor: admin.js already exports a function called
- * adminStatusColor, and two same-named function declarations in two classic scripts would
- * silently overwrite each other on window. admin.js delegates to this one.
- */
-function adminStatusTone(status) {
-    return ADMIN_STATUS_TONES[status] || 'gray';
-}
-
-if (typeof module !== 'undefined' && module.exports) {
-    module.exports = {ADMIN_STATUS_TONES, adminStatusTone};
-}
-`;
-
 // ── adminWeb (Vite + TypeScript record) ───────────────────────────────────────
 
 const adminWebEntries = stateNames
@@ -155,10 +130,6 @@ const TARGETS = [
   {
     path: join(ROOT, 'src', 'PayGuard.Web', 'wwwroot', 'app', 'status-tones.js'),
     content: webTable,
-  },
-  {
-    path: join(ROOT, 'src', 'PayGuard.AdminApi', 'wwwroot', 'admin', 'status-tones.js'),
-    content: adminApiTable,
   },
   {
     path: join(ROOT, 'src', 'PayGuard.AdminWeb', 'src', 'lib', 'statusTones.ts'),

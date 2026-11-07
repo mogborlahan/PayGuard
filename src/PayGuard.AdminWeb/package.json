@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "PayGuard Admin — React/TS rewrite of the vanilla admin SPA (A-series). Served under /admin when Admin:ReactUi is enabled.",
+  "description": "PayGuard Admin — React/TS admin console (A-series). Served under /admin.",
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",

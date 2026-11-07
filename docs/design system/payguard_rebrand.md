@@ -408,9 +408,9 @@ src/
       app.js        — Web app core (icons, helpers, router)
     css/
       site.css      — Shared base styles (deprecated)
-  PayGuard.AdminApi/wwwroot/admin/
-    admin.css       — Admin design tokens + component styles
-    admin.js        — Admin app core logic
+  PayGuard.AdminWeb/src/
+    styles/admin.css — Admin design tokens + component styles
+    views/           — Admin console views (React/TS)
   PayGuard.Mobile/src/
     theme/
       index.ts      — Design tokens (Colors, Spacing, Radius, etc.)
@@ -442,7 +442,7 @@ Each ﬁle contains complete regeneration instructions and a checklist.
 # PayGuard Admin Portal — Design System
 
 > **Version:** 1.1
-> **Source:** `src/PayGuard.AdminApi/wwwroot/admin/admin.css`, `admin.js`
+> **Source:** `src/PayGuard.AdminWeb/src/styles/admin.css` + the React views under `src/PayGuard.AdminWeb/src/views/`
 > **Last synced:** July 29, 2026
 > **Regenerate from this ﬁle if CSS is lost or corrupted.**
 
@@ -1045,26 +1045,21 @@ color: var(--text-muted); }
 
 ---
 
-## 10. JavaScript API Functions (from admin.js)
+## 10. API Helpers (React admin, `src/lib/`)
 
-| Function | Purpose |
-|----------|---------|
-| `apiGet(path)` | GET request to admin API |
-| `apiPost(path, body)` | POST request to admin API | 
-| `apiPut(path, body)` | PUT request to admin API |
-| `apiDel(path)` | DELETE request to admin API |
-| `authPost(path, body)` | POST to auth endpoint |
-| `escapeHtml(str)` | HTML entity escaping |
-| `renderPagination()` | Renders Previous/Next pagination |
-| `sidebarIcon(svgContent)` | Wraps SVG in icon span |
-| `prevPage()` / `nextPage()` | Pagination navigation |
-| `doSearch()` | Trigger search from input |
-| `handleLogout()` | Clears token and renders login |
-| `loadTrendChart(days, btn)` | Renders Chart.js trend line |
-| `toggleAdapter(type, name, enable)` | Toggle adapter provider |
-| `setActiveAdapterProvider(type)` | Set active adapter provider |
-| `setAdapterRoutingMode(type)` | Set adapter routing mode |
-| `editAdapterPriority(type, name)` | Edit adapter priority |
+| Helper | Purpose |
+|--------|---------|
+| `api.get<T>(path)` | GET request to the admin API (`/api/v1/admin`) |
+| `api.post<T>(path, body)` | POST request to the admin API |
+| `api.put<T>(path, body)` | PUT request to the admin API |
+| `api.del<T>(path)` | DELETE request to the admin API |
+| `apiFetch<T>(path, init)` | Shared fetch wrapper; dispatches `pg:auth-expired` on 401 |
+| `auth.ts` | Token storage (`pg_admin_token`), login/logout, change-password |
+| `format.ts` | Shared formatting helpers |
+| `icons.tsx` | Shared icon components |
+| `statusTones.ts` | Generated delivery/transaction badge map |
+| `roles.ts` | Role/senior-tier helpers |
+| `views/*.tsx` | One component per admin section; Chart.js is used in `Dashboard.tsx` |
 
 ---
 
@@ -1086,7 +1081,7 @@ color: var(--text-muted); }
 14. Rebuild animations (section 7)
 15. Rebuild responsive breakpoints (section 8)
 16. Rebuild utility classes (section 9)
-17. Rebuild JavaScript API helpers and admin functions (section 10)
+17. Rebuild API helpers and admin views (section 10)
 
 ---
 

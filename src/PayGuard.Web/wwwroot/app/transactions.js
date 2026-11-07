@@ -967,11 +967,30 @@ async function showDispatchForm(id) {
     const t = await apiGet('/escrow/'+id);
     if (!t) return;
 
+    // DEC-5: mint the split before the form renders, so the seller can write their own six
+    // digits on the slip the handoff photo must show. Reopening within the TTL returns the
+    // same digits; a failed mint means there is nothing to photograph, so do not open an
+    // empty form. The buyer's half is never returned by this endpoint.
+    const dispatchCode = await apiPost('/delivery/'+id+'/open-dispatch-form', {});
+    if (!dispatchCode) {
+        toast('Could not open the dispatch form. Please try again.', 'warning');
+        return;
+    }
+    if (dispatchCode.reissued) toast(dispatchCode.message, 'warning');
+
     clearFieldErrors();
     openModal(580,
         '<h3> Place Handoff Call</h3>'+
         '<div class="alert alert-info" style="margin-bottom:16px">'+
             'Dispatch for: <strong>'+esc(t.reference||shortId(t.id))+'</strong> — '+formatMoney(sellerPayout(t))+'</div>'+
+        '<div class="alert alert-success" style="margin-bottom:16px">'+
+            '<div style="font-size:11px;letter-spacing:1px;color:var(--text-muted);margin-bottom:4px">YOUR 6-DIGIT HANDOFF CODE</div>'+
+            '<div class="cell-mono" style="font-size:24px;letter-spacing:6px">'+esc(dispatchCode.sellerPin)+'</div>'+
+            (dispatchCode.reissued ? '<div style="margin-top:8px;font-size:12px;color:var(--warning)">'+esc(dispatchCode.message)+'</div>' : '')+
+            '<div class="help-text" style="margin-top:8px">Write the 6 digits shown above on a slip and include it in the photo. '+
+                'Give this 6-digit code to your rider only when you hand them the package in person. '+
+                'Never read it out over a phone call beforehand.</div>'+
+        '</div>'+
         '<div class="form-group"><label>Dispatch Type</label>'+
         '<select id="dispType" onchange="toggleDispatchFields()">'+
             '<option value="InformalRider">Informal Rider (okada/keke)</option>'+
@@ -997,7 +1016,7 @@ async function showDispatchForm(id) {
             '<input id="dispTrackingCode" placeholder="Tracking number"></div></div>'+
         '<div class="form-group"><label>Handoff Photo URL</label>'+
         '<input id="dispPhotoUrl" placeholder="https://..."><div class="field-error" id="FE_dispPhotoUrl"></div>'+
-        '<div class="help-text">Photo is required for informal rider/bus-park dispatch. Include a slip with the transaction reference written on it.</div></div>'+
+        '<div class="help-text">Photo is required for informal rider/bus-park dispatch. The slip in the photo must show the 6-digit handoff code above.</div></div>'+
         '<div class="form-group" id="dispAckGroup" style="display:none">'+
             '<div class="alert alert-warning" style="margin-bottom:8px;font-size:12px">&#9888; Informal riders and bus-park drop-offs have <strong>no tracking</strong>. Delivery status is only verifiable through the buyer\'s confirmation, and PayGuard may not be able to trace the item if it goes missing.</div>'+
             '<label class="checkbox-label"><input type="checkbox" id="dispAck" onchange="updateDispatchSubmitState()"> '+
@@ -1388,7 +1407,7 @@ async function showReturnDispatchForm(id) {
         '<input id="retStation" placeholder="e.g., Mile 2 Park"></div>'+
         '<div class="form-group"><label>Handoff Photo URL (required)</label>'+
         '<input id="retPhotoUrl" required placeholder="https://..."><div class="field-error" id="FE_retPhotoUrl"></div>'+
-        '<div class="help-text">Include a slip with the transaction reference written on it in the photo.</div></div>'+
+        '<div class="help-text">Include a slip with the return details in the photo.</div></div>'+
         '<div class="modal-actions">'+
             '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'+
             '<button class="btn btn-warning" onclick="submitReturnDispatch(\''+id+'\')"> Submit Return</button></div>'

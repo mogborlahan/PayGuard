@@ -5,10 +5,10 @@
     "scripts/generate-status-tone-tables.mjs and must not be edited by hand.",
     "",
     "`tone` is the semantic meaning, and is the same for every app. It is NOT a colour: the",
-    "three apps have different palettes and different badge vocabularies, and two of them",
-    "deliberately read some states differently (mobile pairs colour with an icon, admin has",
-    "no role context, web has a full CSS token set). So each app gets its own token per",
-    "state, and `tone` is what makes divergence reviewable instead of accidental.",
+    "apps have different palettes and different badge vocabularies, and mobile deliberately",
+    "reads some states differently (it pairs colour with an icon; web and AdminWeb are",
+    "colour-only). So each app gets its own token per state, and `tone` is what makes",
+    "divergence reviewable instead of accidental.",
     "",
     "Tone vocabulary:",
     "  neutral   nothing meaningful is happening yet",
@@ -32,10 +32,10 @@
   "toneTokens": {
     "$comment": [
       "The rule (DD-T07). A tone is what the state MEANS, and it always resolves to the same",
-      "colour on web, adminApi and adminWeb: green means finished, blue means in motion or",
+      "colour on web and AdminWeb: green means finished, blue means in motion or",
       "money held, yellow means a person has to act, red means blocked, grey means stopped or",
-      "inactive. Before this rule existed the three apps disagreed about six states, and the",
-      "reasoning lived in three switch statements nobody could review together.",
+      "inactive. Before this rule existed the colour-bearing apps disagreed about six states,",
+      "and the reasoning lived in separate switch statements nobody could review together.",
       "",
       "Mobile has its own column below and is NOT held to this rule. It renders colour and an",
       "icon together, so grey-with-an-X reads as 'archived' where grey-alone would read as",
@@ -43,42 +43,34 @@
     ],
     "neutral": {
       "web": "gray",
-      "adminApi": "gray",
       "adminWeb": "badge-gray"
     },
     "waiting": {
       "web": "yellow",
-      "adminApi": "yellow",
       "adminWeb": "badge-yellow"
     },
     "secured": {
       "web": "blue",
-      "adminApi": "blue",
       "adminWeb": "badge-blue"
     },
     "moving": {
       "web": "blue",
-      "adminApi": "blue",
       "adminWeb": "badge-blue"
     },
     "done": {
       "web": "green",
-      "adminApi": "green",
       "adminWeb": "badge-green"
     },
     "problem": {
       "web": "red",
-      "adminApi": "red",
       "adminWeb": "badge-red"
     },
     "cancelled": {
       "web": "gray",
-      "adminApi": "gray",
       "adminWeb": "badge-gray"
     },
     "refunded": {
       "web": "blue",
-      "adminApi": "blue",
       "adminWeb": "badge-blue"
     },
     "mobile": {
@@ -121,7 +113,6 @@
     "Created": {
       "tone": "neutral",
       "web": "blue",
-      "adminApi": "blue",
       "adminWeb": "badge-blue",
       "mobile": {
         "bg": "muted",
@@ -130,15 +121,13 @@
       },
       "exceptions": [
         "web",
-        "adminApi",
         "adminWeb"
       ],
-      "note": "All three colour-only apps already agreed on blue and none of the design docs mention Created, so it was left alone. A created transaction is not yet visible work; grey would read as 'archived', which is a different and wrong claim."
+      "note": "Both colour-only apps already agreed on blue and none of the design docs mention Created, so it was left alone. A created transaction is not yet visible work; grey would read as 'archived', which is a different and wrong claim."
     },
     "Pending": {
       "tone": "waiting",
       "web": "yellow",
-      "adminApi": "yellow",
       "adminWeb": "badge-yellow",
       "mobile": {
         "bg": "warningLight",
@@ -150,7 +139,6 @@
     "Rejected": {
       "tone": "problem",
       "web": "red",
-      "adminApi": "red",
       "adminWeb": "badge-red",
       "mobile": {
         "bg": "dangerLight",
@@ -162,7 +150,6 @@
     "AwaitingFunding": {
       "tone": "waiting",
       "web": "yellow",
-      "adminApi": "yellow",
       "adminWeb": "badge-yellow",
       "mobile": {
         "bg": "warningLight",
@@ -176,7 +163,6 @@
         "buyer": "blue",
         "seller": "green"
       },
-      "adminApi": "blue",
       "adminWeb": "badge-blue",
       "mobile": {
         "bg": "infoLight",
@@ -194,7 +180,6 @@
         "buyer": "blue",
         "seller": "green"
       },
-      "adminApi": "blue",
       "adminWeb": "badge-blue",
       "mobile": {
         "bg": "infoLight",
@@ -209,7 +194,6 @@
     "Delivered": {
       "tone": "waiting",
       "web": "yellow",
-      "adminApi": "yellow",
       "adminWeb": "badge-yellow",
       "mobile": {
         "bg": "warningLight",
@@ -221,7 +205,6 @@
     "Disputed": {
       "tone": "problem",
       "web": "red",
-      "adminApi": "red",
       "adminWeb": "badge-red",
       "mobile": {
         "bg": "dangerLight",
@@ -232,7 +215,6 @@
     "UnderReview": {
       "tone": "waiting",
       "web": "yellow",
-      "adminApi": "yellow",
       "adminWeb": "badge-yellow",
       "mobile": {
         "bg": "warningLight",
@@ -243,7 +225,6 @@
     "Released": {
       "tone": "done",
       "web": "green",
-      "adminApi": "green",
       "adminWeb": "badge-green",
       "mobile": {
         "bg": "successLight",
@@ -254,19 +235,17 @@
     "Refunded": {
       "tone": "refunded",
       "web": "blue",
-      "adminApi": "blue",
       "adminWeb": "badge-blue",
       "mobile": {
         "bg": "muted",
         "text": "textMuted",
         "icon": "Refresh"
       },
-      "note": "Reconciled in DD-T07. A refund is a completed, correct outcome, so red overstated it. Now blue on web/adminApi (as AdminWeb already had) and muted on mobile, where the Refresh icon carries the meaning."
+      "note": "Reconciled in DD-T07. A refund is a completed, correct outcome, so red overstated it. Now blue on web and AdminWeb and muted on mobile, where the Refresh icon carries the meaning."
     },
     "Cancelled": {
       "tone": "cancelled",
       "web": "gray",
-      "adminApi": "gray",
       "adminWeb": "badge-gray",
       "mobile": {
         "bg": "muted",
@@ -278,7 +257,6 @@
     "PayoutInitiated": {
       "tone": "waiting",
       "web": "yellow",
-      "adminApi": "yellow",
       "adminWeb": "badge-yellow",
       "mobile": {
         "bg": "warningLight",
@@ -289,7 +267,6 @@
     "PayoutSettled": {
       "tone": "done",
       "web": "green",
-      "adminApi": "green",
       "adminWeb": "badge-green",
       "mobile": {
         "bg": "successLight",
@@ -300,7 +277,6 @@
     "PayoutFailed": {
       "tone": "problem",
       "web": "red",
-      "adminApi": "red",
       "adminWeb": "badge-red",
       "mobile": {
         "bg": "dangerLight",
@@ -311,7 +287,6 @@
     "Open": {
       "tone": "waiting",
       "web": "yellow",
-      "adminApi": "yellow",
       "adminWeb": "badge-yellow",
       "mobile": {
         "bg": "warningLight",
@@ -322,7 +297,6 @@
     "Resolved": {
       "tone": "done",
       "web": "green",
-      "adminApi": "green",
       "adminWeb": "badge-green",
       "mobile": {
         "bg": "successLight",
@@ -333,7 +307,6 @@
     "Dismissed": {
       "tone": "cancelled",
       "web": "gray",
-      "adminApi": "gray",
       "adminWeb": "badge-gray",
       "mobile": {
         "bg": "muted",
@@ -345,7 +318,6 @@
     "Escalated": {
       "tone": "problem",
       "web": "red",
-      "adminApi": "red",
       "adminWeb": "badge-red",
       "mobile": {
         "bg": "dangerLight",
@@ -356,7 +328,6 @@
     "Finalized": {
       "tone": "done",
       "web": "green",
-      "adminApi": "green",
       "adminWeb": "badge-green",
       "mobile": {
         "bg": "successLight",
@@ -367,7 +338,6 @@
     "AwaitingDispatch": {
       "tone": "waiting",
       "web": "yellow",
-      "adminApi": "yellow",
       "adminWeb": "badge-yellow",
       "mobile": {
         "bg": "warningLight",
@@ -379,7 +349,6 @@
     "DispatchSubmitted": {
       "tone": "moving",
       "web": "blue",
-      "adminApi": "blue",
       "adminWeb": "badge-blue",
       "mobile": {
         "bg": "infoLight",
@@ -391,7 +360,6 @@
     "DeliveryConfirmed": {
       "tone": "done",
       "web": "green",
-      "adminApi": "green",
       "adminWeb": "badge-green",
       "mobile": {
         "bg": "successLight",
@@ -402,7 +370,6 @@
     "DeliveryOverdue": {
       "tone": "problem",
       "web": "red",
-      "adminApi": "red",
       "adminWeb": "badge-red",
       "mobile": {
         "bg": "dangerLight",
@@ -413,7 +380,6 @@
     "DeliveryDisputed": {
       "tone": "problem",
       "web": "red",
-      "adminApi": "red",
       "adminWeb": "badge-red",
       "mobile": {
         "bg": "dangerLight",
@@ -424,7 +390,6 @@
     "DispatchPinIssued": {
       "tone": "waiting",
       "web": "yellow",
-      "adminApi": "yellow",
       "adminWeb": "badge-yellow",
       "mobile": {
         "bg": "warningLight",
@@ -435,7 +400,6 @@
     "DispatchCallInProgress": {
       "tone": "waiting",
       "web": "yellow",
-      "adminApi": "yellow",
       "adminWeb": "badge-yellow",
       "mobile": {
         "bg": "warningLight",
@@ -446,7 +410,6 @@
     "DispatchConfirmed": {
       "tone": "moving",
       "web": "blue",
-      "adminApi": "blue",
       "adminWeb": "badge-blue",
       "mobile": {
         "bg": "infoLight",
@@ -458,7 +421,6 @@
     "DispatchLocked": {
       "tone": "problem",
       "web": "red",
-      "adminApi": "red",
       "adminWeb": "badge-red",
       "mobile": {
         "bg": "dangerLight",
@@ -469,7 +431,6 @@
     "InTransit": {
       "tone": "moving",
       "web": "blue",
-      "adminApi": "blue",
       "adminWeb": "badge-blue",
       "mobile": {
         "bg": "infoLight",
@@ -481,7 +442,6 @@
     "DeliveryCallInProgress": {
       "tone": "waiting",
       "web": "yellow",
-      "adminApi": "yellow",
       "adminWeb": "badge-yellow",
       "mobile": {
         "bg": "warningLight",
@@ -492,7 +452,6 @@
     "DeliveryLocked": {
       "tone": "problem",
       "web": "red",
-      "adminApi": "red",
       "adminWeb": "badge-red",
       "mobile": {
         "bg": "dangerLight",
@@ -503,7 +462,6 @@
     "RiderArrived": {
       "tone": "waiting",
       "web": "yellow",
-      "adminApi": "yellow",
       "adminWeb": "badge-yellow",
       "mobile": {
         "bg": "warningLight",
@@ -515,7 +473,6 @@
     "ReturnRequired": {
       "tone": "waiting",
       "web": "yellow",
-      "adminApi": "yellow",
       "adminWeb": "badge-yellow",
       "mobile": {
         "bg": "warningLight",
@@ -526,7 +483,6 @@
     "ReturnDispatchSubmitted": {
       "tone": "moving",
       "web": "blue",
-      "adminApi": "blue",
       "adminWeb": "badge-blue",
       "mobile": {
         "bg": "infoLight",
@@ -537,7 +493,6 @@
     "ReturnReceiptConfirmed": {
       "tone": "done",
       "web": "green",
-      "adminApi": "green",
       "adminWeb": "badge-green",
       "mobile": {
         "bg": "successLight",
@@ -548,7 +503,6 @@
     "ReturnOverdue": {
       "tone": "problem",
       "web": "red",
-      "adminApi": "red",
       "adminWeb": "badge-red",
       "mobile": {
         "bg": "dangerLight",
@@ -559,7 +513,6 @@
     "ReturnEscalated": {
       "tone": "problem",
       "web": "red",
-      "adminApi": "red",
       "adminWeb": "badge-red",
       "mobile": {
         "bg": "dangerLight",
@@ -570,7 +523,6 @@
     "Dispatched": {
       "tone": "moving",
       "web": "blue",
-      "adminApi": "blue",
       "adminWeb": "badge-blue",
       "mobile": {
         "bg": "infoLight",
@@ -582,7 +534,6 @@
     "Completed": {
       "tone": "done",
       "web": "green",
-      "adminApi": "green",
       "adminWeb": "badge-green",
       "mobile": {
         "bg": "successLight",
@@ -594,7 +545,6 @@
     "Verified": {
       "tone": "done",
       "web": "green",
-      "adminApi": "green",
       "adminWeb": "badge-green",
       "mobile": {
         "bg": "successLight",
@@ -605,7 +555,6 @@
     "Active": {
       "tone": "done",
       "web": "green",
-      "adminApi": "green",
       "adminWeb": "badge-green",
       "mobile": {
         "bg": "successLight",
@@ -616,7 +565,6 @@
     "Used": {
       "tone": "done",
       "web": "green",
-      "adminApi": "green",
       "adminWeb": "badge-green",
       "mobile": {
         "bg": "successLight",
@@ -627,7 +575,6 @@
     "Expired": {
       "tone": "cancelled",
       "web": "gray",
-      "adminApi": "gray",
       "adminWeb": "badge-gray",
       "mobile": {
         "bg": "muted",
@@ -639,7 +586,6 @@
     "Revoked": {
       "tone": "cancelled",
       "web": "gray",
-      "adminApi": "gray",
       "adminWeb": "badge-gray",
       "mobile": {
         "bg": "muted",
@@ -651,7 +597,6 @@
     "NotSubmitted": {
       "tone": "neutral",
       "web": "gray",
-      "adminApi": "gray",
       "adminWeb": "badge-gray",
       "mobile": {
         "bg": "muted",
@@ -662,7 +607,6 @@
     "Incomplete": {
       "tone": "problem",
       "web": "red",
-      "adminApi": "red",
       "adminWeb": "badge-red",
       "mobile": {
         "bg": "dangerLight",

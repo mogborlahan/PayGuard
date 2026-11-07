@@ -14,8 +14,9 @@ SignalR live chat, payment ops + reconciliation — all smoke-tested live behind
 the **G8b ops runbook** (`docs/Dispute/G8B_ROLE_SWAP_RUNBOOK.md`) + `scripts/admin-audit-append-only.sql`,
 the **scheduled audit chain-integrity worker** (`AuditChainIntegrityWorker`), and the
 **CI production credential gate** (validate-production-config.py in the deploy job).
-Round 6 finished the **A12 parity port** (every vanilla SPA view now has a React
-counterpart) and flipped `Admin:ReactUi` **on by default**, and fixed a real audit-trail bug:
+Round 6 finished the **A12 parity port** (every legacy SPA view has a React counterpart) and
+later removed the vanilla SPA and `Admin:ReactUi` flag (2026-11-07); it also fixed a real
+audit-trail bug:
 records were persisted **without chaining onto the tail** (every hash computed as if first),
 so chain verification flagged 3656/3657 records — now fixed in `AdminRepository` (advisory-
 locked tail chaining) with a one-time `RechainAuditLogs` migration + regression test.
@@ -45,7 +46,7 @@ done).
   `BondCalculator` + outbox `BondHold` op; `BondSettlementService` auto-lookup by dispute id;
   `AppealWindowExpiryService` auto-settles after the window lapses; `RulingsController` settles
   escalated rulings landing `Finalized`; manual settle-bond endpoint retained as escape hatch
-- **G2 — Admin SPA toolkit (§18)** ✅ *(except evidence verify → G13)* — assign-admin modal,
+- **G2 — Admin console toolkit (§18)** ✅ *(except evidence verify → G13)* — assign-admin modal,
   per-dispute audit timeline, bond-settlement modal, Payment Operations page, Reconciliation Anomalies page
 - **G3 — Evidence Upload UI in Web App (§16)** ✅ — multipart upload + description, inline errors
 - **G4 — Evidence Upload UI in Mobile App (§17)** ✅ — add-evidence action + refreshed list
@@ -65,7 +66,7 @@ done).
 
 ### Round 4 (SignalR adoption, escalate semantics, UX parity)
 
-- **R6 — Admin SPA live conversation (§8)** ✅ — the mediation workspace joins
+- **R6 — Admin console live conversation (§8)** ✅ — the mediation workspace joins
   `/hubs/dispute-chat` (JWT via `accessTokenFactory`; hub base auto-detects :5001 in local dev or
   `window.PG_WEB_ORIGIN`): live `NewMessage` append w/ dedupe + auto-scroll, `userTyping` line,
   `messageFlagged` notices, `chat:locked` disables the composer + banner; sends go through the hub
@@ -115,11 +116,11 @@ changes needed:
 
 ### A-series — §13 React/TS admin rewrite (stack migration only — no functional gap) 🟢 10-min chunks
 
-The spec's §13 calls for a React/TS admin under `src/features/disputes/`; the shipped admin UI is
-a vanilla JS SPA (`PayGuard.AdminApi/wwwroot/admin`) that is functionally ahead in several places
-(risk flags, rubric, dual-control, live chat, verify hash). The rewrite is a straight port — each
-chunk below is independently shippable behind `/admin` (the vanilla SPA stays the default until
-the React build reaches parity, then a flag flips).
+The spec's §13 calls for a React/TS admin under `src/features/disputes/`; the admin UI is now
+`src/PayGuard.AdminWeb` (React 19 + Vite + TS), built to `PayGuard.AdminApi/wwwroot/admin-react`
+and served under `/admin`. The A1–A12 port below closed the functional gap with the legacy
+vanilla SPA (risk flags, rubric, dual-control, live chat, verify hash), and `wwwroot/admin` plus
+the `Admin:ReactUi` fallback were removed 2026-11-07.
 
 | # | Chunk | Depends on |
 |---|---|---|
@@ -132,19 +133,19 @@ the React build reaches parity, then a flag flips).
 | A7 | Workspace evidence section (open file, verify hash) + conversation thread | A6 |
 | A8 | Ruling flow: rule modal (full/split/fault/severity/rationale/rubric) + dual-control confirm/reject banner | A6 |
 | A9 | Escalate (senior tier) + dismiss + assign + audit trail + settle-bond modals | A6 |
-| A10 | SignalR live chat (port admin.js R6: NewMessage/typing/chat:locked) | A7 |
+| A10 | SignalR live chat (NewMessage/typing/chat:locked) | A7 |
 | A11 | Payment Ops + Reconciliation Anomalies pages | A5 |
-| A12 | Parity pass: permission-gated nav, `SuperAdmin` senior gates, break-glass/error-events/config views, then flip the default | A1–A11 |
+| A12 | Parity pass: permission-gated nav, `SuperAdmin` senior gates, break-glass/error-events/config views, then remove the vanilla SPA | A1–A11 |
 
-**A-series ✅ (2026-09-04, A1–A11 done, A12 partial)** — `src/PayGuard.AdminWeb` is now a
-functional React/TS admin behind the `Admin:ReactUi` flag (default `false`):
+**A-series ✅ (2026-09-04, A1–A11 done; A12 completed and legacy SPA removed 2026-11-07)** —
+`src/PayGuard.AdminWeb` is the functional, only React/TS admin:
 
 - **A1** scaffold (Vite 8 + React 19 + TS strict, `base: '/admin/'`, dev proxies `/api` +
   `/hubs/admin` → `:5002` and `/hubs/dispute-chat` → `:5001`, build emits into
   `PayGuard.AdminApi/wwwroot/admin-react`) ✅
-- **A2** auth shell — login page, shared `pg_admin_token` sessionStorage (same key as the vanilla
-  SPA), route guard, change-password flow ✅
-- **A3** layout — sidebar groups mirroring `renderSidebar()`, env banner
+- **A2** auth shell — login page, shared `pg_admin_token` sessionStorage, route guard,
+  change-password flow ✅
+- **A3** layout — sidebar groups, env banner
   (Production/Staging/Development), sign-out ✅
 - **A4** dashboard — stat cards from `/dashboard` + `/error-events/trends`, degraded-dependencies
   section ✅
@@ -156,11 +157,10 @@ functional React/TS admin behind the `Admin:ReactUi` flag (default `false`):
   confirm/reject banner (senior-only on escalated) ✅
 - **A9** escalate (senior tier) + dismiss + assign + audit trail + settle-bond modals ✅
 - **A10** SignalR live chat — `useDisputeChat` hook (NewMessage/typing/chat:locked, REST
-  fallback, shared hub like admin.js R6) ✅
+  fallback, shared hub) ✅
 - **A11** Payment Ops (health/operations/retry/detail) + Reconciliation Anomalies (resolve) ✅
-- **A12** ✅ **complete — every vanilla SPA section now has a React view and the
-  `Admin:ReactUi` flag defaults ON** (vanilla SPA remains at `/admin/index.html` sources;
-  set `Admin:ReactUi=false` to fall back). This round ported: **Payments** (list +
+- **A12** ✅ **complete — every legacy SPA section has a React view; the vanilla SPA and
+  `Admin:ReactUi` fallback were removed 2026-11-07.** This round ported: **Payments** (list +
   detail), **KYB Threshold**, **Approvals** (maker-checker review), **Escrow Rules**
   (transition overrides), **App Users** (list + full profile modal incl. trust/KYC/session
   actions), **Sessions** (active sessions + revoke), **Teams** (members + roles),
@@ -170,7 +170,7 @@ functional React/TS admin behind the `Admin:ReactUi` flag (default `false`):
   **Adapters** (per-segment provider tables: health, enable/disable, active provider,
   routing mode, priority edit), and **Break-Glass** (request/revoke with expiry) — on top
   of the earlier Transactions/KYC/Audit/Error-Events ports. Browser QA 2026-09-04
-  (headless Chrome against the rebuilt stack, flag default ON): login → all 19 nav views
+  (headless Chrome against the rebuilt stack): login → all 19 nav views
   render real data with no errors → App Users profile modal → Config history modal +
   T1 inline edit → Audit Logs shows **✓ Verified (all records)** → Adapters 20 provider
   rows → Error Events trend cards. Same round: fixed a genuine audit-trail bug where
@@ -208,4 +208,4 @@ new audit records written during QA (login/verify calls) keep the chain valid.
 | 1 | G8b role swap execution (ops) | runbook + scripts (done) | Small |
 | 2 | ~~A12 parity: port payments/KYB/approvals/rules + user views (app users, sessions)~~ ✅ | A5 | done |
 | 3 | ~~A12 parity: port settings views (config governance, break-glass, adapters, lockdown, mock, teams)~~ ✅ | A1 | done |
-| 4 | ~~A12 parity: flip Admin:ReactUi default~~ ✅ | A1–A12 | done — flag defaults ON |
+| 4 | ~~A12 parity: remove the vanilla SPA / Admin:ReactUi fallback~~ ✅ | A1–A12 | done 2026-11-07 |

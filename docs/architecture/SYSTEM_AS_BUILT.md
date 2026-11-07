@@ -16,7 +16,7 @@ PayGuard.Admin.slnx    → Admin API solution
 PayGuard.User.slnx     → User API/backend solution
 
 src/PayGuard.Web/           → User-facing REST API (port 5001)
-src/PayGuard.AdminApi/      → Admin REST API + SPA admin portal (port 5002)
+src/PayGuard.AdminApi/      → Admin REST API + React admin console (port 5002)
 src/PayGuard.Shared/        → Cross-cutting: enums, DTOs, abstractions, result types
 src/PayGuard.Identity/      → Auth, sessions, JWT, roles, trust score engine
 src/PayGuard.Escrow/        → Escrow state machine, delivery, IVR, rider reputation

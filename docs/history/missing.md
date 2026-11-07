@@ -39,7 +39,7 @@
 | Dispute routing | ✅ **Implemented** | `DisputeService.cs` — full lifecycle: Open → UnderReview → Resolved/Dismissed |
 | Expired conditions → refund | ✅ **Implemented** | `EscrowService.CancelTransactionAsync()` + `RefundAsync()` — funds returned to buyer automatically |
 | Audit trail & reporting | ✅ **Implemented** | `AuditLog` table in admin schema, `session_event_log`, `trust_score_event_ledger`, `refresh_token_usage_log` |
-| Multi-party release (royalty splits) | ✅ **Implemented** | `SplitInstruction` entity with `BeneficiaryId`, `Percentage`, `Amount`, `Label`, `Status`. `EscrowService.ReleaseFundsAsync` processes splits before primary payout. `SplitAdminController` for CRUD. Admin UI via `manageSplits()` in admin.js |
+| Multi-party release (royalty splits) | ✅ **Implemented** | `SplitInstruction` entity with `BeneficiaryId`, `Percentage`, `Amount`, `Label`, `Status`. `EscrowService.ReleaseFundsAsync` processes splits before primary payout. `SplitAdminController` for CRUD. Admin UI in the React console (Payments/Transactions views) |
 | Configurable rules engine UI | ✅ **Implemented** | `/admin#rules` page in admin UI shows toggle switches per rule. CRUD endpoints via `RulesAdminController` |
 
 ### Gaps & Deviations
@@ -47,7 +47,7 @@
 | Gap | Severity | Details |
 |---|---|---|
 | No smart contract support | Low (Architectural) | Spec discusses on-chain evaluation; PayGuard uses centralized server-side logic only. Acceptable for current architecture |
-| ~~Settlement velocity KPI not tracked~~ | ✅ DONE | `DashboardService.AverageSettlementVelocityHours` computed + rendered in admin dashboard (admin.js L706–710, "Avg Lifecycle" card) |
+| ~~Settlement velocity KPI not tracked~~ | ✅ DONE | `DashboardService.AverageSettlementVelocityHours` computed + rendered in the React admin dashboard (`Dashboard.tsx`, "Avg Lifecycle" card) |
 | No formal SLA for admin review turnaround | Low | No SLA tracking on dispute/approval resolution times |
 
 ---
@@ -90,7 +90,7 @@
 | ~~IVR recording retention policy not configurable~~ | ✅ DONE | `IvrRecordingCleanupService` — configurable retention (`IvrRecording:RetentionDays`, default 90d) + interval (`CleanupIntervalHours`, default 24h) |
 | Edge case: rider changes mid-route | Low | Not handled — requires seller re-declaration and code reissue |
 | Drop-call auto-retry | Low | Schema supports dropped tracking via `ivr_call_log` but auto-retry after drop needs explicit testing |
-| ~~Cost/ops monitoring dashboard~~ | ✅ DONE | `TelephonyCostLog` + `GET /admin/dashboard` total/monthly telephony cost + per-provider breakdown (`GetTelephonyCosts`) rendered in admin.js (L715) |
+| ~~Cost/ops monitoring dashboard~~ | ✅ DONE | `TelephonyCostLog` + `GET /admin/dashboard` total/monthly telephony cost + per-provider breakdown (`GetTelephonyCosts`) rendered in the React admin dashboard (`Dashboard.tsx`) |
 
 ---
 
@@ -219,7 +219,7 @@
 | External integrations — real vs mocked | ✅ **Exists** | SYSTEM_AS_BUILT.md §6 — 13+ integrations with detailed status (Real/Mock mode/Optional/Not wired) |
 | Adapter provider architecture | ✅ **Exists** | SYSTEM_AS_BUILT.md §7 — `IAdapterSelector<T>` interface, `ConfigDrivenAdapterSelector<T>`, all adapter implementations |
 | Mobile app screens | ✅ **Exists** | React Native screens in `src/PayGuard.Mobile/src/screens/`. Documented in SYSTEM_AS_BUILT.md |
-| Admin app | ✅ **Exists** | Single-page HTML/JS app in `src/PayGuard.AdminApi/wwwroot/admin/` |
+| Admin app | ✅ **Exists** | React/TypeScript console in `src/PayGuard.AdminWeb/`, served under `/admin` (legacy vanilla SPA removed 2026-11-07) |
 | Background jobs | ✅ **Exists** | SYSTEM_AS_BUILT.md §8 — 12+ background jobs with schedule and description |
 | Testing strategy | ✅ **Exists, with current failures documented** | 1,008 backend tests passed and 1 skipped in the latest full run; mobile has 100 Jest tests passing and 2 skipped. Live E2E smoke tests remain deployment-dependent. See `PROJECT_HEALTH_AUDIT.md` and `SYSTEM_AS_BUILT.md` §12 |
 | Security practices | ✅ **Exists** | SYSTEM_AS_BUILT.md §11 — 11 security practices documented |

@@ -4,9 +4,7 @@
 // A5 disputes list · A6–A9 mediation workspace (context/parties/deadlines/risk
 // flags, evidence verify, ruling dual-control, escalate/dismiss/assign/audit/
 // settle-bond) · A10 SignalR live chat · A11 payment ops + reconciliation.
-// A12: full parity — every vanilla SPA section has a React view. The
-// Admin:ReactUi flag now defaults ON; the vanilla SPA remains at
-// /admin/index.html while /admin serves this React shell.
+// A12: full parity — this React shell is the only admin UI served at /admin.
 
 import { useCallback, useEffect, useState } from 'react';
 import Layout, { type ViewId } from './components/Layout';
