@@ -141,7 +141,7 @@ if (!builder.Environment.IsProduction())
 }
 
 var jwtSecret = builder.Configuration["Jwt:Secret"] ?? string.Empty;
-const string placeholderSecret = "replace-with-your-super-secret-key-at-least-32-characters";
+const string placeholderSecret = "d4f9ad776354fbb61fac07d6380e0e63e578b61f4bf8c4b91fa11557843eefc2";
 var invalidJwtSecret = string.IsNullOrEmpty(jwtSecret) || jwtSecret.Length < 32 ||
     string.Equals(jwtSecret, placeholderSecret, StringComparison.OrdinalIgnoreCase);
 if (invalidJwtSecret)
