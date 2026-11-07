@@ -113,7 +113,10 @@ public class AuthController : BaseController
             new SetupCredentialsCommand(request.RegistrationToken, request.Username, request.Password, request.DeviceId));
 
         if (result.IsFailure)
-            return BadRequest(new ErrorResponse(result.Error!, 400));
+            return BadRequest(new ErrorResponse(
+    "What happened: Setup credentials failed\nWhy it happened: There was an error setting up your username, password, or device\nAction: Check your inputs and try again, or contact support",
+    400
+));
 
         return Ok(Map(result.Value!));
     }
@@ -260,8 +263,10 @@ public class AuthController : BaseController
         var token = await _stepUpService.VerifyStepUpOtpAsync(userId, request.Otp);
 
         if (token is null)
-            return BadRequest(new ErrorResponse("Invalid or expired verification code.", 400));
-
+            return BadRequest(new ErrorResponse(
+    "What happened: Verification code invalid or expired\nWhy it happened: The code you entered is no longer valid or has expired\nAction: Request a new verification code and try again",
+    400
+));
         return Ok(new { stepUpToken = token, expiresInMinutes = 5 });
     }
 
@@ -274,12 +279,16 @@ public class AuthController : BaseController
         var userId = GetUserId();
         var jti = User.FindFirst(JwtRegisteredClaimNames.Jti)?.Value;
         if (string.IsNullOrEmpty(jti))
-            return BadRequest(new ErrorResponse("Cannot logout-all: token missing jti claim.", 400));
-
+            return BadRequest(new ErrorResponse(
+    "What happened: Cannot logout all devices\nWhy it happened: Token is missing required claims (jti/exp)\nAction: Refresh your session or log in again to establish a valid session",
+    400
+));
         var expClaim = User.FindFirst("exp")?.Value;
         if (expClaim is null || !long.TryParse(expClaim, out var expUnix))
-            return BadRequest(new ErrorResponse("Cannot logout-all: token missing exp claim.", 400));
-
+            return BadRequest(new ErrorResponse(
+    "What happened: Cannot logout all devices\nWhy it happened: Token is missing required claims (jti/exp)\nAction: Refresh your session or log in again to establish a valid session",
+    400
+));
         var expiresAt = DateTimeOffset.FromUnixTimeSeconds(expUnix).UtcDateTime;
 
         var result = await _authService.LogoutAllAsync(userId, jti, expiresAt);
@@ -299,21 +308,30 @@ public class AuthController : BaseController
         var userId = GetUserId();
         var user = await _userManager.FindByIdAsync(userId.ToString());
 
-        if (user is null)
-            return BadRequest(new ErrorResponse("User not found.", 400));
-
+        if (user is null)return BadRequest(new ErrorResponse(
+    "What happened: User not found\nWhy it happened: The user account could not be located in the system\nAction: Check your email/username or register a new account",
+    400
+));
         if (string.IsNullOrWhiteSpace(request.CurrentPassword))
-            return BadRequest(new ErrorResponse("Current password is required.", 400));
-
+            return BadRequest(new ErrorResponse(
+    "What happened: Current password missing\nWhy it happened: You must provide your current password to change it\nAction: Enter your current password and try again",
+    400
+));
         if (string.IsNullOrWhiteSpace(request.NewPassword) || request.NewPassword.Length < 12)
-            return BadRequest(new ErrorResponse("New password must be at least 12 characters with uppercase, lowercase, digit, and special character.", 400));
+            return BadRequest(new ErrorResponse(
+    "What happened: New password invalid\nWhy it happened: Password must be at least 12 characters with uppercase, lowercase, digit, and special character\nAction: Provide a valid password meeting the requirements",
+    400
+));
 
         var result = await _userManager.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword);
 
         if (!result.Succeeded)
         {
             var errors = string.Join("; ", result.Errors.Select(e => e.Description));
-            return BadRequest(new ErrorResponse(errors, 400));
+            return BadRequest(new ErrorResponse(
+    "What happened: Password change failed\nWhy it happened: One or more password rules were not met or the current password was incorrect\nAction: Check password requirements and ensure your current password is correct, then try again",
+    400
+));
         }
 
         return Ok(new { message = "Password changed successfully." });
@@ -379,12 +397,16 @@ public class AuthController : BaseController
     {
         var userId = GetUserId();
         var jti = User.FindFirst(JwtRegisteredClaimNames.Jti)?.Value;
-        if (string.IsNullOrEmpty(jti))
-            return BadRequest(new ErrorResponse("Cannot revoke session: token missing jti claim.", 400));
-
+        if (string.IsNullOrEmpty(jti))return BadRequest(new ErrorResponse(
+    "What happened: Cannot revoke session\nWhy it happened: Token is missing required claims (jti/exp)\nAction: Refresh your session or use 'logout all' to revoke all sessions",
+    400
+));
         var expClaim = User.FindFirst("exp")?.Value;
         if (expClaim is null || !long.TryParse(expClaim, out var expUnix))
-            return BadRequest(new ErrorResponse("Cannot revoke session: token missing exp claim.", 400));
+            return BadRequest(new ErrorResponse(
+    "What happened: Cannot revoke session\nWhy it happened: Token is missing required claims (jti/exp)\nAction: Refresh your session or use 'logout all' to revoke all sessions",
+    400
+));
         var expiresAt = DateTimeOffset.FromUnixTimeSeconds(expUnix).UtcDateTime;
 
         var result = await _authService.RevokeSessionAsync(userId, id, jti, expiresAt);
@@ -394,7 +416,10 @@ public class AuthController : BaseController
             // (already inactive, current session) → 400.
             if (string.Equals(result.Error, "Session not found", StringComparison.OrdinalIgnoreCase))
                 return NotFound(new ErrorResponse(result.Error!, 404));
-            return BadRequest(new ErrorResponse(result.Error!, 400));
+            return BadRequest(new ErrorResponse(
+    "What happened: Session revocation failed\nWhy it happened: The session could not be revoked, possibly because it is already inactive or an error occurred\nAction: Try again or contact support if the issue persists",
+    400
+));
         }
 
         return Ok(new { message = "Session revoked successfully" });
