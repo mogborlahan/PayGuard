@@ -61,10 +61,20 @@ public class ErrorEventTriageClassifierTests
     [InlineData("Failed executing DbCommand ... 2201X: OFFSET must not be negative", "P2 negative-offset")]
     [InlineData("AddDisputeRulings ... relation \"dispute_rulings\" does not exist", "P5 migration-race")]
     [InlineData("An error occurred while iterating over the results of a query", "P6 ef-iteration")]
+    [InlineData("Failed executing DbCommand ... \"UPDATE BreakGlassAccess SET Status = 1, ExpiredAt = @p0\"", "P12 break-glass-expiry")]
+    [InlineData("42P01: relation \"breakglassaccess\" does not exist", "P12 break-glass-expiry")]
     [InlineData("Failed executing DbCommand ... some other failure", "P11 residual")]
     public void Classify_MapsStructuralSignaturesToGroups(string message, string expected)
     {
         Assert.Equal(expected, ErrorEventTriageClassifier.Classify(Ev(message)));
+    }
+
+    [Fact]
+    public void KnownGroups_EndsWithP12BeforeResidual()
+    {
+        Assert.Equal(12, ErrorEventTriageClassifier.KnownGroups.Count);
+        Assert.Equal("P12 break-glass-expiry", ErrorEventTriageClassifier.KnownGroups[^2]);
+        Assert.Equal("P11 residual", ErrorEventTriageClassifier.KnownGroups[^1]);
     }
 
     [Theory]

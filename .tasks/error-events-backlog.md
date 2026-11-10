@@ -136,7 +136,7 @@ dotnet test tests/PayGuard.Web.Tests/PayGuard.Web.Tests.csproj --filter "FullyQu
 
 **Budget:** dev-lib not installed; estimate 35-55 lines.
 
-### 3. [ ] Give break-glass failures a durable triage group
+### 3. [x] Give break-glass failures a durable triage group
 
 **Modify:** `src/PayGuard.Admin/Application/ErrorEventTriageClassifier.cs`
 

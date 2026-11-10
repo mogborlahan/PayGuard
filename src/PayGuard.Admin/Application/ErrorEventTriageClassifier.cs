@@ -35,13 +35,15 @@ public static partial class ErrorEventTriageClassifier
     private const string P9 = "P9 rabbitmq";
     /// <summary>P10 — expected optimistic-concurrency conflicts.</summary>
     private const string P10 = "P10 concurrency";
+    /// <summary>P12 — break-glass expiry update failures.</summary>
+    private const string P12 = "P12 break-glass-expiry";
     /// <summary>P11 — everything else.</summary>
     private const string P11 = "P11 residual";
 
     /// <summary>Display order matching the triage doc's priority order.</summary>
     public static readonly IReadOnlyList<string> KnownGroups =
     [
-        P1, P2, P3, P4, P5, P6, P7, P8, P9, P10, P11
+        P1, P2, P3, P4, P5, P6, P7, P8, P9, P10, P12, P11
     ];
 
     [GeneratedRegex(@"\b28P01\b")]
@@ -79,6 +81,11 @@ public static partial class ErrorEventTriageClassifier
             return P9;
         if (exceptionType == "DbUpdateConcurrencyException")
             return P10;
+        if (message.Contains("UPDATE BreakGlassAccess", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains(
+                "relation \"breakglassaccess\" does not exist",
+                StringComparison.OrdinalIgnoreCase))
+            return P12;
         return P11;
     }
 

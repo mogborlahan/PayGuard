@@ -1,7 +1,7 @@
 # Error Events Triage — Grouped Unresolved Errors
 
 **Generated:** 2026-09-18 · **Source:** `admin.error_events` (PostgreSQL mirror of the immutable immudb store), unified `payguard` stack
-**Original scope:** every row with `IsResolved = false` — **1,377 events** (20 Critical, 1,357 Error), 2026-09-01 → 2026-09-15. **Final state (2026-09-18): backlog fully cleared — all 11 groups fixed, verified, and bulk-resolved; 0 unresolved events remain.** This document is retained as the historical classification record and per-group fix guidance; new incoming events are classified live by `ErrorEventTriageClassifier` (durable structural predicates) on the dashboard Time-to-Fix widget.
+**Original scope:** every row with `IsResolved = false` — **1,377 events** (20 Critical, 1,357 Error), 2026-09-01 → 2026-09-15. **Final state (2026-09-18): backlog fully cleared — all 11 historical groups fixed, verified, and bulk-resolved; 0 unresolved events remain.** `P12` was added 2026-11-10 for the live break-glass expiry signature. This document is retained as the historical classification record and per-group fix guidance; new incoming events are classified live by `ErrorEventTriageClassifier` (durable structural predicates) on the dashboard Time-to-Fix widget.
 **Purpose:** resolve in the order below. Each group lists its membership predicate (the same WHERE clause doubles as the bulk-resolve statement once the underlying issue is fixed and verified).
 
 > **Resolution semantics:** a row is resolved via `IsResolved = true` + `ResolvedBy` + `ResolvedAt` (see `ErrorEvent` / admin Error Events UI). Resolving does **not** touch the immudb mirror — that copy is immutable by design.
@@ -27,6 +27,9 @@
 | P9 | RabbitMQ consumer reconnects | Error | 12 | 09-14 | **✅ RESOLVED 2026-09-18 (environmental, with P3 window)** |
 | P10 | `DbUpdateConcurrencyException` (expected conflicts) | Error | 2 | 09-04 | **✅ RESOLVED 2026-09-18 (designed 409s; 4xx no longer logged as Error events)** |
 | P11 | Residual incident stragglers + 2 small distinct bugs | Error | 112 | scattered | **✅ CLOSED 2026-09-18 — NUL-byte interceptor (real bug A), drift healed by P5 reconciler (real bug B), stragglers bulk-resolved** |
+| P12 | Break-glass expiry query failures | Error | live | 11-10 → | **🔧 FIXED 2026-11-10 — 30m quiet; 24h closure gate pending** |
+
+> **P12 is a structural signature, not a date-window incident group.** The `UPDATE BreakGlassAccess` and `relation "breakglassaccess" does not exist` predicates stay in the live classifier so any regression is surfaced as its own group instead of disappearing into `P11 residual`.
 
 ---
 
@@ -202,7 +205,19 @@ Composition:
 > **Real bug A — FIXED:** all 6 NUL-byte events (`22021`) traced to `AuthController.Login` → `AuthService.LoginAsync` — the client-supplied login identifier flowed raw into `FindByEmailAsync`/username lookups; one NUL in the string poisoned the whole command. **Fix:** `NullByteSanitizingInterceptor` registered on all 7 module `DbContext`s (`AddInterceptors` in each `UseNpgsql` chain) strips NULs from every string command parameter — no boundary can be forgotten; plus `TextInputSanitizer.CleanIdentifier` at the login boundary so Redis keys/audit strings are clean too. Live-verified: login with embedded `\u0000` now returns a clean 401 (pre-fix: 500 + 22021). 7 new tests (`NullByteSanitizingInterceptorTests`); binary/bytea parameters deliberately untouched (NUL is legal there). Npgsql pinned to 10.0.3 (EF.Npgsql transitive minimum).
 > **Real bug B — healed:** all 37 drift-family rows (`42703 DeliveryFee` / `42P01 admin_accounts` / `AppealDeadline`) resolved with P5's reconciler-fix date; the objects are verified present and the drift source (wedged migrations) was eliminated in P5.
 > **P2/P6 stragglers:** 11 unhandled-exception rows carried inner `2201X` stack traces — resolved with P2's fix date. The remaining ~69 stragglers (bg-worker fallout, hub-method, health-check noise, 09-13/14 save failures) are all downstream of the P3/P4 environmental incidents — resolved with the merge-moment date.
-> **Final state: 0 unresolved events across all 11 groups.**
+> **Final state: 0 unresolved events across all 11 historical groups.**
+
+---
+
+## P12 — Break-glass expiry query failures — 🔧 FIXED (2026-11-10)
+
+**Membership:** `"Message" LIKE '%UPDATE BreakGlassAccess%' OR "Message" LIKE '%relation "breakglassaccess" does not exist%'`
+
+The expiry worker ran the old raw SQL against the EF table name and `ExpiredAt` column, producing repeated `UPDATE BreakGlassAccess` command failures plus one direct `42P01: relation "breakglassaccess" does not exist` event. The fix uses an EF `ExecuteUpdateAsync` against `admin.break_glass_access` with `ResolvedAt`/`UpdatedAt`.
+
+**Status:** deployed locally; 30-minute check showed 0 new break-glass events. The 24-hour quiet window is still the closure gate.
+
+> This is a **structural signature**, not a date-window incident group. It stays in the classifier permanently so a future regression is visible as `P12` instead of being hidden in `P11 residual`.
 
 ---
 
@@ -245,6 +260,8 @@ SELECT CASE
   WHEN "ExceptionType"='FormatException' THEN 'P8 base64'
   WHEN "ExceptionType"='AlreadyClosedException' THEN 'P9 rabbitmq'
   WHEN "ExceptionType"='DbUpdateConcurrencyException' THEN 'P10 concurrency'
+  WHEN "Message" LIKE '%UPDATE BreakGlassAccess%'
+       OR "Message" LIKE '%relation "breakglassaccess" does not exist%' THEN 'P12 break-glass-expiry'
   ELSE 'P11 residual' END grp, COUNT(*)
 FROM admin.error_events WHERE NOT "IsResolved" GROUP BY 1 ORDER BY 2 DESC;
 ```
