@@ -50,6 +50,8 @@ public static class ErrorCategoryMapper
         if (name.Contains("telephon") || name.Contains("asterisk") || name.Contains("voice") || name.Contains("sip")) return ErrorCategory.Telephony;
         if (name.Contains("config")) return ErrorCategory.Configuration;
         if (name.Contains("validation")) return ErrorCategory.Validation;
+        if (name.StartsWith("microsoft.entityframeworkcore", StringComparison.Ordinal))
+            return ErrorCategory.Database;
         if (name.Contains("dbcontext") || name.Contains("repository") || name.Contains("npg")) return ErrorCategory.Database;
         return null;
     }

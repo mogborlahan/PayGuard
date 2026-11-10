@@ -42,6 +42,65 @@ public class ErrorEventSinkUnwrapTests
         return captured!;
     }
 
+    private static void EmitErrorWithContext(
+        ErrorEventSink sink, string sourceContext, string message)
+    {
+        var serilogLogger = new Serilog.LoggerConfiguration()
+            .MinimumLevel.Is(Serilog.Events.LogEventLevel.Error)
+            .WriteTo.Sink(sink)
+            .CreateLogger()
+            .ForContext("SourceContext", sourceContext);
+
+        serilogLogger.Error(message);
+    }
+
+    [Fact]
+    public void EfCommandCategory_MapsToDatabase()
+    {
+        Assert.Equal(
+            ErrorCategory.Database,
+            ErrorCategoryMapper.FromCategoryName("Microsoft.EntityFrameworkCore.Database.Command"));
+    }
+
+    [Fact]
+    public void EfCommandFailureWithoutException_ClassifiesAsDatabase()
+    {
+        var (sink, queue) = CreateSink();
+
+        EmitErrorWithContext(
+            sink,
+            "Microsoft.EntityFrameworkCore.Database.Command",
+            "Failed executing DbCommand (\"1\"ms) [Parameters=[], CommandType='Text'] \"UPDATE BreakGlassAccess SET Status = 1\"");
+
+        var entry = Assert.Single(queue);
+        Assert.Equal(ErrorCategory.Database, entry.Category);
+    }
+
+    [Fact]
+    public void EfCommandMessageWithoutMappedContext_ClassifiesAsDatabase()
+    {
+        var (sink, queue) = CreateSink();
+
+        EmitErrorWithContext(
+            sink,
+            "Some.Unknown.Source",
+            "Failed executing DbCommand (\"1\"ms) [Parameters=[], CommandType='Text'] \"UPDATE BreakGlassAccess SET Status = 1\"");
+
+        var entry = Assert.Single(queue);
+        Assert.Equal(ErrorCategory.Database, entry.Category);
+    }
+
+    [Fact]
+    public void UnmappedMessageWithoutException_RemainsUnknown()
+    {
+        var (sink, queue) = CreateSink();
+
+        EmitErrorWithContext(sink, "Some.Unknown.Source", "Something unknown happened");
+
+        var entry = Assert.Single(queue);
+        Assert.Equal(ErrorCategory.Unknown, entry.Category);
+    }
+
     [Fact]
     public void EfQueryIterationWrapper_InnerPostgresCauseSurfaces()
     {

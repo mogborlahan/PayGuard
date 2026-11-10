@@ -61,6 +61,12 @@ public sealed class ErrorEventSink : ILogEventSink
             ? ErrorCategoryMapper.FromException(exception)
             : ErrorCategoryMapper.FromCategoryName(sourceContext) ?? ErrorCategory.Unknown;
 
+        if (category == ErrorCategory.Unknown
+            && message.StartsWith("Failed executing DbCommand", StringComparison.OrdinalIgnoreCase))
+        {
+            category = ErrorCategory.Database;
+        }
+
         var entry = new ErrorLogEntry(
             _source,
             severity,

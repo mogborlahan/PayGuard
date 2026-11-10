@@ -109,7 +109,7 @@ dotnet test tests/PayGuard.AdminApi.Tests/PayGuard.AdminApi.Tests.csproj --filte
 
 **Budget:** dev-lib not installed; estimate 60-90 lines.
 
-### 2. [ ] Classify EF database command failures correctly
+### 2. [x] Classify EF database command failures correctly
 
 **Modify:** `src/PayGuard.Admin/Infrastructure/Logging/ErrorCategoryMapper.cs`, `src/PayGuard.Admin/Infrastructure/Logging/ErrorEventSink.cs`
 
