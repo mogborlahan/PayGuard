@@ -160,7 +160,7 @@ dotnet test tests/PayGuard.Web.Tests/PayGuard.Web.Tests.csproj --filter FullyQua
 
 **Budget:** dev-lib not installed; estimate 30-50 lines.
 
-### 4. [ ] Add a dry-run-by-default backlog resolver
+### 4. [x] Add a dry-run-by-default backlog resolver
 
 **Create:** `scripts/resolve-error-backlog.ps1`
 
