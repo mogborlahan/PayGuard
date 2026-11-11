@@ -4,6 +4,33 @@
 
 ---
 
+## Session 2026-11-11 - Error-event backlog cleanup, break-glass expiry fix, immutable-store fallback
+
+### Completed this session
+1. **Break-glass expiry fix (`9d01299`).** `ExpireStaleBreakGlassSessionsAsync` now uses EF `ExecuteUpdateAsync` against `admin.break_glass_access`, updating only stale Active sessions and setting `ResolvedAt`/`UpdatedAt`. Real-Postgres regression test added; 30-minute zero-recurrence gate met.
+2. **EF database-error classification (`855f358`).** EF command failures without an inner exception are classified as `Database` instead of `Unknown`, and the sink falls back to the inner exception message.
+3. **P12 break-glass triage group (`385eb7b`).** Added a durable `P12 break-glass-expiry` classifier group for `UPDATE BreakGlassAccess` and the missing `breakglassaccess` relation signature.
+4. **Dry-run backlog resolver (`b5cfe46`).** Added `scripts/resolve-error-backlog.ps1` with per-group counts, samples, throttled retries, and an audited `-Apply` path through `POST /api/v1/admin/error-events/{id}/status`.
+5. **Backlog cleanup and store hardening (`4870231`).** Resolved 5,036 rows through the audited endpoint: break-glass 2,222 (including one stack-trace-only event), outbox missing 1,830, outbox loop 915, Sep-29 outage 50, wrapper 18, mobile 1. Fixed `ImmuDbErrorEventStore.QueryAsync` to return null when the immudb count query fails so callers fall back to PostgreSQL; fixed resolver pagination to stop on a short page; extended the P12 classifier to inspect stack traces; backfilled 18 missing immutable Fixed status rows.
+- **Final state:** PostgreSQL and API both report 31 open, 6,420 fixed, 6,451 total. The 31 are the reviewed `other` remainder: 15 Sep-28 DB connection errors, 12 Nov-7 schema-drift rows, 2 Paystack DVA failures, and 2 regex timeouts. None has a confirmed fix date, so none was resolved.
+- **Immutable audit:** 6,420 distinct fixed event ids match PostgreSQL with 0 missing Fixed status rows.
+- **Verification:** `PayGuard.Web.Tests` 535 passed; `PayGuard.AdminApi.Tests` 286 passed, 11 skipped; API healthy after redeploy with the stack-trace-aware P12 classifier.
+
+### Follow-ups (open)
+1. The 31 reviewed historical `other` rows remain open because no confirmed fix date exists for them; see `docs/operations/ERROR_EVENTS_TRIAGE.md`.
+2. Seven pre-existing 2026-09-03 rows have `ResolvedAt`/`ResolvedBy` but a legacy NULL `FixedAt`; they are counted as fixed and excluded from the time-to-fix average.
+3. immudb's `error_events` row count is 6,439 while PostgreSQL is 6,451; the 12-row total discrepancy is pre-existing, while open and distinct-fixed counts match.
+4. Mobile lint warning reduction and the production-readiness items carried from earlier sessions remain open.
+
+### Commit refs
+- `9d01299` - expire stale break-glass sessions with EF batch update
+- `855f358` - classify EF database command failures as database errors
+- `385eb7b` - add break-glass expiry triage group
+- `b5cfe46` - add dry-run error backlog resolver
+- `4870231` - complete error-events backlog cleanup
+
+---
+
 ## Session 2026-09-18 — Error-triage closure (P2–P11), docs reorganization, doc-sync
 
 ### Completed this session

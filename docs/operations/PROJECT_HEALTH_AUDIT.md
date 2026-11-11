@@ -521,3 +521,19 @@ Remaining open (unchanged, and not closable from a dev machine): the four stagin
 battery items, the full user/admin journey sign-offs, EAS store submission (runbook now in
 `MOBILE_RELEASE_PIPELINE.md`; credentials are account-owner work), and crash-reporting SDK
 selection.
+
+---
+
+## Re-audit addendum - November 11, 2026
+
+> Supersedes the error-event backlog row in the September 18 addendum. Method: live PostgreSQL and immudb queries, admin API probes on the unified local stack, and the full `PayGuard.Web.Tests` suite.
+
+| Area | Prior finding | November 11 state |
+|---|---|---|
+| Error-event backlog | 1,377 -> 0 unresolved across 11 groups (2026-09-18) | 6,420 fixed, 31 open, 6,451 total. The 31 are the reviewed historical `other` remainder: 15 Sep-28 DB connection errors, 12 Nov-7 schema-drift rows, 2 Paystack DVA failures, 2 regex timeouts. No confirmed fix date exists for them |
+| Break-glass expiry | Live P12 signature emitting every 60 seconds | Fixed with EF `ExecuteUpdateAsync`; 30-minute quiet gate passed; all 2,222 P12 rows resolved |
+| Immutable error-event mirror | Status appends could silently miss rows | 6,420 distinct fixed ids match PostgreSQL with 0 missing Fixed status rows; 18 historical rows backfilled through the audited API |
+| Error-event functionality | Time-to-fix widget and P1-P11 classifier | `P12 break-glass-expiry` added; classifier now checks message and stack trace; immudb count failures fall back to PostgreSQL; dry-run resolver supports audited bulk cleanup |
+| Test state | Web.Tests 425 in September | `PayGuard.Web.Tests` 535 passed, 0 failed; AdminApi 286 passed, 11 skipped |
+
+**Known discrepancies:** seven pre-existing 2026-09-03 rows have `ResolvedAt`/`ResolvedBy` but NULL `FixedAt`; immudb's `error_events` total is 6,439 vs PostgreSQL 6,451 (pre-existing 12-row total mismatch), while open and distinct-fixed counts match.
