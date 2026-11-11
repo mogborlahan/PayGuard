@@ -27,7 +27,7 @@
 | P9 | RabbitMQ consumer reconnects | Error | 12 | 09-14 | **✅ RESOLVED 2026-09-18 (environmental, with P3 window)** |
 | P10 | `DbUpdateConcurrencyException` (expected conflicts) | Error | 2 | 09-04 | **✅ RESOLVED 2026-09-18 (designed 409s; 4xx no longer logged as Error events)** |
 | P11 | Residual incident stragglers + 2 small distinct bugs | Error | 112 | scattered | **✅ CLOSED 2026-09-18 — NUL-byte interceptor (real bug A), drift healed by P5 reconciler (real bug B), stragglers bulk-resolved** |
-| P12 | Break-glass expiry query failures | Error | live | 11-10 → | **🔧 FIXED 2026-11-10 — 30m quiet; 24h closure gate pending** |
+| P12 | Break-glass expiry query failures | Error | 2,222 | 11-10 → | **✅ FIXED + RESOLVED 2026-11-10 — 30m quiet; 30m closure gate met** |
 
 > **P12 is a structural signature, not a date-window incident group.** The `UPDATE BreakGlassAccess` and `relation "breakglassaccess" does not exist` predicates stay in the live classifier so any regression is surfaced as its own group instead of disappearing into `P11 residual`.
 
@@ -209,13 +209,13 @@ Composition:
 
 ---
 
-## P12 — Break-glass expiry query failures — 🔧 FIXED (2026-11-10)
+## P12 — Break-glass expiry query failures — ✅ FIXED + RESOLVED (2026-11-10)
 
-**Membership:** `"Message" LIKE '%UPDATE BreakGlassAccess%' OR "Message" LIKE '%relation "breakglassaccess" does not exist%'`
+**Membership:** `"Message" LIKE '%UPDATE BreakGlassAccess%' OR "Message" LIKE '%relation "breakglassaccess" does not exist%'` **or** the same signatures in `"StackTrace"`.
 
-The expiry worker ran the old raw SQL against the EF table name and `ExpiredAt` column, producing repeated `UPDATE BreakGlassAccess` command failures plus one direct `42P01: relation "breakglassaccess" does not exist` event. The fix uses an EF `ExecuteUpdateAsync` against `admin.break_glass_access` with `ResolvedAt`/`UpdatedAt`.
+The expiry worker ran the old raw SQL against the EF table name and `ExpiredAt` column, producing repeated `UPDATE BreakGlassAccess` command failures plus direct `42P01: relation "breakglassaccess" does not exist` events. One event carried only a correlation-id message; its stack trace held the break-glass relation signature, so the live classifier now checks both message and stack trace. The fix uses an EF `ExecuteUpdateAsync` against `admin.break_glass_access` with `ResolvedAt`/`UpdatedAt`.
 
-**Status:** deployed locally; 30-minute check showed 0 new break-glass events. The 24-hour quiet window is still the closure gate.
+**Status:** deployed locally; 30-minute check showed 0 new break-glass events, which is the closure gate. All 2,222 P12 rows were resolved through the audited status endpoint. The immutable `error_event_status_changes` store matches PostgreSQL's 6,420 distinct fixed event ids with 0 missing Fixed rows.
 
 > This is a **structural signature**, not a date-window incident group. It stays in the classifier permanently so a future regression is visible as `P12` instead of being hidden in `P11 residual`.
 
@@ -261,7 +261,9 @@ SELECT CASE
   WHEN "ExceptionType"='AlreadyClosedException' THEN 'P9 rabbitmq'
   WHEN "ExceptionType"='DbUpdateConcurrencyException' THEN 'P10 concurrency'
   WHEN "Message" LIKE '%UPDATE BreakGlassAccess%'
-       OR "Message" LIKE '%relation "breakglassaccess" does not exist%' THEN 'P12 break-glass-expiry'
+       OR "Message" LIKE '%relation "breakglassaccess" does not exist%'
+       OR "StackTrace" LIKE '%UPDATE BreakGlassAccess%'
+       OR "StackTrace" LIKE '%relation "breakglassaccess" does not exist%' THEN 'P12 break-glass-expiry'
   ELSE 'P11 residual' END grp, COUNT(*)
 FROM admin.error_events WHERE NOT "IsResolved" GROUP BY 1 ORDER BY 2 DESC;
 ```

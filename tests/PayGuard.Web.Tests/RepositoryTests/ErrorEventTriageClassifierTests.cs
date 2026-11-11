@@ -13,6 +13,7 @@ public class ErrorEventTriageClassifierTests
     private static ErrorEvent Ev(
         string message,
         string? exceptionType = null,
+        string? stackTrace = null,
         bool resolved = false,
         double fixedAfterHours = 0)
     {
@@ -21,7 +22,8 @@ public class ErrorEventTriageClassifierTests
             ErrorCategory.Unknown,
             ErrorSeverity.Error,
             message,
-            exceptionType: exceptionType);
+            exceptionType: exceptionType,
+            stackTrace: stackTrace);
         if (resolved)
             e.Resolve(Guid.NewGuid(), e.CreatedAt.AddHours(fixedAfterHours));
         return e;
@@ -67,6 +69,16 @@ public class ErrorEventTriageClassifierTests
     public void Classify_MapsStructuralSignaturesToGroups(string message, string expected)
     {
         Assert.Equal(expected, ErrorEventTriageClassifier.Classify(Ev(message)));
+    }
+
+    [Fact]
+    public void Classify_UsesStackTraceForBreakGlassSignature()
+    {
+        var e = Ev(
+            "Unhandled exception occurred (CorrelationId: \"b11b3ff198e84c87a8a7e6e40d23d095\")",
+            stackTrace: "Npgsql.PostgresException (0x80004005): 42P01: relation \"breakglassaccess\" does not exist");
+
+        Assert.Equal("P12 break-glass-expiry", ErrorEventTriageClassifier.Classify(e));
     }
 
     [Fact]

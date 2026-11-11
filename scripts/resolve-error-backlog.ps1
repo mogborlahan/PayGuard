@@ -214,15 +214,11 @@ function Get-GroupFixedAt {
 $events = New-Object System.Collections.Generic.List[object]
 $seen = @{}
 $page = 1
-$totalCount = $null
 
 do {
     $uri = "$base/api/v1/admin/error-events?status=Open&page=$page&pageSize=$PageSize"
     $response = Invoke-ApiRequest -Method "GET" -Uri $uri -Body $null
     $items = @($response.items | Where-Object { $null -ne $_ })
-    if ($null -eq $totalCount -and $null -ne $response.totalCount) {
-        $totalCount = [int]$response.totalCount
-    }
 
     foreach ($item in $items) {
         $id = [string]$item.Id
@@ -232,12 +228,12 @@ do {
         }
     }
 
-    if ($items.Count -eq 0 -or $page -ge $MaxPages) {
+    if ($items.Count -lt $PageSize -or $page -ge $MaxPages) {
         break
     }
     $page++
     Start-Sleep -Milliseconds $ThrottleMilliseconds
-} while ($null -eq $totalCount -or $events.Count -lt $totalCount)
+} while ($true)
 
 $groups = [ordered]@{}
 foreach ($name in $groupNames) {
@@ -268,7 +264,7 @@ Write-Host ""
 Write-Host "PayGuard error backlog resolver"
 Write-Host "Base URL: $base"
 Write-Host "Mode: $mode"
-Write-Host "Open events read: $($events.Count) (API total: $totalCount)"
+Write-Host "Open events read: $($events.Count)"
 Write-Host ""
 
 foreach ($name in $selectedGroups) {

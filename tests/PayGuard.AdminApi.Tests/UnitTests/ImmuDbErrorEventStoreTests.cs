@@ -178,6 +178,25 @@ public class ImmuDbErrorEventStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task QueryAsync_WhenCountFails_ReturnsNullSoCallerFallsBackToPostgres()
+    {
+        QueueSchemaReady();
+        _handler.QueueJson(HttpStatusCode.OK, """
+        {
+          "rows": [
+            {"values":["66666666-6666-6666-6666-666666666666","2026-09-03 10:00:00","Mobile","Payment","Error","Payment gateway timeout",null,null,null,null,504,null]}
+          ]
+        }
+        """);
+        _handler.QueueJson(HttpStatusCode.InternalServerError, """{"error":"correlated count unsupported"}""");
+
+        var store = CreateStore();
+        var result = await store.QueryAsync(0, 50);
+
+        Assert.Null(result);
+    }
+
+    [Fact]
     public async Task GetStatusChangesAsync_ShouldReturnLatestChangePerEvent()
     {
         QueueSchemaReady();

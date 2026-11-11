@@ -57,6 +57,7 @@ public static partial class ErrorEventTriageClassifier
     public static string Classify(Domain.ErrorEvent e)
     {
         var message = e.Message ?? string.Empty;
+        var stackTrace = e.StackTrace ?? string.Empty;
         var exceptionType = e.ExceptionType ?? string.Empty;
 
         if (message.Contains("AUDIT CHAIN", StringComparison.OrdinalIgnoreCase))
@@ -81,13 +82,16 @@ public static partial class ErrorEventTriageClassifier
             return P9;
         if (exceptionType == "DbUpdateConcurrencyException")
             return P10;
-        if (message.Contains("UPDATE BreakGlassAccess", StringComparison.OrdinalIgnoreCase) ||
-            message.Contains(
-                "relation \"breakglassaccess\" does not exist",
-                StringComparison.OrdinalIgnoreCase))
+        if (HasBreakGlassSignature(message) || HasBreakGlassSignature(stackTrace))
             return P12;
         return P11;
     }
+
+    private static bool HasBreakGlassSignature(string text) =>
+        text.Contains("UPDATE BreakGlassAccess", StringComparison.OrdinalIgnoreCase) ||
+        text.Contains(
+            "relation \"breakglassaccess\" does not exist",
+            StringComparison.OrdinalIgnoreCase);
 
     /// <summary>One triage group's time-to-fix aggregate.</summary>
     public sealed record TimeToFixGroup(
