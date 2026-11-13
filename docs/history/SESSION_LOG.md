@@ -30,7 +30,8 @@
 3. Unrelated pre-existing mobile failures remain: stale `SettingsServerUrl.test.tsx` (6 failures) and 11 lint errors.
 
 ### Commit refs
-- Pending.
+- Parent `7bedcc3` - feat(security): hash NIN with HMAC-SHA256
+- Mobile `0e070eb` - fix: keep only NIN last-four in registration draft
 
 ---
 
