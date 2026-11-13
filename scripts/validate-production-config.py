@@ -16,12 +16,16 @@ for key in (
     "Paystack__SecretKey",
     "Prembly__SecretKey",
     "PiiEncryption__Key",
+    "NIN_HMAC_SECRET",
     "IMMUDB_PASSWORD",
 ):
     required(key)
 
 if os.getenv("PiiEncryption__Key", "").strip() and len(os.getenv("PiiEncryption__Key", "").strip()) != 64:
     errors.append("PiiEncryption__Key must be exactly 64 hex characters")
+
+if os.getenv("NIN_HMAC_SECRET", "").strip() and len(os.getenv("NIN_HMAC_SECRET", "").strip()) < 32:
+    errors.append("NIN_HMAC_SECRET must be at least 32 characters")
 
 if os.getenv("EventBus__Mode", "rabbitmq").lower() != "rabbitmq":
     errors.append("EventBus__Mode must be rabbitmq in production")

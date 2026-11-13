@@ -2,8 +2,8 @@
 
 > **IMPLEMENTATION STATUS (2026-09-04):** This is a legal/compliance roadmap, not a
 > software spec — "implementation" is counsel engagement + business process, not
-> code. Code-adjacent readiness is in place (consent tracking, field-level
-> NIN/BVN encryption, configurable retention via `AUDIT_RETENTION_DAYS`). Open
+> code. Code-adjacent readiness is in place (consent tracking, keyed
+> HMAC-SHA256 NIN storage, BVN verification references only, field-level bank-account encryption, configurable retention via `AUDIT_RETENTION_DAYS`). Open
 > actions are external: DPO designation, NDPC/DCMI registration, DPCO-conducted
 > audit, and counsel opinions on the SCUML, NIMC Relying-Party, and NCC questions.
 
@@ -33,7 +33,7 @@ This is very likely your single largest ongoing compliance obligation, and it's 
 - **DCMI obligations, concretely:** register with the NDPC within six months of hitting the threshold; designate a Data Protection Officer with recognized data-protection certification; file an annual Compliance Audit Return (CAR) — due March 31 each year for existing entities, or within 15 months of establishment for new ones — conducted through a licensed Data Protection Compliance Organization (DPCO), not done in-house.
 - **Breach notification:** 72 hours to the NDPC, plus notification to affected data subjects for high-risk breaches.
 - **Penalties:** up to ₦10,000,000 or 2% of annual gross revenue (whichever is higher) for DCMIs; lower tiers for non-major-importance controllers.
-- **Practical priority:** engage a licensed DPCO early — not just for the eventual audit, but because they'll tell you now whether your NIN/BVN/biometric handling design (field-level encryption, retention windows, consent flow) actually satisfies the GAID's specifics, which is exactly the kind of detail worth getting right before launch rather than retrofitting.
+- **Practical priority:** engage a licensed DPCO early — not just for the eventual audit, but because they'll tell you now whether your NIN/BVN/biometric handling design (keyed NIN hashing, BVN verification-reference retention, field-level bank encryption, retention windows, consent flow) actually satisfies the GAID's specifics, which is exactly the kind of detail worth getting right before launch rather than retrofitting.
 
 ## 4. NIMC Act 2026 + NIN Verification Framework — read this section carefully, it's new
 

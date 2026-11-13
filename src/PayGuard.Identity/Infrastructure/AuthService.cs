@@ -34,7 +34,7 @@ public class AuthService
     private readonly RedisSessionCacheService _sessionCache;
     private readonly UserConnectionTracker _connectionTracker;
     private readonly IConfiguration _configuration;
-    private readonly PiiEncryptionService _piiEncryption;
+    private readonly NinHashingService _ninHashing;
 
     public AuthService(
         UserManager<ApplicationUser> userManager,
@@ -52,7 +52,7 @@ public class AuthService
         RedisSessionCacheService sessionCache,
         UserConnectionTracker connectionTracker,
         IConfiguration configuration,
-        PiiEncryptionService piiEncryption,
+        NinHashingService ninHashing,
         ILogger<AuthService> logger)
     {
         _userManager = userManager;
@@ -70,7 +70,7 @@ public class AuthService
         _sessionCache = sessionCache;
         _connectionTracker = connectionTracker;
         _configuration = configuration;
-        _piiEncryption = piiEncryption;
+        _ninHashing = ninHashing;
         _logger = logger;
     }
 
@@ -100,9 +100,26 @@ public class AuthService
             return Result.Failure<RegisterResult>(
                 "You must consent to NIN verification with NIMC to create an account.");
 
-        // Check NIN not already used on a completed account
-        // Use SHA-256 hash for lookup since encrypted NIN uses random IVs
-        var ninHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(command.Nin)));
+        if (!_ninHashing.IsConfigured)
+        {
+            _logger.LogError(
+                "Registration blocked: {ConfigKey} is not configured with a usable key",
+                NinHashingService.ConfigKey);
+            return Result.Failure<RegisterResult>(
+                "Registration is temporarily unavailable. Please try again later.");
+        }
+
+        // Check NIN not already used on a completed account.
+        // Use deterministic HMAC-SHA256 so the raw NIN is never persisted.
+        string ninHash;
+        try
+        {
+            ninHash = _ninHashing.Hash(command.Nin);
+        }
+        catch (ArgumentException)
+        {
+            return Result.Failure<RegisterResult>("NIN must be exactly 11 digits.");
+        }
         var existingNin = await _userManager.Users
             .FirstOrDefaultAsync(u => u.NinHash == ninHash);
         if (existingNin is not null)
@@ -127,7 +144,6 @@ public class AuthService
             FirstName = "User", // placeholder — replaced by NIN-verified name below
             LastName = string.Empty,
             DeviceId = command.DeviceId,
-            NinNumber = _piiEncryption.Encrypt(command.Nin),
             NinHash = ninHash,
             CreatedAt = DateTime.UtcNow,
             AcceptedContractVersion = AcceptanceUsageContract.Version,
@@ -180,7 +196,7 @@ public class AuthService
             else
             {
                 // NIN verification failed — user can re-verify later in KYC if needed,
-                // but registration still proceeds (the NIN is stored for later verification).
+                // but registration still proceeds (only the HMAC is retained).
                 _logger.LogWarning(
                     "NIN auto-verification failed during registration for user {UserId}: {Error}",
                     user.Id, ninResult.ErrorMessage);
@@ -219,8 +235,7 @@ public class AuthService
         var db = _redis.GetDatabase();
         await db.StringSetAsync($"reg_token:{regToken}", user.Id.ToString(), RegistrationTokenExpiry);
 
-        _logger.LogInformation("NIN-only registration created for NIN={Nin}, UserId={UserId}",
-            command.Nin[..3] + "***", user.Id);
+        _logger.LogInformation("NIN-only registration created for UserId={UserId}", user.Id);
 
         return Result.Success(new RegisterResult(
             regToken,

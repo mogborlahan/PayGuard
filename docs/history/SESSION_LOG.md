@@ -4,6 +4,36 @@
 
 ---
 
+## Session 2026-11-12 - NIN HMAC hardening
+
+### Completed this session
+1. **Deterministic NIN hashing.** Added `NinHashingService`: normalizes NINs to exactly 11 ASCII digits (spaces, dashes, and dots accepted as formatting; letters rejected), computes HMAC-SHA256 with `NIN_HMAC_SECRET`, and stores uppercase hex. Registration now looks up and persists only `AspNetUsers.NinHash`; raw NIN is never persisted.
+2. **Identity schema migration.** `HmacNinHashing` drops `ApplicationUser.NinNumber`, changes `NinHash` to `varchar(64)`, clears legacy plain-SHA-256 hashes before creating the filtered unique `IX_AspNetUsers_NinHash`, and is discovered by `dotnet ef migrations list`.
+3. **Unique-index bootstrap.** Web and Admin API startup also creates the filtered unique index, preserving the invariant for databases shaped outside EF migrations.
+4. **Fail-closed secret handling.** Missing or short `NIN_HMAC_SECRET` blocks registration/verification rather than falling back to an unsalted hash. AuthService maps malformed NIN input to `"NIN must be exactly 11 digits."`.
+5. **Client and queue scrub.** Redis `PendingVerification` carries `NinHash`; web sessionStorage and mobile AsyncStorage drafts keep only `ninLast4` and remove legacy raw-NIN keys. API responses do not expose NIN.
+6. **Configuration and docs.** Added `NIN_HMAC_SECRET` to `.env.example`, CI, production validation/readiness scripts, compose, and operator docs. Production operations now warns that the migration clears legacy hashes and that rotating the HMAC key invalidates every stored NIN hash.
+7. **Tests.** Added HMAC normalization/format, HMAC-vs-plain-SHA256, missing/short secret, invalid NIN, and unconfigured-secret registration tests; refactored `AuthServiceTests` with a `CreateAuthService(...)` helper.
+
+### Verification
+- `dotnet build PayGuard.slnx`: 0 warnings, 0 errors.
+- `PayGuard.Identity.Tests`: 270 passed.
+- `PayGuard.Web.Tests`: 535 passed.
+- `PayGuard.Shared.Tests`: 92 passed.
+- EF migration SQL inspected: drops `NinNumber`, alters `NinHash`, clears legacy hashes, creates the filtered unique index.
+- `20261112103625_HmacNinHashing` applied to local Docker Postgres (`payguard`) on 2026-11-13. Post-migration verification: migration history contains the migration, `NinNumber` is absent, `NinHash` is `character varying(64)` with the unique filtered index, and 4 users remain with 0 legacy hashes.
+- Note: stale `payguard-web`/`payguard-admin-api` containers built before this change still bootstrapped `NinNumber` on restart. They were stopped and the column was dropped again; the current source bootstrap no longer creates it. Deployment order should stop old containers before applying this migration.
+
+### Follow-ups (open)
+1. Configure `NIN_HMAC_SECRET` in the local `.env`; NIN registration fails closed until it is at least 32 characters.
+2. Existing accounts with legacy NIN hashes will need NIN re-verification/re-registration because the migration clears those hashes by design.
+3. Unrelated pre-existing mobile failures remain: stale `SettingsServerUrl.test.tsx` (6 failures) and 11 lint errors.
+
+### Commit refs
+- Pending.
+
+---
+
 ## Session 2026-11-11 - Error-event backlog cleanup, break-glass expiry fix, immutable-store fallback
 
 ### Completed this session

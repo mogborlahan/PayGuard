@@ -80,6 +80,17 @@ else
     pass "Jwt__Secret set (${#jwt} chars, >= 32)."
 fi
 
+# ── 4b. NIN HMAC secret: set + >= 32 chars ──────────────────────────────────
+say "4b) NIN HMAC secret"
+nin_hmac=$(env_val "NIN_HMAC_SECRET")
+if [ -z "$nin_hmac" ]; then
+    fail "NIN_HMAC_SECRET is not set - NIN registration and duplicate checks cannot work."
+elif [ "${#nin_hmac}" -lt 32 ]; then
+    fail "NIN_HMAC_SECRET is only ${#nin_hmac} chars - must be >= 32 chars."
+else
+    pass "NIN_HMAC_SECRET set (${#nin_hmac} chars, >= 32)."
+fi
+
 # ── 5. Admin bootstrap password: set, not the known default ─────────────────
 say "5) Admin bootstrap"
 bootstrap=$(env_val "Admin__BootstrapPassword"; env_val "Admin:BootstrapPassword")

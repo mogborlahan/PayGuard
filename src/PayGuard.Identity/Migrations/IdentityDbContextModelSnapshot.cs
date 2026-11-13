@@ -261,10 +261,8 @@ namespace PayGuard.Identity.Migrations
                         .HasColumnType("boolean");
 
                     b.Property<string>("NinHash")
-                        .HasColumnType("text");
-
-                    b.Property<string>("NinNumber")
-                        .HasColumnType("text");
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.Property<string>("NinVerificationRef")
                         .HasColumnType("text");
@@ -322,6 +320,10 @@ namespace PayGuard.Identity.Migrations
                     b.HasIndex("EscrowIdentityId")
                         .IsUnique()
                         .HasFilter("\"EscrowIdentityId\" IS NOT NULL");
+
+                    b.HasIndex("NinHash")
+                        .IsUnique()
+                        .HasFilter("\"NinHash\" IS NOT NULL");
 
                     b.HasIndex("NormalizedEmail")
                         .HasDatabaseName("EmailIndex");

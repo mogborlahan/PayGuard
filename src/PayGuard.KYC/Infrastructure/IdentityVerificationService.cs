@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using PayGuard.Shared.Abstractions;
 using PayGuard.Shared.Extensions;
+using PayGuard.Shared.Infrastructure;
 
 namespace PayGuard.KYC.Infrastructure;
 
@@ -21,6 +22,7 @@ public class IdentityVerificationService
     private readonly IAdapterSelector<IIdentityVendorAdapter> _adapterSelector;
     private readonly ILogger<IdentityVerificationService> _logger;
     private readonly IVerificationQueue _verificationQueue;
+    private readonly NinHashingService _ninHashing;
 
     // Rate limiting: max attempts per user per 24h
     private static readonly TimeSpan RateLimitWindow = TimeSpan.FromHours(24);
@@ -29,11 +31,13 @@ public class IdentityVerificationService
     public IdentityVerificationService(
         IAdapterSelector<IIdentityVendorAdapter> adapterSelector,
         ILogger<IdentityVerificationService> logger,
-        IVerificationQueue verificationQueue)
+        IVerificationQueue verificationQueue,
+        NinHashingService ninHashing)
     {
         _adapterSelector = adapterSelector;
         _logger = logger;
         _verificationQueue = verificationQueue;
+        _ninHashing = ninHashing;
     }
 
     /// <summary>
@@ -78,9 +82,25 @@ public class IdentityVerificationService
             
             if (healthyVendor is null)
             {
-                // Queue the registration for retry when vendor recovers
+                // Queue the registration for retry when vendor recovers. Only the
+                // HMAC is queued; the raw NIN must never enter the Redis cache.
+                string? ninHash = null;
+                if (!string.IsNullOrWhiteSpace(nin))
+                {
+                    if (!_ninHashing.IsConfigured)
+                    {
+                        _logger.LogError(
+                            "NIN verification queue skipped for user {UserId}: {ConfigKey} is not configured",
+                            userId, NinHashingService.ConfigKey);
+                        return Result.Failure<VerifiedIdentityResult>(
+                            "Identity verification service is temporarily unavailable.");
+                    }
+
+                    ninHash = _ninHashing.Hash(nin);
+                }
+
                 await _verificationQueue.EnqueueAsync(new PendingVerification(
-                    userId, bvn, nin, selfieUrl, userFirstName, userLastName, DateTime.UtcNow));
+                    userId, bvn, ninHash, selfieUrl, userFirstName, userLastName, DateTime.UtcNow));
 
                 _logger.LogWarning(
                     "No healthy identity vendor available. Verification queued for user {UserId}. " +
@@ -332,7 +352,7 @@ public record NameCrossMatchResult(
 public record PendingVerification(
     Guid UserId,
     string? Bvn,
-    string? Nin,
+    string? NinHash,
     string? SelfieUrl,
     string UserFirstName,
     string UserLastName,

@@ -2,7 +2,7 @@
 
 > **Consolidated, authoritative system reference** combining all project documentation into a single source of truth.
 >
-> **Last Updated:** August 7, 2026
+> **Last Updated:** November 12, 2026
 > **Status:** Backend build/tests verified locally; mobile and live infrastructure have open validation findings. See [`PROJECT_HEALTH_AUDIT.md`](PROJECT_HEALTH_AUDIT.md).
 >
 > **Sources merged:** `PAYGARD_SPECIFICATIONS.md`, `PAYGARD_COMPLETE_REFERENCE.md`, `SYSTEM_AS_BUILT.md`, `PAYGARD_SETUP_AND_OPS.md`,
@@ -431,7 +431,7 @@ A scoring engine analyzing transaction patterns: amount vs. historical, velocity
 
 | Table | Description | Key Columns |
 |-------|-------------|-------------|
-| `AspNetUsers` | User accounts | `Id`, `Email`, `FirstName`, `LastName`, `KYCStatus`, `TrustScore`, `DeviceId`, `EscrowIdentityId`, `CredentialVersion`, `NinVerified`, `BvnVerified`, `FaceMatched`, `NinNumber`, `BankName`, `BankAccountNumber`, `UserType` |
+| `AspNetUsers` | User accounts | `Id`, `Email`, `FirstName`, `LastName`, `KYCStatus`, `TrustScore`, `DeviceId`, `EscrowIdentityId`, `CredentialVersion`, `NinVerified`, `BvnVerified`, `FaceMatched`, `NinHash` (HMAC-SHA256, unique), `BankName`, `BankAccountNumber` (encrypted), `UserType` |
 | `AspNetRoles` | Role definitions | `Id`, `Name` (SuperAdmin, Admin, SupportAgent, FraudAnalyst, Viewer, Auditor, ConfigApprover, Buyer, Seller) |
 | `user_sessions` | Active sessions | `Id`, `UserId`, `Status`, `DeviceFingerprintHash`, `IdleExpiresAt`, `AbsoluteExpiresAt`, `RefreshTokenFamilyId`, `RefreshTokenVersion`, `CurrentJti` |
 | `session_event_logs` | Append-only session events | `Id`, `SessionId`, `UserId`, `EventType`, `Metadata` (JSON), `CreatedAt` |
@@ -738,6 +738,13 @@ IPv4-mapped peers. `AdminAccess:AllowedNetworks` extends the RFC1918 defaults;
 
 `POST /api/v1/escrow/{id}/cancel` is **not** step-up protected, and the `POST /api/wallet/*`
 endpoints in the previous revision of this list no longer exist.
+
+### Identity Data Protection
+
+- **NIN is never stored.** `AspNetUsers.NinHash` is a deterministic HMAC-SHA256 of the normalized 11-digit NIN, keyed by `NIN_HMAC_SECRET` (≥ 32 chars, stable). A unique filtered index enforces one account per NIN.
+- **BVN is not stored.** Only the verification result/reference is retained. `BankAccountNumber` is field-level encrypted with `PiiEncryptionService`; `BankAccountNumberHash` supports lookup.
+- **Rotation:** `NIN_HMAC_SECRET` is intentionally excluded from routine credential rotation. Changing it invalidates every stored NIN hash. The `HmacNinHashing` migration drops the legacy `NinNumber` column and clears legacy plain-SHA-256 `NinHash` values before creating the unique index.
+- **Logging:** raw NIN/BVN/bank values must never be logged; use masked values or the NIN hash.
 
 ---
 

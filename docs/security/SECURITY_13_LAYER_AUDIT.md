@@ -92,14 +92,14 @@
 
 | Check | Status | Detail |
 |---|---|---|
-| Database encryption | ⚠️ Provider-dependent | Supabase provides disk-level encryption. No application-level column encryption for PII. |
+| Database encryption | ✅ Pass | Supabase provides disk-level encryption; bank account data additionally uses application-layer field-level encryption. NIN is stored only as a deterministic HMAC-SHA256; BVN is retained only as a verification result/reference. |
 | Redis data encryption | ⚠️ Provider-dependent | Upstash provides at-rest encryption. Local dev Redis has no encryption. |
 | KYC documents | ✅ Pass | Stored in Supabase Storage (encrypted at rest by provider). |
 | Password hashing | ✅ Pass | ASP.NET Identity PBKDF2 (v3 format, 600K iterations). |
-| NIN/BVN in DB | ⚠️ Plaintext | NIN numbers stored as plaintext in `AspNetUsers.NinNumber`. |
-| Bank account numbers | ⚠️ Plaintext | Stored as plaintext in `AspNetUsers.BankAccountNumber`. |
+| NIN in DB | ✅ Pass | NIN is never stored; only a deterministic HMAC-SHA256 (`AspNetUsers.NinHash`, unique) is persisted. |
+| Bank account numbers | ✅ Pass | `AspNetUsers.BankAccountNumber` is encrypted with `PiiEncryptionService`; `BankAccountNumberHash` supports lookup. |
 
-**Recommendation:** Encrypt sensitive PII columns (NIN, BVN, bank account) using application-layer encryption with a KMS-managed key. Supabase TDE covers disk-level but not application-level access.
+**Recommendation:** Keep the `PiiEncryption__Key` in the environment or a secrets manager, and do not rotate `NIN_HMAC_SECRET` without a planned NIN re-verification path. Supabase TDE covers disk-level but not application-level access.
 
 ---
 

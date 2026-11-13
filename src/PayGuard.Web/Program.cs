@@ -84,7 +84,11 @@ if (builder.Environment.IsProduction())
 
     var piiKey = builder.Configuration["PiiEncryption:Key"] ?? builder.Configuration["PiiEncryption__Key"];
     if (string.IsNullOrEmpty(piiKey))
-        Log.Warning("PiiEncryption__Key is not set. PII fields (NIN, BVN, bank account) are stored as PLAINTEXT. Set this for production.");
+        Log.Warning("PiiEncryption__Key is not set. PII fields (BVN, bank account) are stored as PLAINTEXT. Set this for production.");
+
+    var ninHmacSecret = builder.Configuration["NIN_HMAC_SECRET"];
+    if (string.IsNullOrEmpty(ninHmacSecret) || ninHmacSecret.Length < 32)
+        Log.Warning("NIN_HMAC_SECRET is not set to at least 32 characters. NIN registration will fail until it is configured.");
 }
 
 builder.Services.Configure<HostOptions>(options =>
@@ -846,7 +850,6 @@ using (var scope = app.Services.CreateScope())
                 ADD COLUMN IF NOT EXISTS ""FaceMatchRef"" text,
                 ADD COLUMN IF NOT EXISTS ""NinVerifiedOptimized"" boolean NOT NULL DEFAULT false,
                 ADD COLUMN IF NOT EXISTS ""BvnVerifiedOptimized"" boolean NOT NULL DEFAULT false,
-                ADD COLUMN IF NOT EXISTS ""NinNumber"" text,
                 ADD COLUMN IF NOT EXISTS ""NinHash"" character varying(64),
                 ADD COLUMN IF NOT EXISTS ""BankName"" text,
                 ADD COLUMN IF NOT EXISTS ""BankAccountNumber"" text,
@@ -854,6 +857,8 @@ using (var scope = app.Services.CreateScope())
                 ADD COLUMN IF NOT EXISTS ""BankAccountName"" text,
                 ADD COLUMN IF NOT EXISTS ""BankVerificationRef"" text,
                 ADD COLUMN IF NOT EXISTS ""MustChangePassword"" boolean NOT NULL DEFAULT false");
+        await adminCtx.Database.ExecuteSqlRawAsync(
+            @"CREATE UNIQUE INDEX IF NOT EXISTS ""IX_AspNetUsers_NinHash"" ON identity.""AspNetUsers"" (""NinHash"") WHERE ""NinHash"" IS NOT NULL");
         Log.Information("AspNetUsers ApplicationUser columns bootstrapped");
 
         await adminCtx.Database.ExecuteSqlRawAsync(@"

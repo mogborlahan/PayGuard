@@ -5,7 +5,7 @@ using Microsoft.Extensions.Configuration;
 namespace PayGuard.Shared.Infrastructure;
 
 /// <summary>
-/// Encrypts and decrypts PII fields (NIN, BVN, bank account numbers) at rest
+/// Encrypts and decrypts PII fields (BVN, bank account numbers) at rest
 /// using AES-256-GCM. The encryption key is read from the environment variable
 /// <c>PiiEncryption__Key</c> (a 32-byte / 64-hex-character key).
 ///

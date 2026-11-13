@@ -48,7 +48,7 @@ Items below cannot be fixed by code alone — complete them before routing real 
 3. **Admin bootstrap:** set `Admin__BootstrapPassword` in the production `.env` — startup refuses to seed the default admin with a generated (console-logged) password in Production.
 4. **Mock endpoints:** do **not** set `Mock__Enabled=true` in production. `/api/mock/*`, `/api/v1/admin/mock/*`, and `/api/delivery/mock-enter-dtmf` return **404** without it. Note: the admin "Mock Mode" UI toggle lives inside a `[MockOnly]` controller, so it is **inert in Production by design**.
 5. **OTP:** do **not** set `Otp__AllowMockValidation=true` in production — the universal `1111` code stays disabled **and is enforced dead in code** (Production environment rejects the flag regardless of config).
-6. **Secrets:** set `Jwt__Secret` (≥ 32 chars), `Paystack__SecretKey`, `AuditExport__SigningKey`, `PaymentLink__SigningKey`, and all connection strings. Rotate any values that ever appeared in version control or logs.
+6. **Secrets:** set `Jwt__Secret` (≥ 32 chars), `NIN_HMAC_SECRET` (≥ 32 chars, stable), `Paystack__SecretKey`, `AuditExport__SigningKey`, `PaymentLink__SigningKey`, and all connection strings. Do not rotate `NIN_HMAC_SECRET` with the routine credential rotation script: changing it invalidates every stored NIN hash. Rotate any values that ever appeared in version control or logs.
 
 ---
 

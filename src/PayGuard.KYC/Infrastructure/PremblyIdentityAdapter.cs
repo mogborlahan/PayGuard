@@ -125,7 +125,7 @@ public class PremblyIdentityAdapter : IIdentityVendorAdapter
         if (!_useMockMode) return null;
         if (TestProfilesByNin.TryGetValue(nin, out var profile))
         {
-            _logger.LogInformation("[MOCK] NIN {Nin} auto-verified as {Name}", nin, $"{profile.FirstName} {profile.LastName}");
+            _logger.LogInformation("[MOCK] NIN {Nin} auto-verified as {Name}", MaskNin(nin), $"{profile.FirstName} {profile.LastName}");
             return new IdentityVerificationResult(
                 IsVerified: true,
                 VerificationReference: $"MOCK-NIN-{Guid.NewGuid():N}"[..20],
@@ -285,7 +285,7 @@ public class PremblyIdentityAdapter : IIdentityVendorAdapter
         if (!_useMockMode) return null;
         if (TestProfilesByNin.TryGetValue(nin, out var profile))
         {
-            _logger.LogInformation("[MOCK] NIN+Face for {Nin} auto-verified as {Name}", nin, $"{profile.FirstName} {profile.LastName}");
+            _logger.LogInformation("[MOCK] NIN+Face for {Nin} auto-verified as {Name}", MaskNin(nin), $"{profile.FirstName} {profile.LastName}");
             return new NinWithFaceResult(
                 IsVerified: true,
                 VerificationReference: $"MOCK-NIN-FACE-{Guid.NewGuid():N}"[..20],
@@ -794,4 +794,7 @@ public class PremblyIdentityAdapter : IIdentityVendorAdapter
     private sealed record PremblyBankAccountData(
         [property: JsonPropertyName("account_number")] string? AccountNumber,
         [property: JsonPropertyName("account_name")] string? AccountName);
+
+    private static string MaskNin(string nin) =>
+        nin.Length >= 3 ? nin[..3] + "****" : "****";
 }

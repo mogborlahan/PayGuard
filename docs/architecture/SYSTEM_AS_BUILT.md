@@ -1,7 +1,7 @@
 # PayGuard — System As-Built
 
 > **Generated:** July 25, 2026  
-> **Last Updated:** September 18, 2026 (see the September 3–18 addendum at the end of §14)
+> **Last Updated:** November 12, 2026 (see the November 12 NIN HMAC addendum at the end of §14)
 > **Scope:** Full PayGuard solution — .NET 10 backend, F# 10 escrow engine, React Native mobile app, HTML/JS admin app
 > **Validation note:** Latest audit results are in [`PROJECT_HEALTH_AUDIT.md`](../operations/PROJECT_HEALTH_AUDIT.md); implementation descriptions below are not a live deployment sign-off.
 > **Built to spec:** `docs/System Specs/` (Escrow Orchestration, Dispatch Architecture, Delivery & Return Flow, Session Management, Trust Score System v2)
@@ -37,7 +37,7 @@ src/FSharp/PayGuard.Fraud/        → F# risk evaluation engine
 
 | Table | Description | Key Columns |
 |-------|-------------|-------------|
-| `AspNetUsers` | User accounts | `Id`, `Email`, `FirstName`, `LastName`, `KYCStatus`, `TrustScore`, `DeviceId`, `EscrowIdentityId`, `CredentialVersion`, `NinVerified`, `BvnVerified`, `FaceMatched`, `NinNumber`, `BankName`, `BankAccountNumber`, `UserType` |
+| `AspNetUsers` | User accounts | `Id`, `Email`, `FirstName`, `LastName`, `KYCStatus`, `TrustScore`, `DeviceId`, `EscrowIdentityId`, `CredentialVersion`, `NinVerified`, `BvnVerified`, `FaceMatched`, `NinHash`, `BankName`, `BankAccountNumber`, `UserType` |
 | `AspNetRoles` | Role definitions | `Id`, `Name` (SuperAdmin, Admin, SupportAgent, FraudAnalyst, Viewer, Auditor, ConfigApprover, Buyer, Seller) |
 | `user_sessions` | Active/inactive sessions | `Id`, `UserId`, `Status`, `CurrentJti`, `RefreshTokenHash`, `RefreshTokenFamilyId`, `ActiveRole` (Buyer/Seller the session was created with), `IdleExpiresAt`, `AbsoluteExpiresAt` |
 | `session_event_logs` | Append-only session audit | `Id`, `SessionId`, `UserId`, `EventType`, `Metadata`, `CreatedAt` |
@@ -589,3 +589,17 @@ the pipeline before, along with `api-path-contract`.
 | **Dry-run backlog resolver** | `scripts/resolve-error-backlog.ps1` reads open events through the admin API, groups by known signatures, prints counts/samples in dry-run mode, throttles writes, retries transient failures, and applies through the audited per-event status endpoint with true `FixedAt` values. Pagination stops on a short page instead of relying on the immudb `totalCount` | `scripts/resolve-error-backlog.ps1` |
 | **immudb count fallback** | `ImmuDbErrorEventStore.QueryAsync` returns null when the correlated `COUNT(*)` query fails (immudb cannot resolve the `event_id` reference) so `ErrorEventsService` falls back to PostgreSQL instead of returning an empty list | `ImmuDbErrorEventStore.cs`, `ImmuDbErrorEventStoreTests.cs` |
 | **Backlog cleanup result** | 5,036 rows resolved through the audited endpoint: break-glass 2,222, outbox missing 1,830, outbox loop 915, Sep-29 outage 50, wrapper 18, mobile 1. Final state is 31 open, 6,420 fixed, 6,451 total; the 31 are the reviewed historical `other` remainder. The immutable status store matches PostgreSQL with 6,420 distinct fixed ids and 0 missing Fixed rows | `docs/operations/ERROR_EVENTS_TRIAGE.md`, `.tasks/error-events-backlog.md` |
+
+### November 12, 2026 - NIN HMAC hardening
+
+> Raw NIN is no longer persisted or cached. Per-session detail lives in `docs/history/SESSION_LOG.md`.
+
+| Change | Details | Files |
+|--------|---------|-------|
+| **Deterministic NIN lookup/storage** | Registration normalizes the NIN to exactly 11 ASCII digits (spaces/dashes/dots accepted as formatting) and stores only an uppercase hex HMAC-SHA256 in `AspNetUsers.NinHash`. Lookup and duplicate checks use the same deterministic hash, backed by a unique filtered index. `NIN_HMAC_SECRET` must be at least 32 characters and stable | `NinHashingService.cs`, `AuthService.cs`, `IdentityDbContext.cs`, `ApplicationUser.cs` |
+| **Legacy NIN schema migration** | `HmacNinHashing` drops `AspNetUsers.NinNumber`, alters `NinHash` to `varchar(64)`, clears legacy plain-SHA-256 hashes (they cannot be re-keyed without the original NIN), then creates `IX_AspNetUsers_NinHash` with a `WHERE "NinHash" IS NOT NULL` filter | `20261112103625_HmacNinHashing.cs`, migration snapshot |
+| **Unique-index bootstrap** | Web and Admin API startup bootstrap the same filtered unique index so databases shaped outside EF migrations converge on the same constraint. Failures are caught by the existing bootstrap try/catch | `PayGuard.Web/Program.cs`, `PayGuard.AdminApi/Program.cs` |
+| **KYC queue and client cache scrub** | `PendingVerification` carries `NinHash` instead of raw NIN. Web registration sessionStorage and the mobile AsyncStorage draft retain only `ninLast4`; legacy saved `nin` keys are removed. API responses do not expose NIN | `IdentityVerificationService.cs`, web `auth.js`, mobile `RegisterScreen.tsx` |
+| **Configuration and docs** | Added `NIN_HMAC_SECRET` to environment examples, CI, production config validation, readiness checks, and compose. Production operators are warned that rotating it invalidates every stored NIN hash | `.env.example`, `.github/workflows/ci.yml`, `scripts/validate-production-config.py`, `scripts/validate-production-readiness.sh`, `docker-compose.prod.yml`, `docs/security/PRODUCTION_OPERATIONS.md` |
+
+**Verification:** `dotnet build PayGuard.slnx` passes with 0 warnings/0 errors. Identity tests 270/270, Web tests 535/535, Shared tests 92/92. The EF-generated SQL was inspected and includes `DROP COLUMN "NinNumber"`, `ALTER COLUMN "NinHash" TYPE varchar(64)`, `UPDATE ... SET "NinHash" = NULL`, and the filtered unique index. `20261112103625_HmacNinHashing` was applied to local Docker Postgres on 2026-11-13; post-migration checks confirm `NinNumber` is gone, `NinHash` is `varchar(64)`, the unique filtered index exists, and the 4 existing users have 0 legacy hashes. Stale pre-change app containers re-created `NinNumber` through their old bootstrap; they were stopped and the column was dropped again, and the current bootstrap no longer adds it.

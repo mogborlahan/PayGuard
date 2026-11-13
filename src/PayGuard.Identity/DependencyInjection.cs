@@ -138,8 +138,11 @@ public static class DependencyInjection
         services.AddScoped<EmailTemplateService>();
         services.AddScoped<AuthService>();
 
-        // PII encryption service — encrypts NIN, BVN, bank account at rest
+        // PII encryption service — encrypts BVN, bank account at rest
         services.AddSingleton<PiiEncryptionService>();
+
+        // Deterministic HMAC-SHA256 NIN hashing (raw NIN is never persisted)
+        services.TryAddSingleton<NinHashingService>();
 
         // Redis read-through session cache — stores session status with TTL,
         // checked on every authenticated request (~1ms) before falling back to DB.

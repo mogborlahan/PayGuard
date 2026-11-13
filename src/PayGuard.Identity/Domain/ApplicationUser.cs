@@ -101,13 +101,8 @@ public class ApplicationUser : IdentityUser<Guid>
     public bool BvnVerifiedOptimized { get; set; }
 
     /// <summary>
-    /// The NIN number entered during registration (stored encrypted at rest via PiiEncryptionService).
-    /// </summary>
-    public string? NinNumber { get; set; }
-
-    /// <summary>
-    /// SHA-256 hash of the plaintext NIN, used for duplicate-check lookups
-    /// (since the encrypted NinNumber uses random IVs and cannot be compared directly).
+    /// Deterministic HMAC-SHA256 hash of the normalized NIN, used for duplicate-check
+    /// lookups. The raw NIN is never persisted.
     /// </summary>
     public string? NinHash { get; set; }
 

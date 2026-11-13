@@ -13,6 +13,7 @@
 #   CONNECTIONSTRINGS__REDIS     — Upstash Redis connection string
 #   CONNECTIONSTRINGS__RABBITMQ  — CloudAMQP connection string
 #   JWT__SECRET                  — JWT signing key (min 32 chars)
+#   NIN_HMAC_SECRET              — NIN duplicate-check HMAC key (min 32 chars, keep stable)
 #   PAYSTACK__SECRETKEY          — Paystack secret key
 #   MINIO__*                     — MinIO/Supabase Storage credentials
 #
