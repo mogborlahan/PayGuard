@@ -108,6 +108,7 @@ builder.Services.AddControllersWithViews(options =>
 {
     options.Conventions.Add(new VersionPrefixConvention());
     options.Filters.Add<InputSanitizationFilter>();
+    options.Filters.Add<ErrorResponseFormatFilter>();
 });
 builder.Services.AddEndpointsApiExplorer();
 // Swagger only in Development/Staging — never expose the API schema in Production
@@ -145,7 +146,7 @@ if (!builder.Environment.IsProduction())
 }
 
 var jwtSecret = builder.Configuration["Jwt:Secret"]!;
-const string placeholderSecret = "d4f9ad776354fbb61fac07d6380e0e63e578b61f4bf8c4b91fa11557843eefc2";
+const string placeholderSecret = "replace-with-your-super-secret-key-at-least-32-characters";
 var invalidJwtSecret = string.IsNullOrEmpty(jwtSecret) || jwtSecret.Length < 32 ||
     string.Equals(jwtSecret, placeholderSecret, StringComparison.OrdinalIgnoreCase);
 if (invalidJwtSecret)
@@ -156,7 +157,7 @@ if (invalidJwtSecret)
         Log.CloseAndFlush();
         Environment.Exit(1);
     }
-    Log.Warning("JWT Secret is missing, too short, or the placeholder value. Authentication will fail until a real secret is configured (e.g. Jwt__Secret in .env).");
+    Log.Warning("JWT Secret is missing, too short, or the placeholder value. Authentication will fail until a real secret is configured (e.g. JWT__SECRET in .env).");
 }
 
 var paystackSecretKey = builder.Configuration["Paystack:SecretKey"];
@@ -531,14 +532,17 @@ using (var scope = app.Services.CreateScope())
                 ""DispatchType"" integer NOT NULL, ""RiderOrBusName"" character varying(200) NOT NULL,
                 ""RiderOrBusPhone"" character varying(30) NOT NULL, ""PickupStationName"" character varying(200),
                 ""PickupStationAddress"" character varying(300), ""FormalCourierName"" character varying(200),
-                ""FormalCourierTrackingCode"" character varying(100), ""DeliveryPin"" character varying(6) NOT NULL,
+                ""FormalCourierTrackingCode"" character varying(100), ""FormalCourierDeliveryType"" character varying(50), ""DeliveryPin"" character varying(6) NOT NULL,
                 ""HandoffPhotoUrl"" character varying(1000), ""HandoffPhotoTakenAt"" timestamp with time zone,
+                ""BeforeOpeningPhotoUrl"" character varying(1000), ""BeforeOpeningPhotoUploadedAt"" timestamp with time zone,
+                ""AfterOpeningPhotoUrl"" character varying(1000), ""AfterOpeningPhotoUploadedAt"" timestamp with time zone,
+                ""InspectionNoticeAgreed"" boolean NOT NULL DEFAULT false, ""InspectionNoticeAgreedAt"" timestamp with time zone,
                 ""DispatchedAt"" timestamp with time zone NOT NULL, ""ConfirmedAt"" timestamp with time zone,
                 ""StillWaitingPings"" text NOT NULL DEFAULT '[]', ""InformalAcknowledged"" boolean NOT NULL DEFAULT false,
                 ""InformalAcknowledgedAt"" timestamp with time zone, ""TransactionAmount"" numeric(18,2) NOT NULL,
                 ""PinAttemptCount"" integer NOT NULL DEFAULT 0, ""FlaggedForReview"" boolean NOT NULL DEFAULT false,
                 ""FlaggedReviewReason"" character varying(500), ""FullCodeHash"" character varying(64),
-                ""SellerPin"" character varying(4), ""BuyerPin"" character varying(4),
+                ""SellerPin"" character varying(6), ""BuyerPin"" character varying(6),
                 ""DispatchAttemptCount"" integer NOT NULL DEFAULT 0, ""DeliveryAttemptCount"" integer NOT NULL DEFAULT 0,
                 ""DispatchCallSid"" character varying(100), ""DeliveryCallSid"" character varying(100),
                 ""DispatchCallRecordingUrl"" character varying(1000), ""DeliveryCallRecordingUrl"" character varying(1000),
@@ -628,7 +632,9 @@ using (var scope = app.Services.CreateScope())
 
         // IVR column upgrades
         await escrowCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE escrow.delivery_records ADD COLUMN IF NOT EXISTS ""FullCodeHash"" character varying(64)");
-        await escrowCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE escrow.delivery_records ADD COLUMN IF NOT EXISTS ""SellerPin"" character varying(4)");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE escrow.delivery_records ADD COLUMN IF NOT EXISTS ""SellerPin"" character varying(6)");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE escrow.delivery_records ALTER COLUMN ""SellerPin"" TYPE character varying(6)");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE escrow.delivery_records ALTER COLUMN ""BuyerPin"" TYPE character varying(6)");
         await escrowCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE escrow.delivery_records ADD COLUMN IF NOT EXISTS ""BuyerPin"" character varying(4)");
         await escrowCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE escrow.delivery_records ADD COLUMN IF NOT EXISTS ""DispatchAttemptCount"" integer NOT NULL DEFAULT 0");
         await escrowCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE escrow.delivery_records ADD COLUMN IF NOT EXISTS ""DeliveryAttemptCount"" integer NOT NULL DEFAULT 0");
@@ -640,6 +646,13 @@ using (var scope = app.Services.CreateScope())
         await escrowCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE escrow.delivery_records ADD COLUMN IF NOT EXISTS ""LockedReason"" character varying(200)");
         await escrowCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE escrow.delivery_records ADD COLUMN IF NOT EXISTS ""ReissuedFromId"" uuid");
         await escrowCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE escrow.delivery_records ADD COLUMN IF NOT EXISTS ""ReissueCount"" integer NOT NULL DEFAULT 0");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE escrow.delivery_records ADD COLUMN IF NOT EXISTS ""FormalCourierDeliveryType"" character varying(50)");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE escrow.delivery_records ADD COLUMN IF NOT EXISTS ""BeforeOpeningPhotoUrl"" character varying(1000)");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE escrow.delivery_records ADD COLUMN IF NOT EXISTS ""BeforeOpeningPhotoUploadedAt"" timestamp with time zone");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE escrow.delivery_records ADD COLUMN IF NOT EXISTS ""AfterOpeningPhotoUrl"" character varying(1000)");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE escrow.delivery_records ADD COLUMN IF NOT EXISTS ""AfterOpeningPhotoUploadedAt"" timestamp with time zone");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE escrow.delivery_records ADD COLUMN IF NOT EXISTS ""InspectionNoticeAgreed"" boolean NOT NULL DEFAULT false");
+        await escrowCtx.Database.ExecuteSqlRawAsync(@"ALTER TABLE escrow.delivery_records ADD COLUMN IF NOT EXISTS ""InspectionNoticeAgreedAt"" timestamp with time zone");
         Log.Information("Delivery/Return/Rider/IVR tables bootstrapped");
     }
     catch (Exception ex) { Log.Warning(ex, "Could not bootstrap delivery/IVR tables (expected in test environment)"); }

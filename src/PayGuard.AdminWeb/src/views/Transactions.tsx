@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../lib/api';
-import { esc, local, money } from '../lib/format';
+import { esc, local, money, moneyValue, shortId } from '../lib/format';
 import type { DeliveryRecord, TransactionDetail, TransactionListItem } from '../lib/types';
 import { STATUS_BADGE } from '../lib/statusTones';
 import { Badge, Modal, Spinner, toast } from '../components/ui';
@@ -29,6 +29,45 @@ const STATUS_OPTIONS = [
 // config/delivery-status-tones.json). It used to be a local 13-key map that knew nothing
 // about the delivery sub-states, so every delivery badge in this view — and there are four
 // on the detail panel alone — fell through to badge-gray.
+
+async function copyId(value: string, role: 'Buyer' | 'Seller') {
+  const label = `${role} ID`;
+  try {
+    await navigator.clipboard.writeText(value);
+    toast(`${label} copied`, 'success');
+  } catch {
+    const input = document.createElement('textarea');
+    input.value = value;
+    input.setAttribute('readonly', '');
+    input.style.position = 'fixed';
+    input.style.opacity = '0';
+    document.body.appendChild(input);
+    input.select();
+    try {
+      document.execCommand('copy');
+      toast(`${label} copied`, 'success');
+    } catch {
+      toast(`Could not copy ${label.toLowerCase()}`, 'error');
+    } finally {
+      document.body.removeChild(input);
+    }
+  }
+}
+
+function CopyableId({ id, role }: { id?: string; role: 'Buyer' | 'Seller' }) {
+  if (!id) return null;
+  return (
+    <button
+      type="button"
+      className="cell-copy"
+      title={`Copy ${role.toLowerCase()} ID ${id}`}
+      aria-label={`Copy ${role.toLowerCase()} ID ${id}`}
+      onClick={() => void copyId(id, role)}
+    >
+      ID: {esc(shortId(id))}{id.length > 8 ? '…' : ''}
+    </button>
+  );
+}
 
 export default function Transactions() {
   const [items, setItems] = useState<TransactionListItem[] | null>(null);
@@ -79,16 +118,22 @@ export default function Transactions() {
         <>
           <div className="table-container">
             <table>
-              <thead><tr><th>Reference</th><th>Buyer</th><th>Seller</th><th>Amount</th><th>Status</th><th>Date</th><th>Actions</th></tr></thead>
+              <thead><tr><th>Reference</th><th>Buyer</th><th>Seller</th><th className="amount-col">₦ Amount</th><th>Status</th><th>Date</th><th>Actions</th></tr></thead>
               <tbody>
                 {items.length === 0 ? (
                   <tr><td colSpan={7} className="text-muted" style={{ textAlign: 'center', padding: 32 }}>No transactions found</td></tr>
                 ) : items.map((t) => (
                   <tr key={t.id}>
                     <td>{esc(t.reference)}</td>
-                    <td>{esc(t.buyerName || '')}</td>
-                    <td>{esc(t.sellerName || '')}</td>
-                    <td>{money(t.amount)}</td>
+                    <td>
+                      <div>{esc(t.buyerName || '')}</div>
+                      <CopyableId id={t.buyerId} role="Buyer" />
+                    </td>
+                    <td>
+                      <div>{esc(t.sellerName || '')}</div>
+                      <CopyableId id={t.sellerId} role="Seller" />
+                    </td>
+                    <td className="amount-col"><span className="cell-mono">{moneyValue(t.amount)}</span></td>
                     <td><Badge className={STATUS_BADGE[t.status] || 'badge-gray'}>{esc(t.status)}</Badge></td>
                     <td>{t.createdAt ? new Date(t.createdAt).toLocaleDateString() : '-'}</td>
                     <td><button className="btn btn-sm btn-outline" onClick={() => setDetailId(t.id)}>View</button></td>

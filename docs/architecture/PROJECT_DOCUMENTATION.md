@@ -2,7 +2,9 @@
 
 > **Status refresh (2026-09-18):** the snapshot below reflects the early-Sprint-1 era (generated 2026-08-28). Since then the project has landed error-event triage closure (1,377 → 0 unresolved), audit-chain hardening with a FixedAt trackability feature, unified Docker stack, delegation hardening (E2E-verified audit rows), a full documentation reorganization into topic folders (see `docs/README.md`), and an NUL-byte EF command interceptor. Current per-session history: `docs/history/SESSION_LOG.md`. Current gap tracking: `docs/operations/PROJECT_REMEDIATION_PLAN.md`.
 >
-> **Latest (2026-11-11):** the November error-event cleanup reduced the backlog to **31 reviewed historical `other` rows** (6,420 fixed, 6,451 total) and fixed the break-glass expiry worker, P12 triage classification, and immudb count fallback. Current group state: `docs/operations/ERROR_EVENTS_TRIAGE.md`; per-session detail: `docs/history/SESSION_LOG.md`.
+> **Latest backend (2026-11-11):** the November error-event cleanup reduced the backlog to **31 reviewed historical `other` rows** (6,420 fixed, 6,451 total) and fixed the break-glass expiry worker, P12 triage classification, and immudb count fallback. Current group state: `docs/operations/ERROR_EVENTS_TRIAGE.md`; per-session detail: `docs/history/SESSION_LOG.md`.
+>
+> **Latest mobile (2026-11-11):** mobile commits `ebde6fd` and `3cbac2b` added animated six-digit OTP verification, a dashboard 7-day activity chart built from the full transaction list, and a flatter button treatment with shadows removed. Mobile typecheck passes and the changed Jest suites pass 12/12; the full suite still has one pre-existing stale `SettingsServerUrl.test.tsx` suite that expects the old embedded Settings connection editor.
 
 Generated: 2026-08-28  
 Repository: `/c/source/repos/PayGuard`  

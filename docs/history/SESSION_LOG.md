@@ -4,6 +4,28 @@
 
 ---
 
+## Session 2026-11-14 - Dispatch, Delivery Verification, Inspection Photos, and Buyer Release Overhaul
+
+### Completed this session
+1. **Grouped dispatch methods & high-value advisory (> ₦500,000).** Grouped Web and Mobile dispatch forms into Informal Courier (`InformalRider` = Dispatch Rider, `BusPark` = Bus Park) and Formal Courier (`FormalCourier`), keeping `"Pickup Station or Park *"` for informal locations and replacing the server-side `>= ₦500,000` hard block with an interactive **Continue** / **Switch** advisory.
+2. **Formal Courier immediate dispatch & delivery type.** Added `FormalCourierDeliveryType` (`Pickup` / `DoorDelivery`) to `DeliveryRecord`, `DTOs`, `DeliveryRequests`, Web, Mobile, and EF migration `20261114144210_AddFormalDeliveryTypeAndInspectionPhotos`. Formal courier dispatches skip split codes and IVR calls, transition directly to `InTransit` / `InProgress`, and complete via **Package Received** (`ConfirmDeliveryByPinAsync`).
+3. **Informal split-code dispatch & Rider Arrived verification.** Removed `/open-dispatch-form` pre-minting and plaintext PINs; informal dispatch triggers an outbound call with `SellerPin` and verifies via `POST /api/v1/delivery/{id}/verify-dispatch-code` -> `InTransit` / `InProgress`. Renamed buyer **Rider is Here** to **Rider Arrived** with a confirmation modal (**Cancel** / **Proceed**) calling `TriggerRiderArrivalCallAsync` (outbound IVR call with `BuyerPin`) and opening **Delivery Code** verification (`CompleteDeliveryOnMatch: true`) -> `Delivered`.
+4. **Inspection countdown, non-dismissible photo notice, & buyer fund release.** Enforced `Math.Max(1, TimelineDays)` day inspection countdown (minimum 24h) from `DeliveredAt`; added `BeforeOpeningPhotoUrl`, `AfterOpeningPhotoUrl`, and `InspectionNoticeAgreed` persistence via `POST /api/v1/delivery/{id}/inspection-photos` with a non-dismissible buyer notice modal (**Upload Before Photos** + **Agree**) and grace-period uploads; enabled early **Release Funds** for both buyers and sellers while `Delivered`.
+5. **Migration & tests.** Applied `20261114144210_AddFormalDeliveryTypeAndInspectionPhotos` to `payguard-postgres`, added `DeliveryFlowOverhaulTests.cs`, and updated `dispatchCodeCard.test.mjs`, `dispatchSplitSlip.test.mjs`, and `transactionsActions.test.mjs`.
+
+### Verification
+- `PayGuard.Escrow.Tests`: **280 passed, 0 failed, 0 skipped**.
+- `PayGuard.Web.Tests`: **535 passed, 0 failed, 0 skipped**.
+- `node --test tests/web/*.test.mjs`: **100 passed, 0 failed**.
+- Mobile `tsc --noEmit`: **0 errors**.
+- EF Core migration `20261114144210_AddFormalDeliveryTypeAndInspectionPhotos` applied and verified in `payguard-postgres` (`__EFMigrationsHistory`).
+
+### Follow-ups (open)
+1. Native mobile camera capture (`expo-camera` or `expo-image-picker`) + `multipart/form-data` delivery photo upload endpoint (`DeliveryController`) and dev-client rebuild to replace the `camera://...` URI placeholder.
+2. Pre-existing mobile follow-ups (`SettingsServerUrl.test.tsx`, lint cleanup) remain unchanged.
+
+---
+
 ## Session 2026-11-12 - NIN HMAC hardening
 
 ### Completed this session
@@ -32,6 +54,32 @@
 ### Commit refs
 - Parent `7bedcc3` - feat(security): hash NIN with HMAC-SHA256
 - Mobile `0e070eb` - fix: keep only NIN last-four in registration draft
+
+---
+
+## Session 2026-11-11 (cont.) - Mobile OTP verification and 7-day activity chart
+
+### Completed this session
+1. **Mobile OTP redesign (`ebde6fd`).** `OtpInput` is now a row of borderless digit tiles over a soft gold/iridescent wash, animated with Reanimated. It supports `idle | error | success` states, an error shake, digit entrance/lift effects, reduced-motion handling, platform-specific one-time-code autofill hints, and a hidden input that keeps SMS/email autofill working. Added `react-native-reanimated`, `react-native-worklets`, the Babel plugin, and Jest mocks.
+2. **Register verification flow (`ebde6fd`).** Email and phone OTP steps now require exactly six digits, auto-focus the input, disable Verify until complete, clear errors while editing, and use the shorter "Verify email"/"Verify phone" copy. The old free-text OTP handling and long validation banner were removed.
+3. **Dashboard 7-day activity chart (`ebde6fd`).** Replaced the static Transaction Trends block with `WeeklyActivityChart`, built from the full transaction list using local calendar-day keys. It shows escrows created per day for the last seven days, highlights today, includes a total, and exposes an accessibility summary. Added a regression test proving it counts all transactions, not only the recent five.
+4. **Mobile button shadow cleanup (`3cbac2b`).** Removed shadows from 11 mobile button styles for a flatter look; OTP tiles and cards keep their elevation. Parent submodule pointer bumped in `6471b8e`.
+5. **Documentation refresh.** Mobile changelog, session log, system-as-built addendum, project documentation status, and health-audit addendum updated for the OTP/chart/shadow work.
+
+### Verification
+- `npm run typecheck -- --pretty false`: passes, 0 errors.
+- Changed mobile suites (`OtpInput`, `RegisterScreen`, `DashboardReleaseAndAnalytics`): **12 passed, 0 failed**.
+- Full mobile Jest: **241 passed, 2 skipped, 6 failed**; all six failures are in the pre-existing stale `SettingsServerUrl.test.tsx`, which still expects `server-editor-input` inside `SettingsScreen` after `04ea124` removed the embedded `ServerAddressEditor`. The suite was not changed by this work.
+
+### Follow-ups (open)
+1. Resolve the stale `SettingsServerUrl.test.tsx`: either restore the Settings connection editor or update/remove the suite to match the current pre-login `ServerSettingsScreen` flow. `SettingsScreen.tsx` also retains an unused `ServerAddressEditor` import.
+2. Bump the parent submodule pointer from `3cbac2b` to `ebde6fd` when committing the documentation update.
+3. The November error-event follow-ups remain unchanged and are recorded in the entry below.
+
+### Commit refs
+- `ebde6fd` - refine mobile OTP flow and weekly activity chart
+- `3cbac2b` - remove shadows from mobile buttons
+- `6471b8e` - parent submodule pointer for the shadow cleanup
 
 ---
 

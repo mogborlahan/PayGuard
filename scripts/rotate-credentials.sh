@@ -6,7 +6,7 @@
 # deployment (§2 item 7 of PAYGUARD_ENVIRONMENT_SEPARATION_ARCHITECTURE).
 #
 # What gets rotated (secrets the application manages itself):
-#   - Jwt__Secret            (≥32 chars) — invalidates all issued tokens,
+#   - JWT__SECRET            (≥32 chars) — invalidates all issued tokens,
 #                            forcing every session to re-authenticate.
 #   - AuditExport__SigningKey — re-keys the verifiable audit export HMAC.
 #   - PaymentLink__SigningKey — re-keys payment-link HMAC signatures.
@@ -107,7 +107,7 @@ NEW_JWT=$(gen_secret 48)
 NEW_AUDIT=$(gen_secret 48)
 NEW_PAYLINK=$(gen_secret 48)
 
-OLD_JWT=$(read_env "Jwt__Secret")
+OLD_JWT=$(read_env "JWT__SECRET")
 OLD_AUDIT=$(read_env "AuditExport__SigningKey")
 OLD_PAYLINK=$(read_env "PaymentLink__SigningKey")
 
@@ -118,7 +118,7 @@ has_paylink=$([[ -n "$OLD_PAYLINK" ]] && echo yes || echo no)
 status_of() { [[ "$1" == "yes" ]] && echo "<set>" || echo "<missing>"; }
 
 echo "$LOG_PREFIX Credential rotation plan:"
-echo "  Jwt__Secret             $(status_of "$has_jwt") → <new ${#NEW_JWT} chars>"
+echo "  JWT__SECRET             $(status_of "$has_jwt") → <new ${#NEW_JWT} chars>"
 echo "  AuditExport__SigningKey $(status_of "$has_audit") → <new ${#NEW_AUDIT} chars>"
 echo "  PaymentLink__SigningKey $(status_of "$has_paylink") → <new ${#NEW_PAYLINK} chars>"
 
@@ -131,7 +131,7 @@ fi
 if [[ "$ASSUME_YES" != "true" ]]; then
   echo ""
   echo "$LOG_PREFIX About to rotate signing secrets in $ENV_FILE."
-  echo "$LOG_PREFIX WARNING: rotating Jwt__Secret invalidates ALL active sessions."
+  echo "$LOG_PREFIX WARNING: rotating JWT__SECRET invalidates ALL active sessions."
   read -r -p "Type 'rotate' to continue: " CONFIRM
   if [[ "$CONFIRM" != "rotate" ]]; then
     echo "$LOG_PREFIX Aborted by user — no changes made."
@@ -146,12 +146,12 @@ chmod 600 "$BACKUP"
 echo "$LOG_PREFIX Backup written: $BACKUP"
 
 # ── Apply rotation ──────────────────────────────────────────────────────
-set_env "Jwt__Secret" "$NEW_JWT"
+set_env "JWT__SECRET" "$NEW_JWT"
 set_env "AuditExport__SigningKey" "$NEW_AUDIT"
 set_env "PaymentLink__SigningKey" "$NEW_PAYLINK"
 
 # ── Ledger entry ────────────────────────────────────────────────────────
-log_rotation "ROTATED Jwt__Secret, AuditExport__SigningKey, PaymentLink__SigningKey
+log_rotation "ROTATED JWT__SECRET, AuditExport__SigningKey, PaymentLink__SigningKey
   backup=$BACKUP jwt_before=$has_jwt audit_before=$has_audit paylink_before=$has_paylink"
 
 echo "$LOG_PREFIX DONE — signing secrets rotated in $ENV_FILE."

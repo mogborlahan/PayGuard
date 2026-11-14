@@ -189,8 +189,11 @@ public class EscrowDbContext : DbContext
             entity.Property(e => e.PickupStationAddress).HasMaxLength(300);
             entity.Property(e => e.FormalCourierName).HasMaxLength(200);
             entity.Property(e => e.FormalCourierTrackingCode).HasMaxLength(100);
+            entity.Property(e => e.FormalCourierDeliveryType).HasMaxLength(50);
             entity.Property(e => e.DeliveryPin).HasMaxLength(6).IsRequired();
             entity.Property(e => e.HandoffPhotoUrl).HasMaxLength(1000);
+            entity.Property(e => e.BeforeOpeningPhotoUrl).HasMaxLength(1000);
+            entity.Property(e => e.AfterOpeningPhotoUrl).HasMaxLength(1000);
             entity.Property(e => e.StillWaitingPings).HasColumnType("text");
             entity.Property(e => e.Status).HasConversion<int>().IsRequired();
             entity.Property(e => e.DispatchType).HasConversion<int>().IsRequired();

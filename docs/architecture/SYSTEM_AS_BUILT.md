@@ -590,6 +590,19 @@ the pipeline before, along with `api-path-contract`.
 | **immudb count fallback** | `ImmuDbErrorEventStore.QueryAsync` returns null when the correlated `COUNT(*)` query fails (immudb cannot resolve the `event_id` reference) so `ErrorEventsService` falls back to PostgreSQL instead of returning an empty list | `ImmuDbErrorEventStore.cs`, `ImmuDbErrorEventStoreTests.cs` |
 | **Backlog cleanup result** | 5,036 rows resolved through the audited endpoint: break-glass 2,222, outbox missing 1,830, outbox loop 915, Sep-29 outage 50, wrapper 18, mobile 1. Final state is 31 open, 6,420 fixed, 6,451 total; the 31 are the reviewed historical `other` remainder. The immutable status store matches PostgreSQL with 6,420 distinct fixed ids and 0 missing Fixed rows | `docs/operations/ERROR_EVENTS_TRIAGE.md`, `.tasks/error-events-backlog.md` |
 
+### November 11, 2026 - Mobile OTP verification and 7-day activity chart
+
+> Mobile submodule commits `ebde6fd` (OTP/dashboard) and `3cbac2b` (button shadows); parent pointer `6471b8e` covers the shadow cleanup. Per-session detail lives in `docs/history/SESSION_LOG.md`.
+
+| Change | Details | Files |
+|--------|---------|-------|
+| **Animated OTP entry** | Register verification now uses borderless digit tiles over a soft gold/iridescent wash. Reanimated drives digit entrance, active lift, completion/success styling, and an error shake with reduced-motion handling. A hidden input preserves OS SMS/email autofill, with platform-specific hints | `OtpInput.tsx`, `babel.config.js`, `jest.setup.js`, `package.json` |
+| **Six-digit register verification** | Email and phone OTP steps require exactly six digits, auto-focus the input, disable Verify until complete, clear stale errors while editing, and use shorter "Verify email"/"Verify phone" copy | `RegisterScreen.tsx` |
+| **Dashboard 7-day activity** | Replaced the static Transaction Trends block with `WeeklyActivityChart`. The chart derives local calendar-day keys from the full transaction list, counts escrows created per day for the last seven days, highlights today, shows a total, and exposes an accessibility summary. A regression test proves it counts all transactions, not only the recent five | `DashboardScreen.tsx`, `WeeklyActivityChart.tsx`, `DashboardReleaseAndAnalytics.test.tsx` |
+| **Button shadow cleanup** | Removed shadows from 11 mobile button styles for a flatter look; OTP tiles and cards retain their elevation | mobile button styles across auth/dashboard/transaction screens |
+
+**Verification:** `npm run typecheck -- --pretty false` passes with 0 errors. The changed suites (`OtpInput`, `RegisterScreen`, `DashboardReleaseAndAnalytics`) pass 12/12. The full mobile Jest run reports 241 passed, 2 skipped, and 6 failed; all six failures are in the pre-existing stale `SettingsServerUrl.test.tsx`, which still expects a `server-editor-input` inside `SettingsScreen` after `04ea124` removed the embedded `ServerAddressEditor`.
+
 ### November 12, 2026 - NIN HMAC hardening
 
 > Raw NIN is no longer persisted or cached. Per-session detail lives in `docs/history/SESSION_LOG.md`.

@@ -71,13 +71,13 @@ esac
 
 # ── 4. JWT secret: set + >= 32 chars ────────────────────────────────────────
 say "4) JWT secret"
-jwt=$(env_val "Jwt__Secret"; env_val "Jwt:Secret")
+jwt=$(env_val "JWT__SECRET")
 if [ -z "$jwt" ]; then
-    fail "Jwt__Secret is not set — JWT validation cannot work."
+    fail "JWT__SECRET is not set — JWT validation cannot work."
 elif [ "${#jwt}" -lt 32 ]; then
-    fail "Jwt__Secret is only ${#jwt} chars — must be >= 32 chars. Rotate with scripts/rotate-credentials.sh --yes."
+    fail "JWT__SECRET is only ${#jwt} chars — must be >= 32 chars. Rotate with scripts/rotate-credentials.sh --yes."
 else
-    pass "Jwt__Secret set (${#jwt} chars, >= 32)."
+    pass "JWT__SECRET set (${#jwt} chars, >= 32)."
 fi
 
 # ── 4b. NIN HMAC secret: set + >= 32 chars ──────────────────────────────────

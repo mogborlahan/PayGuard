@@ -6,6 +6,7 @@ using PayGuard.Admin.Application;
 using PayGuard.Admin.Domain;
 using PayGuard.Admin.Infrastructure;
 using PayGuard.AdminApi.Authorization;
+using PayGuard.Shared.DTOs;
 
 namespace PayGuard.AdminApi.Controllers;
 

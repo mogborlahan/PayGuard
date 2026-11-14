@@ -115,6 +115,7 @@ builder.Services.AddControllers(options =>
 {
     options.Conventions.Add(new VersionPrefixConvention());
     options.Filters.Add<MustChangePasswordFilter>();
+    options.Filters.Add<ErrorResponseFormatFilter>();
 });
 // Raw HttpClient for the admin evidence-integrity verify endpoint (re-download + re-hash).
 builder.Services.AddHttpClient();
@@ -145,7 +146,7 @@ if (!builder.Environment.IsProduction())
 }
 
 var jwtSecret = builder.Configuration["Jwt:Secret"] ?? string.Empty;
-const string placeholderSecret = "d4f9ad776354fbb61fac07d6380e0e63e578b61f4bf8c4b91fa11557843eefc2";
+const string placeholderSecret = "replace-with-your-super-secret-key-at-least-32-characters";
 var invalidJwtSecret = string.IsNullOrEmpty(jwtSecret) || jwtSecret.Length < 32 ||
     string.Equals(jwtSecret, placeholderSecret, StringComparison.OrdinalIgnoreCase);
 if (invalidJwtSecret)
@@ -156,7 +157,7 @@ if (invalidJwtSecret)
         Log.CloseAndFlush();
         Environment.Exit(1);
     }
-    Log.Warning("JWT Secret is missing, too short, or the placeholder value. Authentication will fail until a real secret is configured (e.g. Jwt__Secret in .env).");
+    Log.Warning("JWT Secret is missing, too short, or the placeholder value. Authentication will fail until a real secret is configured (e.g. JWT__SECRET in .env).");
 }
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)

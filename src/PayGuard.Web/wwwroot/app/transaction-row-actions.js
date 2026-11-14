@@ -67,7 +67,7 @@
                 '<button class="btn btn-sm btn-success" onclick="confirmDeliveryByPin(\'' + t.id + '\')">Package Received</button>' : '') +
                 (t.status === 'InProgress' && sameUser(t.sellerId, userId) ?
                 '<button class="btn btn-sm btn-primary" title="Initiate the handoff call to the rider — the call announces your 6-digit dispatch code" onclick="triggerDispatchCall(\'' + t.id + '\')">Initiate Handoff Call</button>' : '') +
-                (t.status === 'Delivered' && sameUser(t.sellerId, userId) ?
+                (t.status === 'Delivered' && (sameUser(t.sellerId, userId) || sameUser(t.buyerId, userId)) ?
                 '<button class="btn btn-sm btn-info" onclick="releaseFunds(\'' + t.id + '\')">Release</button>' : '') +
                 ((t.status === 'Created' || t.status === 'AwaitingFunding') && sameUser(t.buyerId, userId) ?
                 '<button class="btn btn-sm btn-warning" onclick="cancelTransaction(\'' + t.id + '\')">Cancel</button>' : '') +

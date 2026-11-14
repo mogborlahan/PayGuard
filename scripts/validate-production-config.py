@@ -5,14 +5,14 @@ import sys
 errors = []
 def required(name):
     value = os.getenv(name, "").strip()
-    if not value or value.lower().startswith(("your_", "test_", "change", "path/to")):
+    if not value or value.lower().startswith(("your_", "your-", "test_", "change", "replace", "path/to")):
         errors.append(f"{name} must contain a real production value")
 
 for key in (
     "ConnectionStrings__Default",
     "ConnectionStrings__Redis",
     "ConnectionStrings__RabbitMQ",
-    "Jwt__Secret",
+    "JWT__SECRET",
     "Paystack__SecretKey",
     "Prembly__SecretKey",
     "PiiEncryption__Key",

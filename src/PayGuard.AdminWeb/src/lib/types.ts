@@ -128,6 +128,19 @@ export interface DashboardMetrics {
   averageCostPerCall?: number;
 }
 
+export interface DashboardTrendPoint {
+  date: string;
+  transactions: number;
+  volume: number;
+  newUsers: number;
+  disputes: number;
+}
+
+export interface DashboardTrendResult {
+  period: 'daily' | 'weekly' | 'monthly';
+  data: DashboardTrendPoint[];
+}
+
 export interface ErrorTrends {
   unresolvedCount?: number;
   totalErrors?: number;
@@ -166,7 +179,9 @@ export interface ReconciliationAnomaly {
 export interface TransactionListItem {
   id: string;
   reference: string;
+  buyerId?: string;
   buyerName?: string;
+  sellerId?: string;
   sellerName?: string;
   amount: number;
   status: string;

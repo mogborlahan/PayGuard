@@ -248,7 +248,8 @@ public record SubmitDispatchCommand(
     string? HandoffPhotoUrl,
     DateTime? HandoffPhotoTakenAt,
     bool InformalAcknowledged = false,
-    bool WarningDisplayed = false);
+    bool WarningDisplayed = false,
+    string? FormalCourierDeliveryType = null);
 
 public record ConfirmDeliveryByPinCommand(
     Guid TransactionId,
@@ -397,7 +398,24 @@ public record ConfirmDispatchCommand(
 public record VerifyDeliveryCodeCommand(
     Guid TransactionId,
     Guid BuyerId,
+    string Code,
+    bool CompleteDeliveryOnMatch = false);
+
+public record VerifySellerDispatchCodeCommand(
+    Guid TransactionId,
+    Guid SellerId,
     string Code);
+
+public record TriggerRiderArrivalCallCommand(
+    Guid TransactionId,
+    Guid BuyerId);
+
+public record SubmitInspectionPhotosCommand(
+    Guid TransactionId,
+    Guid BuyerId,
+    string? BeforeOpeningPhotoUrl,
+    string? AfterOpeningPhotoUrl,
+    bool Agreed = true);
 
 /// <summary>
 /// Reissues a locked delivery record with a new PIN code.
@@ -612,4 +630,13 @@ public record DeliveryRecordDetailResult(
     // has completed yet" — which is distinct from any of the five outcomes, and is the
     // state a seller is actually in while the call is still ringing.
     string? LatestDispatchCallOutcome,
-    DateTime? LatestDispatchCallAt);
+    DateTime? LatestDispatchCallAt)
+{
+    public string? FormalCourierDeliveryType { get; init; }
+    public string? BeforeOpeningPhotoUrl { get; init; }
+    public DateTime? BeforeOpeningPhotoUploadedAt { get; init; }
+    public string? AfterOpeningPhotoUrl { get; init; }
+    public DateTime? AfterOpeningPhotoUploadedAt { get; init; }
+    public bool InspectionNoticeAgreed { get; init; }
+    public DateTime? InspectionNoticeAgreedAt { get; init; }
+}

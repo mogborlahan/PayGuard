@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
+using PayGuard.Web.Hubs;
 using PayGuard.Escrow.Application;
 using PayGuard.Escrow.Services;
 using PayGuard.Escrow.Infrastructure;
@@ -23,10 +25,53 @@ namespace PayGuard.Web.Controllers;
 public class DeliveryController : BaseController
 {
     private readonly DeliveryService _deliveryService;
+    private readonly IHubContext<TransactionHub>? _hubContext;
+    private readonly EscrowService? _escrowService;
 
-    public DeliveryController(DeliveryService deliveryService)
+    public DeliveryController(
+        DeliveryService deliveryService,
+        IHubContext<TransactionHub>? hubContext = null,
+        EscrowService? escrowService = null)
     {
         _deliveryService = deliveryService;
+        _hubContext = hubContext;
+        _escrowService = escrowService;
+    }
+
+    private async Task BroadcastTransactionUpdateAsync(Guid transactionId, Guid actorId, string eventType)
+    {
+        if (_hubContext is null) return;
+        try
+        {
+            object data = new { id = transactionId };
+            TransactionDetailResult? txn = null;
+            if (_escrowService is not null)
+            {
+                var txnRes = await _escrowService.GetTransactionAsync(transactionId);
+                if (txnRes.IsSuccess && txnRes.Value is not null)
+                {
+                    txn = txnRes.Value;
+                    data = txn;
+                }
+            }
+
+            var payload = new { transactionId = transactionId.ToString(), eventType, data };
+            await _hubContext.Clients.Group($"transaction:{transactionId}")
+                .SendAsync("TransactionUpdated", payload);
+            if (txn is not null)
+            {
+                if (txn.BuyerId != Guid.Empty)
+                    await _hubContext.Clients.Group($"user:{txn.BuyerId}")
+                        .SendAsync("TransactionUpdated", payload);
+                if (txn.SellerId != Guid.Empty)
+                    await _hubContext.Clients.Group($"user:{txn.SellerId}")
+                        .SendAsync("TransactionUpdated", payload);
+            }
+        }
+        catch
+        {
+            // Non-fatal: real-time push should never block delivery state transitions
+        }
     }
 
     // ── Dispatch Flow ──────────────────────────────────────────────
@@ -67,18 +112,52 @@ public class DeliveryController : BaseController
     public async Task<IActionResult> SubmitDispatch(Guid transactionId, [FromBody] SubmitDispatchRequest request)
     {
         var userId = GetUserId();
+        var pickupStationName = !string.IsNullOrWhiteSpace(request.FormalCourierDropOffLocation)
+            ? request.FormalCourierDropOffLocation
+            : request.PickupStationName;
+
         var command = new SubmitDispatchCommand(
             transactionId, userId, request.DispatchType,
-            request.RiderOrBusName, request.RiderOrBusPhone,
-            request.PickupStationName, request.PickupStationAddress,
-            request.FormalCourierName, request.FormalCourierTrackingCode,
-            request.HandoffPhotoUrl, request.HandoffPhotoTakenAt,
+            request.RiderOrBusName ?? string.Empty,
+            request.RiderOrBusPhone ?? string.Empty,
+            pickupStationName,
+            request.PickupStationAddress,
+            request.FormalCourierName,
+            request.FormalCourierTrackingCode,
+            request.HandoffPhotoUrl,
+            request.HandoffPhotoTakenAt,
             request.InformalAcknowledged,
-            request.WarningDisplayed);
+            request.WarningDisplayed,
+            request.FormalCourierDeliveryType);
 
         var result = await _deliveryService.SubmitDispatchAsync(command);
         if (result.IsFailure)
             return BadRequest(new ErrorResponse(result.Error!, 400));
+
+        if (string.Equals(request.DispatchType, "FormalCourier", StringComparison.OrdinalIgnoreCase))
+            await BroadcastTransactionUpdateAsync(transactionId, userId, "dispatched");
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>
+    /// Seller verifies the 6-digit informal dispatch code read out by the rider/driver
+    /// and marks the item Dispatched (InTransit / InProgress) for both seller and buyer.
+    /// POST /api/v1/delivery/{transactionId}/verify-dispatch-code
+    /// </summary>
+    [HttpPost("{transactionId:guid}/verify-dispatch-code")]
+    [ProducesResponseType(typeof(DtmfVerificationResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> VerifyDispatchCode(Guid transactionId, [FromBody] VerifyDispatchCodeRequest request)
+    {
+        var userId = GetUserId();
+        var command = new VerifySellerDispatchCodeCommand(transactionId, userId, request.Code);
+        var result = await _deliveryService.VerifySellerDispatchCodeAsync(command);
+        if (result.IsFailure)
+            return BadRequest(new ErrorResponse(result.Error!, 400));
+
+        if (result.Value!.IsMatch)
+            await BroadcastTransactionUpdateAsync(transactionId, userId, "dispatched");
 
         return Ok(result.Value);
     }
@@ -126,11 +205,12 @@ public class DeliveryController : BaseController
     public async Task<IActionResult> RiderIsHere(Guid transactionId)
     {
         var userId = GetUserId();
-        var command = new ArmInboundDeliveryCallCommand(transactionId, userId);
-        var result = await _deliveryService.ArmInboundDeliveryCallAsync(command);
+        var command = new TriggerRiderArrivalCallCommand(transactionId, userId);
+        var result = await _deliveryService.TriggerRiderArrivalCallAsync(command);
         if (result.IsFailure)
             return BadRequest(new ErrorResponse(result.Error!, 400));
 
+        await BroadcastTransactionUpdateAsync(transactionId, userId, "rider_arrived");
         return Ok(result.Value);
     }
 
@@ -199,6 +279,7 @@ public class DeliveryController : BaseController
         if (result.IsFailure)
             return BadRequest(new ErrorResponse(result.Error!, 400));
 
+        await BroadcastTransactionUpdateAsync(transactionId, userId, "dispatched");
         return Ok(result.Value);
     }
 
@@ -215,10 +296,13 @@ public class DeliveryController : BaseController
     public async Task<IActionResult> VerifyDeliveryCode(Guid transactionId, [FromBody] VerifyDeliveryCodeRequest request)
     {
         var userId = GetUserId();
-        var command = new VerifyDeliveryCodeCommand(transactionId, userId, request.Code);
+        var command = new VerifyDeliveryCodeCommand(transactionId, userId, request.Code, CompleteDeliveryOnMatch: true);
         var result = await _deliveryService.VerifyDeliveryCodeAsync(command);
         if (result.IsFailure)
             return BadRequest(new ErrorResponse(result.Error!, 400));
+
+        if (result.Value!.IsMatch)
+            await BroadcastTransactionUpdateAsync(transactionId, userId, "delivered");
 
         return Ok(result.Value);
     }
@@ -241,11 +325,11 @@ public class DeliveryController : BaseController
     [HttpPost("{transactionId:guid}/confirm-delivery")]
     [ProducesResponseType(typeof(DeliveryRecordDetailResult), 200)]
     [ProducesResponseType(typeof(ErrorResponse), 400)]
-    public async Task<IActionResult> ConfirmDelivery(Guid transactionId, [FromBody] ConfirmDeliveryPinRequest? request)
+    public async Task<IActionResult> ConfirmDelivery(Guid transactionId, [FromBody] ConfirmDeliveryPinRequest? request = null)
     {
         // Hard-gate the legacy one-shot path: non-empty pin means the caller is trying to
         // verify AND complete in one request. Reject and direct to the two-step flow.
-        if (request is null || !string.IsNullOrWhiteSpace(request.Pin))
+        if (!string.IsNullOrWhiteSpace(request?.Pin))
         {
             return BadRequest(new ErrorResponse(
                 "The one-shot confirm-delivery with a PIN is deprecated. Use the two-step flow: " +
@@ -259,6 +343,33 @@ public class DeliveryController : BaseController
         if (result.IsFailure)
             return BadRequest(new ErrorResponse(result.Error!, 400));
 
+        await BroadcastTransactionUpdateAsync(transactionId, userId, "delivered");
+        return Ok(result.Value);
+    }
+
+    /// <summary>
+    /// Buyer records explicit inspection notice agreement and/or uploads before-opening and after-opening
+    /// package photos within the inspection countdown grace period.
+    /// POST /api/v1/delivery/{transactionId}/inspection-photos
+    /// </summary>
+    [HttpPost("{transactionId:guid}/inspection-photos")]
+    [ProducesResponseType(typeof(DeliveryRecordDetailResult), 200)]
+    [ProducesResponseType(typeof(ErrorResponse), 400)]
+    public async Task<IActionResult> SubmitInspectionPhotos(Guid transactionId, [FromBody] SubmitInspectionPhotosRequest request)
+    {
+        var userId = GetUserId();
+        var command = new SubmitInspectionPhotosCommand(
+            transactionId,
+            userId,
+            request.BeforeOpeningPhotoUrl,
+            request.AfterOpeningPhotoUrl,
+            request.Agreed);
+
+        var result = await _deliveryService.SubmitInspectionPhotosAsync(command);
+        if (result.IsFailure)
+            return BadRequest(new ErrorResponse(result.Error!, 400));
+
+        await BroadcastTransactionUpdateAsync(transactionId, userId, "inspection_photos_updated");
         return Ok(result.Value);
     }
 

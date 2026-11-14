@@ -308,7 +308,7 @@ public class AuthController : BaseController
         var userId = GetUserId();
         var user = await _userManager.FindByIdAsync(userId.ToString());
 
-        if (user is null)return BadRequest(new ErrorResponse(
+        if (user is null) return BadRequest(new ErrorResponse(
     "What happened: User not found\nWhy it happened: The user account could not be located in the system\nAction: Check your email/username or register a new account",
     400
 ));
@@ -329,9 +329,9 @@ public class AuthController : BaseController
         {
             var errors = string.Join("; ", result.Errors.Select(e => e.Description));
             return BadRequest(new ErrorResponse(
-    "What happened: Password change failed\nWhy it happened: One or more password rules were not met or the current password was incorrect\nAction: Check password requirements and ensure your current password is correct, then try again",
-    400
-));
+                $"What happened: Password change failed\nWhy it happened: {errors}\nAction: Check password requirements and ensure your current password is correct, then try again",
+                400
+            ));
         }
 
         return Ok(new { message = "Password changed successfully." });
@@ -397,7 +397,7 @@ public class AuthController : BaseController
     {
         var userId = GetUserId();
         var jti = User.FindFirst(JwtRegisteredClaimNames.Jti)?.Value;
-        if (string.IsNullOrEmpty(jti))return BadRequest(new ErrorResponse(
+        if (string.IsNullOrEmpty(jti)) return BadRequest(new ErrorResponse(
     "What happened: Cannot revoke session\nWhy it happened: Token is missing required claims (jti/exp)\nAction: Refresh your session or use 'logout all' to revoke all sessions",
     400
 ));

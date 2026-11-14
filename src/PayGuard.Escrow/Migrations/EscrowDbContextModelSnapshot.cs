@@ -66,6 +66,20 @@ namespace PayGuard.Escrow.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("AfterOpeningPhotoUploadedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("AfterOpeningPhotoUrl")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime?>("BeforeOpeningPhotoUploadedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("BeforeOpeningPhotoUrl")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
                     b.Property<string>("BuyerPin")
                         .HasMaxLength(6)
                         .HasColumnType("character varying(6)");
@@ -119,6 +133,10 @@ namespace PayGuard.Escrow.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<string>("FormalCourierDeliveryType")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
                     b.Property<string>("FormalCourierName")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
@@ -142,6 +160,12 @@ namespace PayGuard.Escrow.Migrations
                         .HasColumnType("boolean");
 
                     b.Property<DateTime?>("InformalAcknowledgedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("InspectionNoticeAgreed")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("InspectionNoticeAgreedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime?>("IvrCodeIssuedAt")

@@ -18,7 +18,7 @@ export default function Login({ onLogin }: { onLogin: (res: LoginResponse) => vo
       const res = await login(email, password);
       onLogin(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Invalid credentials or not authorized');
+      setError(err instanceof Error ? err.message : 'What happened: Sign-in failed.\nWhy it happened: The admin credentials were not accepted.\nAction: Check your email and password, then try again.');
     } finally {
       setBusy(false);
     }

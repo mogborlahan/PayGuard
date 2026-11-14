@@ -240,7 +240,7 @@ async function runWatcherVerdict({owner, verdictStatus = 'DispatchLocked'}) {
   return state;
 }
 
-test('waiting seller sees the IVR-waiting card and no code box in production', async () => {
+test('waiting seller sees the IVR status and dispatch code verification box in production', async () => {
   const {html} = await renderCard({deliveryStatus: 'DispatchPinIssued', mockEnabled: false});
 
   assert.match(html, /Dispatch Code<\/div>/, 'the card is titled "Dispatch Code" while waiting');
@@ -248,17 +248,17 @@ test('waiting seller sees the IVR-waiting card and no code box in production', a
   assert.match(html, /id="dispatchCallReady"/, 'ships the post-call state to reveal');
   assert.match(html, /Re-send dispatch call to rider/, 'keeps the manual re-call escape hatch');
 
-  // The whole point of DD-T03: no production affordance that posts to the [MockOnly] route.
-  assert.doesNotMatch(html, /dispatchCodeInput/, 'no code input outside a mock-capable environment');
+  assert.match(html, /id="dispatchCodeInput"/, 'seller enters the dispatch code read back by the rider');
+  assert.match(html, /verifySellerDispatchCode\('txn-1'\)/, 'wires submission to verify-dispatch-code');
   assert.doesNotMatch(html, /verifyAndConfirmDispatch/, 'no button wired to the mock DTMF route');
 });
 
-test('waiting seller in a mock-capable environment gets the DTMF simulator', async () => {
+test('waiting seller in a mock-capable environment also verifies via verifySellerDispatchCode', async () => {
   const {html} = await renderCard({deliveryStatus: 'DispatchPinIssued', mockEnabled: true});
 
   assert.match(html, /id="dispatchCodeInput"/);
-  assert.match(html, /verifyAndConfirmDispatch\('txn-1'\)/);
-  assert.match(html, /development only/);
+  assert.match(html, /verifySellerDispatchCode\('txn-1'\)/);
+  assert.doesNotMatch(html, /verifyAndConfirmDispatch/, 'no button wired to the mock DTMF route');
 });
 
 test('waiting seller gets exactly one dispatch call and a status watcher', async () => {
@@ -325,18 +325,18 @@ test('the emitted auto-trigger script is valid JavaScript and does what it claim
   );
   assert.deepEqual(calls.watched, ['txn-1'],
     'the watcher starts with the transaction id, so it watches the right record');
-  assert.deepEqual(calls.elements, [],
-    'production must not reach for the code input that was never rendered');
+  assert.deepEqual(calls.elements, ['dispatchCodeInput.focus'],
+    'focuses the seller dispatch code input once rendered');
 });
 
-test('the auto-trigger focuses the code box when, and only when, it was rendered', async () => {
+test('the auto-trigger focuses the code box in both mock and production modes', async () => {
   const mocked = await runInlineScript(
     (await renderCard({deliveryStatus: 'DispatchPinIssued', mockEnabled: true})).html);
   assert.deepEqual(mocked.calls.elements, ['dispatchCodeInput.focus']);
 
   const production = await runInlineScript(
     (await renderCard({deliveryStatus: 'DispatchPinIssued', mockEnabled: false})).html);
-  assert.deepEqual(production.calls.elements, []);
+  assert.deepEqual(production.calls.elements, ['dispatchCodeInput.focus']);
 });
 
 test('a verified dispatch runs no auto-trigger side effects at all', async () => {

@@ -753,7 +753,7 @@ jobs:
           ConnectionStrings__Default: ${{ secrets.CONNECTIONSTRINGS__DEFAULT }}
           ConnectionStrings__Redis: ${{ secrets.CONNECTIONSTRINGS__REDIS }}
           ConnectionStrings__RabbitMQ: ${{ secrets.CONNECTIONSTRINGS__RABBITMQ }}
-          Jwt__Secret: ${{ secrets.JWT__SECRET }}
+          JWT__SECRET: ${{ secrets.JWT__SECRET }}
           Paystack__SecretKey: ${{ secrets.PAYSTACK__SECRETKEY }}
           Prembly__SecretKey: ${{ secrets.PREMBLY__SECRETKEY }}
           PiiEncryption__Key: ${{ secrets.PIIENCRYPTION__KEY }}

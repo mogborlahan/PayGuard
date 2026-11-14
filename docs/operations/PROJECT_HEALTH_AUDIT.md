@@ -537,3 +537,18 @@ selection.
 | Test state | Web.Tests 425 in September | `PayGuard.Web.Tests` 535 passed, 0 failed; AdminApi 286 passed, 11 skipped |
 
 **Known discrepancies:** seven pre-existing 2026-09-03 rows have `ResolvedAt`/`ResolvedBy` but NULL `FixedAt`; immudb's `error_events` total is 6,439 vs PostgreSQL 6,451 (pre-existing 12-row total mismatch), while open and distinct-fixed counts match.
+
+## Re-audit addendum - November 11, 2026 (mobile)
+
+> Scope: mobile submodule commits `ebde6fd` and `3cbac2b`. Method: mobile TypeScript check, targeted Jest suites for the changed screens/components, and a full mobile Jest run.
+
+| Area | November 11 state |
+|---|---|
+| Mobile TypeScript | ✅ `npm run typecheck -- --pretty false` passes with 0 errors |
+| Changed Jest suites | ✅ `OtpInput`, `RegisterScreen`, and `DashboardReleaseAndAnalytics`: 12 passed, 0 failed |
+| Full mobile Jest | ⚠️ 241 passed, 2 skipped, 6 failed across 36 of 37 suites (1 skipped suite) |
+| OTP verification | ✅ Animated six-digit tiles, `idle/error/success` states, reduced-motion handling, platform autofill hints, and six-digit gating on the Register screen |
+| Dashboard activity | ✅ 7-day escrow chart built from the full transaction list, with today highlight and accessibility summary; regression test pins the full-list behaviour |
+| Button styling | ✅ Shadows removed from 11 mobile button styles; OTP tiles and cards retain elevation |
+
+**Known failure:** all six Jest failures are in the pre-existing stale `SettingsServerUrl.test.tsx`, which still expects `server-editor-input` inside `SettingsScreen`. Commit `04ea124` removed the embedded `ServerAddressEditor` but left the component import in `SettingsScreen.tsx`; the test file was not changed by this work. Resolve by restoring the editor or updating/removing the suite to match the pre-login `ServerSettingsScreen` flow.
