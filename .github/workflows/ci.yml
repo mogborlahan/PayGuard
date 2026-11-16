@@ -97,6 +97,30 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Resolve the mobile submodule commit
+        id: mobile
+        env:
+          MOBILE_SUBMODULE_TOKEN: ${{ secrets.MOBILE_SUBMODULE_TOKEN }}
+        run: |
+          if [ -z "$MOBILE_SUBMODULE_TOKEN" ]; then
+            echo "::error::MOBILE_SUBMODULE_TOKEN is not set. tests/web/ includes cross-platform parity tests that read src/PayGuard.Mobile, which is a private submodule."
+            exit 1
+          fi
+          sha=$(git ls-tree HEAD src/PayGuard.Mobile | awk '{print $3}')
+          if [ -z "$sha" ]; then
+            echo "::error::src/PayGuard.Mobile is not recorded as a gitlink in this commit."
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout the mobile submodule
+        uses: actions/checkout@v4
+        with:
+          repository: PayGuard-NG/PayGuard-Mobile
+          ref: ${{ steps.mobile.outputs.sha }}
+          path: src/PayGuard.Mobile
+          token: ${{ secrets.MOBILE_SUBMODULE_TOKEN }}
+
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
