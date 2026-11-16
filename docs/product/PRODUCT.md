@@ -37,7 +37,7 @@ PayGuard is the transaction protection layer for Nigerian online commerce. Funds
 
 **Confirmed capabilities:**
 - Escrow CRUD + lifecycle (10+ API endpoints), payment links, live SignalR updates, disputes with self-serve evidence + chat, trust score dashboard, KYC tiers, dispatch IVR flows, refunds, mock E2E flow tool.
-- Identity: NIN + liveness, BVN + selfie, face match (via Prembly), KYB for sellers; consent gates for NIN authorization and bank linking; field-level PII encryption.
+- Identity: NIN + liveness, BVN + selfie, face match (via Prembly), KYB for sellers; consent gates for NIN authorization and bank linking; NIN stored only as a deterministic HMAC-SHA256, BVN retained only as a verification result/reference, and bank account data field-level encrypted.
 - Payments: adapter-selector pattern — Paystack (default), Flutterwave, Mono, Anchor, SunTrust, Providus, VFD, Mock. Fee model: 1% buyer + 1% seller; buyer fee `Amount × 0.01`.
 - Fraud: F# fraud engine is **wired into escrow flow** (`PayGuard.Fraud` referenced by `PayGuard.Escrow`, `FraudDetectionService` wrapper, fraud fields in DB migrations). NOTE: `PROJECT_DOCUMENTATION.md` still claims 0% integration — stale doc; treat fraud detection as implemented.
 - Enforcement: CBN Tier <3 limits for unverified sellers; **₦2M single-transaction** and **₦20M monthly volume** KYB thresholds.

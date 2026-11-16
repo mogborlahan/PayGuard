@@ -200,12 +200,11 @@ public sealed class ImmuDbErrorEventStore : IDisposable
                 $"SELECT COUNT(*) FROM error_events WHERE {where}",
                 cancellationToken);
 
-            var rows = (items ?? []).Select(MapEventRow).Where(r => r is not null).Cast<ImmuDbErrorEventRow>().ToList();
-
-            if (rows.Count == 0 && (items is null || total is null))
+            if (items is null || total is null)
                 return null; // query failed (distinct from "no events yet")
 
-            return new ImmuDbErrorEventQueryResult(rows, total ?? 0);
+            var rows = items.Select(MapEventRow).Where(r => r is not null).Cast<ImmuDbErrorEventRow>().ToList();
+            return new ImmuDbErrorEventQueryResult(rows, total.Value);
         }
         catch (Exception ex)
         {

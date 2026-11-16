@@ -241,7 +241,7 @@ function updateResendLinks() {
 }
 
 
-async function showTransactionDetail(id) {
+async function showTransactionDetail(id, skipInspectionNoticeModal) {
     const t = await apiGet('/escrow/'+id);
     if (!t) return;
 
@@ -264,18 +264,16 @@ async function showTransactionDetail(id) {
     ]);
 
     const canDispatch = (t.canDispatch !== undefined ? t.canDispatch : t.status === 'Funded') && isSeller && (!delivery || delivery.status === 'AwaitingDispatch');
-    // Two-step flow — step 1 for the buyer: the rider has arrived and announced the
-    // buyer's 6-digit code, so the buyer can enter it to verify (moves to DeliveryConfirmed).
+    const isFormalCourier = !!(delivery && delivery.dispatchType === 'FormalCourier');
+    // Buyer enters the 6-digit delivery code announced on the rider-arrival call.
     const canVerifyDeliveryCode = t.status === 'InProgress' && isBuyer && delivery && delivery.status === 'RiderArrived';
-    // Two-step flow — step 2 for the buyer: the code was verified (DeliveryConfirmed),
-    // so reveal the "Package Received" button that completes the handoff and releases funds.
-    const canConfirmDelivery = t.status === 'InProgress' && isBuyer && delivery && delivery.status === 'DeliveryConfirmed';
-    // Rider-arrival flow: the buyer taps "Rider Arrived" while the rider is in
-    // transit; that places an outbound call to the rider announcing the buyer's
-    // 6-digit delivery code, which the rider then reads to the buyer in person.
-    const canRiderIsHere = delivery && delivery.status === 'InTransit' && isBuyer;
-    // Soft re-call: the rider missed the first arrival call / the buyer didn't hear
-    // the code. Same code, delivery stays RiderArrived — NOT a reissue.
+    // Buyer confirms formal courier delivery ("Package Received") or DeliveryConfirmed fallback.
+    const canConfirmFormalDelivery = t.status === 'InProgress' && isBuyer && delivery && isFormalCourier && delivery.status === 'InTransit';
+    const canConfirmDelivery = t.status === 'InProgress' && isBuyer && delivery && (delivery.status === 'DeliveryConfirmed' || canConfirmFormalDelivery);
+    // Informal rider-arrival flow: the buyer taps "Rider Arrived" while the rider is in transit,
+    // confirms they are standing next to the rider, and triggers the outbound delivery-code call.
+    const canRiderIsHere = delivery && delivery.status === 'InTransit' && isBuyer && !isFormalCourier;
+    // Re-trigger outbound call if the rider missed the arrival call.
     const canReAnnounceCode = t.status === 'InProgress' && isBuyer && delivery && delivery.status === 'RiderArrived';
     // The code-entry form is leg-owned: only the SELLER enters the dispatch code
     // (announced on the handoff call) and only the BUYER enters the delivery code
@@ -298,18 +296,25 @@ async function showTransactionDetail(id) {
     // Three failed DTMF attempts lock the dispatch. The rider never gave a matching code,
     // so the seller has to start again with a fresh one — see reissueDelivery().
     const dispatchLocked = !!(delivery && delivery.status === 'DispatchLocked');
-    // The code-entry form is a DEVELOPMENT affordance. In production the rider types the
-    // digits on the IVR call, not the seller in a browser — a seller-side code box would
-    // be a second verification path where the seller confirms their own code, which is
-    // exactly what the split code exists to prevent.
-    const showDispatchCodeEntry = canShowDispatchCode && state.mockEnabled === true;
+    const shouldAutoTriggerDispatchCall = !!(canShowDispatchCode && delivery && delivery.status === 'DispatchPinIssued');
+    // Seller enters the 6-digit dispatch code called out by the rider/driver after PayGuard places the outbound call.
+    const showDispatchCodeEntry = canShowDispatchCode && !dispatchIvrVerified && !dispatchLocked;
     // DTMF code entry — only for the buyer's delivery code (seller's dispatch code
     // is handled by the inline Dispatch Code card above)
-    const canStillWait = t.status === 'InProgress' && isBuyer && delivery && delivery.status === 'InTransit';
+    const canStillWait = t.status === 'InProgress' && isBuyer && delivery && delivery.status === 'InTransit' && !isFormalCourier;
     const canConfirmReturn = ret && ret.status === 'ReturnDispatchSubmitted' && isSeller;
     const canSubmitReturn = ret && ret.status === 'ReturnRequired' && isBuyer;
     const canDisputeReturn = ret && (ret.status === 'ReturnDispatchSubmitted' || ret.status === 'ReturnReceiptConfirmed') && isSeller && !ret.sellerDisputedCondition;
-    const canRelease = (t.canRelease !== undefined ? t.canRelease : t.status === 'Delivered') && isSeller;
+    // Both buyer and seller can release funds while Delivered (buyer can release early before inspection countdown ends).
+    const canRelease = (t.canRelease !== undefined ? t.canRelease : t.status === 'Delivered') && (isSeller || isBuyer);
+
+    const isRefunded = (t.displayStatus || t.status) === 'Refunded' || !!t.refundedAt;
+    const inspectionDays = Math.max(1, parseInt(t.timelineDays || '1', 10) || 1);
+    const deliveredAtMs = t.deliveredAt ? new Date(t.deliveredAt).getTime() : 0;
+    const inspectionDeadlineMs = deliveredAtMs ? deliveredAtMs + inspectionDays * 86400000 : 0;
+    const inspectionWithinGrace = t.status === 'Disputed' || (t.status === 'Delivered' && (!inspectionDeadlineMs || Date.now() <= inspectionDeadlineMs));
+    const showInspectionSection = !isRefunded && (t.status === 'Delivered' || t.status === 'Disputed') && (isBuyer || isSeller);
+    const shouldPromptInspectionNotice = isBuyer && !isRefunded && t.status === 'Delivered' && delivery && !delivery.inspectionNoticeAgreed && !skipInspectionNoticeModal;
 
     // Helper: IVR outcome message
     function getIvrOutcomeMessage(outcome) {
@@ -358,19 +363,15 @@ async function showTransactionDetail(id) {
         
         deliveryHtml = '<div class="modal-section"><div class="modal-section-title"> Delivery Details</div>'+
             '<table class="detail-table">'+
-                // Split-code readout: the seller's 6 digits are announced on the handoff
-                // call (visible to the seller while the dispatch leg is pending); the buyer's
-                // 6 digits are announced to the rider on arrival (visible to the buyer from
-                // RiderArrived onwards). These match the fixed 111111 test codes in mock mode.
-                (isSeller && delivery.status === 'DispatchPinIssued' && delivery.sellerPin ?
-                '<tr><td class="dt-label">Dispatch Code (Step 1)</td><td class="dt-value cell-mono" style="font-size:16px;letter-spacing:4px">'+esc(delivery.sellerPin)+' <span style="font-size:11px;color:var(--text-muted);letter-spacing:0">— announced on the handoff call; enter it to verify, then tap “Dispatch”</span></td></tr>' : '')+
-                (isBuyer && delivery.status === 'RiderArrived' && delivery.buyerPin ?
-                '<tr><td class="dt-label">Delivery Code (Step 2)</td><td class="dt-value cell-mono" style="font-size:16px;letter-spacing:4px">'+esc(delivery.buyerPin)+' <span style="font-size:11px;color:var(--text-muted);letter-spacing:0">— the rider reads this to you; enter it to verify, then tap “Package Received”</span></td></tr>' : '')+
-                '<tr><td class="dt-label">Dispatch Type</td><td class="dt-value">'+esc(delivery.dispatchType)+'</td></tr>'+
-                '<tr><td class="dt-label">Rider / Bus</td><td class="dt-value">'+esc(delivery.riderOrBusName)+' ('+esc(delivery.riderOrBusPhone)+')</td></tr>'+
-                (delivery.pickupStationName ? '<tr><td class="dt-label">Pickup Station</td><td class="dt-value">'+esc(delivery.pickupStationName)+'</td></tr>' : '')+
-                (delivery.formalCourierName ? '<tr><td class="dt-label">Courier</td><td class="dt-value">'+esc(delivery.formalCourierName)+' ('+esc(delivery.formalCourierTrackingCode||'')+')</td></tr>' : '')+
-                (delivery.handoffPhotoUrl ? '<tr><td class="dt-label">Handoff Photo</td><td class="dt-value"><a href="'+esc(delivery.handoffPhotoUrl)+'" target="_blank">View Photo</a></td></tr>' : '')+
+                '<tr><td class="dt-label">Dispatch Method</td><td class="dt-value">'+esc(delivery.dispatchType === 'InformalRider' ? 'Informal Courier — Dispatch Rider' : delivery.dispatchType === 'BusPark' ? 'Informal Courier — Bus Park' : 'Formal Courier')+'</td></tr>'+
+                (delivery.riderOrBusName ? '<tr><td class="dt-label">Rider / Driver</td><td class="dt-value">'+esc(delivery.riderOrBusName)+(delivery.riderOrBusPhone ? ' ('+esc(delivery.riderOrBusPhone)+')' : '')+'</td></tr>' : '')+
+                (delivery.pickupStationName ? '<tr><td class="dt-label">'+(delivery.dispatchType === 'FormalCourier' ? 'Drop-off Location' : 'Pickup Station or Park')+'</td><td class="dt-value">'+esc(delivery.pickupStationName)+'</td></tr>' : '')+
+                (delivery.pickupStationAddress ? '<tr><td class="dt-label">Station Address</td><td class="dt-value">'+esc(delivery.pickupStationAddress)+'</td></tr>' : '')+
+                (delivery.formalCourierName ? '<tr><td class="dt-label">Courier Service</td><td class="dt-value">'+esc(delivery.formalCourierName)+(delivery.formalCourierTrackingCode ? ' — Tracking: '+esc(delivery.formalCourierTrackingCode) : '')+'</td></tr>' : '')+
+                (delivery.formalCourierDeliveryType ? '<tr><td class="dt-label">Delivery Type</td><td class="dt-value">'+esc(delivery.formalCourierDeliveryType === 'DoorDelivery' ? 'Door Delivery' : delivery.formalCourierDeliveryType)+'</td></tr>' : '')+
+                (delivery.handoffPhotoUrl ? '<tr><td class="dt-label">Handover Photo</td><td class="dt-value"><a href="'+esc(delivery.handoffPhotoUrl)+'" target="_blank">View Photo</a></td></tr>' : '')+
+                (delivery.beforeOpeningPhotoUrl ? '<tr><td class="dt-label">Before Opening Photo</td><td class="dt-value"><a href="'+esc(delivery.beforeOpeningPhotoUrl)+'" target="_blank">View Photo</a></td></tr>' : '')+
+                (delivery.afterOpeningPhotoUrl ? '<tr><td class="dt-label">After Opening Photo</td><td class="dt-value"><a href="'+esc(delivery.afterOpeningPhotoUrl)+'" target="_blank">View Photo</a></td></tr>' : '')+
                 '<tr><td class="dt-label">Status</td><td class="dt-value">'+statusBadge(delivery.status, delLabel)+'</td></tr>'+
                 '<tr><td class="dt-label">Dispatched</td><td class="dt-value">'+formatDateTime(delivery.dispatchedAt)+'</td></tr>'+
                 (delivery.confirmedAt ? '<tr><td class="dt-label">Confirmed</td><td class="dt-value">'+formatDateTime(delivery.confirmedAt)+'</td></tr>' : '')+
@@ -401,7 +402,7 @@ async function showTransactionDetail(id) {
 
     // Refund banner — a cancelled-funded transaction must tell the buyer their money
     // is coming back, with the payout transfer reference for tracking.
-    const isRefunded = (t.displayStatus || t.status) === 'Refunded' || !!t.refundedAt;
+    // Moved isRefunded up before inspection flag evaluation
     const refundFailed = isRefunded && !!t.payoutFailedReason;
     const refundHtml = isRefunded ?
         '<div style="display:flex;gap:12px;align-items:flex-start;background:'+(refundFailed?'rgba(245,158,11,0.08)':'rgba(34,197,94,0.08)')+';border:1px solid '+(refundFailed?'rgba(245,158,11,0.30)':'rgba(34,197,94,0.25)')+';border-radius:12px;padding:14px;margin-bottom:16px">'+
@@ -435,7 +436,7 @@ async function showTransactionDetail(id) {
 
         // Delivery & Return summary stat cards
         (hasDelivery ? '<div class="stats-grid" style="grid-template-columns:repeat('+((ret && ret.faultParty && ret.faultParty !== 'None' && ret.status && ret.status !== 'None')?3:2)+',1fr);margin-bottom:16px">'+
-            '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('lock')+'<div class="stat-label">Delivery</div></div><div class="stat-value" style="padding:0;font-size:14px">'+statusBadge(delivery.status, friendlyStatus(delivery.status))+'</div><div class="stat-sub">'+(delivery.riderOrBusName?esc(delivery.riderOrBusName):'')+'</div></div>'+
+            '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('lock')+'<div class="stat-label">Delivery</div></div><div class="stat-value" style="padding:0;font-size:14px">'+statusBadge(delivery.status, friendlyStatus(delivery.status))+'</div><div class="stat-sub">'+(delivery.formalCourierName?esc(delivery.formalCourierName):(delivery.riderOrBusName?esc(delivery.riderOrBusName):''))+'</div></div>'+
             '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('clock')+'<div class="stat-label">Elapsed</div></div><div class="stat-value" style="font-size:18px">'+(function(){ if(!delivery.dispatchedAt) return '-'; var d=Math.floor((Date.now()-new Date(delivery.dispatchedAt).getTime())/86400000); return d+' day'+(d!==1?'s':'')+' ago'; })()+'</div><div class="stat-sub">Since dispatch</div></div>'+
             ((ret && ret.faultParty && ret.faultParty !== 'None' && ret.status && ret.status !== 'None') ? '<div class="stat-card dash-redesigned-card"><div class="dash-card-header">'+iconSvg('refresh')+'<div class="stat-label">Return</div></div><div class="stat-value" style="padding:0;font-size:14px">'+statusBadge(ret.status)+'</div><div class="stat-sub">'+(ret.faultParty?'Fault: '+esc(ret.faultParty):'')+'</div></div>' : '')+
         '</div>' : '')+
@@ -472,79 +473,110 @@ async function showTransactionDetail(id) {
                 '<button class="btn btn-sm btn-outline" onclick="closeModal()">Close</button>'+
             '</div>' : '') +
 
-            // ── Waiting: the rider is entering the code on the call. ──
+            // ── Waiting: PayGuard calls rider/driver with 1st 6-digit half; seller enters it here. ──
             (!dispatchIvrVerified && !dispatchLocked ?
-            '<div id="dispatchCallPlacing" style="display:flex;align-items:center;gap:8px;padding:8px 0;color:var(--accent);font-size:13px;font-weight:500">'+
-                '<span class="spinner-sm"></span> Calling rider with dispatch code...</div>'+
-            '<div id="dispatchCallReady" style="display:none;color:var(--text-muted);font-size:13px;margin-bottom:4px">'+
-                'We have called the rider with your dispatch code. They are entering it on the call now.</div>'+
+            '<div id="dispatchCallPlacing" style="display:'+(shouldAutoTriggerDispatchCall?'flex':'none')+';align-items:center;gap:8px;padding:8px 0;color:var(--accent);font-size:13px;font-weight:500">'+
+                '<span class="spinner-sm"></span> Calling rider/driver with your 6-digit dispatch code...</div>'+
+            '<div id="dispatchCallReady" style="display:'+(shouldAutoTriggerDispatchCall?'none':'block')+';color:var(--text-muted);font-size:13px;margin-bottom:4px">'+
+                'PayGuard has called the dispatch rider or bus driver with the first half (6 digits) of the split code. Ask them to read it out to you, then enter it below to mark this item as Dispatched.</div>'+
             '<div style="color:var(--text-dim);font-size:12px;margin-bottom:12px">'+
-                'PayGuard never shows the code here, and you do not type it in. The rider reads it back on the call, and this page updates when they do.</div>'+
+                'Never guess the code. Once verified, both seller and buyer profiles update to Dispatched.</div>'+
 
-            // ── Development only: simulate the DTMF the IVR would collect. ──
-            (showDispatchCodeEntry ?
-            '<div class="form-group"><label style="font-size:13px">Dispatch Code (6 digits) — development only</label>'+
+            '<div class="form-group"><label style="font-size:13px">Dispatch Code (6 digits from rider/driver)</label>'+
             '<input id="dispatchCodeInput" type="text" maxlength="6" pattern="[0-9]{6}" inputmode="numeric" '+
             'style="font-size:24px;letter-spacing:8px;text-align:center;font-family:monospace" placeholder="000000" autocomplete="off">'+
             '</div>'+
             '<div style="display:flex;gap:12px;margin-top:12px">'+
-                '<button class="btn btn-sm btn-primary" id="verifyDispatchCodeBtn" onclick="verifyAndConfirmDispatch(\''+id+'\')"> Verify code</button>'+
+                '<button class="btn btn-sm btn-primary" id="verifyDispatchCodeBtn" onclick="verifySellerDispatchCode(\''+id+'\')">Verify Dispatch Code</button>'+
                 '<button class="btn btn-sm btn-outline" onclick="closeModal()">Cancel</button>'+
-            '</div>' :
-            '<div style="display:flex;gap:12px;margin-top:12px">'+
-                '<button class="btn btn-sm btn-outline" onclick="closeModal()">Close</button>'+
-            '</div>') +
+            '</div>'+
 
             '<div style="text-align:center;margin-top:12px" id="resendDispatchLink">'+
                 '<a href="#" style="font-size:13px;color:var(--accent)" onclick="resendDispatchCall(\''+id+'\');return false">Re-send dispatch call to rider</a>'+
             '</div>' : '') +
         '</div>' : '')+
 
-        // Delivery Code Card (buyer, rider arrived)
+        // Delivery Code Card (buyer, rider arrived — outbound call sent to rider with 2nd 6-digit half)
         (isBuyer && delivery && delivery.status === 'RiderArrived' ?
         '<div class="modal-section dispatch-code-pulse" style="margin-bottom:16px;border-radius:12px;padding:20px">'+
             '<div class="modal-section-title" style="color:#22c55e;margin-bottom:8px">Delivery Code</div>'+
             '<div style="color:var(--text-muted);font-size:13px;margin-bottom:4px">'+
-                'Enter the 6-digit code the rider read out to you in person.</div>'+
-            '<div style="color:var(--text-dim);font-size:12px;margin-bottom:12px">'+
-                'PayGuard never shows the code here. Give the rider these digits in person, then enter what they read back.</div>'+
-            '<div style="color:#22c55e;font-weight:600;padding:12px;background:rgba(34,197,94,0.1);border-radius:6px;border:1px solid rgba(34,197,94,0.2);margin-bottom:12px;text-align:center">'+
-                'Do not let the rider leave until you\'ve given them this code.'+
+                'PayGuard has called the rider/driver with the second half (6 digits) of the verification code. Ask the rider to call out the code once the package is in your hand.</div>'+
+            '<div style="color:#ef4444;font-weight:600;padding:12px;background:rgba(239,68,68,0.1);border-radius:6px;border:1px solid rgba(239,68,68,0.25);margin-bottom:12px;text-align:center">'+
+                'NEVER enter the delivery code without the package in hand. Do not let the rider leave until you\'ve given them this code.'+
             '</div>'+
-            // IVR outcome message for delivery leg
             (delivery.latestDispatchCallOutcome ?
                 (function() {
                     var msg = getIvrOutcomeMessage(delivery.latestDispatchCallOutcome);
-                    return msg ? '<div style="color:#f59e0b;padding:8px;background:rgba(245,158,11,0.1);border-radius:6px;border:1px solid rgba(245,158,11,0.3);margin-bottom:12px"><strong>IVR Outcome:</strong> '+esc(msg)+'</div>' : '';
+                    return msg ? '<div style="color:#f59e0b;padding:8px;background:rgba(245,158,11,0.1);border-radius:6px;border:1px solid rgba(245,158,11,0.3);margin-bottom:12px"><strong>Call Outcome:</strong> '+esc(msg)+'</div>' : '';
                 })() : '') +
             '<div class="form-group"><label style="font-size:13px">Delivery Code (6 digits)</label>'+
             '<input id="deliveryCodeInput" type="text" maxlength="6" pattern="[0-9]{6}" inputmode="numeric" '+
             'style="font-size:24px;letter-spacing:8px;text-align:center;font-family:monospace" placeholder="000000" autocomplete="off">'+
             '</div>'+
             '<div style="display:flex;gap:12px;margin-top:12px">'+
-                '<button class="btn btn-sm btn-primary" id="verifyDeliveryCodeBtn" onclick="verifyAndConfirmDelivery(\''+id+'\')"> Verify Code</button>'+
+                '<button class="btn btn-sm btn-primary" id="verifyDeliveryCodeBtn" onclick="verifyAndConfirmDelivery(\''+id+'\')">Verify Delivery Code</button>'+
                 '<button class="btn btn-sm btn-outline" onclick="closeModal()">Cancel</button>'+
             '</div>'+
             '<div style="text-align:center;margin-top:12px" id="resendRiderLink">'+
-                '<a href="#" style="font-size:13px;color:#22c55e" onclick="resendRiderCode(\''+id+'\');return false">Re-send rider code</a>'+
+                '<a href="#" style="font-size:13px;color:#22c55e" onclick="resendRiderCode(\''+id+'\');return false">Re-send delivery code call to rider</a>'+
             '</div>'+
         '</div>' : '')+
 
-        // Package Received (buyer, code verified)
-        (isBuyer && delivery && delivery.status === 'DeliveryConfirmed' ?
-        '<div class="modal-section" style="margin-bottom:16px;border-radius:12px;padding:20px;border:2px solid #22c55e">'+
+        // Package Received (buyer: FormalCourier in InTransit, or DeliveryConfirmed state)
+        (isBuyer && delivery && (canConfirmFormalDelivery || delivery.status === 'DeliveryConfirmed') ?
+        '<div class="modal-section" id="formalPackageReceivedSection" style="margin-bottom:16px;border-radius:12px;padding:20px;border:2px solid #22c55e">'+
             '<div class="modal-section-title" style="color:#22c55e;margin-bottom:8px">Package Received</div>'+
             '<div style="color:var(--text-muted);font-size:13px;margin-bottom:12px">'+
-                'Delivery code verified! Tap below to confirm receipt and release funds.</div>'+
-            '<button class="btn btn-sm btn-success" onclick="confirmDeliveryByPin(\''+id+'\')"> Package Received</button>'+
+                (canConfirmFormalDelivery
+                    ? 'Once you receive the parcel from '+esc(delivery.formalCourierName||'the courier')+', confirm receipt below to start the inspection countdown and upload before/after opening photos.'
+                    : 'Delivery code verified! Tap below to confirm receipt and start the inspection countdown.')+'</div>'+
+            '<button class="btn btn-sm btn-success" onclick="confirmDeliveryByPin(\''+id+'\')">Package Received</button>'+
         '</div>' : '')+
 
-        // Rider Arrived (buyer, above Timeline — matches mobile placement)
+        // Rider Arrived (buyer, informal delivery in transit)
         (canRiderIsHere ?
         '<div class="modal-section" style="margin-bottom:16px">'+
-            '<button class="btn btn-sm btn-primary" onclick="riderIsHere(\''+id+'\')"> Rider Arrived</button>'+
-            (canStillWait ? '<button class="btn btn-sm btn-outline" style="margin-left:8px" onclick="pingStillWaiting(\''+id+'\')"> Still Waiting</button>' : '')+
+            '<button class="btn btn-sm btn-primary" onclick="riderIsHere(\''+id+'\')">Rider Arrived</button>'+
+            (canStillWait ? '<button class="btn btn-sm btn-outline" style="margin-left:8px" onclick="pingStillWaiting(\''+id+'\')">Still Waiting</button>' : '')+
         '</div>' : '')+
+
+        // Inspection Countdown & Before/After Opening Photos (after delivery)
+        (showInspectionSection ?
+        (function(){
+            var remText = '';
+            if (inspectionDeadlineMs) {
+                var rem = inspectionDeadlineMs - Date.now();
+                if (rem > 0) {
+                    var hrs = Math.floor(rem / 3600000);
+                    var mins = Math.floor((rem % 3600000) / 60000);
+                    remText = hrs + 'h ' + mins + 'm remaining of inspection window (' + (inspectionDays * 24) + 'h minimum 24h)';
+                } else {
+                    remText = 'Inspection grace period elapsed — auto-release eligible';
+                }
+            }
+            var out = '<div class="modal-section" id="buyerInspectionPhotosSection" style="margin-bottom:16px;border-radius:12px;padding:16px;border:1px solid var(--border)">'+
+                '<div class="modal-section-title" style="margin-bottom:8px">Inspection Countdown &amp; Package Photos</div>'+
+                (remText ? '<div style="font-size:12px;color:var(--accent);margin-bottom:10px;font-weight:600">'+esc(remText)+'</div>' : '')+
+                '<div style="font-size:12px;color:var(--text-muted);margin-bottom:10px">Upload photos of the package <strong>before opening</strong> and <strong>after opening</strong> for dispute mediation.</div>';
+            if (isBuyer && inspectionWithinGrace) {
+                out += '<div class="form-group"><label style="font-size:12px">Before Opening Photo (Camera)</label>'+
+                    '<input type="file" id="inspBeforePhotoFile" accept="image/*" capture="environment" onchange="handleInspectionCameraCapture(this,\'before\')">'+
+                    '<input id="inspBeforePhotoUrl" style="margin-top:6px" value="'+esc(delivery?.beforeOpeningPhotoUrl||'')+'" placeholder="Captured camera reference or test https://... URL"></div>'+
+                    '<div class="form-group"><label style="font-size:12px">After Opening Photo (Camera)</label>'+
+                    '<input type="file" id="inspAfterPhotoFile" accept="image/*" capture="environment" onchange="handleInspectionCameraCapture(this,\'after\')">'+
+                    '<input id="inspAfterPhotoUrl" style="margin-top:6px" value="'+esc(delivery?.afterOpeningPhotoUrl||'')+'" placeholder="Captured camera reference or test https://... URL"></div>'+
+                    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">'+
+                        '<button class="btn btn-sm btn-primary" id="saveInspectionPhotosBtn" onclick="submitInspectionPhotos(\''+id+'\')">Save Inspection Photos</button>'+
+                        (canRelease ? '<button class="btn btn-sm btn-success" onclick="releaseFunds(\''+id+'\')">Release Funds</button>' : '')+
+                    '</div>';
+            } else {
+                out += '<div style="font-size:12px">'+(delivery?.beforeOpeningPhotoUrl ? '<a href="'+esc(delivery.beforeOpeningPhotoUrl)+'" target="_blank">Before Opening Photo</a> ' : 'Before photo: pending ') +
+                    '| ' + (delivery?.afterOpeningPhotoUrl ? '<a href="'+esc(delivery.afterOpeningPhotoUrl)+'" target="_blank">After Opening Photo</a>' : 'After photo: pending') + '</div>';
+            }
+            out += '</div>';
+            return out;
+        })() : '')+
 
         // Timeline
         '<div class="modal-section"><div class="modal-section-title">Timeline</div>'+
@@ -565,7 +597,7 @@ async function showTransactionDetail(id) {
             '<div class="modal-section"><div class="modal-section-title">Actions</div>'+
             '<div class="btn-group">'+
                 (canFund ? '<button class="btn btn-sm btn-primary" onclick="fundTransaction(\''+id+'\')"> Fund Escrow</button>' : '')+
-                (canDispatch ? '<button class="btn btn-sm btn-success" onclick="showDispatchForm(\''+id+'\')"> Place Handoff Call</button>' : '')+
+                (canDispatch ? '<button class="btn btn-sm btn-success" onclick="showDispatchForm(\''+id+'\')"> Initiate Dispatch</button>' : '')+
                 (canReAnnounceCode ? '<button class="btn btn-sm btn-outline" onclick="resendRiderCode(\''+id+'\')"> Re-send rider code</button>' : '')+
                 (canRelease ? '<button class="btn btn-sm btn-info" onclick="releaseFunds(\''+id+'\')"> Release Funds</button>' : '')+
                 (canCancel ? '<button class="btn btn-sm btn-warning" onclick="cancelTransaction(\''+id+'\')"> Cancel</button>' : '')+
@@ -586,21 +618,28 @@ async function showTransactionDetail(id) {
         (canShowDispatchCode ? '<script>setTimeout(async function(){'+
             'var p=document.getElementById("dispatchCallPlacing");'+
             'var r=document.getElementById("dispatchCallReady");'+
-            'if(p)p.style.display="flex";'+
-            (dispatchIvrVerified ? '' :
-                'try{await apiPost("/delivery/'+id+'/trigger-dispatch-call");}catch(e){}'+
+            (shouldAutoTriggerDispatchCall ?
+                'if(p)p.style.display="flex";'+
+                'try{await apiPost("/delivery/'+id+'/trigger-dispatch-call");}catch(e){}' : '')+
+            (!dispatchIvrVerified && !dispatchLocked ?
                 'if(p)p.style.display="none";'+
                 'if(r)r.style.display="block";'+
-                // The DTMF box only exists in a mock-capable environment. Focusing a
-                // missing element is a no-op, so only ask for it when it was rendered.
                 (showDispatchCodeEntry ?
                     'var i=document.getElementById("dispatchCodeInput");if(i)i.focus();' : '')+
                 'startDispatchStatusWatch('+JSON.stringify(id)+');'+
                 'if (typeof updateResendLinks === "function") updateResendLinks();'
-            ) +
+            : '') +
         '},100)<\/script>'
         : '')+
         '<script>if (typeof updateResendLinks === "function") updateResendLinks();<\/script>', id);
+    if (shouldPromptInspectionNotice) {
+        setTimeout(function() {
+            var ov = typeof document !== 'undefined' ? document.getElementById('modalOverlay') : null;
+            if (ov && ov.dataset.pgOwner === String(id)) {
+                showInspectionPhotoNoticeModal(id);
+            }
+        }, 80);
+    }
 }
 
 // Build chained timeline HTML
@@ -685,7 +724,8 @@ function buildTimelineHtml(t, delivery) {
     // NEVER for terminal states — a cancelled/refunded/disputed transaction must not
     // show an active (pulsing "rolling") stage; its flow is over.
     var currentIdx = statusOrder.indexOf(effStatus);
-    var hasActiveDelivery = delivery && delivery.status && delivery.status !== 'AwaitingDispatch';
+    var activeDeliveryStatuses = ['DispatchConfirmed', 'InTransit', 'DeliveryCallInProgress', 'RiderArrived', 'DeliveryConfirmed', 'DeliveryOverdue'];
+    var hasActiveDelivery = delivery && delivery.status && activeDeliveryStatuses.indexOf(delivery.status) !== -1;
     if (hasActiveDelivery && currentIdx < 3 && !isTerminalState) {
         currentIdx = 3; // InProgress = Dispatched
     }
@@ -967,64 +1007,101 @@ async function showDispatchForm(id) {
     const t = await apiGet('/escrow/'+id);
     if (!t) return;
 
-    // DEC-5: mint the split before the form renders, so the seller can write their own six
-    // digits on the slip the handoff photo must show. Reopening within the TTL returns the
-    // same digits; a failed mint means there is nothing to photograph, so do not open an
-    // empty form. The buyer's half is never returned by this endpoint.
-    const dispatchCode = await apiPost('/delivery/'+id+'/open-dispatch-form', {});
-    if (!dispatchCode) {
-        toast('Could not open the dispatch form. Please try again.', 'warning');
-        return;
-    }
-    if (dispatchCode.reissued) toast(dispatchCode.message, 'warning');
+    state._currentTxnId = id;
+    state._currentTxnAmount = parseFloat(t.amount || '0');
+    state._highValueInformalConfirmed = false;
 
     clearFieldErrors();
     openModal(580,
-        '<h3> Place Handoff Call</h3>'+
+        '<h3>Initiate Dispatch</h3>'+
         '<div class="alert alert-info" style="margin-bottom:16px">'+
             'Dispatch for: <strong>'+esc(t.reference||shortId(t.id))+'</strong> — '+formatMoney(sellerPayout(t))+'</div>'+
-        '<div class="alert alert-success" style="margin-bottom:16px">'+
-            '<div style="font-size:11px;letter-spacing:1px;color:var(--text-muted);margin-bottom:4px">YOUR 6-DIGIT HANDOFF CODE</div>'+
-            '<div class="cell-mono" style="font-size:24px;letter-spacing:6px">'+esc(dispatchCode.sellerPin)+'</div>'+
-            (dispatchCode.reissued ? '<div style="margin-top:8px;font-size:12px;color:var(--warning)">'+esc(dispatchCode.message)+'</div>' : '')+
-            '<div class="help-text" style="margin-top:8px">Write the 6 digits shown above on a slip and include it in the photo. '+
-                'Give this 6-digit code to your rider only when you hand them the package in person. '+
-                'Never read it out over a phone call beforehand.</div>'+
-        '</div>'+
-        '<div class="form-group"><label>Dispatch Type</label>'+
+        '<div class="form-group"><label>Dispatch Method</label>'+
         '<select id="dispType" onchange="toggleDispatchFields()">'+
-            '<option value="InformalRider">Informal Rider (okada/keke)</option>'+
-            '<option value="BusPark">Bus Park / Dropoff</option>'+
-            '<option value="FormalCourier">Formal Courier (e.g., DHL, GIG)</option>'+
+            '<optgroup label="Informal Courier">'+
+                '<option value="InformalRider">Dispatch Rider</option>'+
+                '<option value="BusPark">Bus Park</option>'+
+            '</optgroup>'+
+            '<optgroup label="Formal Courier">'+
+                '<option value="FormalCourier">Formal Courier (e.g., DHL, GIG)</option>'+
+            '</optgroup>'+
         '</select></div>'+
-        '<div id="dispHighValueWarning" class="alert alert-warning" style="display:none;margin-bottom:12px">'+
-            '&#9888; This is a high-value transaction. Formal courier with tracking code is required for items ≥ ₦500,000.'+
+        '<div id="dispHighValueWarning" role="alertdialog" class="alert alert-warning" style="display:none;margin-bottom:14px;border:2px solid #f59e0b;padding:12px">'+
+            '<div style="font-weight:700;margin-bottom:6px">&#9888; High-Value Dispatch Advisory</div>'+
+            '<div style="font-size:13px;margin-bottom:10px">Goods worth over ₦500,000 are advised to be dispatched using Formal Couriers.</div>'+
+            '<div style="display:flex;gap:8px">'+
+                '<button type="button" class="btn btn-sm btn-outline" id="hvContinueBtn" onclick="continueInformalHighValue()">Continue</button>'+
+                '<button type="button" class="btn btn-sm btn-primary" id="hvSwitchBtn" onclick="switchToFormalCourier()">Switch</button>'+
+            '</div>'+
         '</div>'+
-        '<div class="form-group"><label>Rider / Driver Name</label>'+
-        '<input id="dispRiderName" required placeholder="e.g., John Doe"><div class="field-error" id="FE_dispRiderName"></div></div>'+
-        '<div class="form-group"><label>Rider / Driver Phone</label>'+
-        '<input id="dispRiderPhone" required placeholder="e.g., 08012345678"><div class="field-error" id="FE_dispRiderPhone"></div></div>'+
-        '<div id="dispPickupFields" style="display:none">'+
-            '<div class="form-group"><label>Pickup Station Name</label>'+
-            '<input id="dispStationName" placeholder="e.g., Mile 2 Park"></div>'+
-            '<div class="form-group"><label>Pickup Station Address</label>'+
-            '<input id="dispStationAddr" placeholder="e.g., 123 Lagos Rd"></div></div>'+
+        '<div id="dispInformalFields">'+
+            '<div class="form-group"><label>Name (Dispatch Rider / Bus Driver) *</label>'+
+            '<input id="dispRiderName" required placeholder="e.g., John Doe"><div class="field-error" id="FE_dispRiderName"></div></div>'+
+            '<div class="form-group"><label>Phone Number *</label>'+
+            '<input id="dispRiderPhone" required placeholder="e.g., 08012345678"><div class="field-error" id="FE_dispRiderPhone"></div></div>'+
+            '<div class="form-group"><label>Pickup Station or Park *</label>'+
+            '<input id="dispStationName" required placeholder="e.g., Mile 2 Park or Pickup Street"><div class="field-error" id="FE_dispStationName"></div></div>'+
+            '<div class="form-group"><label>Station / Drop-off Address (Optional)</label>'+
+            '<input id="dispStationAddr" placeholder="e.g., 123 Lagos Rd"></div>'+
+        '</div>'+
         '<div id="dispCourierFields" style="display:none">'+
-            '<div class="form-group"><label>Courier Company</label>'+
+            '<div class="form-group"><label>Name of Courier Service *</label>'+
             '<input id="dispCourierName" placeholder="e.g., DHL, GIG Logistics"></div>'+
-            '<div class="form-group"><label>Tracking Code</label>'+
-            '<input id="dispTrackingCode" placeholder="Tracking number"></div></div>'+
-        '<div class="form-group"><label>Handoff Photo URL</label>'+
-        '<input id="dispPhotoUrl" placeholder="https://..."><div class="field-error" id="FE_dispPhotoUrl"></div>'+
-        '<div class="help-text">Photo is required for informal rider/bus-park dispatch. The slip in the photo must show the 6-digit handoff code above.</div></div>'+
+            '<div class="form-group"><label>Drop-off Location (Courier Office / Branch) *</label>'+
+            '<input id="dispCourierDropOff" placeholder="e.g., Ikeja Allen Avenue Branch"></div>'+
+            '<div class="form-group"><label>Tracking Number *</label>'+
+            '<input id="dispTrackingCode" placeholder="Tracking number"></div>'+
+            '<div class="form-group"><label>Delivery Type *</label>'+
+            '<select id="dispCourierDeliveryType">'+
+                '<option value="Pickup">Pickup</option>'+
+                '<option value="DoorDelivery">Door Delivery</option>'+
+            '</select></div>'+
+        '</div>'+
+        '<div class="form-group"><label>Handover Photo * (Camera Capture — Test URL Fallback)</label>'+
+        '<input type="file" id="dispPhotoFile" accept="image/*" capture="environment" onchange="handleHandoffCameraCapture(this)">'+
+        '<input id="dispPhotoUrl" style="margin-top:6px" placeholder="Captured camera reference or test https://... URL"><div class="field-error" id="FE_dispPhotoUrl"></div>'+
+        '<div class="help-text">Handover photo must be captured from your camera (gallery uploads are not allowed in production). Test environments may enter a URL above.</div></div>'+
         '<div class="form-group" id="dispAckGroup" style="display:none">'+
-            '<div class="alert alert-warning" style="margin-bottom:8px;font-size:12px">&#9888; Informal riders and bus-park drop-offs have <strong>no tracking</strong>. Delivery status is only verifiable through the buyer\'s confirmation, and PayGuard may not be able to trace the item if it goes missing.</div>'+
+            '<div class="alert alert-warning" style="margin-bottom:8px;font-size:12px">&#9888; Informal riders and bus-park drop-offs have <strong>no tracking</strong>. Delivery status requires split-code verification with the rider/driver and buyer.</div>'+
             '<label class="checkbox-label"><input type="checkbox" id="dispAck" onchange="updateDispatchSubmitState()"> '+
-            'I understand and accept the risk of dispatching without formal tracking.</label></div>'+
+            'I understand and accept the risk of dispatching via informal courier.</label></div>'+
         '<div class="modal-actions">'+
             '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'+
-            '<button class="btn btn-success" id="dispSubmitBtn" onclick="submitDispatch(\''+id+'\')"> Place Handoff Call</button></div>'
-    );
+            '<button class="btn btn-success" id="dispSubmitBtn" onclick="submitDispatch(\''+id+'\')">Submit Dispatch</button></div>'
+    , id);
+    toggleDispatchFields();
+}
+
+function handleHandoffCameraCapture(input) {
+    const file = input?.files?.[0];
+    if (!file) return;
+    const urlInput = $('dispPhotoUrl');
+    if (urlInput) {
+        urlInput.value = 'camera://handoff/' + Date.now() + '-' + encodeURIComponent(file.name);
+    }
+}
+
+function handleInspectionCameraCapture(input, kind) {
+    const file = input?.files?.[0];
+    if (!file) return;
+    const targetId = kind === 'after' ? 'inspAfterPhotoUrl' : 'inspBeforePhotoUrl';
+    const urlInput = $(targetId);
+    if (urlInput) {
+        urlInput.value = 'camera://' + kind + '/' + Date.now() + '-' + encodeURIComponent(file.name);
+    }
+}
+
+function continueInformalHighValue() {
+    state._highValueInformalConfirmed = true;
+    const warn = $('dispHighValueWarning');
+    if (warn) warn.style.display = 'none';
+    updateDispatchSubmitState();
+}
+
+function switchToFormalCourier() {
+    const sel = $('dispType');
+    if (sel) sel.value = 'FormalCourier';
+    state._highValueInformalConfirmed = false;
     toggleDispatchFields();
 }
 
@@ -1032,11 +1109,14 @@ function updateDispatchSubmitState() {
     const type = $('dispType')?.value;
     const isInformalOrBus = type === 'InformalRider' || type === 'BusPark';
     const ack = $('dispAck')?.checked || false;
+    const amount = parseFloat(state._currentTxnAmount || '0');
+    const needsHvDecision = amount > 500000 && isInformalOrBus && state._highValueInformalConfirmed !== true;
     const btn = $('dispSubmitBtn');
     if (btn) {
-        btn.disabled = isInformalOrBus && !ack;
-        btn.style.opacity = (isInformalOrBus && !ack) ? '0.5' : '1';
-        btn.style.cursor = (isInformalOrBus && !ack) ? 'not-allowed' : 'pointer';
+        const disabled = (isInformalOrBus && !ack) || needsHvDecision;
+        btn.disabled = disabled;
+        btn.style.opacity = disabled ? '0.5' : '1';
+        btn.style.cursor = disabled ? 'not-allowed' : 'pointer';
     }
 }
 
@@ -1045,47 +1125,86 @@ function setDispatchTypeFromSelect() { toggleDispatchFields(); }
 
 async function toggleDispatchFields() {
     const type = $('dispType')?.value;
-    const isBus = type === 'BusPark';
     const isCourier = type === 'FormalCourier';
-    const isInformal = type === 'InformalRider';
-    $('dispPickupFields').style.display = isBus ? 'block' : 'none';
-    $('dispCourierFields').style.display = isCourier ? 'block' : 'none';
-    $('dispAckGroup').style.display = isInformal || isBus ? 'block' : 'none';
-    // Show warning for high-value
-    var amount = parseFloat(state._currentTxnAmount || '0');
-    $('dispHighValueWarning').style.display = (amount >= 500000 && !isCourier) ? 'block' : 'none';
+    const isInformalOrBus = type === 'InformalRider' || type === 'BusPark';
+    if ($('dispInformalFields')) $('dispInformalFields').style.display = isInformalOrBus ? 'block' : 'none';
+    if ($('dispCourierFields')) $('dispCourierFields').style.display = isCourier ? 'block' : 'none';
+    if ($('dispAckGroup')) $('dispAckGroup').style.display = isInformalOrBus ? 'block' : 'none';
+    const amount = parseFloat(state._currentTxnAmount || '0');
+    if (isCourier) state._highValueInformalConfirmed = false;
+    if ($('dispHighValueWarning')) {
+        $('dispHighValueWarning').style.display = (amount > 500000 && isInformalOrBus && !state._highValueInformalConfirmed) ? 'block' : 'none';
+    }
     updateDispatchSubmitState();
 }
 
 async function submitDispatch(id) {
     clearFieldErrors();
     const dispatchType = $('dispType')?.value;
+    const isFormal = dispatchType === 'FormalCourier';
+    const photoUrl = $('dispPhotoUrl')?.value?.trim() || null;
+
+    if (!photoUrl) { toast('Handover photo is required for dispatch', 'warning'); return; }
+
+    if (isFormal) {
+        const courierName = $('dispCourierName')?.value?.trim() || null;
+        const courierDropOff = $('dispCourierDropOff')?.value?.trim() || null;
+        const trackingCode = $('dispTrackingCode')?.value?.trim() || null;
+        const courierDeliveryType = $('dispCourierDeliveryType')?.value || 'Pickup';
+
+        if (!courierName) { toast('Name of courier service is required', 'warning'); return; }
+        if (!courierDropOff) { toast('Courier drop-off location (office or branch) is required', 'warning'); return; }
+        if (!trackingCode) { toast('Tracking number is required', 'warning'); return; }
+
+        toast('Submitting formal courier dispatch...', 'info');
+        const res = await apiPost('/delivery/'+id+'/submit-dispatch', {
+            dispatchType,
+            riderOrBusName: null,
+            riderOrBusPhone: null,
+            pickupStationName: courierDropOff,
+            formalCourierName: courierName,
+            formalCourierTrackingCode: trackingCode,
+            formalCourierDeliveryType: courierDeliveryType,
+            formalCourierDropOffLocation: courierDropOff,
+            handoffPhotoUrl: photoUrl,
+            informalAcknowledged: true
+        });
+        if (res) {
+            toast('Item marked as Dispatched via formal courier!', 'success');
+            closeModal();
+            if (typeof loadTransactions === 'function') loadTransactions();
+            showTransactionDetail(id);
+        }
+        return;
+    }
+
     const riderName = $('dispRiderName')?.value?.trim();
     const riderPhone = $('dispRiderPhone')?.value?.trim();
     const stationName = $('dispStationName')?.value?.trim() || null;
     const stationAddr = $('dispStationAddr')?.value?.trim() || null;
-    const courierName = $('dispCourierName')?.value?.trim() || null;
-    const trackingCode = $('dispTrackingCode')?.value?.trim() || null;
-    const photoUrl = $('dispPhotoUrl')?.value?.trim() || null;
     const ack = $('dispAck')?.checked || false;
 
-    if (!riderName) { toast('Rider name is required', 'warning'); return; }
-    if (!riderPhone) { toast('Rider phone is required', 'warning'); return; }
-    if (!photoUrl && dispatchType !== 'FormalCourier') { toast('Handoff photo is required for this dispatch type', 'warning'); return; }
-    if ((dispatchType === 'InformalRider' || dispatchType === 'BusPark') && !ack) { toast('Please read and confirm the informal dispatch warning before submitting', 'warning'); return; }
+    const amount = parseFloat(state._currentTxnAmount || '0');
+    if (amount > 500000 && state._highValueInformalConfirmed !== true) {
+        toast('Please choose Continue or Switch on the high-value advisory first', 'warning');
+        return;
+    }
+    if (!riderName) { toast('Rider / driver name is required', 'warning'); return; }
+    if (!riderPhone) { toast('Phone number is required', 'warning'); return; }
+    if (!stationName) { toast('Pickup Station or Park is required', 'warning'); return; }
+    if (!ack) { toast('Please read and confirm the informal dispatch warning before submitting', 'warning'); return; }
 
-    toast('Placing handoff call...', 'info');
+    toast('Initiating dispatch call...', 'info');
     const res = await apiPost('/delivery/'+id+'/submit-dispatch', {
         dispatchType, riderOrBusName: riderName, riderOrBusPhone: riderPhone,
         pickupStationName: stationName, pickupStationAddress: stationAddr,
-        formalCourierName: courierName, formalCourierTrackingCode: trackingCode,
         handoffPhotoUrl: photoUrl, informalAcknowledged: ack
     });
     if (res) {
-        toast('Handoff call placed! The rider will call you back with the dispatch code.', 'success');
+        await apiPost('/delivery/'+id+'/trigger-dispatch-call');
+        toast('PayGuard is calling the rider/driver with your 6-digit Dispatch Code.', 'success');
         closeModal();
-        // Auto-trigger the dispatch call
-        const callRes = await apiPost('/delivery/'+id+'/trigger-dispatch-call');
+        if (typeof loadTransactions === 'function') loadTransactions();
         showTransactionDetail(id);
     }
 }
@@ -1094,18 +1213,17 @@ async function submitDispatch(id) {
 
 async function showConfirmDeliveryPinForm(id) {
     openModal(460,
-        '<h3> Enter Delivery Code</h3>'+
-        '<p style="color:var(--text-muted);margin-bottom:16px">The rider-arrival call announced your 6-digit delivery code. '+
-        'Enter it to verify — once verified, a “Package Received” button appears to complete the handoff. '+
-        'Only verify when you have inspected the item and it matches the description.</p>'+
+        '<h3>Enter Delivery Code</h3>'+
+        '<p style="color:var(--text-muted);margin-bottom:16px">PayGuard is calling the rider/driver with the second half (6 digits) of the split verification code. Have them read it out to you once the package is in hand, then enter it below to mark the item Delivered.</p>'+
+        '<div class="alert alert-warning" style="margin-bottom:12px;font-size:12px">NEVER enter the delivery code without the package in hand.</div>'+
         '<div class="form-group"><label>Delivery Code (6 digits)</label>'+
         '<input id="delPin" type="text" maxlength="6" pattern="[0-9]{6}" inputmode="numeric" autocomplete="off" '+
         'style="font-size:24px;letter-spacing:8px;text-align:center;font-family:monospace" placeholder="000000">'+
         '<div class="field-error" id="FE_delPin"></div></div>'+
         '<div class="modal-actions">'+
             '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'+
-            '<button class="btn btn-primary" onclick="verifyDeliveryCode(\''+id+'\')"> Verify Code</button></div>'
-    );
+            '<button class="btn btn-primary" onclick="verifyDeliveryCode(\''+id+'\')">Verify Delivery Code</button></div>'
+    , id);
 }
 
 async function verifyDeliveryCode(id) {
@@ -1118,17 +1236,27 @@ async function verifyDeliveryCode(id) {
     const res = await apiPost('/delivery/'+id+'/verify-delivery-code', { code: pin });
     if (res) {
         if (res.isMatch) {
-            toast('Code verified! Tap “Package Received” to complete the delivery.', 'success');
-            closeModal(); showTransactionDetail(id);
+            toast('Delivery verified! Inspection countdown has started.', 'success');
+            closeModal();
+            if (typeof loadTransactions === 'function') loadTransactions();
+            showTransactionDetail(id);
         } else {
-            toast(res.message || 'Invalid code', 'warning');
+            toast(res.message || 'Invalid delivery code', 'warning');
         }
     }
 }
 
 async function confirmDeliveryByPin(id) {
     const res = await apiPost('/delivery/'+id+'/confirm-delivery', { pin: '' });
-    if (res) { toast('Delivery confirmed! Thank you.', 'success'); showTransactionDetail(id); }
+    if (res) {
+        toast('Delivery confirmed! Inspection countdown has started.', 'success');
+        if (typeof loadTransactions === 'function') loadTransactions();
+        showTransactionDetail(id);
+    }
+}
+
+async function confirmFormalPackageReceived(id) {
+    return confirmDeliveryByPin(id);
 }
 
 async function confirmDispatch(id) {
@@ -1148,15 +1276,29 @@ async function triggerDispatchCall(id) {
     }
 }
 
-async function riderIsHere(id) {
-    toast('Acknowledging rider arrival...', 'info');
+function riderIsHere(id) {
+    openModal(460,
+        '<h3>Confirm Rider Arrival</h3>'+
+        '<div class="alert alert-warning" style="margin-bottom:16px;font-weight:600">'+
+            'Do not proceed if you are not standing next to the rider and NEVER enter the delivery code without package in hand'+
+        '</div>'+
+        '<div class="modal-actions">'+
+            '<button class="btn btn-outline" onclick="closeModal()">Cancel</button>'+
+            '<button class="btn btn-primary" id="proceedRiderArrivedBtn" onclick="proceedRiderArrived(\''+id+'\')">Proceed</button>'+
+        '</div>'
+    , id);
+}
+
+async function proceedRiderArrived(id) {
+    const btn = $('proceedRiderArrivedBtn');
+    if (btn) { btn.disabled = true; btn.textContent = 'Calling rider...'; }
     const res = await apiPost('/delivery/'+id+'/rider-is-here');
     if (res) {
-        // The tap only arms the leg — it places no call. The rider has to dial the handoff number
-        // from their own phone, and that inbound call is what announces the code. Saying "we are
-        // calling the rider" here would be the old outbound flow and would be a lie.
-        toast('Give the rider the handoff number shown below and ask them to call it. Their call confirms it is them, and it reads out your delivery code.', 'success');
-        showTransactionDetail(id);
+        toast('Outbound call placed to the rider with your delivery code.', 'success');
+        if (typeof loadTransactions === 'function') loadTransactions();
+        showConfirmDeliveryPinForm(id);
+    } else if (btn) {
+        btn.disabled = false; btn.textContent = 'Proceed';
     }
 }
 
@@ -1344,6 +1486,32 @@ async function resendDispatchCall(id) {
 }
 
 // ── Delivery Code Verification (buyer, auto-confirm) ──────────────
+async function verifySellerDispatchCode(id) {
+    const codeInput = $('dispatchCodeInput');
+    const code = codeInput?.value?.trim();
+    if (!code || code.length !== 6 || !/^[0-9]{6}$/.test(code)) {
+        toast('Please enter a valid 6-digit dispatch code', 'warning');
+        return;
+    }
+    const btn = $('verifyDispatchCodeBtn');
+    if (btn) { btn.disabled = true; btn.textContent = 'Verifying...'; }
+    try {
+        const res = await apiPost('/delivery/'+id+'/verify-dispatch-code', { code });
+        if (res?.isMatch) {
+            stopDispatchStatusWatch();
+            toast('Dispatch verified! Status updated to Dispatched.', 'success');
+            closeModal();
+            if (typeof loadTransactions === 'function') loadTransactions();
+            showTransactionDetail(id);
+        } else {
+            toast(res?.message || 'Invalid dispatch code.', 'warning');
+        }
+    } catch (e) {
+        toast('Code verification failed: ' + (e.message || 'Unknown error'), 'warning');
+    }
+    if (btn) { btn.disabled = false; btn.textContent = 'Verify Dispatch Code'; }
+}
+
 async function verifyAndConfirmDelivery(id) {
     const codeInput = $('deliveryCodeInput');
     const code = codeInput?.value?.trim();
@@ -1352,15 +1520,13 @@ async function verifyAndConfirmDelivery(id) {
         return;
     }
     const btn = $('verifyDeliveryCodeBtn');
-    if (btn) { btn.disabled = true; btn.textContent = ' Verifying...'; }
+    if (btn) { btn.disabled = true; btn.textContent = 'Verifying...'; }
     try {
         const res = await apiPost('/delivery/'+id+'/verify-delivery-code', { code });
         if (res?.isMatch) {
-            // Code verified — auto-confirm delivery to complete the handoff (matching
-            // the seller's dispatch-code flow which auto-confirms after verification).
-            await apiPost('/delivery/'+id+'/confirm-delivery', { pin: '' });
-            toast('Delivery confirmed! Funds will be released to the seller.', 'success');
+            toast('Delivery verified! Status updated to Delivered and inspection countdown started.', 'success');
             closeModal();
+            if (typeof loadTransactions === 'function') loadTransactions();
             showTransactionDetail(id);
         } else {
             toast(res?.message || 'Invalid delivery code.', 'warning');
@@ -1368,22 +1534,85 @@ async function verifyAndConfirmDelivery(id) {
     } catch (e) {
         toast('Code verification failed: ' + (e.message || 'Unknown error'), 'warning');
     }
-    if (btn) { btn.disabled = false; btn.textContent = ' Verify Code'; }
+    if (btn) { btn.disabled = false; btn.textContent = 'Verify Delivery Code'; }
 }
 
 async function resendRiderCode(id) {
     var remaining = getResendCooldownRemaining();
     if (remaining > 0) {
-        toast('Please wait ' + remaining + 's before re-announcing.', 'warning');
+        toast('Please wait ' + remaining + 's before re-sending the delivery call.', 'warning');
         return;
     }
     setResendCooldown();
-    // Under the inbound handoff (DEC-6) there is nothing for the platform to re-send: no call was
-    // ever placed to the rider. The buyer's copy of the code is always available here, and the
-    // rider's copy comes from the call they make. So the useful action is to show the buyer where
-    // the handoff number is, not to pretend a call went out.
-    showTransactionDetail(id);
-    toast('Your delivery code is shown above. If the rider has not called the handoff number yet, ask them to dial it.', 'info');
+    try {
+        await apiPost('/delivery/'+id+'/rider-is-here');
+        toast('Rider called again with your 6-digit delivery code.', 'success');
+        showTransactionDetail(id);
+    } catch (e) {
+        toast('Could not trigger call: ' + (e.message || 'Unknown error'), 'warning');
+    }
+}
+
+function showInspectionPhotoNoticeModal(id) {
+    openModal(520,
+        '<h3>Package Inspection Photos Required</h3>'+
+        '<div class="alert alert-info" style="margin-bottom:16px">'+
+            'Please upload clear camera photos of the package <strong>before opening</strong> and <strong>after opening</strong>. '+
+            'These photos help with review and mediation if a dispute arises. You can upload photos anytime during the inspection countdown grace period.'+
+        '</div>'+
+        '<div class="modal-actions">'+
+            '<button class="btn btn-outline" onclick="routeToInspectionPhotoUpload(\''+id+'\')">Upload Before Photos</button>'+
+            '<button class="btn btn-primary" onclick="agreeInspectionPhotoNotice(\''+id+'\')">Agree</button>'+
+        '</div>'
+    , id, true);
+}
+
+async function routeToInspectionPhotoUpload(id) {
+    closeModal(true);
+    await showTransactionDetail(id, true);
+    if (typeof document !== 'undefined') {
+        const sec = document.getElementById('buyerInspectionPhotosSection');
+        if (sec && typeof sec.scrollIntoView === 'function') {
+            sec.scrollIntoView({ behavior: 'smooth' });
+        }
+        const inp = document.getElementById('inspBeforePhotoUrl') || document.getElementById('inspBeforePhotoFile');
+        if (inp && typeof inp.focus === 'function') inp.focus();
+    }
+}
+
+async function agreeInspectionPhotoNotice(id) {
+    const res = await apiPost('/delivery/'+id+'/inspection-photos', { agreed: true });
+    if (res) {
+        toast('Notice acknowledged. Please upload photos before and after opening during the inspection window.', 'info');
+        closeModal(true);
+        showTransactionDetail(id, true);
+    }
+}
+
+async function submitInspectionPhotos(id) {
+    const beforeUrl = $('inspBeforePhotoUrl')?.value?.trim() || null;
+    const afterUrl = $('inspAfterPhotoUrl')?.value?.trim() || null;
+    if (!beforeUrl && !afterUrl) {
+        toast('Please capture or provide at least one inspection photo', 'warning');
+        return;
+    }
+    const btn = $('saveInspectionPhotosBtn');
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
+    try {
+        const res = await apiPost('/delivery/'+id+'/inspection-photos', {
+            beforeOpeningPhotoUrl: beforeUrl,
+            afterOpeningPhotoUrl: afterUrl,
+            agreed: true
+        });
+        if (res) {
+            toast('Inspection photos saved!', 'success');
+            closeModal(true);
+            showTransactionDetail(id, true);
+        }
+    } catch (e) {
+        toast('Could not save photos: ' + (e.message || 'Unknown error'), 'warning');
+    }
+    if (btn) { btn.disabled = false; btn.textContent = 'Save Inspection Photos'; }
 }
 
 async function pingStillWaiting(id) {
@@ -1552,11 +1781,14 @@ Object.assign(window, {
     showDisputeForm, submitDispute, openDispute,
     toggleTlDetail, buildTimelineHtml, buildPartyProfileHTML,
     showDispatchForm, toggleDispatchFields, submitDispatch,
-    showConfirmDeliveryPinForm, verifyDeliveryCode, confirmDeliveryByPin, confirmDispatch,
-    triggerDispatchCall, riderIsHere,
-    verifyAndConfirmDispatch, resendDispatchCall,
+    handleHandoffCameraCapture, handleInspectionCameraCapture,
+    continueInformalHighValue, switchToFormalCourier,
+    showConfirmDeliveryPinForm, verifyDeliveryCode, confirmDeliveryByPin, confirmFormalPackageReceived, confirmDispatch,
+    triggerDispatchCall, riderIsHere, proceedRiderArrived,
+    verifySellerDispatchCode, verifyAndConfirmDispatch, resendDispatchCall,
     completeDispatchAfterIvr, startDispatchStatusWatch, stopDispatchStatusWatch, reissueDelivery,
     verifyAndConfirmDelivery, resendRiderCode,
+    showInspectionPhotoNoticeModal, routeToInspectionPhotoUpload, agreeInspectionPhotoNotice, submitInspectionPhotos,
     pingStillWaiting,
     updateDispatchSubmitState, setDispatchTypeFromSelect,
     showReturnDispatchForm, submitReturnDispatch,

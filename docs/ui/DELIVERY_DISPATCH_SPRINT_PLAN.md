@@ -367,7 +367,7 @@
 **Closes:** DD-16 · **Size:** M · **Depends on:** the code changes it documents (run **last** in D5)
 - Subtasks:
   1. `PAYGARD_DESIGN_SYSTEM_MOBILE.md`: sync the `StatusBadge` table to the code (the code's colour+icon mapping is better and accessibility-improving — update the doc, do not regress the code), add the global font default (DD-T20), add the undocumented tokens (`accentTrack`, `dangerDeep`, `light/dark` input/scrim/skeleton), fix the mono value and the `FontSize.xs2` omission.
-  2. `PAYGARD_DESIGN_SYSTEM_ADMIN.md`: add the missing `sidebar-audit-pulse` markup or remove the feature; record the `data-action` decision; either wire or delete the 12 CSS-only classes so the regeneration checklist is honest; note that the React dashboard has no charts.
+  2. `PAYGARD_DESIGN_SYSTEM_ADMIN.md`: add the missing `sidebar-audit-pulse` markup or remove the feature; record the `data-action` decision; either wire or delete the 12 CSS-only classes so the regeneration checklist is honest; note the React dashboard trend chart (Chart.js, lazy-loaded, `/dashboard/trends`).
   3. `PAYGARD_DESIGN_SYSTEM_WEB.md`: add the font-loading strategy (Google CDN primary + `'Comfortaa Local'` fallback), the three duplicated `:root` blocks, the current icon inventory, and the reduced-motion/focus-visible decisions; fix the `.btn-danger` value to the token.
   4. `docs/ui/WEB_UI_AUDIT.md:6` — correct the file line counts.
   5. Delete the dead `wwwroot/css/site.css` (conflicting palette) and note the Razor `:root` duplication.

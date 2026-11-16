@@ -626,9 +626,13 @@ async function switchRole() {
 // re-opening a modal they have navigated away from.
 function openModal(width, content, owner) {
     closeModal();
+    if (document.getElementById('modalOverlay')) return;
     const overlay = Object.assign(document.createElement('div'), { className: 'modal-overlay', id: 'modalOverlay' });
     overlay.dataset.pgOwner = owner == null ? '' : String(owner);
-    overlay.addEventListener('click', e => { if (e.target === overlay) closeModal(); });
+    const locked = Boolean(arguments[3]); if (locked) overlay.dataset.pgLocked = 'true';
+    overlay.addEventListener('click', e => {
+        if (e.target === overlay && overlay.dataset.pgLocked !== 'true') closeModal();
+    });
     const modal = Object.assign(document.createElement('div'), { className: 'modal', id: 'modalContent' });
     modal.style.width = width + 'px';
     modal.style.maxWidth = '92vw';
@@ -636,11 +640,12 @@ function openModal(width, content, owner) {
     overlay.appendChild(modal);
     document.body.appendChild(overlay);
 }
-function closeModal() {
+function closeModal(force) {
+    const overlay = document.getElementById('modalOverlay');
+    if (overlay && overlay.dataset.pgLocked === 'true' && !force) return;
     // The dispatch status watcher polls on a timer; it must not outlive the modal it
     // belongs to, or a closed modal would re-open itself when the IVR verdict lands.
     if (typeof stopDispatchStatusWatch === 'function') stopDispatchStatusWatch();
-    const overlay = document.getElementById('modalOverlay');
     if (overlay) overlay.remove();
 }
 

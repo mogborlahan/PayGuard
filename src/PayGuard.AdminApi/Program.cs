@@ -86,7 +86,11 @@ if (builder.Environment.IsProduction())
 
     var piiKey = builder.Configuration["PiiEncryption:Key"] ?? builder.Configuration["PiiEncryption__Key"];
     if (string.IsNullOrEmpty(piiKey))
-        Log.Warning("PiiEncryption__Key is not set. PII fields (NIN, BVN, bank account) are stored as PLAINTEXT. Set this for production.");
+        Log.Warning("PiiEncryption__Key is not set. PII fields (BVN, bank account) are stored as PLAINTEXT. Set this for production.");
+
+    var ninHmacSecret = builder.Configuration["NIN_HMAC_SECRET"];
+    if (string.IsNullOrEmpty(ninHmacSecret) || ninHmacSecret.Length < 32)
+        Log.Warning("NIN_HMAC_SECRET is not set to at least 32 characters. NIN registration will fail until it is configured.");
 }
 
 // Add database-backed configuration provider
@@ -111,6 +115,7 @@ builder.Services.AddControllers(options =>
 {
     options.Conventions.Add(new VersionPrefixConvention());
     options.Filters.Add<MustChangePasswordFilter>();
+    options.Filters.Add<ErrorResponseFormatFilter>();
 });
 // Raw HttpClient for the admin evidence-integrity verify endpoint (re-download + re-hash).
 builder.Services.AddHttpClient();
@@ -141,7 +146,7 @@ if (!builder.Environment.IsProduction())
 }
 
 var jwtSecret = builder.Configuration["Jwt:Secret"] ?? string.Empty;
-const string placeholderSecret = "d4f9ad776354fbb61fac07d6380e0e63e578b61f4bf8c4b91fa11557843eefc2";
+const string placeholderSecret = "replace-with-your-super-secret-key-at-least-32-characters";
 var invalidJwtSecret = string.IsNullOrEmpty(jwtSecret) || jwtSecret.Length < 32 ||
     string.Equals(jwtSecret, placeholderSecret, StringComparison.OrdinalIgnoreCase);
 if (invalidJwtSecret)
@@ -152,7 +157,7 @@ if (invalidJwtSecret)
         Log.CloseAndFlush();
         Environment.Exit(1);
     }
-    Log.Warning("JWT Secret is missing, too short, or the placeholder value. Authentication will fail until a real secret is configured (e.g. Jwt__Secret in .env).");
+    Log.Warning("JWT Secret is missing, too short, or the placeholder value. Authentication will fail until a real secret is configured (e.g. JWT__SECRET in .env).");
 }
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -452,7 +457,6 @@ using (var scope = app.Services.CreateScope())
             await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"NinVerified\" boolean NOT NULL DEFAULT false");
             await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"BvnVerified\" boolean NOT NULL DEFAULT false");
             await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"FaceMatched\" boolean NOT NULL DEFAULT false");
-            await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"NinNumber\" text");
             await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"NinHash\" character varying(64)");
             await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"BankName\" text");
             await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"BankAccountNumber\" text");
@@ -466,6 +470,7 @@ using (var scope = app.Services.CreateScope())
             // Columns added by 2026-08-07 AddConsentAcceptance migration
             await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"AcceptedContractVersion\" character varying(20)");
             await identityCtx.Database.ExecuteSqlRawAsync("ALTER TABLE identity.\"AspNetUsers\" ADD COLUMN IF NOT EXISTS \"ContractAcceptedAtUtc\" timestamp with time zone");
+            await identityCtx.Database.ExecuteSqlRawAsync("CREATE UNIQUE INDEX IF NOT EXISTS \"IX_AspNetUsers_NinHash\" ON identity.\"AspNetUsers\" (\"NinHash\") WHERE \"NinHash\" IS NOT NULL");
             Log.Information("KYC component columns bootstrapped on AspNetUsers");
         }
         catch (Exception ex) { Log.Warning(ex, "Could not bootstrap KYC component columns"); }

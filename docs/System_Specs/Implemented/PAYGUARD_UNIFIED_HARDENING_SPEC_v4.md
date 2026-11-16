@@ -154,6 +154,8 @@ Unchanged from v3 (existing signal weights, the hardcoded-new-user-flag bug fix,
 
 Unchanged from v3 (PII field-level encryption, KYC/identity server-side enforcement, rate limiting, anti-enumeration on verification failures, admin host restriction, VPN detection). Rate-limit policies are now Tier 1/2 configuration items (§13.3) instead of values baked into `Program.cs`.
 
+> **Implementation note (2026-11-12):** NIN is no longer field-level encrypted or stored. `AspNetUsers.NinHash` holds a deterministic HMAC-SHA256 of the normalized NIN, keyed by `NIN_HMAC_SECRET` and unique for duplicate checks. BVN is retained only as a verification result/reference; bank account data remains field-level encrypted via `PiiEncryptionService`.
+
 ---
 
 ## 12. Regulatory Notes
@@ -362,7 +364,7 @@ Carried forward from v3, plus:
 6. **P1 — Payout account + name cross-match (§4.1 equivalent from v3).**
 7. **P1 — SuperAdmin Configuration System core (§13.1–13.2):** governance model, versioning, validation layer, propagation — build this before wiring the multi-BaaS routing logic to it.
 8. **P1 — Multi-BaaS provider abstraction (§6.2):** adapter interface, refactor the existing Paystack integration into the first adapter, provider registry, routing modes.
-9. **P1 — Ledger, dispute concurrency fix, fraud engine new-user-signal fix, PII field-level encryption** (unchanged from v3).
+9. **P1 — Ledger, dispute concurrency fix, fraud engine new-user-signal fix, PII field-level encryption** (unchanged from v3; NIN now uses keyed HMAC-SHA256 per the 2026-11-12 implementation note above).
 10. **P2 — Everything else:** full config registry UI, kill-switch dashboard, pagination/scale fixes, raw-SQL-to-migration cleanup, ImmuDB verification, VPN fail-open/closed decision, complete test coverage per §18.
 
 Once P0 and the wallet migration are complete, regenerate the as-built documentation and run this review again to confirm the fixes landed as intended.

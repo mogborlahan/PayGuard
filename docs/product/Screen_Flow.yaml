@@ -805,7 +805,7 @@ navigation_flow:
       - "[PROFILE]"
       - "  ├── Change Password ──> {Change Password}"
       - "  ├── Verify Email ──> {Verify Email (profile)}"
-      - "  ├── Rotate Escrow ID ──> {Step-Up Auth} ──> API ──> refresh"
+      - "  ├── Rotate Credentials ──> {Step-Up Auth} ──> API ──> refresh"
       - "  ├── Logout All Devices ──> confirm ──> API ──> [LOGIN]"
       - "  └── View Active Sessions (inline)"
 
@@ -878,7 +878,7 @@ guards:
 
   - id: STEP_UP_REQUIRED
     type: action-level
-    target: Rotate Escrow ID, Sensitive operations
+    target: Rotate Credentials, Sensitive operations
     server_middleware: RequireStepUpAttribute
     logic: |
       Initiate step-up → send OTP → verify OTP → proceed with action

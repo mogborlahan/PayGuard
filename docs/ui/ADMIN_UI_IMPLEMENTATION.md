@@ -4,6 +4,11 @@
 > **Total:** 4 files, ~4,905 lines
 > **Purpose:** Complete reference for re-implementing the Admin Portal SPA if lost or corrupted.
 
+> **Retired 2026-11-07.** The vanilla `admin.js` / `admin.css` / `admin-adapters.js` SPA documented
+> here is no longer served. The live Admin Portal is the React app in `src/PayGuard.AdminWeb`, built
+> into `src/PayGuard.AdminApi/wwwroot/admin-react` and served at `/admin`. Keep this document as the
+> historical record of the original design; do not restore these files or their routes.
+
 ---
 
 # File: index.html

@@ -334,12 +334,17 @@ public class DeliveryService
         if (!Enum.TryParse<DispatchType>(command.DispatchType, true, out var dispatchType))
             return Result.Failure<DeliveryRecordDetailResult>("Invalid dispatch type.");
 
-        if (transaction.Amount >= HighValueThreshold && dispatchType != DispatchType.FormalCourier)
-            return Result.Failure<DeliveryRecordDetailResult>(
-                $"High-value transactions (≥ ₦{HighValueThreshold:N0}) require a formal courier service with tracking.");
+        if (dispatchType == DispatchType.FormalCourier && string.IsNullOrWhiteSpace(command.FormalCourierName))
+            return Result.Failure<DeliveryRecordDetailResult>("Courier service name is required for formal courier dispatch.");
 
         if (dispatchType == DispatchType.FormalCourier && string.IsNullOrWhiteSpace(command.FormalCourierTrackingCode))
             return Result.Failure<DeliveryRecordDetailResult>("Tracking code is required for formal courier dispatch.");
+
+        if (dispatchType != DispatchType.FormalCourier && string.IsNullOrWhiteSpace(command.RiderOrBusName))
+            return Result.Failure<DeliveryRecordDetailResult>("Rider or bus name is required.");
+
+        if (dispatchType != DispatchType.FormalCourier && string.IsNullOrWhiteSpace(command.RiderOrBusPhone))
+            return Result.Failure<DeliveryRecordDetailResult>("Rider or bus phone number is required.");
 
         // Every dispatch type needs a handoff photo. Enforced here as well as in the domain so
         // an omitted photo is a validation failure the caller can act on, not an exception from
@@ -354,8 +359,8 @@ public class DeliveryService
 
             record.SubmitDispatch(
                 dispatchType,
-                command.RiderOrBusName,
-                command.RiderOrBusPhone,
+                command.RiderOrBusName ?? string.Empty,
+                command.RiderOrBusPhone ?? string.Empty,
                 command.PickupStationName,
                 command.PickupStationAddress,
                 command.FormalCourierName,
@@ -364,27 +369,31 @@ public class DeliveryService
                 command.HandoffPhotoUrl,
                 command.HandoffPhotoTakenAt,
                 command.InformalAcknowledged,
-                command.WarningDisplayed);
+                command.WarningDisplayed,
+                command.FormalCourierDeliveryType);
 
             // Reuse the split minted when the form was opened (DEC-5). This is the whole point
             // of minting early: the seller photographed a slip carrying these digits, so
             // generating a new code here would invalidate the evidence in their own photo. If the
             // form was never opened — an older client, or the mock flow — mint on the spot so the
             // dispatch leg still has a code to verify against.
-            if (!record.HasIvrSplit)
+            if (dispatchType != DispatchType.FormalCourier)
             {
-                // Fixed 111111/111111 in mock mode for full tests.
-                var split = GenerateIvrSplit();
-                record.SetIvrCodes(split.FullCodeHash, split.SellerPin, split.BuyerPin);
-                _logger.LogInformation(
-                    "Dispatch submitted without a pre-opened form; minted split on submit for {TxnId}",
-                    command.TransactionId);
-            }
-            else
-            {
-                // Refresh the issue timestamp: the split is no longer an abandoned form's, it is
-                // now attached to a completed dispatch.
-                record.SetIvrCodes(record.FullCodeHash!, record.SellerPin!, record.BuyerPin!);
+                if (!record.HasIvrSplit)
+                {
+                    // Fixed 111111/111111 in mock mode for full tests.
+                    var split = GenerateIvrSplit();
+                    record.SetIvrCodes(split.FullCodeHash, split.SellerPin, split.BuyerPin);
+                    _logger.LogInformation(
+                        "Dispatch submitted without a pre-opened form; minted split on submit for {TxnId}",
+                        command.TransactionId);
+                }
+                else
+                {
+                    // Refresh the issue timestamp: the split is no longer an abandoned form's, it is
+                    // now attached to a completed dispatch.
+                    record.SetIvrCodes(record.FullCodeHash!, record.SellerPin!, record.BuyerPin!);
+                }
             }
 
             if (existing is null)
@@ -392,37 +401,39 @@ public class DeliveryService
             else
                 await _repository.UpdateDeliveryRecordAsync(record);
 
-            // Upsert rider reputation
-            try
+            if (dispatchType != DispatchType.FormalCourier && !string.IsNullOrWhiteSpace(command.RiderOrBusPhone))
             {
-                var rider = new RiderReputation(command.RiderOrBusPhone);
-                await _repository.UpsertRiderReputationAsync(rider);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Failed to upsert rider reputation for phone {Phone}", command.RiderOrBusPhone);
+                // Upsert rider reputation
+                try
+                {
+                    var rider = new RiderReputation(command.RiderOrBusPhone);
+                    await _repository.UpsertRiderReputationAsync(rider);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to upsert rider reputation for phone {Phone}", command.RiderOrBusPhone);
+                }
             }
 
-            // Transition the transaction to InProgress (item is dispatched)
-            transaction.MarkInProgress();
-            await _repository.UpdateAsync(transaction);
+            if (dispatchType == DispatchType.FormalCourier)
+            {
+                // Formal couriers skip split-code verification and mark Dispatched immediately
+                transaction.MarkInProgress();
+                await _repository.UpdateAsync(transaction);
 
-            // Notify buyer — the delivery code is NOT sent in advance: in the rider-arrival
-            // flow the code is announced to the RIDER (via the outbound "Rider is Here" call)
-            // and the rider reads it to the buyer in person, so pre-sharing would defeat the
-            // verification. (The legacy 6-digit app-typed PIN flow remains supported server-side.)
-            try
-            {
-                await _notificationService.SendAsync(new SendNotificationCommand(
-                    transaction.BuyerId, "delivery.dispatched", "in-app", transaction.BuyerId.ToString(),
-                    "Item Dispatched",
-                    $"The seller has dispatched your item for transaction {transaction.Reference}. " +
-                    $"When the rider arrives, tap \"Rider is Here\" in the app and we will call the rider " +
-                    $"with your delivery code — the rider will read it to you to confirm the handoff."));
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Failed to send dispatch notification to buyer {BuyerId}", transaction.BuyerId);
+                try
+                {
+                    await _notificationService.SendAsync(new SendNotificationCommand(
+                        transaction.BuyerId, "delivery.dispatched", "in-app", transaction.BuyerId.ToString(),
+                        "Item Dispatched",
+                        $"The seller has dispatched your item via {command.FormalCourierName} " +
+                        $"(Tracking: {command.FormalCourierTrackingCode}) for transaction {transaction.Reference}. " +
+                        $"Once the package arrives, tap \"Package Received\" in the app and upload before and after opening photos."));
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to send dispatch notification to buyer {BuyerId}", transaction.BuyerId);
+                }
             }
 
             _logger.LogInformation(
@@ -527,6 +538,89 @@ public class DeliveryService
     }
 
     // ── Delivery IVR Call Leg ────────────────────────────────────────
+
+    /// <summary>
+    /// Buyer taps "Rider Arrived" and confirms Proceed. Triggers an outbound call to the rider
+    /// announcing the buyer's 6-digit delivery code (<see cref="DeliveryRecord.BuyerPin"/>) so the
+    /// rider can read it aloud to the buyer for in-app entry.
+    /// </summary>
+    public virtual async Task<Result<DeliveryIvrInitResult>> TriggerRiderArrivalCallAsync(TriggerRiderArrivalCallCommand command)
+    {
+        var transaction = await _repository.GetByIdAsync(command.TransactionId);
+        if (transaction is null)
+            return Result.Failure<DeliveryIvrInitResult>("Transaction not found.");
+
+        if (transaction.BuyerId != command.BuyerId)
+            return Result.Failure<DeliveryIvrInitResult>("Only the buyer can mark the rider as arrived.");
+
+        var record = await _repository.GetDeliveryByTransactionAsync(command.TransactionId);
+        if (record is null)
+            return Result.Failure<DeliveryIvrInitResult>("No delivery record found for this transaction.");
+
+        if (record.DispatchType == DispatchType.FormalCourier)
+            return Result.Failure<DeliveryIvrInitResult>("Formal courier shipments use Package Received directly instead of rider verification calls.");
+
+        if (record.Status is not (DeliveryStatus.InTransit or DeliveryStatus.DeliveryCallInProgress or DeliveryStatus.RiderArrived))
+            return Result.Failure<DeliveryIvrInitResult>(
+                $"Cannot mark rider arrived: delivery is in {record.Status} status. The item must be in transit first.");
+
+        if (string.IsNullOrEmpty(record.BuyerPin))
+            return Result.Failure<DeliveryIvrInitResult>("Delivery verification code has not been generated for this dispatch.");
+
+        var (allowed, reason) = await _rateLimiter.CanPlaceCallAsync();
+        if (!allowed)
+            return Result.Failure<DeliveryIvrInitResult>(reason!);
+
+        try
+        {
+            var callResult = await _ivrGateway.PlaceOutboundCallAsync(
+                record.RiderOrBusPhone,
+                fromDisplayNumber: "+2348000000000",
+                dtmfTimeoutSeconds: DtmfTimeoutSeconds,
+                callbackUrl: _ivrWebhookUrl,
+                announcedPin: record.BuyerPin);
+
+            if (_ivrGateway is MockIvrGateway)
+                MockIvrGateway.SetExpectedPin(callResult.CallSid, record.BuyerPin);
+
+            record.RecordOutboundDeliveryCallInitiated(callResult.CallSid);
+            await _repository.UpdateDeliveryRecordAsync(record);
+
+            var callLog = new IvrCallLog(
+                record.Id, IvrCallLeg.Delivery, IvrCallDirection.Outbound,
+                "+2348000000000", record.RiderOrBusPhone,
+                IvrCallResult.NoAnswer, callResult.CallSid,
+                disclosurePlayed: true);
+
+            await _repository.AddIvrCallLogAsync(callLog);
+            await LogTelephonyCostAsync(record.Id, callResult.CallSid, IvrCallLeg.Delivery, callDurationMs: 0);
+            await _rateLimiter.RecordCallAsync();
+
+            try
+            {
+                await _notificationService.SendAsync(new SendNotificationCommand(
+                    transaction.SellerId, "delivery.rider_arrived", "in-app", transaction.SellerId.ToString(),
+                    "Rider Arrived",
+                    $"The buyer confirmed the rider arrived for transaction {transaction.Reference}. " +
+                    $"We are calling the rider with the delivery verification code."));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to notify seller of rider arrival for {TxnId}", command.TransactionId);
+            }
+
+            _logger.LogInformation(
+                "Outbound rider-arrival call placed to {Phone} for transaction {TxnId}: CallSid={CallSid}",
+                record.RiderOrBusPhone, command.TransactionId, callResult.CallSid);
+
+            return Result.Success(new DeliveryIvrInitResult(callResult.CallSid, record.RiderOrBusPhone));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to place rider-arrival call for transaction {TxnId}", command.TransactionId);
+            return Result.Failure<DeliveryIvrInitResult>("Failed to place the rider-arrival call. Please try again.");
+        }
+    }
 
     /// <summary>
     /// Buyer taps "Rider is Here". Arms the leg so the rider can dial the handoff number.
@@ -893,6 +987,99 @@ public class DeliveryService
         }
     }
 
+    /// <summary>
+    /// Verifies the seller's 6-digit informal dispatch code read back by the rider/driver
+    /// and immediately advances the delivery to InTransit and transaction to InProgress ("Dispatched").
+    /// </summary>
+    public virtual async Task<Result<DtmfVerificationResult>> VerifySellerDispatchCodeAsync(VerifySellerDispatchCodeCommand command)
+    {
+        var transaction = await _repository.GetByIdAsync(command.TransactionId);
+        if (transaction is null)
+            return Result.Failure<DtmfVerificationResult>("Transaction not found.");
+
+        if (transaction.SellerId != command.SellerId)
+            return Result.Failure<DtmfVerificationResult>("Only the seller can verify dispatch.");
+
+        var record = await _repository.GetDeliveryByTransactionAsync(command.TransactionId);
+        if (record is null)
+            return Result.Failure<DtmfVerificationResult>("No delivery record found for this transaction.");
+
+        if (record.DispatchType == DispatchType.FormalCourier)
+            return Result.Failure<DtmfVerificationResult>("Formal courier shipments do not use split-code dispatch verification.");
+
+        var trimmedCode = command.Code?.Trim() ?? "";
+        bool verified;
+        try
+        {
+            verified = record.TryVerifySellerDispatchCode(trimmedCode);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Result.Failure<DtmfVerificationResult>(ex.Message);
+        }
+
+        if (!verified)
+        {
+            await _repository.UpdateDeliveryRecordAsync(record);
+            var remaining = Math.Max(0, 3 - record.DispatchAttemptCount);
+
+            if (record.Status == DeliveryStatus.DispatchLocked)
+            {
+                try
+                {
+                    await _notificationService.SendAsync(new SendNotificationCommand(
+                        Guid.Empty, "delivery.dispatch.locked", "in-app", "admin-broadcast",
+                        "Dispatch Locked — Max Attempts",
+                        $"Dispatch code verification failed 3 times for transaction {transaction.Reference}."));
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to send admin lock alert for {TxnId}", command.TransactionId);
+                }
+
+                return Result.Success(new DtmfVerificationResult(
+                    false, true,
+                    "Maximum dispatch verification attempts exceeded (3). Delivery locked for admin review.", 0));
+            }
+
+            return Result.Success(new DtmfVerificationResult(
+                false, false,
+                $"Invalid dispatch code. {remaining} attempt(s) remaining.", remaining));
+        }
+
+        record.MarkInTransit();
+        await _repository.UpdateDeliveryRecordAsync(record);
+
+        if (transaction.Status == TransactionStatus.Funded)
+        {
+            transaction.MarkInProgress();
+            await _repository.UpdateAsync(transaction);
+        }
+
+        try
+        {
+            await _notificationService.SendAsync(new SendNotificationCommand(
+                transaction.BuyerId, "delivery.dispatched", "in-app", transaction.BuyerId.ToString(),
+                "Item Dispatched",
+                $"The seller has dispatched your item for transaction {transaction.Reference}. " +
+                $"When the rider arrives, tap \"Rider Arrived\" in the app and we will call the rider " +
+                $"with your delivery code so they can read it to you."));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to notify buyer of dispatch for {TxnId}", command.TransactionId);
+        }
+
+        _logger.LogInformation(
+            "Seller verified dispatch code for transaction {TxnId} — item marked Dispatched/InTransit",
+            command.TransactionId);
+
+        return Result.Success(new DtmfVerificationResult(
+            true, false,
+            "✓ Dispatch verified! Item is now marked as Dispatched.",
+            Math.Max(0, 3 - record.DispatchAttemptCount)));
+    }
+
     // ── Two-Step: Confirm Dispatch ──────────────────────────────────
 
     /// <summary>
@@ -926,6 +1113,12 @@ public class DeliveryService
         _logger.LogInformation(
             "Dispatch confirmed for transaction {TxnId} — item now in transit",
             record.TransactionId);
+
+        if (transaction.Status == TransactionStatus.Funded)
+        {
+            transaction.MarkInProgress();
+            await _repository.UpdateAsync(transaction);
+        }
 
         // Notify buyer — no code in the message: it is announced to the rider on arrival.
         try
@@ -1079,6 +1272,34 @@ public class DeliveryService
                 5 - record.PinAttemptCount));
         }
 
+        if (command.CompleteDeliveryOnMatch)
+        {
+            if (transaction.Status == TransactionStatus.InProgress)
+            {
+                transaction.MarkDelivered();
+                await _repository.UpdateAsync(transaction);
+            }
+
+            try
+            {
+                await _notificationService.SendAsync(new SendNotificationCommand(
+                    transaction.SellerId, "delivery.confirmed", "in-app", transaction.SellerId.ToString(),
+                    "Delivery Confirmed",
+                    $"Buyer has confirmed delivery for transaction {transaction.Reference}. Inspection countdown has started."));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to send delivery confirmation notification to seller");
+            }
+
+            _logger.LogInformation(
+                "Delivery code verified and transaction {TxnId} marked Delivered",
+                record.TransactionId);
+
+            return Result.Success(new DtmfVerificationResult(true, false,
+                "✓ Delivery confirmed! Inspection countdown has started.", 5));
+        }
+
         _logger.LogInformation(
             "Delivery code verified for transaction {TxnId} — awaiting buyer's Package Received confirmation",
             record.TransactionId);
@@ -1111,7 +1332,18 @@ public class DeliveryService
         // Two-step flow: the delivery code was already verified by VerifyDeliveryCodeAsync
         // (delivery → DeliveryConfirmed); the "Package Received" button simply completes it.
         // Legacy one-shot flow: still in RiderArrived — verify the PIN/code inline.
-        if (record.Status != DeliveryStatus.DeliveryConfirmed)
+        if (record.DispatchType == DispatchType.FormalCourier)
+        {
+            try
+            {
+                record.ConfirmFormalCourierDelivery();
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Result.Failure<DeliveryRecordDetailResult>(ex.Message);
+            }
+        }
+        else if (record.Status != DeliveryStatus.DeliveryConfirmed)
         {
             // Confirmation is allowed in the legacy pre-arrival windows AND after the buyer
             // acknowledged the rider arrived (RiderArrived) — the code the rider read to them.
@@ -1168,8 +1400,11 @@ public class DeliveryService
         }
 
         await _repository.UpdateDeliveryRecordAsync(record);
-        transaction.MarkDelivered();
-        await _repository.UpdateAsync(transaction);
+        if (transaction.Status != TransactionStatus.Delivered)
+        {
+            transaction.MarkDelivered();
+            await _repository.UpdateAsync(transaction);
+        }
 
         try
         {
@@ -1182,6 +1417,61 @@ public class DeliveryService
         {
             _logger.LogWarning(ex, "Failed to send delivery confirmation notification to seller");
         }
+
+        return Result.Success(await MapDetailAsync(record, PinScope.Buyer));
+    }
+
+    /// <summary>
+    /// Records buyer inspection notice agreement and/or before/after opening package photos
+    /// during the inspection countdown grace period.
+    /// </summary>
+    public virtual async Task<Result<DeliveryRecordDetailResult>> SubmitInspectionPhotosAsync(SubmitInspectionPhotosCommand command)
+    {
+        var transaction = await _repository.GetByIdAsync(command.TransactionId);
+        if (transaction is null)
+            return Result.Failure<DeliveryRecordDetailResult>("Transaction not found.");
+
+        if (transaction.BuyerId != command.BuyerId)
+            return Result.Failure<DeliveryRecordDetailResult>("Only the buyer can submit inspection photos.");
+
+        if (transaction.Status is not (TransactionStatus.Delivered or TransactionStatus.Disputed))
+            return Result.Failure<DeliveryRecordDetailResult>(
+                $"Inspection photos can only be submitted after delivery (current status: {transaction.Status}).");
+
+        var hasBefore = !string.IsNullOrWhiteSpace(command.BeforeOpeningPhotoUrl);
+        var hasAfter = !string.IsNullOrWhiteSpace(command.AfterOpeningPhotoUrl);
+        var hasPhotos = hasBefore || hasAfter;
+
+        if (hasPhotos && transaction.DeliveredAt.HasValue)
+        {
+            var graceDays = Math.Max(1, transaction.TimelineDays);
+            var deadline = transaction.DeliveredAt.Value.AddDays(graceDays);
+            if (DateTime.UtcNow > deadline)
+                return Result.Failure<DeliveryRecordDetailResult>(
+                    "The inspection countdown grace period has expired. Inspection photos can no longer be uploaded.");
+        }
+
+        var record = await _repository.GetDeliveryByTransactionAsync(command.TransactionId);
+        if (record is null)
+            return Result.Failure<DeliveryRecordDetailResult>("No delivery record found for this transaction.");
+
+        if (!hasPhotos)
+        {
+            if (!command.Agreed)
+                return Result.Failure<DeliveryRecordDetailResult>("Please provide a photo or click Agree to confirm the inspection notice.");
+
+            record.RecordInspectionAgreement();
+        }
+        else
+        {
+            record.UpdateInspectionPhotos(command.BeforeOpeningPhotoUrl, command.AfterOpeningPhotoUrl, command.Agreed);
+        }
+
+        await _repository.UpdateDeliveryRecordAsync(record);
+
+        _logger.LogInformation(
+            "Inspection photos/agreement updated for transaction {TxnId} (Before={HasBefore}, After={HasAfter}, Agreed={Agreed})",
+            command.TransactionId, hasBefore, hasAfter, record.InspectionNoticeAgreed);
 
         return Result.Success(await MapDetailAsync(record, PinScope.Buyer));
     }
@@ -1659,7 +1949,16 @@ public class DeliveryService
         !r.HasExceededMaxReissues,
         r.WarningDisplayed, r.WarningDisplayedAt,
         r.InformalAcknowledged, r.InformalAcknowledgedAt,
-        latestDispatchCall?.Result.ToString(), latestDispatchCall?.CreatedAt);
+        latestDispatchCall?.Result.ToString(), latestDispatchCall?.CreatedAt)
+    {
+        FormalCourierDeliveryType = r.FormalCourierDeliveryType,
+        BeforeOpeningPhotoUrl = r.BeforeOpeningPhotoUrl,
+        BeforeOpeningPhotoUploadedAt = r.BeforeOpeningPhotoUploadedAt,
+        AfterOpeningPhotoUrl = r.AfterOpeningPhotoUrl,
+        AfterOpeningPhotoUploadedAt = r.AfterOpeningPhotoUploadedAt,
+        InspectionNoticeAgreed = r.InspectionNoticeAgreed,
+        InspectionNoticeAgreedAt = r.InspectionNoticeAgreedAt
+    };
 
     private static ReturnRecordResult MapReturn(ReturnRecord r) => new(
         r.Id, r.TransactionId, r.DisputeId, r.Status.ToString(),

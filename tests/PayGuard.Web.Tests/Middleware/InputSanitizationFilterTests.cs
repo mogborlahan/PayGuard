@@ -20,17 +20,18 @@ public class InputSanitizationFilterTests
     {
         // Arrange - build pattern inline
         var pattern = new Regex(
-            "<script[^>]*>.*?</script>" + "|" +
-            "<iframe[^>]*>.*?</iframe>" + "|" +
-            "<object[^>]*>.*?</object>" + "|" +
-            "<embed[^>]*>.*?</embed>" + "|" +
-            "javascript*s*:" + "|" +
-            "data*s*:*text/html" + "|" +
-            "vbscript*s*:" + "|" +
-            "on*w+s*=" + "<" +
-            "expression*s*(@import*s*|*<svg*[^>*]*?>*?*?</svg>",
-
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+            @"<script[^>]*>.*?</script>|" +
+            @"<iframe[^>]*>.*?</iframe>|" +
+            @"<object[^>]*>.*?</object>|" +
+            @"<embed[^>]*>.*?</embed>|" +
+            @"javascript\s*:|" +
+            @"data\s*:\s*text/html|" +
+            @"vbscript\s*:|" +
+            @"on\w+\s*=|" +
+            @"expression\s*\(|" +
+            @"@import\s+|" +
+            @"<svg[^>]*>.*?</svg>",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.Singleline);
 
         // Assert
         Assert.Matches(pattern, "<script>alert(1)</script>");

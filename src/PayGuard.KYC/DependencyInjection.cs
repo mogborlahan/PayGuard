@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Minio;
 using PayGuard.KYC.Application;
@@ -28,6 +29,7 @@ public static class DependencyInjection
         services.AddScoped<KYCService>();
 
         // Identity verification services (§2)
+        services.TryAddSingleton<PayGuard.Shared.Infrastructure.NinHashingService>();
         services.AddSingleton<IVerificationQueue, RedisVerificationQueue>();
         services.AddSingleton<PremblyIdentityAdapter>(sp =>
         {

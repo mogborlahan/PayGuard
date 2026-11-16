@@ -70,7 +70,7 @@ The original system audit flagged that `ImmuDbAuditService` might be a stub — 
 
 Audit records themselves can't leak what they're protecting:
 - Secrets (API keys, tokens) are never stored in a `payload` field — reference by masked value only (last 4 characters), consistent with the config-history masking rule already established.
-- NIN/BVN/biometric detail in an identity-verification audit event is field-level encrypted within the payload, same discipline as the primary identity tables — an audit trail of "we verified this person's NIN" shouldn't itself become a second, less-guarded copy of the NIN.
+- NIN/BVN/biometric detail in an identity-verification audit event is protected within the payload: NIN only as the same deterministic HMAC-SHA256 (`NinHash`), BVN/biometric detail field-level encrypted — an audit trail of "we verified this person's NIN" shouldn't itself become a second, less-guarded copy of the NIN.
 - Full payment-link tokens are never stored in plaintext in an audit payload — hashed reference only, consistent with the buyer-lock addendum's logging rule.
 
 ## 6. Integrity Verification

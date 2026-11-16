@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using PayGuard.AdminApi.Authorization;
 using PayGuard.Escrow.Domain;
 using PayGuard.Escrow.Infrastructure;
+using PayGuard.Shared.DTOs;
 using PayGuard.Shared.Extensions;
 
 namespace PayGuard.AdminApi.Controllers;
@@ -162,5 +163,3 @@ public record AddSplitRequest(
     Guid BeneficiaryId,
     decimal Percentage,
     string? Label = null);
-
-public record ErrorResponse(string Error, int StatusCode);

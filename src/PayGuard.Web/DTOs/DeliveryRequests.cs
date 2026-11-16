@@ -11,8 +11,8 @@ namespace PayGuard.Web.DTOs;
 /// </summary>
 public record SubmitDispatchRequest(
     string DispatchType,
-    string RiderOrBusName,
-    string RiderOrBusPhone,
+    string? RiderOrBusName,
+    string? RiderOrBusPhone,
     string? PickupStationName,
     string? PickupStationAddress,
     string? FormalCourierName,
@@ -20,7 +20,9 @@ public record SubmitDispatchRequest(
     string? HandoffPhotoUrl,
     DateTime? HandoffPhotoTakenAt,
     bool InformalAcknowledged = false,
-    bool WarningDisplayed = false);
+    bool WarningDisplayed = false,
+    string? FormalCourierDeliveryType = null,
+    string? FormalCourierDropOffLocation = null);
 
 public record ConfirmDeliveryPinRequest(string Pin);
 
@@ -37,6 +39,13 @@ public record ConfirmDispatchRequest();
 /// buyer is then shown the "Package Received" button.
 /// </summary>
 public record VerifyDeliveryCodeRequest(string Code);
+
+public record VerifyDispatchCodeRequest(string Code);
+
+public record SubmitInspectionPhotosRequest(
+    string? BeforeOpeningPhotoUrl,
+    string? AfterOpeningPhotoUrl,
+    bool Agreed = true);
 
 /// <summary>
 /// Request DTO for submitting a return dispatch. Carries the same anti-phishing

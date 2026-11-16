@@ -19,7 +19,7 @@ public class TransactionAutoReleaseService : BackgroundService
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<TransactionAutoReleaseService> _logger;
     private static readonly TimeSpan CheckInterval = TimeSpan.FromHours(1);
-    private static readonly int AutoReleaseDays = 14; // Release 14 days after delivery if no dispute
+    private static readonly int MinAutoReleaseDays = 1; // Minimum 24-hour inspection countdown unless seller configures longer
 
     public TransactionAutoReleaseService(
         IServiceScopeFactory scopeFactory,
@@ -72,7 +72,7 @@ public class TransactionAutoReleaseService : BackgroundService
         var now = DateTime.UtcNow;
 
         var readyToRelease = deliveredAll
-            .Where(t => t.DeliveredAt.HasValue && t.DeliveredAt.Value.AddDays(AutoReleaseDays) <= now)
+            .Where(t => t.DeliveredAt.HasValue && t.DeliveredAt.Value.AddDays(Math.Max(MinAutoReleaseDays, t.TimelineDays)) <= now)
             .ToList();
 
         if (readyToRelease.Count == 0)

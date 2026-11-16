@@ -89,6 +89,14 @@ test('Delivered row (seller) → Release button', () => {
   assert.match(html, /onclick="releaseFunds/);
 });
 
+test('Delivered row (buyer) → Release button', () => {
+  const html = build(
+    base({status: 'Delivered', displayStatus: 'Delivered', sellerId: 'OTHER-SELLER', buyerId: USER_ID}),
+    ctx({isBuyer: true}),
+  );
+  assert.match(html, /onclick="releaseFunds/);
+});
+
 // Golden byte-for-byte assertion: proves the extraction preserved the original
 // inline HTML exactly (a whitespace/quote drift in any concatenated branch
 // would surface here), and guards against future drift.

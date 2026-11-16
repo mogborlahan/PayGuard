@@ -43,6 +43,10 @@ public class IdentityDbContext : IdentityDbContext<ApplicationUser, IdentityRole
             // Credential rotation counter — invalidates stale authorizations/links when incremented.
             entity.Property(u => u.CredentialVersion).HasDefaultValue(1);
 
+            // Deterministic HMAC-SHA256 of the normalized NIN. Raw NINs are never stored.
+            entity.Property(u => u.NinHash).HasMaxLength(64);
+            entity.HasIndex(u => u.NinHash).IsUnique().HasFilter("\"NinHash\" IS NOT NULL");
+
             // Buyer-specific trust score (0-40 max)
             entity.Property(u => u.BuyerTrustScore).HasPrecision(5, 2);
             entity.Property(u => u.AcceptedContractVersion).HasMaxLength(20);

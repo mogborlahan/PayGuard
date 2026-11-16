@@ -913,7 +913,8 @@ docker compose exec payguard-web dotnet ef database update
 |----------|----------|-------------|
 | `ConnectionStrings__Default` | Yes | Supabase pooler connection string |
 | `ConnectionStrings__Redis` | Yes | Upstash Redis with TLS |
-| `Jwt__Secret` | Yes | Min 32 chars, production value |
+| `JWT__SECRET` | Yes | Min 32 chars, production value |
+| `NIN_HMAC_SECRET` | Yes | Min 32 chars; stable key for deterministic NIN hashes |
 | `Paystack__SecretKey` | Yes | Production Paystack key |
 | `Paystack__PublicKey` | Yes | Production Paystack key |
 | `RabbitMQ__Host` | Yes | CloudAMQP endpoint |
@@ -1040,7 +1041,8 @@ refactor/area-description
 |----------|----------|---------|-------------|
 | `ConnectionStrings__Default` | ✅ Yes | localhost PG | PostgreSQL connection |
 | `ConnectionStrings__Redis` | ✅ Yes | localhost Redis | Redis connection |
-| `Jwt__Secret` | ✅ Yes | (min 32 chars) | JWT signing key |
+| `JWT__SECRET` | ✅ Yes | (min 32 chars) | JWT signing key |
+| `NIN_HMAC_SECRET` | ✅ Yes | (min 32 chars) | Stable HMAC key for NIN duplicate checks |
 | `Jwt__Issuer` | ✅ Yes | PayGuard | JWT issuer |
 | `Jwt__Audience` | ✅ Yes | PayGuard | JWT audience |
 | `Paystack__SecretKey` | ⬜ Dev | — | Paystack secret |
@@ -1058,7 +1060,7 @@ refactor/area-description
 | `Otlp__Endpoint` | ⬜ | — | OpenTelemetry OTLP endpoint |
 | `ASPNETCORE_ENVIRONMENT` | ⬜ | Development | Environment name |
 
-> **For local development**, most defaults from `.env.example` work out of the box. Only `Jwt__Secret` needs a custom value (at least 32 characters).
+> **For local development**, most defaults from `.env.example` work out of the box. `JWT__SECRET` and `NIN_HMAC_SECRET` need custom values (at least 32 characters each).
 
 ---
 

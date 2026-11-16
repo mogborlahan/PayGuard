@@ -13,7 +13,9 @@ Alternatively run the worker with `Database__ApplyMigrationsOnStartup=true` as a
 
 The `AdminDbContext` migration chain is `InitialCreate` → `AddConfigGovernance` → `AddImmutableAuditOutbox` → `AddImmutableAuditWorkerHeartbeat` → `AddP2AdminSchema`. `AddP2AdminSchema` is deliberately idempotent (`IF NOT EXISTS` DDL plus a guarded identity conversion for `immutable_audit_worker_heartbeat.Id`) so it also applies to databases already shaped by the AdminApi bootstrap. The AdminApi's per-schema raw-SQL bootstrap remains as a self-healing fallback; the admin audit/schema objects are defined in migrations.
 
-Add `scripts/validate-production-config.py` to the deploy pipeline — it fails on placeholder secrets, a non-64-hex `PiiEncryption__Key`, an in-memory `EventBus__Mode`, or `Database__ApplyMigrationsOnStartup=true` on API containers.
+The Identity migration `HmacNinHashing` drops the encrypted `NinNumber` column and clears legacy plain-SHA-256 `NinHash` values, because they cannot be re-keyed without the original NIN. New registrations store only the deterministic HMAC-SHA256 hash. Run this migration with `NIN_HMAC_SECRET` already configured.
+
+Add `scripts/validate-production-config.py` to the deploy pipeline — it fails on placeholder secrets, a non-64-hex `PiiEncryption__Key`, a `NIN_HMAC_SECRET` shorter than 32 characters, an in-memory `EventBus__Mode`, or `Database__ApplyMigrationsOnStartup=true` on API containers.
 
 ## Immutable audit worker
 

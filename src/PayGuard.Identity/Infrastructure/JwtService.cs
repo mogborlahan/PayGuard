@@ -122,6 +122,7 @@ public class JwtService
             "escrow:confirm-delivery",
             "escrow:cancel",
             "escrow:dispute",
+            "escrow:release",
             // Buyers pay into escrow via Paystack dedicated virtual accounts (BaaS bank transfer).
             "virtual-account:assign"
         },

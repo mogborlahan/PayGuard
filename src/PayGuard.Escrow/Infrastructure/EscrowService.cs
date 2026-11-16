@@ -742,8 +742,8 @@ public class EscrowService
             if (transaction is null)
                 return Result.Failure<TransactionResult>("Transaction not found");
 
-            if (transaction.SellerId != command.ActorId)
-                return Result.Failure<TransactionResult>("Only the seller can release funds for this transaction");
+            if (transaction.SellerId != command.ActorId && transaction.BuyerId != command.ActorId)
+                return Result.Failure<TransactionResult>("Only the seller or buyer can release funds for this transaction");
 
             // Disbursements kill-switch check: halt all payouts
             if (await _killSwitchCheck.IsDisbursementsHaltedAsync())
@@ -752,10 +752,10 @@ public class EscrowService
 
             // Growth KYB check (§2b): If seller has hit ₦20M monthly volume without KYB,
             // pause payouts and prompt them to complete business verification.
-            if (!await _kycStatusCheck.IsKybVerifiedAsync(command.ActorId))
+            if (!await _kycStatusCheck.IsKybVerifiedAsync(transaction.SellerId))
             {
                 var monthlySince = new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1, 0, 0, 0, DateTimeKind.Utc);
-                var monthlyVolume = await _repository.GetSellerTransactionVolumeAsync(command.ActorId, monthlySince);
+                var monthlyVolume = await _repository.GetSellerTransactionVolumeAsync(transaction.SellerId, monthlySince);
                 // Check if this release would push them over the threshold
                 if (monthlyVolume + transaction.Amount > 20_000_000m)
                 {
@@ -763,7 +763,7 @@ public class EscrowService
                     _logger.LogWarning(
                         "GROWTH KYB PAYOUT BLOCKED for seller {SellerId}: monthly volume {MonthlyVolume:N0} + release {ReleaseAmount:N0} exceeds ₦20M limit. " +
                         "Transaction {TxnRef} payout blocked until KYB is completed.",
-                        command.ActorId, monthlyVolume, transaction.Amount, transaction.Reference);
+                        transaction.SellerId, monthlyVolume, transaction.Amount, transaction.Reference);
 
                     // Broadcast admin alert via notification service
                     try
@@ -771,7 +771,7 @@ public class EscrowService
                         await _notificationService.SendAsync(new SendNotificationCommand(
                             Guid.Empty, "growth.kyb.payout_blocked", "in-app", "admin-broadcast",
                             "⛔ Growth KYB Payout Blocked",
-                            $"Seller {command.ActorId} payout blocked on transaction {transaction.Reference}. " +
+                            $"Seller {transaction.SellerId} payout blocked on transaction {transaction.Reference}. " +
                             $"Monthly volume ₦{monthlyVolume + transaction.Amount:N0} exceeds ₦20M limit without KYB."));
                     }
                     catch (Exception ex)
@@ -1641,7 +1641,12 @@ public class EscrowService
         var baseStatus = Workflows.displayStatusByCode((int)t.Status);
 
         if (delivery is not null
-            && delivery.Status != DeliveryStatus.AwaitingDispatch
+            && delivery.Status is DeliveryStatus.DispatchConfirmed
+                or DeliveryStatus.InTransit
+                or DeliveryStatus.DeliveryCallInProgress
+                or DeliveryStatus.RiderArrived
+                or DeliveryStatus.DeliveryConfirmed
+                or DeliveryStatus.DeliveryOverdue
             && (t.Status == TransactionStatus.Funded || t.Status == TransactionStatus.InProgress))
         {
             return "Dispatched";

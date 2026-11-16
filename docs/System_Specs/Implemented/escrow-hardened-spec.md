@@ -157,7 +157,7 @@ Each rule produces a numeric weight; sum crosses a low/medium/high band that map
 
 ## 8. Security Hardening
 
-- **PII (BVN, NIN, bank account numbers) is field-level encrypted at rest**, not just relying on disk/DB encryption — use envelope encryption with a KMS-managed key, rotate keys, and never log these fields (including in error traces/APM).
+- **Sensitive identity data is protected at rest.** NIN is never stored: PayGuard persists only a deterministic HMAC-SHA256 (`AspNetUsers.NinHash`, unique, keyed by `NIN_HMAC_SECRET`). Bank account numbers are field-level encrypted at rest using envelope encryption with a KMS-managed key; BVN is retained only as a verification result/reference. Rotate keys and never log these fields (including in error traces/APM).
 - **Secrets (BaaS API keys, HMAC secrets) live in a secrets manager**, never in source, config files committed to git, or environment files checked into the repo.
 - **Rate limiting** on all public endpoints, especially KYC submission, login, and dispute-evidence upload (abuse vector for spam/DoS).
 - **KYC gate is a hard block**, not a soft warning — no listing can go live and no buyer can pay until BVN/NIN verification returns a pass from the BaaS, enforced server-side on every relevant write, not just at UI level.

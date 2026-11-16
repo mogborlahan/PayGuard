@@ -13,6 +13,7 @@ public class ErrorEventTriageClassifierTests
     private static ErrorEvent Ev(
         string message,
         string? exceptionType = null,
+        string? stackTrace = null,
         bool resolved = false,
         double fixedAfterHours = 0)
     {
@@ -21,7 +22,8 @@ public class ErrorEventTriageClassifierTests
             ErrorCategory.Unknown,
             ErrorSeverity.Error,
             message,
-            exceptionType: exceptionType);
+            exceptionType: exceptionType,
+            stackTrace: stackTrace);
         if (resolved)
             e.Resolve(Guid.NewGuid(), e.CreatedAt.AddHours(fixedAfterHours));
         return e;
@@ -61,10 +63,30 @@ public class ErrorEventTriageClassifierTests
     [InlineData("Failed executing DbCommand ... 2201X: OFFSET must not be negative", "P2 negative-offset")]
     [InlineData("AddDisputeRulings ... relation \"dispute_rulings\" does not exist", "P5 migration-race")]
     [InlineData("An error occurred while iterating over the results of a query", "P6 ef-iteration")]
+    [InlineData("Failed executing DbCommand ... \"UPDATE BreakGlassAccess SET Status = 1, ExpiredAt = @p0\"", "P12 break-glass-expiry")]
+    [InlineData("42P01: relation \"breakglassaccess\" does not exist", "P12 break-glass-expiry")]
     [InlineData("Failed executing DbCommand ... some other failure", "P11 residual")]
     public void Classify_MapsStructuralSignaturesToGroups(string message, string expected)
     {
         Assert.Equal(expected, ErrorEventTriageClassifier.Classify(Ev(message)));
+    }
+
+    [Fact]
+    public void Classify_UsesStackTraceForBreakGlassSignature()
+    {
+        var e = Ev(
+            "Unhandled exception occurred (CorrelationId: \"b11b3ff198e84c87a8a7e6e40d23d095\")",
+            stackTrace: "Npgsql.PostgresException (0x80004005): 42P01: relation \"breakglassaccess\" does not exist");
+
+        Assert.Equal("P12 break-glass-expiry", ErrorEventTriageClassifier.Classify(e));
+    }
+
+    [Fact]
+    public void KnownGroups_EndsWithP12BeforeResidual()
+    {
+        Assert.Equal(12, ErrorEventTriageClassifier.KnownGroups.Count);
+        Assert.Equal("P12 break-glass-expiry", ErrorEventTriageClassifier.KnownGroups[^2]);
+        Assert.Equal("P11 residual", ErrorEventTriageClassifier.KnownGroups[^1]);
     }
 
     [Theory]

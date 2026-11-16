@@ -233,7 +233,14 @@ function showRegisterFormLegacyResume() {
     // Check if there's saved registration progress to resume
     var saved = loadRegProgress();
     if (saved && saved.registrationToken) {
+        // Never keep the raw NIN in sessionStorage. Migrate older saved state
+        // to the last-four display value and scrub the original field.
+        if (saved.nin) {
+            saved.ninLast4 = String(saved.nin).slice(-4);
+            delete saved.nin;
+        }
         regState = saved;
+        saveRegProgress();
         if (regState.step === 6) {
             showRegStep6(); // credentials setup
         } else if (regState.step === 5 && regState.phone) {
@@ -317,7 +324,7 @@ function showRegStep1() {
             regState.ninFirstName = res.firstName || '';
             regState.ninLastName = res.lastName || '';
             regState.ninPhotoUrl = res.photoUrl || '';
-            regState.nin = nin;
+            regState.ninLast4 = nin.slice(-4);
             regState.step = 2;
             saveRegProgress();
             // Show masked identity confirmation before proceeding
@@ -352,7 +359,7 @@ function showRegNinConfirm() {
                 (photoUrl ? '<img class="nin-confirm-photo" src="'+esc(photoUrl)+'" alt="NIN photo (blurred)" onerror="this.style.display=\'none\'">' : '<div class="nin-confirm-photo" style="display:flex;align-items:center;justify-content:center;color:var(--text-dim);font-size:10px;filter:none">No photo</div>')+
                 '<div class="nin-confirm-info">'+
                     '<div class="nin-masked-name">'+esc(maskNinName(firstName))+' '+esc(maskNinName(lastName))+'</div>'+
-                    '<div class="nin-masked-sub">NIN ending '+esc(String(regState.nin||'').slice(-4))+'</div>'+
+                    '<div class="nin-masked-sub">NIN ending '+esc(String(regState.ninLast4||''))+'</div>'+
                 '</div>'+
             '</div>'
             : '')+

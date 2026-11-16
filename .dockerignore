@@ -11,7 +11,7 @@ tests/
 **/*.suo
 .vs/
 .idea/
-node_modules/
+**/node_modules/
 *.log
 logs/
 docker-compose*.yml

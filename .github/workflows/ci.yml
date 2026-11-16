@@ -97,6 +97,30 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Resolve the mobile submodule commit
+        id: mobile
+        env:
+          MOBILE_SUBMODULE_TOKEN: ${{ secrets.MOBILE_SUBMODULE_TOKEN }}
+        run: |
+          if [ -z "$MOBILE_SUBMODULE_TOKEN" ]; then
+            echo "::error::MOBILE_SUBMODULE_TOKEN is not set. tests/web/ includes cross-platform parity tests that read src/PayGuard.Mobile, which is a private submodule."
+            exit 1
+          fi
+          sha=$(git ls-tree HEAD src/PayGuard.Mobile | awk '{print $3}')
+          if [ -z "$sha" ]; then
+            echo "::error::src/PayGuard.Mobile is not recorded as a gitlink in this commit."
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout the mobile submodule
+        uses: actions/checkout@v4
+        with:
+          repository: PayGuard-NG/PayGuard-Mobile
+          ref: ${{ steps.mobile.outputs.sha }}
+          path: src/PayGuard.Mobile
+          token: ${{ secrets.MOBILE_SUBMODULE_TOKEN }}
+
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
@@ -489,6 +513,7 @@ jobs:
           Paystack__SecretKey: sk_test_ci_dummy
           PaymentLink__SigningKey: ci_test_payment_link_signing_key_32_chars
           AuditExport__SigningKey: ci_test_audit_export_signing_key_32_chars
+          NIN_HMAC_SECRET: ci_test_nin_hmac_secret_32_chars_00
         run: |
           nohup dotnet run --project src/PayGuard.Web/PayGuard.Web.csproj --no-build --no-launch-profile --configuration Release > /tmp/payguard-web.log 2>&1 &
           for i in $(seq 1 60); do
@@ -636,6 +661,7 @@ jobs:
           Paystack__SecretKey: sk_test_ci_dummy
           PaymentLink__SigningKey: ci_test_payment_link_signing_key_32_chars
           AuditExport__SigningKey: ci_test_audit_export_signing_key_32_chars
+          NIN_HMAC_SECRET: ci_test_nin_hmac_secret_32_chars_00
         run: |
           nohup dotnet run --project src/PayGuard.Web/PayGuard.Web.csproj --no-build --no-launch-profile --configuration Release > /tmp/payguard-web.log 2>&1 &
           for i in $(seq 1 60); do
@@ -753,10 +779,11 @@ jobs:
           ConnectionStrings__Default: ${{ secrets.CONNECTIONSTRINGS__DEFAULT }}
           ConnectionStrings__Redis: ${{ secrets.CONNECTIONSTRINGS__REDIS }}
           ConnectionStrings__RabbitMQ: ${{ secrets.CONNECTIONSTRINGS__RABBITMQ }}
-          Jwt__Secret: ${{ secrets.JWT__SECRET }}
+          JWT__SECRET: ${{ secrets.JWT__SECRET }}
           Paystack__SecretKey: ${{ secrets.PAYSTACK__SECRETKEY }}
           Prembly__SecretKey: ${{ secrets.PREMBLY__SECRETKEY }}
           PiiEncryption__Key: ${{ secrets.PIIENCRYPTION__KEY }}
+          NIN_HMAC_SECRET: ${{ secrets.NIN_HMAC_SECRET }}
           IMMUDB_PASSWORD: ${{ secrets.IMMUDB_PASSWORD }}
         run: python3 scripts/validate-production-config.py
 

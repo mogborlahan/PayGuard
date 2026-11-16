@@ -54,7 +54,7 @@ dependencies); prior audit-worker and adminer crash-loops fixed.
 - [ ] Verify database backups, object-storage backups, immudb persistence, and restore procedures against staging data.
 - [ ] Add alerts for dependency failures, background-service termination, queue backlog, payment webhook failures, and audit divergence.
 - [ ] Perform security review of production CORS, admin network restrictions, headers, secrets, logs, PII, and provider credentials.
-- [ ] **JWT secret placeholder replacement**: Replace `replace-with-your-super-secret-key-at-least-32-characters` in Program.cs, appsettings.json, .env.example, and CI workflow with actual production secret before go-live. **Status: Pending — will be completed before production deployment.**
+- [x] **JWT secret injection**: Source files now carry only the `replace-with-your-super-secret-key-at-least-32-characters` sentinel; the startup guard rejects it. Every non-development deployment must inject `JWT__SECRET` from the environment or CI secret store, and `scripts/validate-production-config.py` fails closed on the sentinel. **Status: source-side fix done; rotate the previously committed key and keep injecting the real secret via environment.**
 - [ ] Run load and resilience tests for authentication, escrow transitions, payment links, webhooks, and SignalR.
 - [ ] Complete a final production-readiness sign-off using fresh live evidence.
 

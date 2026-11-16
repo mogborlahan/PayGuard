@@ -45,6 +45,9 @@ public class DeliveryRecord : BaseEntity
     /// <summary>Tracking code from the formal courier.</summary>
     public string? FormalCourierTrackingCode { get; private set; }
 
+    /// <summary>Delivery type for formal couriers ("Pickup" or "DoorDelivery").</summary>
+    public string? FormalCourierDeliveryType { get; private set; }
+
     // ── Legacy PIN (kept for backward compatibility) ──────────────────
 
     /// <summary>6-digit PIN for the buyer to confirm receipt (legacy app-typed flow).</summary>
@@ -110,6 +113,24 @@ public class DeliveryRecord : BaseEntity
 
     /// <summary>When the buyer confirmed delivery via PIN or IVR.</summary>
     public DateTime? ConfirmedAt { get; private set; }
+
+    /// <summary>URL of the buyer's package photo taken before opening.</summary>
+    public string? BeforeOpeningPhotoUrl { get; private set; }
+
+    /// <summary>When the before-opening photo was uploaded.</summary>
+    public DateTime? BeforeOpeningPhotoUploadedAt { get; private set; }
+
+    /// <summary>URL of the buyer's package photo taken after opening.</summary>
+    public string? AfterOpeningPhotoUrl { get; private set; }
+
+    /// <summary>When the after-opening photo was uploaded.</summary>
+    public DateTime? AfterOpeningPhotoUploadedAt { get; private set; }
+
+    /// <summary>Whether the buyer explicitly clicked Agree on the inspection photo notice modal.</summary>
+    public bool InspectionNoticeAgreed { get; private set; }
+
+    /// <summary>When the buyer agreed to the inspection photo notice.</summary>
+    public DateTime? InspectionNoticeAgreedAt { get; private set; }
 
     /// <summary>Timestamps of buyer \"still waiting\" pings (JSON array stored as text).</summary>
     public string StillWaitingPings { get; private set; } = "[]";
@@ -185,14 +206,23 @@ public class DeliveryRecord : BaseEntity
         string? handoffPhotoUrl,
         DateTime? handoffPhotoTakenAt,
         bool informalAcknowledged = false,
-        bool warningDisplayed = false)
+        bool warningDisplayed = false,
+        string? formalCourierDeliveryType = null)
     {
         if (Status != DeliveryStatus.AwaitingDispatch)
             throw new InvalidOperationException($"Cannot submit dispatch: delivery is in {Status} status.");
 
-        if (string.IsNullOrWhiteSpace(riderOrBusName))
+        if (dispatchType == DispatchType.FormalCourier)
+        {
+            if (string.IsNullOrWhiteSpace(formalCourierName))
+                throw new ArgumentException("Courier service name is required for formal courier dispatch.");
+            if (string.IsNullOrWhiteSpace(formalCourierTrackingCode))
+                throw new ArgumentException("Tracking number is required for formal courier dispatch.");
+        }
+
+        if (dispatchType != DispatchType.FormalCourier && string.IsNullOrWhiteSpace(riderOrBusName))
             throw new ArgumentException("Rider/bus name is required.");
-        if (string.IsNullOrWhiteSpace(riderOrBusPhone))
+        if (dispatchType != DispatchType.FormalCourier && string.IsNullOrWhiteSpace(riderOrBusPhone))
             throw new ArgumentException("Rider/bus phone is required.");
 
         // Mandatory photo for every dispatch type (fraud prevention). This used to exempt
@@ -204,12 +234,13 @@ public class DeliveryRecord : BaseEntity
             throw new ArgumentException("Handoff photo is required for every dispatch type.");
 
         DispatchType = dispatchType;
-        RiderOrBusName = riderOrBusName.Trim();
-        RiderOrBusPhone = riderOrBusPhone.Trim();
+        RiderOrBusName = string.IsNullOrWhiteSpace(riderOrBusName) ? formalCourierName!.Trim() : riderOrBusName.Trim();
+        RiderOrBusPhone = string.IsNullOrWhiteSpace(riderOrBusPhone) ? "N/A" : riderOrBusPhone.Trim();
         PickupStationName = pickupStationName?.Trim();
         PickupStationAddress = pickupStationAddress?.Trim();
         FormalCourierName = formalCourierName?.Trim();
         FormalCourierTrackingCode = formalCourierTrackingCode?.Trim();
+        FormalCourierDeliveryType = formalCourierDeliveryType?.Trim();
         DeliveryPin = deliveryPin;
         HandoffPhotoUrl = handoffPhotoUrl;
         HandoffPhotoTakenAt = handoffPhotoTakenAt;
@@ -223,7 +254,11 @@ public class DeliveryRecord : BaseEntity
         WarningDisplayed = warningDisplayed;
         if (warningDisplayed)
             WarningDisplayedAt = DateTime.UtcNow;
-        Status = DeliveryStatus.DispatchPinIssued; // Now goes to IVR-ready state
+        Status = dispatchType == DispatchType.FormalCourier
+            ? DeliveryStatus.InTransit
+            : DeliveryStatus.DispatchPinIssued;
+        if (dispatchType == DispatchType.FormalCourier)
+            DispatchConfirmedAt = DateTime.UtcNow;
         DispatchedAt = DateTime.UtcNow;
         UpdatedAt = DateTime.UtcNow;
     }
@@ -357,6 +392,36 @@ public class DeliveryRecord : BaseEntity
 
         Status = DeliveryStatus.InTransit;
         UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Attempts to verify the seller's in-app 6-digit dispatch code (announced to the rider/driver
+    /// by the dispatch call). Accepts either DispatchPinIssued or DispatchCallInProgress so verification
+    /// succeeds whether the telephony leg is still ringing or already connected.
+    /// </summary>
+    public bool TryVerifySellerDispatchCode(string enteredSellerPin)
+    {
+        if (Status != DeliveryStatus.DispatchPinIssued && Status != DeliveryStatus.DispatchCallInProgress)
+            throw new InvalidOperationException($"Cannot verify seller dispatch code: delivery is in {Status} status.");
+
+        if (string.IsNullOrEmpty(SellerPin) || SellerPin != enteredSellerPin)
+        {
+            DispatchAttemptCount++;
+            if (DispatchAttemptCount >= MaxIvAttempts)
+            {
+                Status = DeliveryStatus.DispatchLocked;
+                LockedReason = $"max_attempts_exceeded:{DispatchAttemptCount}";
+                FlaggedForReview = true;
+                FlaggedReviewReason = "Max IVR dispatch attempts exceeded (3).";
+            }
+            UpdatedAt = DateTime.UtcNow;
+            return false;
+        }
+
+        DispatchConfirmedAt = DateTime.UtcNow;
+        Status = DeliveryStatus.DispatchConfirmed;
+        UpdatedAt = DateTime.UtcNow;
+        return true;
     }
 
     // ── Delivery IVR Call Leg ────────────────────────────────────────
@@ -507,6 +572,29 @@ public class DeliveryRecord : BaseEntity
     public bool CanConfirmDeliveryNow =>
         Status is DeliveryStatus.RiderArrived;
 
+    /// <summary>
+    /// Records that the system placed an outbound rider-arrival call announcing the buyer's 6-digit
+    /// delivery code to <see cref="RiderOrBusPhone"/>, unlocking buyer code verification in-app.
+    /// </summary>
+    public void RecordOutboundDeliveryCallInitiated(string callSid)
+    {
+        if (Status != DeliveryStatus.InTransit
+            && Status != DeliveryStatus.DeliveryCallInProgress
+            && Status != DeliveryStatus.RiderArrived)
+        {
+            throw new InvalidOperationException(
+                $"Cannot initiate rider-arrival delivery call: delivery is in {Status} status.");
+        }
+
+        if (string.IsNullOrWhiteSpace(callSid))
+            throw new InvalidOperationException(
+                "Cannot record rider-arrival call: call identifier is required.");
+
+        DeliveryCallSid = callSid;
+        Status = DeliveryStatus.RiderArrived;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
     // ── Delivery Code Confirmation (legacy PIN + rider-announced code) ──
 
     /// <summary>
@@ -541,6 +629,73 @@ public class DeliveryRecord : BaseEntity
         ConfirmedAt = DateTime.UtcNow;
         UpdatedAt = DateTime.UtcNow;
         return true;
+    }
+
+    /// <summary>
+    /// Confirms package receipt for a formal courier shipment without a split-code check.
+    /// </summary>
+    public void ConfirmFormalCourierDelivery()
+    {
+        if (DispatchType != DispatchType.FormalCourier)
+            throw new InvalidOperationException("Formal courier confirmation applies only to formal courier dispatches.");
+
+        if (Status is DeliveryStatus.DeliveryConfirmed)
+            return;
+
+        if (Status is not (DeliveryStatus.InTransit
+            or DeliveryStatus.DispatchSubmitted
+            or DeliveryStatus.DispatchPinIssued
+            or DeliveryStatus.RiderArrived))
+        {
+            throw new InvalidOperationException($"Cannot confirm formal courier delivery: delivery is in {Status} status.");
+        }
+
+        Status = DeliveryStatus.DeliveryConfirmed;
+        ConfirmedAt = DateTime.UtcNow;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Records that the buyer explicitly clicked Agree on the inspection photo notice modal.
+    /// </summary>
+    public void RecordInspectionAgreement()
+    {
+        if (!InspectionNoticeAgreed)
+        {
+            InspectionNoticeAgreed = true;
+            InspectionNoticeAgreedAt = DateTime.UtcNow;
+            UpdatedAt = DateTime.UtcNow;
+        }
+    }
+
+    /// <summary>
+    /// Records before-opening and/or after-opening inspection photos uploaded by the buyer.
+    /// </summary>
+    public void UpdateInspectionPhotos(
+        string? beforeOpeningPhotoUrl,
+        string? afterOpeningPhotoUrl,
+        bool agreed = true)
+    {
+        var now = DateTime.UtcNow;
+        if (!string.IsNullOrWhiteSpace(beforeOpeningPhotoUrl))
+        {
+            BeforeOpeningPhotoUrl = beforeOpeningPhotoUrl.Trim();
+            BeforeOpeningPhotoUploadedAt = now;
+        }
+
+        if (!string.IsNullOrWhiteSpace(afterOpeningPhotoUrl))
+        {
+            AfterOpeningPhotoUrl = afterOpeningPhotoUrl.Trim();
+            AfterOpeningPhotoUploadedAt = now;
+        }
+
+        if (agreed && !InspectionNoticeAgreed)
+        {
+            InspectionNoticeAgreed = true;
+            InspectionNoticeAgreedAt = now;
+        }
+
+        UpdatedAt = now;
     }
 
     // ── Recording URLs (set via IVR webhook) ────────────────────────

@@ -71,6 +71,7 @@ public class AuthServiceTests
     private readonly Mock<ITokenBlacklistService> _tokenBlacklist;
     private readonly Mock<IIdentityVendorAdapter> _identityVendor;
     private readonly IdentityDbContext _dbContext;
+    private readonly NinHashingService _ninHashing;
     private readonly AuthService _authService;
 
     public AuthServiceTests()
@@ -105,7 +106,15 @@ public class AuthServiceTests
             _dbContext,
             Mock.Of<ILogger<RedisSessionCacheService>>());
 
-        _authService = new AuthService(
+        var ninHashingConfig = new Mock<IConfiguration>();
+        ninHashingConfig.Setup(c => c[NinHashingService.ConfigKey]).Returns(new string('k', 64));
+        _ninHashing = new NinHashingService(ninHashingConfig.Object);
+
+        _authService = CreateAuthService(_ninHashing, sessionCacheMock.Object);
+    }
+
+    private AuthService CreateAuthService(NinHashingService ninHashing, RedisSessionCacheService sessionCache) =>
+        new(
             _userManager.Object,
             _signInManager.Object,
             _jwtService.Object,
@@ -118,12 +127,11 @@ public class AuthServiceTests
             _tokenBlacklist.Object,
             _identityVendor.Object,
             _dbContext,
-            sessionCacheMock.Object,
+            sessionCache,
             Mock.Of<UserConnectionTracker>(),
             Mock.Of<Microsoft.Extensions.Configuration.IConfiguration>(),
-            new PiiEncryptionService(Mock.Of<Microsoft.Extensions.Configuration.IConfiguration>()),
+            ninHashing,
             _logger.Object);
-    }
 
     // ── Register ───────────────────────────────────────────────────────────
 
@@ -157,12 +165,11 @@ public class AuthServiceTests
     public async Task RegisterAsync_WhenNinAlreadyExists_ReturnsFailure()
     {
         // UserManager.Users must support async queries (RegisterAsync queries Users.FirstOrDefaultAsync by NIN)
-        var ninHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("12345678901")));
+        var ninHash = _ninHashing.Hash("12345678901");
         var existingUser = new ApplicationUser
         {
             UserName = "existing@test.com",
             Email = "existing@test.com",
-            NinNumber = "12345678901",
             NinHash = ninHash,
             PasswordHash = "hash" // not abandoned
         };
@@ -175,6 +182,35 @@ public class AuthServiceTests
 
         Assert.True(result.IsFailure);
         Assert.Equal("This NIN is already registered on another account", result.Error);
+    }
+
+    [Fact]
+    public async Task RegisterAsync_WhenNinHashingUnconfigured_ReturnsFailure()
+    {
+        var config = new Mock<IConfiguration>();
+        config.Setup(c => c[NinHashingService.ConfigKey]).Returns((string?)null);
+        var sessionCache = new Mock<RedisSessionCacheService>(
+            _redis.Object, _dbContext, Mock.Of<ILogger<RedisSessionCacheService>>()).Object;
+        var service = CreateAuthService(new NinHashingService(config.Object), sessionCache);
+
+        var result = await service.RegisterAsync(
+            new RegisterCommand("12345678901", ConsentToNinVerification: true, ContractVersion: "v1.0"));
+
+        Assert.True(result.IsFailure);
+        Assert.Contains("temporarily unavailable", result.Error);
+    }
+
+    [Fact]
+    public async Task RegisterAsync_WithInvalidNin_ReturnsFailure()
+    {
+        var emptyUsers = new TestAsyncEnumerable<ApplicationUser>(new List<ApplicationUser>());
+        _userManager.Setup(x => x.Users).Returns(() => emptyUsers);
+
+        var command = new RegisterCommand("12345ABCDE1", ConsentToNinVerification: true, ContractVersion: "v1.0");
+        var result = await _authService.RegisterAsync(command);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("NIN must be exactly 11 digits.", result.Error);
     }
 
     [Fact]
@@ -200,6 +236,9 @@ public class AuthServiceTests
         var user = _dbContext.Users.Single();
         Assert.Equal("v1.0", user.AcceptedContractVersion);
         Assert.NotNull(user.ContractAcceptedAtUtc);
+        Assert.NotNull(user.NinHash);
+        Assert.Equal(64, user.NinHash.Length);
+        Assert.NotEqual("12345678901", user.NinHash);
         var acceptance = _dbContext.ConsentAcceptances.Single();
         Assert.Equal(user.Id, acceptance.UserId);
         Assert.Equal("v1.0", acceptance.ContractVersion);

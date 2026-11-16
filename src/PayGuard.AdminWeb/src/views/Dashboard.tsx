@@ -4,8 +4,11 @@
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { money } from '../lib/format';
-import type { DashboardMetrics, ErrorTrends } from '../lib/types';
+import type { DashboardMetrics, DashboardTrendResult, ErrorTrends } from '../lib/types';
 import { Spinner, toast } from '../components/ui';
+import TrendChart from '../components/TrendChart';
+
+const TREND_RANGES = [7, 30, 90] as const;
 
 interface DegradedDep {
   name?: string;
@@ -37,12 +40,26 @@ interface ChainStatus {
   mismatchedRecords: number;
 }
 
-export default function Dashboard({ onOpenDisputes, onOpenAudit, onOpenErrors }: { onOpenDisputes: () => void; onOpenAudit: () => void; onOpenErrors?: () => void }) {
+export default function Dashboard({
+  onOpenDisputes,
+  onOpenAudit,
+  onOpenErrors,
+  onOpenUsers,
+  onOpenTransactions,
+}: {
+  onOpenDisputes: () => void;
+  onOpenAudit: () => void;
+  onOpenErrors?: () => void;
+  onOpenUsers: () => void;
+  onOpenTransactions: () => void;
+}) {
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
   const [errorTrends, setErrorTrends] = useState<ErrorTrends | null>(null);
   const [timeToFix, setTimeToFix] = useState<TimeToFixGroup[]>([]);
   const [degraded, setDegraded] = useState<DegradedDep[]>([]);
   const [chain, setChain] = useState<ChainStatus | null>(null);
+  const [trends, setTrends] = useState<DashboardTrendResult[] | null>(null);
+  const [trendDays, setTrendDays] = useState<number>(30);
 
   useEffect(() => {
     void (async () => {
@@ -71,18 +88,35 @@ export default function Dashboard({ onOpenDisputes, onOpenAudit, onOpenErrors }:
       } catch {
         /* chain card is best-effort */
       }
+      try {
+        setTrends(await api.get<DashboardTrendResult[]>('/dashboard/trends?days=90'));
+      } catch {
+        /* trend chart is best-effort */
+      }
     })();
   }, []);
 
   if (!metrics) return <Spinner />;
 
-  const stat = (label: string, value: React.ReactNode, sub?: string, color = 'blue', onClick?: () => void) => (
-    <div className="stat-card" style={{ cursor: onClick ? 'pointer' : 'default' }} onClick={onClick}>
-      <div className="stat-label">{label}</div>
-      <div className={`stat-value ${color}`}>{value}</div>
-      {sub && <div className="stat-sub">{sub}</div>}
-    </div>
-  );
+  const dailyTrend = trends?.find((item) => item.period === 'daily')?.data ?? [];
+
+  const stat = (label: string, value: React.ReactNode, sub?: string, color = 'blue', onClick?: () => void) => {
+    const content = (
+      <>
+        <div className="stat-label">{label}</div>
+        <div className={`stat-value ${color}`}>{value}</div>
+        {sub && <div className="stat-sub">{sub}</div>}
+      </>
+    );
+    if (onClick) {
+      return (
+        <button type="button" className="stat-card stat-card--clickable" onClick={onClick}>
+          {content}
+        </button>
+      );
+    }
+    return <div className="stat-card">{content}</div>;
+  };
 
   return (
     <div>
@@ -91,9 +125,9 @@ export default function Dashboard({ onOpenDisputes, onOpenAudit, onOpenErrors }:
         <p className="section-subtitle">Platform health, volume and open work.</p>
       </div>
       <div className="stats-grid">
-        {stat('Total Users', metrics.totalUsers, `${metrics.activeUsers} active`, 'blue', () => window.location.hash = '#/appusers')}
+        {stat('Total Users', metrics.totalUsers, `${metrics.activeUsers} active`, 'blue', onOpenUsers)}
         {stat('Active Users', metrics.activeUsers, 'Active in last 30 days', 'green')}
-        {stat('Transactions', metrics.totalTransactions, `${metrics.completedTransactions} completed`, 'purple', () => window.location.hash = '#transactions')}
+        {stat('Transactions', metrics.totalTransactions, `${metrics.completedTransactions} completed`, 'purple', onOpenTransactions)}
         {stat('Active Disputes', metrics.activeDisputes, 'Open & under review', 'red', onOpenDisputes)}
         {stat('Unresolved Errors', errorTrends?.unresolvedCount ?? '—', errorTrends ? `of ${errorTrends.totalErrors ?? 0} events · last 30d` : 'No trend data', 'red', onOpenErrors)}
         {stat('Pending KYC', metrics.pendingKycReviews, 'Awaiting review', 'yellow')}
@@ -117,6 +151,32 @@ export default function Dashboard({ onOpenDisputes, onOpenAudit, onOpenErrors }:
           stat('Pending Payouts', metrics.pendingPayouts, `${money(metrics.pendingPayoutVolume)} in flight`, 'yellow')
         )}
       </div>
+      {dailyTrend.length > 0 && (
+        <div className="chart-container">
+          <div className="chart-header">
+            <div>
+              <h3 style={{ margin: 0 }}>Platform Trend</h3>
+              <p className="chart-subtitle">
+                Daily transactions, new users and disputes · last {trendDays} days
+              </p>
+            </div>
+            <div className="chart-tabs" role="group" aria-label="Trend range">
+              {TREND_RANGES.map((range) => (
+                <button
+                  key={range}
+                  type="button"
+                  className={`chart-tab ${trendDays === range ? 'active' : ''}`}
+                  aria-pressed={trendDays === range}
+                  onClick={() => setTrendDays(range)}
+                >
+                  {range}d
+                </button>
+              ))}
+            </div>
+          </div>
+          <TrendChart points={dailyTrend} days={trendDays} />
+        </div>
+      )}
       {timeToFix.length > 0 && (
         <div className="section-header" style={{ marginTop: 8 }}>
           <h2>Time to Fix by Priority Group</h2>

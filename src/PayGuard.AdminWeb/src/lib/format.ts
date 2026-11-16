@@ -38,12 +38,17 @@ export const RULE_RUBRIC = [
   { key: 'terms', label: 'Agreed terms' },
 ];
 
-export function money(n?: number | null, currency = 'NGN'): string {
-  if (n === undefined || n === null || Number.isNaN(Number(n))) return `${currency} 0`;
-  return `${currency} ${Number(n).toLocaleString(undefined, {
+export function moneyValue(n?: number | null): string {
+  if (n === undefined || n === null || Number.isNaN(Number(n))) return '0.00';
+  return Number(n).toLocaleString(undefined, {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  })}`;
+  });
+}
+
+export function money(n?: number | null, currency = 'NGN'): string {
+  if (n === undefined || n === null || Number.isNaN(Number(n))) return `${currency} 0`;
+  return `${currency} ${moneyValue(n)}`;
 }
 
 export function shortId(id?: string | null): string {

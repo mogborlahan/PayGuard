@@ -4,6 +4,112 @@
 
 ---
 
+## Session 2026-11-14 - Dispatch, Delivery Verification, Inspection Photos, and Buyer Release Overhaul
+
+### Completed this session
+1. **Grouped dispatch methods & high-value advisory (> ₦500,000).** Grouped Web and Mobile dispatch forms into Informal Courier (`InformalRider` = Dispatch Rider, `BusPark` = Bus Park) and Formal Courier (`FormalCourier`), keeping `"Pickup Station or Park *"` for informal locations and replacing the server-side `>= ₦500,000` hard block with an interactive **Continue** / **Switch** advisory.
+2. **Formal Courier immediate dispatch & delivery type.** Added `FormalCourierDeliveryType` (`Pickup` / `DoorDelivery`) to `DeliveryRecord`, `DTOs`, `DeliveryRequests`, Web, Mobile, and EF migration `20261114144210_AddFormalDeliveryTypeAndInspectionPhotos`. Formal courier dispatches skip split codes and IVR calls, transition directly to `InTransit` / `InProgress`, and complete via **Package Received** (`ConfirmDeliveryByPinAsync`).
+3. **Informal split-code dispatch & Rider Arrived verification.** Removed `/open-dispatch-form` pre-minting and plaintext PINs; informal dispatch triggers an outbound call with `SellerPin` and verifies via `POST /api/v1/delivery/{id}/verify-dispatch-code` -> `InTransit` / `InProgress`. Renamed buyer **Rider is Here** to **Rider Arrived** with a confirmation modal (**Cancel** / **Proceed**) calling `TriggerRiderArrivalCallAsync` (outbound IVR call with `BuyerPin`) and opening **Delivery Code** verification (`CompleteDeliveryOnMatch: true`) -> `Delivered`.
+4. **Inspection countdown, non-dismissible photo notice, & buyer fund release.** Enforced `Math.Max(1, TimelineDays)` day inspection countdown (minimum 24h) from `DeliveredAt`; added `BeforeOpeningPhotoUrl`, `AfterOpeningPhotoUrl`, and `InspectionNoticeAgreed` persistence via `POST /api/v1/delivery/{id}/inspection-photos` with a non-dismissible buyer notice modal (**Upload Before Photos** + **Agree**) and grace-period uploads; enabled early **Release Funds** for both buyers and sellers while `Delivered`.
+5. **Migration & tests.** Applied `20261114144210_AddFormalDeliveryTypeAndInspectionPhotos` to `payguard-postgres`, added `DeliveryFlowOverhaulTests.cs`, and updated `dispatchCodeCard.test.mjs`, `dispatchSplitSlip.test.mjs`, and `transactionsActions.test.mjs`.
+
+### Verification
+- `PayGuard.Escrow.Tests`: **280 passed, 0 failed, 0 skipped**.
+- `PayGuard.Web.Tests`: **535 passed, 0 failed, 0 skipped**.
+- `node --test tests/web/*.test.mjs`: **100 passed, 0 failed**.
+- Mobile `tsc --noEmit`: **0 errors**.
+- EF Core migration `20261114144210_AddFormalDeliveryTypeAndInspectionPhotos` applied and verified in `payguard-postgres` (`__EFMigrationsHistory`).
+
+### Follow-ups (open)
+1. Native mobile camera capture (`expo-camera` or `expo-image-picker`) + `multipart/form-data` delivery photo upload endpoint (`DeliveryController`) and dev-client rebuild to replace the `camera://...` URI placeholder.
+2. Pre-existing mobile follow-ups (`SettingsServerUrl.test.tsx`, lint cleanup) remain unchanged.
+
+---
+
+## Session 2026-11-12 - NIN HMAC hardening
+
+### Completed this session
+1. **Deterministic NIN hashing.** Added `NinHashingService`: normalizes NINs to exactly 11 ASCII digits (spaces, dashes, and dots accepted as formatting; letters rejected), computes HMAC-SHA256 with `NIN_HMAC_SECRET`, and stores uppercase hex. Registration now looks up and persists only `AspNetUsers.NinHash`; raw NIN is never persisted.
+2. **Identity schema migration.** `HmacNinHashing` drops `ApplicationUser.NinNumber`, changes `NinHash` to `varchar(64)`, clears legacy plain-SHA-256 hashes before creating the filtered unique `IX_AspNetUsers_NinHash`, and is discovered by `dotnet ef migrations list`.
+3. **Unique-index bootstrap.** Web and Admin API startup also creates the filtered unique index, preserving the invariant for databases shaped outside EF migrations.
+4. **Fail-closed secret handling.** Missing or short `NIN_HMAC_SECRET` blocks registration/verification rather than falling back to an unsalted hash. AuthService maps malformed NIN input to `"NIN must be exactly 11 digits."`.
+5. **Client and queue scrub.** Redis `PendingVerification` carries `NinHash`; web sessionStorage and mobile AsyncStorage drafts keep only `ninLast4` and remove legacy raw-NIN keys. API responses do not expose NIN.
+6. **Configuration and docs.** Added `NIN_HMAC_SECRET` to `.env.example`, CI, production validation/readiness scripts, compose, and operator docs. Production operations now warns that the migration clears legacy hashes and that rotating the HMAC key invalidates every stored NIN hash.
+7. **Tests.** Added HMAC normalization/format, HMAC-vs-plain-SHA256, missing/short secret, invalid NIN, and unconfigured-secret registration tests; refactored `AuthServiceTests` with a `CreateAuthService(...)` helper.
+
+### Verification
+- `dotnet build PayGuard.slnx`: 0 warnings, 0 errors.
+- `PayGuard.Identity.Tests`: 270 passed.
+- `PayGuard.Web.Tests`: 535 passed.
+- `PayGuard.Shared.Tests`: 92 passed.
+- EF migration SQL inspected: drops `NinNumber`, alters `NinHash`, clears legacy hashes, creates the filtered unique index.
+- `20261112103625_HmacNinHashing` applied to local Docker Postgres (`payguard`) on 2026-11-13. Post-migration verification: migration history contains the migration, `NinNumber` is absent, `NinHash` is `character varying(64)` with the unique filtered index, and 4 users remain with 0 legacy hashes.
+- Note: stale `payguard-web`/`payguard-admin-api` containers built before this change still bootstrapped `NinNumber` on restart. They were stopped and the column was dropped again; the current source bootstrap no longer creates it. Deployment order should stop old containers before applying this migration.
+
+### Follow-ups (open)
+1. Configure `NIN_HMAC_SECRET` in the local `.env`; NIN registration fails closed until it is at least 32 characters.
+2. Existing accounts with legacy NIN hashes will need NIN re-verification/re-registration because the migration clears those hashes by design.
+3. Unrelated pre-existing mobile failures remain: stale `SettingsServerUrl.test.tsx` (6 failures) and 11 lint errors.
+
+### Commit refs
+- Parent `7bedcc3` - feat(security): hash NIN with HMAC-SHA256
+- Mobile `0e070eb` - fix: keep only NIN last-four in registration draft
+
+---
+
+## Session 2026-11-11 (cont.) - Mobile OTP verification and 7-day activity chart
+
+### Completed this session
+1. **Mobile OTP redesign (`ebde6fd`).** `OtpInput` is now a row of borderless digit tiles over a soft gold/iridescent wash, animated with Reanimated. It supports `idle | error | success` states, an error shake, digit entrance/lift effects, reduced-motion handling, platform-specific one-time-code autofill hints, and a hidden input that keeps SMS/email autofill working. Added `react-native-reanimated`, `react-native-worklets`, the Babel plugin, and Jest mocks.
+2. **Register verification flow (`ebde6fd`).** Email and phone OTP steps now require exactly six digits, auto-focus the input, disable Verify until complete, clear errors while editing, and use the shorter "Verify email"/"Verify phone" copy. The old free-text OTP handling and long validation banner were removed.
+3. **Dashboard 7-day activity chart (`ebde6fd`).** Replaced the static Transaction Trends block with `WeeklyActivityChart`, built from the full transaction list using local calendar-day keys. It shows escrows created per day for the last seven days, highlights today, includes a total, and exposes an accessibility summary. Added a regression test proving it counts all transactions, not only the recent five.
+4. **Mobile button shadow cleanup (`3cbac2b`).** Removed shadows from 11 mobile button styles for a flatter look; OTP tiles and cards keep their elevation. Parent submodule pointer bumped in `6471b8e`.
+5. **Documentation refresh.** Mobile changelog, session log, system-as-built addendum, project documentation status, and health-audit addendum updated for the OTP/chart/shadow work.
+
+### Verification
+- `npm run typecheck -- --pretty false`: passes, 0 errors.
+- Changed mobile suites (`OtpInput`, `RegisterScreen`, `DashboardReleaseAndAnalytics`): **12 passed, 0 failed**.
+- Full mobile Jest: **241 passed, 2 skipped, 6 failed**; all six failures are in the pre-existing stale `SettingsServerUrl.test.tsx`, which still expects `server-editor-input` inside `SettingsScreen` after `04ea124` removed the embedded `ServerAddressEditor`. The suite was not changed by this work.
+
+### Follow-ups (open)
+1. Resolve the stale `SettingsServerUrl.test.tsx`: either restore the Settings connection editor or update/remove the suite to match the current pre-login `ServerSettingsScreen` flow. `SettingsScreen.tsx` also retains an unused `ServerAddressEditor` import.
+2. Bump the parent submodule pointer from `3cbac2b` to `ebde6fd` when committing the documentation update.
+3. The November error-event follow-ups remain unchanged and are recorded in the entry below.
+
+### Commit refs
+- `ebde6fd` - refine mobile OTP flow and weekly activity chart
+- `3cbac2b` - remove shadows from mobile buttons
+- `6471b8e` - parent submodule pointer for the shadow cleanup
+
+---
+
+## Session 2026-11-11 - Error-event backlog cleanup, break-glass expiry fix, immutable-store fallback
+
+### Completed this session
+1. **Break-glass expiry fix (`9d01299`).** `ExpireStaleBreakGlassSessionsAsync` now uses EF `ExecuteUpdateAsync` against `admin.break_glass_access`, updating only stale Active sessions and setting `ResolvedAt`/`UpdatedAt`. Real-Postgres regression test added; 30-minute zero-recurrence gate met.
+2. **EF database-error classification (`855f358`).** EF command failures without an inner exception are classified as `Database` instead of `Unknown`, and the sink falls back to the inner exception message.
+3. **P12 break-glass triage group (`385eb7b`).** Added a durable `P12 break-glass-expiry` classifier group for `UPDATE BreakGlassAccess` and the missing `breakglassaccess` relation signature.
+4. **Dry-run backlog resolver (`b5cfe46`).** Added `scripts/resolve-error-backlog.ps1` with per-group counts, samples, throttled retries, and an audited `-Apply` path through `POST /api/v1/admin/error-events/{id}/status`.
+5. **Backlog cleanup and store hardening (`4870231`).** Resolved 5,036 rows through the audited endpoint: break-glass 2,222 (including one stack-trace-only event), outbox missing 1,830, outbox loop 915, Sep-29 outage 50, wrapper 18, mobile 1. Fixed `ImmuDbErrorEventStore.QueryAsync` to return null when the immudb count query fails so callers fall back to PostgreSQL; fixed resolver pagination to stop on a short page; extended the P12 classifier to inspect stack traces; backfilled 18 missing immutable Fixed status rows.
+- **Final state:** PostgreSQL and API both report 31 open, 6,420 fixed, 6,451 total. The 31 are the reviewed `other` remainder: 15 Sep-28 DB connection errors, 12 Nov-7 schema-drift rows, 2 Paystack DVA failures, and 2 regex timeouts. None has a confirmed fix date, so none was resolved.
+- **Immutable audit:** 6,420 distinct fixed event ids match PostgreSQL with 0 missing Fixed status rows.
+- **Verification:** `PayGuard.Web.Tests` 535 passed; `PayGuard.AdminApi.Tests` 286 passed, 11 skipped; API healthy after redeploy with the stack-trace-aware P12 classifier.
+
+### Follow-ups (open)
+1. The 31 reviewed historical `other` rows remain open because no confirmed fix date exists for them; see `docs/operations/ERROR_EVENTS_TRIAGE.md`.
+2. Seven pre-existing 2026-09-03 rows have `ResolvedAt`/`ResolvedBy` but a legacy NULL `FixedAt`; they are counted as fixed and excluded from the time-to-fix average.
+3. immudb's `error_events` row count is 6,439 while PostgreSQL is 6,451; the 12-row total discrepancy is pre-existing, while open and distinct-fixed counts match.
+4. Mobile lint warning reduction and the production-readiness items carried from earlier sessions remain open.
+
+### Commit refs
+- `9d01299` - expire stale break-glass sessions with EF batch update
+- `855f358` - classify EF database command failures as database errors
+- `385eb7b` - add break-glass expiry triage group
+- `b5cfe46` - add dry-run error backlog resolver
+- `4870231` - complete error-events backlog cleanup
+
+---
+
 ## Session 2026-09-18 — Error-triage closure (P2–P11), docs reorganization, doc-sync
 
 ### Completed this session
