@@ -513,6 +513,7 @@ jobs:
           Paystack__SecretKey: sk_test_ci_dummy
           PaymentLink__SigningKey: ci_test_payment_link_signing_key_32_chars
           AuditExport__SigningKey: ci_test_audit_export_signing_key_32_chars
+          NIN_HMAC_SECRET: ci_test_nin_hmac_secret_32_chars_00
         run: |
           nohup dotnet run --project src/PayGuard.Web/PayGuard.Web.csproj --no-build --no-launch-profile --configuration Release > /tmp/payguard-web.log 2>&1 &
           for i in $(seq 1 60); do
@@ -660,6 +661,7 @@ jobs:
           Paystack__SecretKey: sk_test_ci_dummy
           PaymentLink__SigningKey: ci_test_payment_link_signing_key_32_chars
           AuditExport__SigningKey: ci_test_audit_export_signing_key_32_chars
+          NIN_HMAC_SECRET: ci_test_nin_hmac_secret_32_chars_00
         run: |
           nohup dotnet run --project src/PayGuard.Web/PayGuard.Web.csproj --no-build --no-launch-profile --configuration Release > /tmp/payguard-web.log 2>&1 &
           for i in $(seq 1 60); do
